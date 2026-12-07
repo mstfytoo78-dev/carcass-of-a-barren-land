@@ -141,6 +141,13 @@ export class Grass {
     if (n > 0) mesh.computeBoundingSphere();
   }
 
+  applyGraphics(grassR, grassDensityScale = 1) {
+    this.R = grassR;
+    this.densityScale = grassDensityScale;
+    this.uniforms.uFade.value = (this.R + 0.3) * CHUNK;
+    this.center = { x: 1e9, z: 1e9 };
+  }
+
   update(dt, playerPos, camPos) {
     const u = this.uniforms;
     u.uTime.value += dt;
@@ -152,35 +159,53 @@ export class Grass {
     u.uFogColor.value.copy(fog.color); u.uFogNear.value = fog.near; u.uFogFar.value = fog.far;
 
     const ccx = Math.floor(camPos.x / CHUNK), ccz = Math.floor(camPos.z / CHUNK);
-    if (ccx === this.center.x && ccz === this.center.z) return;
-    this.center = { x: ccx, z: ccz };
-    const need = new Set();
+    const needRebuild = ccx !== this.center.x || ccz !== this.center.z;
+    if (!needRebuild && (!this._pending || this._pending.length === 0)) return;
+
     const R = this.R;
-    for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
-      if (dx * dx + dz * dz > (R + 0.5) * (R + 0.5)) continue;
-      need.add(`${ccx + dx},${ccz + dz}`);
-    }
-    for (const [k, mesh] of this.chunks) {
-      if (!need.has(k)) { this.chunks.delete(k); mesh.visible = false; this.pool.push(mesh); }
-    }
-    for (const k of need) {
-      let mesh = this.chunks.get(k);
-      const [cx, cz] = k.split(',').map(Number);
-      if (!mesh) {
-        mesh = this.pool.pop();
-        if (!mesh) {
-          mesh = new THREE.InstancedMesh(this.geo, this.mat, this.perChunk);
-          mesh.setColorAt(0, new THREE.Color());
-          this.scene.add(mesh);
-        }
-        this._fill(mesh, cx, cz);
-        mesh.visible = mesh.userData.full > 0;
-        this.chunks.set(k, mesh);
+    const dens = this.densityScale !== undefined ? this.densityScale : 1;
+    if (needRebuild) {
+      this.center = { x: ccx, z: ccz };
+      const need = new Set();
+      for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+        if (dx * dx + dz * dz > (R + 0.5) * (R + 0.5)) continue;
+        need.add(`${ccx + dx},${ccz + dz}`);
       }
-      // LOD: fewer instances for distant chunks
+      for (const [k, mesh] of this.chunks) {
+        if (!need.has(k)) { this.chunks.delete(k); mesh.visible = false; this.pool.push(mesh); }
+      }
+      this._pending = [];
+      for (const k of need) {
+        const [cx, cz] = k.split(',').map(Number);
+        const mesh = this.chunks.get(k);
+        if (!mesh) {
+          this._pending.push([k, cx, cz, (cx - ccx) ** 2 + (cz - ccz) ** 2]);
+        } else {
+          const d = Math.max(Math.abs(cx - ccx), Math.abs(cz - ccz));
+          mesh.count = Math.floor(mesh.userData.full * dens * (d <= 1 ? 1 : d === 2 ? 0.55 : 0.3));
+          mesh.visible = mesh.count > 0;
+        }
+      }
+      this._pending.sort((a, b) => a[3] - b[3]); // closest chunks first
+    }
+
+    // Build at most 2 grass chunks per frame to keep 60fps smooth on mobile
+    let budget = 2;
+    while (this._pending && this._pending.length > 0 && budget > 0) {
+      const [k, cx, cz] = this._pending.shift();
+      if (this.chunks.has(k)) continue;
+      let mesh = this.pool.pop();
+      if (!mesh) {
+        mesh = new THREE.InstancedMesh(this.geo, this.mat, this.perChunk);
+        mesh.setColorAt(0, new THREE.Color());
+        this.scene.add(mesh);
+      }
+      this._fill(mesh, cx, cz);
       const d = Math.max(Math.abs(cx - ccx), Math.abs(cz - ccz));
-      mesh.count = Math.floor(mesh.userData.full * (d <= 1 ? 1 : d === 2 ? 0.6 : 0.35));
+      mesh.count = Math.floor(mesh.userData.full * dens * (d <= 1 ? 1 : d === 2 ? 0.55 : 0.3));
       mesh.visible = mesh.count > 0;
+      this.chunks.set(k, mesh);
+      budget--;
     }
   }
 }

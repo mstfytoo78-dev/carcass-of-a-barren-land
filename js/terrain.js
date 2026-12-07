@@ -14,7 +14,7 @@ export class Terrain {
     this.n2 = createNoise2D(r);
     this.n3 = createNoise2D(r);
     this.n4 = createNoise2D(r);
-    this.N = 320;
+    this.N = 220;
     this.cell = WORLD / this.N;
     this.heights = new Float32Array((this.N + 1) * (this.N + 1));
     this.clearZones = [];

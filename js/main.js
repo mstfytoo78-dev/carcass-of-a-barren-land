@@ -14,13 +14,14 @@ import { Inventory } from './items.js';
 import { Audio } from './audio.js';
 import { UI } from './ui.js';
 
-const QUALITY = {
-  low:    { dpr: 1.0, shadows: false, shadowSize: 512,  shadowRange: 45, viewDist: 200, grassR: 2, grassN: 260, maxZombies: 22 },
-  medium: { dpr: 1.4, shadows: true,  shadowSize: 1024, shadowRange: 60, viewDist: 280, grassR: 3, grassN: 480, maxZombies: 32 },
-  high:   { dpr: 1.8, shadows: true,  shadowSize: 2048, shadowRange: 75, viewDist: 360, grassR: 3, grassN: 700, maxZombies: 42 },
-  ultra:  { dpr: 2.0, shadows: true,  shadowSize: 2048, shadowRange: 90, viewDist: 440, grassR: 4, grassN: 950, maxZombies: 52 },
+export const QUALITY = {
+  low:    { dpr: 0.85, shadowSize: 512,  shadowRange: 42, grassR: 2, grassN: 160, grassScale: 0.65, maxZombies: 18 },
+  medium: { dpr: 1.05, shadowSize: 1024, shadowRange: 52, grassR: 2, grassN: 260, grassScale: 0.85, maxZombies: 24 },
+  high:   { dpr: 1.3,  shadowSize: 1024, shadowRange: 64, grassR: 3, grassN: 360, grassScale: 1.0,  maxZombies: 30 },
+  ultra:  { dpr: 1.65, shadowSize: 2048, shadowRange: 78, grassR: 3, grassN: 520, grassScale: 1.0,  maxZombies: 38 },
 };
 
+const VIEW_MAP = { 50: 175, 75: 265, 100: 375 };
 const isTouchDevice = () => ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || window.innerWidth < 960;
 
 class Game {
@@ -28,20 +29,24 @@ class Game {
     this.started = false;
     this.saveKey = 'zs_save_v1';
     this.settings = this._loadSettings();
-    this.quality = QUALITY[this.settings.quality] || QUALITY.high;
+    this.quality = this._resolvedQuality();
+    this.viewDist = VIEW_MAP[this.settings.viewDist] || 265;
 
-    // Renderer
-    this.renderer = new THREE.WebGLRenderer({ antialias: this.settings.quality !== 'low', powerPreference: 'high-performance' });
+    // Renderer (optimized for stable mobile Android FPS)
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: this.settings.quality === 'high' || this.settings.quality === 'ultra',
+      powerPreference: 'high-performance',
+    });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.dpr));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
-    this.renderer.shadowMap.enabled = this.quality.shadows;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.enabled = !!this.settings.shadows;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     document.body.prepend(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 1200);
+    this.camera = new THREE.PerspectiveCamera(this.settings.fov || 72, window.innerWidth / window.innerHeight, 0.08, 1200);
     this.scene.add(this.camera);
 
     this.grid = new ColliderGrid(8);
@@ -57,29 +62,100 @@ class Game {
 
     this._previewScene();
     this.ui.hideLoading();
-    this.ui.showMenu(!!localStorage.getItem(this.saveKey));
+    this.ui.showMenu(this.hasSave());
+  }
+
+  hasSave() {
+    try { return !!localStorage.getItem(this.saveKey); } catch { return false; }
   }
 
   _loadSettings() {
+    const def = {
+      quality: isTouchDevice() ? 'medium' : 'high',
+      viewDist: 75,
+      shadows: true,
+      sens: 0.0024,
+      fov: 72,
+      vehCam: 7.8,
+      touch: isTouchDevice(),
+      layoutFoot: {},
+      layoutDrive: {},
+    };
     try {
       const s = JSON.parse(localStorage.getItem('zs_settings') || '{}');
       return {
-        quality: s.quality || (isTouchDevice() ? 'high' : 'high'),
-        touch: s.touch !== undefined ? s.touch : isTouchDevice(),
-        sens: s.sens || 0.0024,
+        ...def,
+        ...s,
+        viewDist: [50, 75, 100].includes(Number(s.viewDist)) ? Number(s.viewDist) : def.viewDist,
+        shadows: s.shadows !== undefined ? !!s.shadows : def.shadows,
+        layoutFoot: s.layoutFoot || {},
+        layoutDrive: s.layoutDrive || {},
       };
     } catch {
-      return { quality: 'high', touch: isTouchDevice(), sens: 0.0024 };
+      return def;
     }
   }
 
+  saveSettings() {
+    try { localStorage.setItem('zs_settings', JSON.stringify(this.settings)); } catch {}
+  }
+
+  _resolvedQuality() {
+    const base = QUALITY[this.settings.quality] || QUALITY.medium;
+    const vd = VIEW_MAP[this.settings.viewDist] || 265;
+    const gR = this.settings.viewDist <= 50 ? Math.min(base.grassR, 2) : base.grassR;
+    return {
+      ...base,
+      shadows: !!this.settings.shadows,
+      viewDist: vd,
+      grassR: gR,
+    };
+  }
+
+  applySettings() {
+    this.saveSettings();
+    this.quality = this._resolvedQuality();
+    this.viewDist = this.quality.viewDist;
+
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.dpr));
+    this.renderer.shadowMap.enabled = !!this.settings.shadows;
+    this.renderer.shadowMap.needsUpdate = true;
+
+    this.camera.fov = this.settings.fov || 72;
+    this.camera.updateProjectionMatrix();
+
+    if (this.sky) {
+      this.sky.applyGraphics(this.settings.shadows, this.quality.shadowSize, this.quality.shadowRange, this.viewDist);
+    }
+    if (this.grass) {
+      this.grass.applyGraphics(this.quality.grassR, this.quality.grassScale);
+    }
+    if (this.zombies) {
+      this.zombies.maxCount = this.quality.maxZombies;
+    }
+    if (this.ui) {
+      this.ui.applyTouchVisibility();
+      this.ui.applyTouchLayouts();
+    }
+  }
+
+  exitGame() {
+    this.save();
+    if (window.AndroidBridge && typeof window.AndroidBridge.exitApp === 'function') {
+      window.AndroidBridge.exitApp();
+      return;
+    }
+    window.close();
+    this.ui.toast('يمكنك إغلاق نافذة المتصفح للخروج من اللعبة');
+  }
+
   _previewScene() {
-    this.scene.background = new THREE.Color(0x111a22);
+    this.scene.background = new THREE.Color(0x0d151d);
     this.renderer.render(this.scene, this.camera);
   }
 
   async startNew() {
-    localStorage.removeItem(this.saveKey);
+    try { localStorage.removeItem(this.saveKey); } catch {}
     await this._boot(null);
   }
 
@@ -92,9 +168,12 @@ class Game {
   async _boot(save) {
     try {
       try { this.audio.init(); } catch {}
-      this.quality = QUALITY[this.settings.quality] || QUALITY.high;
+      this.quality = this._resolvedQuality();
+      this.viewDist = this.quality.viewDist;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.dpr));
-      this.renderer.shadowMap.enabled = this.quality.shadows;
+      this.renderer.shadowMap.enabled = !!this.settings.shadows;
+      this.camera.fov = this.settings.fov || 72;
+      this.camera.updateProjectionMatrix();
 
       document.getElementById('loading').classList.remove('hidden');
       this.ui.hideMenu();
@@ -146,7 +225,7 @@ class Game {
         this.player.load(save.player);
         this.weapons.equip(this.inv.hotbar()[0] || 'hands');
       } else {
-        // Starter survival gear so the player can chop trees, fight zombies, and craft right away
+        // Starter survival gear
         this.inv.add('axe', 1);
         this.inv.add('pistol', 1);
         this.inv.mag.pistol = 12;
@@ -155,23 +234,23 @@ class Game {
         this.inv.add('water_bottle', 1);
         this.inv.add('canned', 1);
         this.weapons.equip('axe');
-        // Spawn 3 initial zombie squads at safe distances on dry land (45-85m)
-        let spawnedSquads = 0;
-        for (let k = 0; k < 24 && spawnedSquads < 3; k++) {
-          const a = (k / 12) * Math.PI * 2 + 0.4;
-          const dist = 48 + (k % 3) * 14;
-          if (this.zombies.spawnSquad(this.spawnPoint.x + Math.cos(a) * dist, this.spawnPoint.z + Math.sin(a) * dist, spawnedSquads % 3) > 0) {
-            spawnedSquads++;
+        // Calm daytime start: only 1 small walker patrol at safe distance (~72m)
+        for (let k = 0; k < 16; k++) {
+          const a = (k / 8) * Math.PI * 2 + 0.5;
+          if (this.zombies.spawnSquad(this.spawnPoint.x + Math.cos(a) * 72, this.spawnPoint.z + Math.sin(a) * 72, 1, true) > 0) {
+            break;
           }
         }
       }
 
       this.inv.onChange(() => this.ui.updateHotbar());
       this.ui.updateHotbar();
+      this.ui.applyTouchVisibility();
+      this.ui.applyTouchLayouts();
       this.ui.setLoading(1.0, 'جاهز للبقاء!');
       await nextFrame();
       this.ui.hideLoading();
-      this.ui.toast('🪓 اقطع الأشجار، استكشف المباني المتحطمة، قد المركبات، واصمد أمام فرق الزومبي!');
+      this.ui.toast('🪓 اجمع الموارد في النهار واستعد لفرق الزومبي في الليل!');
 
       this.started = true;
       this.lastTime = performance.now();
@@ -195,7 +274,6 @@ class Game {
     this.player.water = 80;
     this.player.stamina = 100;
     this.player.pos.set(this.spawnPoint.x, this.terrain.getHeight(this.spawnPoint.x, this.spawnPoint.z), this.spawnPoint.z);
-    // Clear zombies directly around spawn
     for (const z of this.zombies.list) {
       if (z.alive && Math.hypot(z.pos.x - this.spawnPoint.x, z.pos.z - this.spawnPoint.z) < 28) {
         z.pos.x += 35;
@@ -225,7 +303,7 @@ class Game {
     const dt = Math.min((now - this.lastTime) / 1000, 0.05);
     this.lastTime = now;
 
-    if (this.ui.pauseOpen) {
+    if (this.ui.pauseOpen || this.ui.settingsOpen || this.ui.editorMode) {
       this.renderer.render(this.scene, this.camera);
       return;
     }

@@ -1,19 +1,50 @@
 import { ITEMS, RECIPES } from './items.js';
+import { clamp } from './utils.js';
 
 const $ = (id) => document.getElementById(id);
+
+const DEFAULT_FOOT = {
+  'joy-zone':   { x: 14, y: 74, s: 1.0, o: 0.9 },
+  't-fire':     { x: 89, y: 77, s: 1.0, o: 0.92 },
+  't-jump':     { x: 77, y: 82, s: 1.0, o: 0.9 },
+  't-reload':   { x: 88, y: 56, s: 1.0, o: 0.9 },
+  't-interact': { x: 76, y: 63, s: 1.0, o: 0.95 },
+  't-service':  { x: 64, y: 63, s: 1.0, o: 0.95 },
+};
+
+const DEFAULT_DRIVE = {
+  'td-left':   { x: 11, y: 78, s: 1.0, o: 0.92 },
+  'td-right':  { x: 24, y: 78, s: 1.0, o: 0.92 },
+  'td-gas':    { x: 90, y: 77, s: 1.0, o: 0.92 },
+  'td-rev':    { x: 77, y: 80, s: 1.0, o: 0.92 },
+  'td-brake':  { x: 65, y: 82, s: 1.0, o: 0.9 },
+  'td-lights': { x: 90, y: 55, s: 1.0, o: 0.9 },
+  'td-exit':   { x: 76, y: 55, s: 1.0, o: 0.92 },
+};
 
 export class UI {
   constructor(G) {
     this.G = G;
     this.craftOpen = false;
     this.pauseOpen = false;
+    this.settingsOpen = false;
+    this.editorMode = null; // null | 'foot' | 'drive'
+    this.editorSelected = null;
+    this.editorDraft = null;
     this.hitT = 0;
-    this.toasts = [];
+    this._cache = {};
+    this._fpsFrames = 0;
+    this._fpsTime = 0;
     this.mapCv = $('minimap');
     this.mapCtx = this.mapCv ? this.mapCv.getContext('2d') : null;
+
     this._bindButtons();
+    this._bindSettings();
+    this._bindEditor();
     this._bindTouchControls();
     this._bindKeyboardMouse();
+    this.applyTouchVisibility();
+    this.applyTouchLayouts();
   }
 
   setLoading(pct, text) {
@@ -21,11 +52,15 @@ export class UI {
     $('load-text').textContent = text;
   }
   hideLoading() { $('loading').classList.add('hidden'); }
-  showMenu(hasSave) {
+  showMenu() {
     $('menu').classList.remove('hidden');
-    $('btn-continue').classList.toggle('hidden', !hasSave);
+    $('hud').classList.add('hidden');
   }
-  hideMenu() { $('menu').classList.add('hidden'); $('hud').classList.remove('hidden'); }
+  hideMenu() {
+    $('menu').classList.add('hidden');
+    $('play-modal').classList.add('hidden');
+    $('hud').classList.remove('hidden');
+  }
 
   showDeath(source, days, kills) {
     $('death').classList.remove('hidden');
@@ -41,6 +76,36 @@ export class UI {
     $('touch-foot').classList.toggle('hidden', driving);
     $('touch-drive').classList.toggle('hidden', !driving);
     $('hotbar').classList.toggle('hidden', driving);
+  }
+
+  applyTouchVisibility() {
+    $('touch-layer').classList.toggle('hidden', !this.G.settings.touch);
+  }
+
+  _layoutFor(group) {
+    const def = group === 'drive' ? DEFAULT_DRIVE : DEFAULT_FOOT;
+    const saved = group === 'drive' ? (this.G.settings.layoutDrive || {}) : (this.G.settings.layoutFoot || {});
+    const out = {};
+    for (const [id, d] of Object.entries(def)) {
+      out[id] = { ...d, ...(saved[id] || {}) };
+    }
+    return out;
+  }
+
+  _applyGroupLayout(group, map) {
+    for (const [id, cfg] of Object.entries(map)) {
+      const el = $(id);
+      if (!el) continue;
+      el.style.left = `${cfg.x}%`;
+      el.style.top = `${cfg.y}%`;
+      el.style.setProperty('--ctl-s', String(cfg.s));
+      el.style.setProperty('--ctl-o', String(cfg.o));
+    }
+  }
+
+  applyTouchLayouts() {
+    this._applyGroupLayout('foot', this._layoutFor('foot'));
+    this._applyGroupLayout('drive', this._layoutFor('drive'));
   }
 
   toast(msg) {
@@ -95,44 +160,170 @@ export class UI {
     const box = $('ammo-box');
     const w = this.G.weapons;
     const d = w.def;
+    let txt = '';
     if (d.type === 'gun') {
       const loaded = this.G.inv.mag[w.current] || 0;
       const res = this.G.inv.count(d.ammo);
-      box.textContent = w.reloadT > 0 ? 'جاري التلقيم...' : `${d.icon} ${loaded} / ${res}`;
-      box.classList.remove('hidden');
+      txt = w.reloadT > 0 ? 'جاري التلقيم...' : `${d.icon} ${loaded} / ${res}`;
     } else if (d.type === 'bow') {
-      box.textContent = `${d.icon} ${this.G.inv.count(d.ammo)} سهم`;
-      box.classList.remove('hidden');
-    } else {
-      box.classList.add('hidden');
+      txt = `${d.icon} ${this.G.inv.count(d.ammo)} سهم`;
+    }
+    if (txt !== this._cache.ammo) {
+      this._cache.ammo = txt;
+      if (txt) {
+        box.textContent = txt;
+        box.classList.remove('hidden');
+      } else {
+        box.classList.add('hidden');
+      }
     }
   }
 
   toggleCraft(force) {
+    if (!this.G.started || !this.G.player || this.G.player.hp <= 0) return;
     const next = force !== undefined ? force : !this.craftOpen;
-    if (this.G.player.hp <= 0) return;
     this.craftOpen = next;
     $('craft-modal').classList.toggle('hidden', !next);
     if (next) {
-      this.G.weapons.triggerDown = false;
+      if (this.G.weapons) this.G.weapons.triggerDown = false;
       if (document.pointerLockElement) document.exitPointerLock();
       this.renderCraft();
     }
   }
 
   togglePause(force) {
+    if (force === undefined) {
+      if (this.editorMode) { this.closeEditor(false); return; }
+      if (this.settingsOpen) { this.closeSettings(); return; }
+    }
+    if (!this.G.started) return;
     const next = force !== undefined ? force : !this.pauseOpen;
     this.pauseOpen = next;
     $('pause-modal').classList.toggle('hidden', !next);
     if (next) {
-      this.G.weapons.triggerDown = false;
+      if (this.G.weapons) this.G.weapons.triggerDown = false;
       if (document.pointerLockElement) document.exitPointerLock();
     }
   }
 
+  openSettings(tab = 'basic') {
+    this.settingsOpen = true;
+    this._syncSettingsUI();
+    this._selectSettingsTab(tab);
+    $('settings-modal').classList.remove('hidden');
+    if (this.G.weapons) this.G.weapons.triggerDown = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  closeSettings() {
+    this.settingsOpen = false;
+    $('settings-modal').classList.add('hidden');
+  }
+
+  _selectSettingsTab(tab) {
+    document.querySelectorAll('.stab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    ['basic', 'graphics', 'about'].forEach(t => {
+      const el = $(`tab-${t}`);
+      if (el) el.classList.toggle('hidden', t !== tab);
+    });
+  }
+
+  _syncSettingsUI() {
+    const s = this.G.settings;
+    const sensPct = Math.round(((s.sens || 0.0024) / 0.0024) * 100);
+    $('rng-sens').value = String(clamp(sensPct, 20, 250));
+    $('val-sens').textContent = `${clamp(sensPct, 20, 250)}%`;
+
+    const fov = Math.round(s.fov || 72);
+    $('rng-fov').value = String(fov);
+    $('val-fov').textContent = `${fov}°`;
+
+    const vc = Number((s.vehCam || 7.8).toFixed(1));
+    $('rng-vehcam').value = String(vc);
+    $('val-vehcam').textContent = `${vc}م`;
+
+    $('seg-touch').querySelectorAll('button').forEach(b => b.classList.toggle('active', (b.dataset.touch === '1') === !!s.touch));
+    $('seg-view').querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.view) === Number(s.viewDist)));
+    $('seg-qual').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.qual === s.quality));
+    $('seg-shad').querySelectorAll('button').forEach(b => b.classList.toggle('active', (b.dataset.shad === '1') === !!s.shadows));
+  }
+
+  openEditor(group) {
+    this.editorMode = group;
+    this.editorDraft = this._layoutFor(group);
+    this.editorSelected = null;
+
+    $('settings-modal').classList.add('hidden');
+    if (!this.G.started) $('menu').classList.add('hidden');
+    else $('pause-modal').classList.add('hidden');
+
+    $('hud').classList.remove('hidden');
+    $('touch-layer').classList.remove('hidden');
+    $('touch-foot').classList.toggle('hidden', group !== 'foot');
+    $('touch-drive').classList.toggle('hidden', group !== 'drive');
+    if (group === 'foot') {
+      $('t-interact').classList.remove('hidden');
+      $('t-service').classList.remove('hidden');
+    }
+
+    document.body.classList.add('editing-hud');
+    $('hud-editor').classList.remove('hidden');
+    $('ed-title').textContent = group === 'drive'
+      ? '🚗 تخصيص أزرار المركبة — اسحب أي زر'
+      : '🎮 تخصيص أزرار اللاعب — اسحب أي زر';
+
+    this._applyGroupLayout(group, this.editorDraft);
+    const firstId = Object.keys(this.editorDraft)[0];
+    this._selectEditorControl(firstId);
+  }
+
+  _selectEditorControl(id) {
+    this.editorSelected = id;
+    document.querySelectorAll('.ctl-item').forEach(el => el.classList.toggle('ed-selected', el.id === id));
+    const cfg = this.editorDraft && this.editorDraft[id];
+    const el = $(id);
+    if (cfg && el) {
+      $('ed-title').textContent = `الزر المحدد: ${el.dataset.label || id}`;
+      $('ed-size').value = String(Math.round(cfg.s * 100));
+      $('ed-alpha').value = String(Math.round(cfg.o * 100));
+    }
+  }
+
+  closeEditor(save) {
+    const group = this.editorMode;
+    if (!group) return;
+    if (save && this.editorDraft) {
+      if (group === 'drive') this.G.settings.layoutDrive = this.editorDraft;
+      else this.G.settings.layoutFoot = this.editorDraft;
+      this.G.applySettings();
+      this.toast('💾 تم حفظ تخصيص الأزرار');
+    } else {
+      this.applyTouchLayouts();
+    }
+
+    this.editorMode = null;
+    this.editorSelected = null;
+    this.editorDraft = null;
+    document.body.classList.remove('editing-hud');
+    document.querySelectorAll('.ctl-item').forEach(el => el.classList.remove('ed-selected'));
+    $('hud-editor').classList.add('hidden');
+
+    if (!this.G.started) {
+      $('hud').classList.add('hidden');
+      $('menu').classList.remove('hidden');
+    } else {
+      const driving = !!(this.G.player && this.G.player.vehicle);
+      this.setDriveUI(driving);
+      $('t-interact').classList.add('hidden');
+      $('t-service').classList.add('hidden');
+      this.applyTouchVisibility();
+      if (this.pauseOpen) $('pause-modal').classList.remove('hidden');
+    }
+    this.openSettings('basic');
+  }
+
   renderCraft() {
     const inv = this.G.inv;
-    // Inventory & consumables tab
     const invBox = $('inv-list');
     invBox.innerHTML = '';
     const entries = Object.entries(inv.items).filter(([id]) => id !== 'hands');
@@ -159,7 +350,6 @@ export class UI {
       this.toggleCraft(false);
     });
 
-    // Crafting recipes
     const recBox = $('craft-list');
     recBox.innerHTML = '';
     for (const r of RECIPES) {
@@ -189,34 +379,161 @@ export class UI {
   }
 
   _bindButtons() {
-    $('btn-new').onclick = () => this.G.startNew();
+    // Main Menu 3 primary buttons: Play -> Settings -> Exit
+    $('btn-play').onclick = () => {
+      if (this.G.hasSave()) $('play-modal').classList.remove('hidden');
+      else this.G.startNew();
+    };
+    $('btn-menu-settings').onclick = () => this.openSettings('basic');
+    $('btn-exit').onclick = () => this.G.exitGame();
+
+    // Play choice modal
     $('btn-continue').onclick = () => this.G.startContinue();
+    $('btn-new').onclick = () => this.G.startNew();
+    $('btn-play-cancel').onclick = () => $('play-modal').classList.add('hidden');
+
+    // Modals & Pause
     $('btn-respawn').onclick = () => this.G.respawn();
     $('btn-craft-close').onclick = () => this.toggleCraft(false);
     $('btn-resume').onclick = () => this.togglePause(false);
+    $('btn-pause-settings').onclick = () => this.openSettings('basic');
     $('btn-save').onclick = () => { this.G.save(); this.toast('💾 تم حفظ اللعبة'); };
     $('btn-reset').onclick = () => {
-      localStorage.removeItem('zs_save_v1');
+      try { localStorage.removeItem('zs_save_v1'); } catch {}
       location.reload();
     };
-    $('sel-quality').value = this.G.settings.quality;
-    $('sel-quality').onchange = (e) => {
-      this.G.settings.quality = e.target.value;
-      localStorage.setItem('zs_settings', JSON.stringify(this.G.settings));
-      this.toast('سيتم تطبيق الجودة عند بدء اللعبة');
-    };
-    $('chk-touch').checked = this.G.settings.touch;
-    $('chk-touch').onchange = (e) => {
-      this.G.settings.touch = e.target.checked;
-      localStorage.setItem('zs_settings', JSON.stringify(this.G.settings));
-      $('touch-layer').classList.toggle('hidden', !e.target.checked);
-    };
-    $('touch-layer').classList.toggle('hidden', !this.G.settings.touch);
+    $('btn-pause-exit').onclick = () => this.G.exitGame();
 
-    // Top quick buttons
+    // In-game top buttons
     $('btn-open-craft').onclick = () => { if (this.G.started) this.toggleCraft(); };
     $('btn-open-pause').onclick = () => { if (this.G.started) this.togglePause(); };
     $('btn-flash').onclick = () => { if (this.G.weapons) this.G.weapons.toggleFlashlight(); };
+  }
+
+  _bindSettings() {
+    const G = this.G;
+    $('btn-settings-close').onclick = () => this.closeSettings();
+    document.querySelectorAll('.stab').forEach(btn => {
+      btn.onclick = () => this._selectSettingsTab(btn.dataset.tab);
+    });
+
+    // Basic settings
+    $('btn-edit-foot').onclick = () => this.openEditor('foot');
+    $('btn-edit-drive').onclick = () => this.openEditor('drive');
+
+    $('rng-sens').oninput = (e) => {
+      const pct = Number(e.target.value);
+      $('val-sens').textContent = `${pct}%`;
+      G.settings.sens = 0.0024 * (pct / 100);
+      G.saveSettings();
+    };
+    $('rng-fov').oninput = (e) => {
+      const v = Number(e.target.value);
+      $('val-fov').textContent = `${v}°`;
+      G.settings.fov = v;
+      G.applySettings();
+    };
+    $('rng-vehcam').oninput = (e) => {
+      const v = Number(e.target.value);
+      $('val-vehcam').textContent = `${v.toFixed(1)}م`;
+      G.settings.vehCam = v;
+      G.saveSettings();
+    };
+    $('seg-touch').querySelectorAll('button').forEach(b => {
+      b.onclick = () => {
+        G.settings.touch = b.dataset.touch === '1';
+        G.applySettings();
+        this._syncSettingsUI();
+      };
+    });
+
+    // Graphics settings
+    $('seg-view').querySelectorAll('button').forEach(b => {
+      b.onclick = () => {
+        G.settings.viewDist = Number(b.dataset.view);
+        G.applySettings();
+        this._syncSettingsUI();
+        this.toast(`مسافة الرؤية: ${G.settings.viewDist}`);
+      };
+    });
+    $('seg-qual').querySelectorAll('button').forEach(b => {
+      b.onclick = () => {
+        G.settings.quality = b.dataset.qual;
+        G.applySettings();
+        this._syncSettingsUI();
+        this.toast(`جودة الصورة: ${b.textContent}`);
+      };
+    });
+    $('seg-shad').querySelectorAll('button').forEach(b => {
+      b.onclick = () => {
+        G.settings.shadows = b.dataset.shad === '1';
+        G.applySettings();
+        this._syncSettingsUI();
+        this.toast(G.settings.shadows ? 'تم تشغيل الظلال' : 'تم إيقاف الظلال');
+      };
+    });
+  }
+
+  _bindEditor() {
+    $('ed-save').onclick = () => this.closeEditor(true);
+    $('ed-cancel').onclick = () => this.closeEditor(false);
+    $('ed-reset').onclick = () => {
+      if (!this.editorMode) return;
+      const def = this.editorMode === 'drive' ? DEFAULT_DRIVE : DEFAULT_FOOT;
+      this.editorDraft = {};
+      for (const [k, v] of Object.entries(def)) this.editorDraft[k] = { ...v };
+      this._applyGroupLayout(this.editorMode, this.editorDraft);
+      if (this.editorSelected) this._selectEditorControl(this.editorSelected);
+    };
+    $('ed-size').oninput = (e) => {
+      if (!this.editorSelected || !this.editorDraft) return;
+      const cfg = this.editorDraft[this.editorSelected];
+      cfg.s = Number(e.target.value) / 100;
+      const el = $(this.editorSelected);
+      if (el) el.style.setProperty('--ctl-s', String(cfg.s));
+    };
+    $('ed-alpha').oninput = (e) => {
+      if (!this.editorSelected || !this.editorDraft) return;
+      const cfg = this.editorDraft[this.editorSelected];
+      cfg.o = Number(e.target.value) / 100;
+      const el = $(this.editorSelected);
+      if (el) el.style.setProperty('--ctl-o', String(cfg.o));
+    };
+
+    // Drag-to-move on every customizable control while editorMode is active
+    document.querySelectorAll('.ctl-item').forEach(el => {
+      let dragId = null, startX = 0, startY = 0, origX = 0, origY = 0;
+      el.addEventListener('pointerdown', (e) => {
+        if (!this.editorMode || el.dataset.group !== this.editorMode) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        dragId = e.pointerId;
+        try { el.setPointerCapture(dragId); } catch {}
+        this._selectEditorControl(el.id);
+        const cfg = this.editorDraft[el.id];
+        startX = e.clientX; startY = e.clientY;
+        origX = cfg.x; origY = cfg.y;
+      }, true);
+      el.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== dragId || !this.editorDraft) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const cfg = this.editorDraft[el.id];
+        const nx = clamp(origX + ((e.clientX - startX) / window.innerWidth) * 100, 6, 94);
+        const ny = clamp(origY + ((e.clientY - startY) / window.innerHeight) * 100, 18, 92);
+        cfg.x = Math.round(nx * 10) / 10;
+        cfg.y = Math.round(ny * 10) / 10;
+        el.style.left = `${cfg.x}%`;
+        el.style.top = `${cfg.y}%`;
+      }, true);
+      const end = (e) => {
+        if (e.pointerId !== dragId) return;
+        e.stopImmediatePropagation();
+        dragId = null;
+      };
+      el.addEventListener('pointerup', end, true);
+      el.addEventListener('pointercancel', end, true);
+    });
   }
 
   _bindKeyboardMouse() {
@@ -226,10 +543,12 @@ export class UI {
       G.player.keys[e.code] = true;
       if (e.code === 'Tab' || e.code === 'KeyB' || e.code === 'KeyI') { e.preventDefault(); this.toggleCraft(); }
       else if (e.code === 'Escape') {
-        if (this.craftOpen) this.toggleCraft(false);
+        if (this.editorMode) this.closeEditor(false);
+        else if (this.settingsOpen) this.closeSettings();
+        else if (this.craftOpen) this.toggleCraft(false);
         else this.togglePause();
       }
-      else if (this.craftOpen || this.pauseOpen) return;
+      else if (this.craftOpen || this.pauseOpen || this.settingsOpen || this.editorMode) return;
       else if (e.code === 'Space') G.player.jump();
       else if (e.code === 'KeyE') G.player.interact();
       else if (e.code === 'KeyR') G.weapons.startReload();
@@ -251,19 +570,19 @@ export class UI {
 
     const canvas = G.renderer.domElement;
     canvas.addEventListener('mousedown', (e) => {
-      if (!G.started || !G.weapons || this.craftOpen || this.pauseOpen || G.settings.touch) return;
+      if (!G.started || !G.weapons || this.craftOpen || this.pauseOpen || this.settingsOpen || this.editorMode || G.settings.touch) return;
       G.audio.init();
       if (document.pointerLockElement !== canvas) { canvas.requestPointerLock?.(); return; }
       if (e.button === 0) { G.weapons.triggerDown = true; G.weapons.fireOnce(); }
     });
     window.addEventListener('mouseup', () => { if (G.weapons) G.weapons.triggerDown = false; });
     window.addEventListener('mousemove', (e) => {
-      if (G.player && document.pointerLockElement === canvas && !this.craftOpen && !this.pauseOpen) {
+      if (G.player && document.pointerLockElement === canvas && !this.craftOpen && !this.pauseOpen && !this.settingsOpen) {
         G.player.look(e.movementX, e.movementY);
       }
     });
     window.addEventListener('wheel', (e) => {
-      if (!G.started || !G.player || this.craftOpen || this.pauseOpen || G.player.vehicle) return;
+      if (!G.started || !G.player || this.craftOpen || this.pauseOpen || this.settingsOpen || G.player.vehicle) return;
       const bar = G.inv.hotbar();
       if (bar.length < 2) return;
       const cur = Math.max(0, bar.indexOf(G.weapons.current));
@@ -274,7 +593,6 @@ export class UI {
 
   _bindTouchControls() {
     const G = this.G;
-    // Left thumbstick
     const zone = $('joy-zone');
     const knob = $('joy-knob');
     let joyId = null, cx = 0, cy = 0;
@@ -291,11 +609,11 @@ export class UI {
       G.player.joy.y = -ny;
     };
     zone.addEventListener('pointerdown', (e) => {
-      if (!G.started || !G.player) return;
+      if (this.editorMode || !G.started || !G.player) return;
       e.preventDefault(); e.stopPropagation();
       G.audio.init();
       joyId = e.pointerId;
-      zone.setPointerCapture(joyId);
+      try { zone.setPointerCapture(joyId); } catch {}
       const r = zone.getBoundingClientRect();
       cx = r.left + r.width / 2; cy = r.top + r.height / 2;
       setJoy(e.clientX, e.clientY);
@@ -314,14 +632,14 @@ export class UI {
     zone.addEventListener('pointerup', endJoy);
     zone.addEventListener('pointercancel', endJoy);
 
-    // Right look pad (swipe anywhere on screen outside controls to look around)
+    // Right look pad
     const lookPad = $('look-pad');
     let lookId = null, lx = 0, ly = 0;
     lookPad.addEventListener('pointerdown', (e) => {
-      if (!G.started || !G.player || lookId !== null) return;
+      if (this.editorMode || !G.started || !G.player || lookId !== null) return;
       G.audio.init();
       lookId = e.pointerId;
-      lookPad.setPointerCapture(lookId);
+      try { lookPad.setPointerCapture(lookId); } catch {}
       lx = e.clientX; ly = e.clientY;
     });
     lookPad.addEventListener('pointermove', (e) => {
@@ -334,11 +652,10 @@ export class UI {
     lookPad.addEventListener('pointerup', endLook);
     lookPad.addEventListener('pointercancel', endLook);
 
-    // Hold helper for touch buttons with pointer capture
     const hold = (el, onDown, onUp) => {
       let pid = null;
       el.addEventListener('pointerdown', (e) => {
-        if (!G.started || !G.player) return;
+        if (this.editorMode || !G.started || !G.player) return;
         e.preventDefault(); e.stopPropagation();
         G.audio.init();
         pid = e.pointerId;
@@ -368,7 +685,6 @@ export class UI {
       }
     });
 
-    // Vehicle touch controls
     hold($('td-gas'), () => { G.player.touchDrive.throttle = 1; }, () => { G.player.touchDrive.throttle = 0; });
     hold($('td-rev'), () => { G.player.touchDrive.throttle = -1; }, () => { G.player.touchDrive.throttle = 0; });
     hold($('td-left'), () => { G.player.touchDrive.steer = 1; }, () => { G.player.touchDrive.steer = 0; });
@@ -383,7 +699,7 @@ export class UI {
     if (!ctx) return;
     const G = this.G;
     const W = this.mapCv.width, H = this.mapCv.height, R = W / 2;
-    const scale = 0.42; // px per meter (~130m radar radius)
+    const scale = 0.42;
     const px = G.player.pos.x, pz = G.player.pos.z;
     const yaw = G.player.vehicle ? G.player.vehicle.yaw + Math.PI : G.player.yaw;
 
@@ -393,43 +709,38 @@ export class UI {
     ctx.fillStyle = G.sky.bloodMoon ? 'rgba(35,8,10,0.82)' : 'rgba(12,18,22,0.8)';
     ctx.fillRect(0, 0, W, H);
 
-    // radar rings
     ctx.strokeStyle = 'rgba(255,255,255,0.08)';
     ctx.lineWidth = 1;
     for (const r of [R * 0.35, R * 0.7]) { ctx.beginPath(); ctx.arc(R, R, r, 0, Math.PI * 2); ctx.stroke(); }
 
+    const c = Math.cos(-yaw), s = Math.sin(-yaw);
     const toMap = (x, z) => {
       const dx = (x - px) * scale, dz = (z - pz) * scale;
-      const c = Math.cos(-yaw), s = Math.sin(-yaw);
       return [R + dx * c - dz * s, R + dx * s + dz * c];
     };
 
-    // roads
     ctx.fillStyle = 'rgba(170,165,150,0.5)';
-    for (let i = 0; i < G.terrain.roadPoints.length; i += 2) {
+    for (let i = 0; i < G.terrain.roadPoints.length; i += 3) {
       const rp = G.terrain.roadPoints[i];
-      if (Math.abs(rp.x - px) > 150 || Math.abs(rp.z - pz) > 150) continue;
+      if (Math.abs(rp.x - px) > 140 || Math.abs(rp.z - pz) > 140) continue;
       const [mx, my] = toMap(rp.x, rp.z);
       ctx.fillRect(mx - 1.5, my - 1.5, 3, 3);
     }
 
-    // buildings
-    for (const s of G.terrain.sites) {
-      if (Math.abs(s.x - px) > 150 || Math.abs(s.z - pz) > 150) continue;
-      const [mx, my] = toMap(s.x, s.z);
-      ctx.fillStyle = s.type === 'camp' ? '#88cc44' : s.type === 'station' ? '#e05050' : '#b8b0a0';
-      const sz = s.type === 'camp' ? 8 : 5;
+    for (const st of G.terrain.sites) {
+      if (Math.abs(st.x - px) > 140 || Math.abs(st.z - pz) > 140) continue;
+      const [mx, my] = toMap(st.x, st.z);
+      ctx.fillStyle = st.type === 'camp' ? '#88cc44' : st.type === 'station' ? '#e05050' : '#b8b0a0';
+      const sz = st.type === 'camp' ? 8 : 5;
       ctx.fillRect(mx - sz / 2, my - sz / 2, sz, sz);
     }
 
-    // vehicles (cyan squares)
     ctx.fillStyle = '#38e8ff';
     for (const v of G.vehicles.list) {
       const [mx, my] = toMap(v.pos.x, v.pos.z);
       ctx.fillRect(mx - 3, my - 3, 6, 6);
     }
 
-    // campfires (orange)
     ctx.fillStyle = '#ff9922';
     for (const st of G.structures.list) {
       if (st.type !== 'campfire') continue;
@@ -437,16 +748,14 @@ export class UI {
       ctx.beginPath(); ctx.arc(mx, my, 3.5, 0, Math.PI * 2); ctx.fill();
     }
 
-    // zombies (red dots, bigger for brutes/screamers)
     for (const z of G.zombies.list) {
       if (!z.alive) continue;
-      if (Math.abs(z.pos.x - px) > 110 || Math.abs(z.pos.z - pz) > 110) continue;
+      if (Math.abs(z.pos.x - px) > 105 || Math.abs(z.pos.z - pz) > 105) continue;
       const [mx, my] = toMap(z.pos.x, z.pos.z);
       ctx.fillStyle = z.type === 'brute' ? '#ffaa00' : z.type === 'spitter' ? '#44ff44' : '#ff3333';
       ctx.beginPath(); ctx.arc(mx, my, z.type === 'brute' ? 3.5 : 2.3, 0, Math.PI * 2); ctx.fill();
     }
 
-    // player arrow at center
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
     ctx.moveTo(R, R - 6); ctx.lineTo(R - 4.5, R + 5); ctx.lineTo(R + 4.5, R + 5); ctx.closePath();
@@ -457,58 +766,77 @@ export class UI {
   update(dt) {
     const G = this.G;
     const p = G.player;
-    $('bar-hp').style.width = `${p.hp}%`;
-    $('bar-food').style.width = `${p.food}%`;
-    $('bar-water').style.width = `${p.water}%`;
-    $('bar-stam').style.width = `${p.stamina}%`;
+    const C = this._cache;
+
+    // FPS counter (updated every 0.5s)
+    this._fpsFrames++;
+    this._fpsTime += dt;
+    if (this._fpsTime >= 0.5) {
+      const fps = Math.round(this._fpsFrames / this._fpsTime);
+      $('fps-badge').textContent = `${fps} FPS`;
+      this._fpsFrames = 0;
+      this._fpsTime = 0;
+    }
+
+    // Cached DOM updates to avoid per-frame layout thrashing
+    const hp = Math.round(p.hp), fd = Math.round(p.food), wt = Math.round(p.water), st = Math.round(p.stamina);
+    if (C.hp !== hp) { C.hp = hp; $('bar-hp').style.width = `${hp}%`; }
+    if (C.fd !== fd) { C.fd = fd; $('bar-food').style.width = `${fd}%`; }
+    if (C.wt !== wt) { C.wt = wt; $('bar-water').style.width = `${wt}%`; }
+    if (C.st !== st) { C.st = st; $('bar-stam').style.width = `${st}%`; }
 
     const icon = G.sky.bloodMoon ? '🩸' : G.sky.isNight ? '🌙' : '☀️';
-    $('day-clock').textContent = `${icon} اليوم ${G.sky.day}  •  ${G.sky.clockString()}`;
-    $('kill-count').textContent = `☠️ ${G.zombies.kills}`;
-    $('blood-alert').classList.toggle('hidden', !G.sky.bloodMoon);
+    const clk = `${icon} اليوم ${G.sky.day} • ${G.sky.clockString()}`;
+    if (C.clk !== clk) { C.clk = clk; $('day-clock').textContent = clk; }
+    if (C.kills !== G.zombies.kills) { C.kills = G.zombies.kills; $('kill-count').textContent = `☠️ ${C.kills}`; }
+    if (C.blood !== G.sky.bloodMoon) { C.blood = G.sky.bloodMoon; $('blood-alert').classList.toggle('hidden', !C.blood); }
 
-    // damage vignette
-    $('vignette').style.opacity = String(Math.max(p.hurtFlash, p.hp < 25 ? 0.35 : 0));
+    const vig = Math.round(Math.max(p.hurtFlash, p.hp < 25 ? 0.35 : 0) * 50) / 50;
+    if (C.vig !== vig) { C.vig = vig; $('vignette').style.opacity = String(vig); }
 
-    // hitmarker decay
     if (this.hitT > 0) {
       this.hitT -= dt;
       if (this.hitT <= 0) $('hitmarker').classList.add('hidden');
     }
 
-    // vehicle HUD
     if (p.vehicle) {
       const v = p.vehicle;
-      $('veh-name').textContent = v.name;
-      $('veh-speed').textContent = `${Math.round(Math.abs(v.speed) * 3.6)} كم/س`;
-      $('veh-fuel').style.width = `${v.fuel}%`;
-      $('veh-hp').style.width = `${(v.hp / v.maxHp) * 100}%`;
+      const spd = Math.round(Math.abs(v.speed) * 3.6);
+      const fl = Math.round(v.fuel);
+      const vhp = Math.round((v.hp / v.maxHp) * 100);
+      if (C.vname !== v.name) { C.vname = v.name; $('veh-name').textContent = v.name; }
+      if (C.vspd !== spd) { C.vspd = spd; $('veh-speed').textContent = `${spd} كم/س`; }
+      if (C.vfl !== fl) { C.vfl = fl; $('veh-fuel').style.width = `${fl}%`; }
+      if (C.vhp !== vhp) { C.vhp = vhp; $('veh-hp').style.width = `${vhp}%`; }
     }
 
-    // interaction prompt + touch interact visibility
     const t = p.interactTarget;
     const prompt = $('prompt');
     const tInt = $('t-interact');
     const tSrv = $('t-service');
+    let pText = '', canSrv = false;
     if (t && !p.vehicle) {
-      let label = '';
-      if (t.kind === 'crate') label = '📦 فتح الصندوق';
-      else if (t.kind === 'bush') label = '🫐 قطف التوت والألياف';
-      else if (t.kind === 'bag') label = '🎒 جمع الغنائم';
-      else if (t.kind === 'vehicle') label = `🚗 قيادة ${t.name} (وقود ${Math.round(t.fuel)}%)`;
-      prompt.textContent = label + (G.settings.touch ? '' : ' [E]');
-      prompt.classList.remove('hidden');
-      tInt.classList.remove('hidden');
-      const canService = t.kind === 'vehicle' && (G.inv.has('fuel') || G.inv.has('repair_kit'));
-      tSrv.classList.toggle('hidden', !canService);
-    } else {
-      prompt.classList.add('hidden');
-      tInt.classList.add('hidden');
-      tSrv.classList.add('hidden');
+      if (t.kind === 'crate') pText = '📦 فتح الصندوق';
+      else if (t.kind === 'bush') pText = '🫐 قطف التوت والألياف';
+      else if (t.kind === 'bag') pText = '🎒 جمع الغنائم';
+      else if (t.kind === 'vehicle') {
+        pText = `🚗 قيادة ${t.name} (وقود ${Math.round(t.fuel)}%)`;
+        canSrv = G.inv.has('fuel') || G.inv.has('repair_kit');
+      }
+      if (!G.settings.touch) pText += ' [E]';
+    }
+    if (C.pText !== pText) {
+      C.pText = pText;
+      if (pText) { prompt.textContent = pText; prompt.classList.remove('hidden'); tInt.classList.remove('hidden'); }
+      else { prompt.classList.add('hidden'); tInt.classList.add('hidden'); }
+    }
+    if (C.canSrv !== canSrv) {
+      C.canSrv = canSrv;
+      tSrv.classList.toggle('hidden', !canSrv);
     }
 
     this.updateAmmo();
     this._mapTick = (this._mapTick || 0) + dt;
-    if (this._mapTick > 0.1) { this._mapTick = 0; this._drawMinimap(); }
+    if (this._mapTick > 0.15) { this._mapTick = 0; this._drawMinimap(); }
   }
 }

@@ -5,6 +5,7 @@ android/app/src/main/assets/www/
 android/local.properties
 android/.idea/
 *.apk
+*.idsig
 build-apk-tmp/
 .DS_Store
 node_modules/

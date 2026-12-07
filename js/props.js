@@ -404,7 +404,9 @@ export class Props {
         const v = 0.85 + hash2(o.id, o.type, 4) * 0.3;
         mesh.setColorAt(i, col.setRGB(v, v, v * (0.95 + hash2(o.id, 2, 2) * 0.1)));
       });
-      mesh.castShadow = shadow; mesh.receiveShadow = true;
+      mesh.castShadow = shadow && this.G.settings.shadows;
+      mesh.receiveShadow = true;
+      mesh.userData.canShadow = shadow;
       mesh.computeBoundingSphere();
       const ci = key % 1000;
       mesh.userData.cx = -HALF + (Math.floor(ci / NC) + 0.5) * CELL;
@@ -544,10 +546,17 @@ export class Props {
 
   update(dt, cam) {
     this.wind.value += dt;
-    const vd = this.G.quality.viewDist + CELL * 0.75;
+    const vd = (this.G.viewDist || this.G.quality.viewDist) + CELL * 0.65;
+    const vd2 = vd * vd;
+    const allowSh = !!(this.G.settings && this.G.settings.shadows);
+    const shR = (this.G.quality.shadowRange || 55) + CELL * 0.6;
+    const shR2 = shR * shR;
     for (const m of this.cellMeshes) {
       const dx = m.userData.cx - cam.x, dz = m.userData.cz - cam.z;
-      m.visible = dx * dx + dz * dz < vd * vd;
+      const d2 = dx * dx + dz * dz;
+      const vis = d2 < vd2;
+      m.visible = vis;
+      if (vis) m.castShadow = allowSh && m.userData.canShadow && d2 < shR2;
     }
     for (let i = this.falling.length - 1; i >= 0; i--) {
       const f = this.falling[i];

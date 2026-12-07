@@ -125,20 +125,28 @@ export class Sky {
 
     // lights
     this.light = new THREE.DirectionalLight(0xffffff, 3);
-    this.light.castShadow = !!quality.shadows;
-    if (quality.shadows) {
-      this.light.shadow.mapSize.set(quality.shadowSize, quality.shadowSize);
-      const s = quality.shadowRange;
-      Object.assign(this.light.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 400 });
-      this.light.shadow.bias = -0.0006;
-      this.light.shadow.normalBias = 0.04;
-    }
+    this.light.shadow.bias = -0.0006;
+    this.light.shadow.normalBias = 0.04;
     scene.add(this.light);
     scene.add(this.light.target);
     this.hemi = new THREE.HemisphereLight(0xbcd8ff, 0x4a4030, 1);
     scene.add(this.hemi);
     scene.fog = new THREE.Fog(0xa9cff0, 60, quality.viewDist);
-    this.viewDist = quality.viewDist;
+    this.applyGraphics(quality.shadows, quality.shadowSize, quality.shadowRange, quality.viewDist);
+  }
+
+  applyGraphics(shadows, shadowSize, shadowRange, viewDist) {
+    this.viewDist = viewDist;
+    this.light.castShadow = !!shadows;
+    if (shadows) {
+      if (this.light.shadow.mapSize.width !== shadowSize) {
+        this.light.shadow.mapSize.set(shadowSize, shadowSize);
+        if (this.light.shadow.map) { this.light.shadow.map.dispose(); this.light.shadow.map = null; }
+      }
+      const s = shadowRange;
+      Object.assign(this.light.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 340 });
+      this.light.shadow.camera.updateProjectionMatrix();
+    }
   }
 
   get hours() { return this.time * 24; }

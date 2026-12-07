@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, angleLerp, resolveCollisions, raySphere } from './utils.js';
+import { clamp, angleLerp, resolveCollisions, raySphere, rayCollider2D } from './utils.js';
 import { WATER, LIMIT } from './terrain.js';
 import { rollLoot } from './items.js';
 
@@ -11,6 +11,11 @@ const TYPES = {
   screamer: { name: 'القائد الصارخ', hp: 90,  speed: 3.1, chase: 5.2, dmg: 13, scale: 1.04, skin: 0x8e9688, shirt: 0x25252b, pants: 0x1e1e22, eye: 0xff22aa, xp: 3, leader: true },
 };
 
+const DAY_TEMPLATES = [
+  { name: 'متجول منفرد', members: ['walker'] },
+  { name: 'دورية نهارية', members: ['walker', 'walker'] },
+];
+
 const SQUAD_TEMPLATES = [
   { name: 'فرقة متجولة',   members: ['walker', 'walker', 'walker', 'runner'] },
   { name: 'فرقة الصيادين', members: ['screamer', 'runner', 'runner', 'walker'] },
@@ -18,9 +23,11 @@ const SQUAD_TEMPLATES = [
   { name: 'فرقة مدرّعة',   members: ['brute', 'screamer', 'walker', 'runner', 'spitter'] },
 ];
 
-// Shared geometries for fast instancing-like memory usage
+// Shared geometries & materials for high mobile FPS
 let GEO = null;
-function ensureGeos() {
+let MATS = null;
+let FLASH_MAT = null;
+function ensureAssets() {
   if (GEO) return;
   GEO = {
     head: new THREE.BoxGeometry(0.36, 0.38, 0.36),
@@ -31,66 +38,76 @@ function ensureGeos() {
     leg: new THREE.BoxGeometry(0.18, 0.68, 0.18),
     boil: new THREE.IcosahedronGeometry(0.12, 0),
   };
+  FLASH_MAT = new THREE.MeshStandardMaterial({ color: 0xcc3333, emissive: 0x661111, roughness: 0.7 });
+  MATS = {};
+  const vestMat = new THREE.MeshStandardMaterial({ color: 0x3a3f3a, roughness: 0.55, metalness: 0.35 });
+  const boilMat = new THREE.MeshBasicMaterial({ color: 0x66ff33 });
+  for (const [k, t] of Object.entries(TYPES)) {
+    MATS[k] = {
+      skin: new THREE.MeshStandardMaterial({ color: t.skin, roughness: 0.85 }),
+      shirt: new THREE.MeshStandardMaterial({ color: t.shirt, roughness: 0.9 }),
+      pants: new THREE.MeshStandardMaterial({ color: t.pants, roughness: 0.9 }),
+      eye: new THREE.MeshBasicMaterial({ color: t.eye }),
+      vest: vestMat,
+      boil: boilMat,
+    };
+  }
 }
 
 function buildZombieRig(type) {
-  ensureGeos();
+  ensureAssets();
   const t = TYPES[type];
-  const skinMat = new THREE.MeshStandardMaterial({ color: t.skin, roughness: 0.85 });
-  const shirtMat = new THREE.MeshStandardMaterial({ color: t.shirt, roughness: 0.9 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: t.pants, roughness: 0.9 });
-  const eyeMat = new THREE.MeshBasicMaterial({ color: t.eye });
+  const m = MATS[type];
 
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
 
-  const torso = new THREE.Mesh(GEO.torso, shirtMat);
+  const torso = new THREE.Mesh(GEO.torso, m.shirt);
   torso.position.y = 1.02;
   torso.castShadow = true;
   body.add(torso);
 
   if (type === 'brute') {
-    const vest = new THREE.Mesh(GEO.armor, new THREE.MeshStandardMaterial({ color: 0x3a3f3a, roughness: 0.55, metalness: 0.35 }));
+    const vest = new THREE.Mesh(GEO.armor, m.vest);
     vest.position.y = 1.06;
     vest.castShadow = true;
     body.add(vest);
   }
   if (type === 'spitter') {
-    const boilMat = new THREE.MeshBasicMaterial({ color: 0x66ff33 });
     for (const [bx, by, bz] of [[0.18, 1.15, 0.14], [-0.15, 0.96, 0.14], [0, 1.2, -0.14]]) {
-      const b = new THREE.Mesh(GEO.boil, boilMat);
+      const b = new THREE.Mesh(GEO.boil, m.boil);
       b.position.set(bx, by, bz);
       body.add(b);
     }
   }
 
-  const head = new THREE.Mesh(GEO.head, skinMat);
+  const head = new THREE.Mesh(GEO.head, m.skin);
   head.position.set(0, 1.54, 0.04);
   head.castShadow = true;
   body.add(head);
 
-  const eyeL = new THREE.Mesh(GEO.eye, eyeMat); eyeL.position.set(-0.09, 0.03, 0.17);
-  const eyeR = new THREE.Mesh(GEO.eye, eyeMat); eyeR.position.set(0.09, 0.03, 0.17);
+  const eyeL = new THREE.Mesh(GEO.eye, m.eye); eyeL.position.set(-0.09, 0.03, 0.17);
+  const eyeR = new THREE.Mesh(GEO.eye, m.eye); eyeR.position.set(0.09, 0.03, 0.17);
   head.add(eyeL, eyeR);
 
   const mkLimb = (geo, mat, x, y, offY) => {
     const piv = new THREE.Group();
     piv.position.set(x, y, 0);
-    const m = new THREE.Mesh(geo, mat);
-    m.position.y = offY;
-    m.castShadow = true;
-    piv.add(m);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.y = offY;
+    mesh.castShadow = true;
+    piv.add(mesh);
     body.add(piv);
     return piv;
   };
-  const armL = mkLimb(GEO.limb, skinMat, -0.34, 1.28, -0.26);
-  const armR = mkLimb(GEO.limb, skinMat, 0.34, 1.28, -0.26);
-  const legL = mkLimb(GEO.leg, pantsMat, -0.14, 0.68, -0.34);
-  const legR = mkLimb(GEO.leg, pantsMat, 0.14, 0.68, -0.34);
+  const armL = mkLimb(GEO.limb, m.skin, -0.34, 1.28, -0.26);
+  const armR = mkLimb(GEO.limb, m.skin, 0.34, 1.28, -0.26);
+  const legL = mkLimb(GEO.leg, m.pants, -0.14, 0.68, -0.34);
+  const legR = mkLimb(GEO.leg, m.pants, 0.14, 0.68, -0.34);
 
   root.scale.setScalar(t.scale);
-  return { root, body, head, armL, armR, legL, legR, skinMat };
+  return { root, body, head, torso, armL, armR, legL, legR, baseSkin: m.skin, baseShirt: m.shirt };
 }
 
 export class Zombies {
@@ -107,8 +124,9 @@ export class Zombies {
     this.headshots = 0;
   }
 
-  spawnSquad(cx, cz, templateIdx) {
-    const tpl = SQUAD_TEMPLATES[templateIdx !== undefined ? templateIdx : Math.floor(Math.random() * SQUAD_TEMPLATES.length)];
+  spawnSquad(cx, cz, templateIdx, dayMode = false) {
+    const pool = dayMode ? DAY_TEMPLATES : SQUAD_TEMPLATES;
+    const tpl = pool[templateIdx !== undefined ? (templateIdx % pool.length) : Math.floor(Math.random() * pool.length)];
     const squadId = this.nextSquadId++;
     let spawned = 0;
     for (let i = 0; i < tpl.members.length; i++) {
@@ -123,6 +141,25 @@ export class Zombies {
       spawned++;
     }
     return spawned;
+  }
+
+  // Returns false if a solid opaque wall/building/rock/wreck blocks line of sight between (zx,zz) and (px,pz)
+  hasLOS(zx, zz, px, pz) {
+    const dx = px - zx, dz = pz - zz;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.5) return true;
+    const ux = dx / dist, uz = dz / dist;
+    const mx = (zx + px) * 0.5, mz = (zz + pz) * 0.5;
+    const cols = this.grid.query(mx, mz, dist * 0.5 + 2.5);
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      if (!c.solid || c.disabled || !c.ref) continue;
+      const k = c.ref.kind;
+      if (k !== 'building' && k !== 'rock' && k !== 'wreck' && !(k === 'structure' && c.ref.type === 'wall')) continue;
+      const t = rayCollider2D(zx, zz, ux, uz, c);
+      if (t > 0.05 && t < dist - 0.35) return false;
+    }
+    return true;
   }
 
   spawnOne(type, x, z, squadId = 0, squadName = '') {
@@ -147,6 +184,9 @@ export class Zombies {
       deathT: 0,
       alert: false,
       alertPos: new THREE.Vector3(),
+      canSee: false,
+      losCd: Math.random() * 0.25,
+      lostT: 0,
       wanderT: 2 + Math.random() * 5,
       wanderYaw: Math.random() * Math.PI * 2,
       atkCd: 0,
@@ -247,25 +287,32 @@ export class Zombies {
     const night = G.sky.isNight;
     const blood = G.sky.bloodMoon;
 
-    // periodic squad spawning around player (outside sight bubble 38..95m)
+    // Daytime has far fewer zombies (4-7); Night & Blood Moon unleash full zombie squads!
     this.spawnTimer -= dt;
-    const targetCount = Math.min(this.maxCount, blood ? this.maxCount : night ? Math.floor(this.maxCount * 0.85) : Math.floor(this.maxCount * 0.65));
+    const dayCap = Math.min(7, Math.max(4, Math.floor(this.maxCount * 0.22)));
+    const targetCount = Math.min(
+      this.maxCount,
+      blood ? this.maxCount : night ? Math.floor(this.maxCount * 0.85) : dayCap
+    );
     if (this.spawnTimer <= 0 && this.list.length < targetCount) {
-      this.spawnTimer = blood ? 3.5 : night ? 6.5 : 9.5;
+      this.spawnTimer = blood ? 3.8 : night ? 7.5 : 26.0;
       const ang = Math.random() * Math.PI * 2;
-      const dist = 42 + Math.random() * 48;
+      const dist = night || blood ? (44 + Math.random() * 44) : (62 + Math.random() * 42);
       const sx = clamp(p.pos.x + Math.cos(ang) * dist, -LIMIT + 10, LIMIT - 10);
       const sz = clamp(p.pos.z + Math.sin(ang) * dist, -LIMIT + 10, LIMIT - 10);
       if (this.terrain.getHeight(sx, sz) > WATER + 0.6) {
-        const day = G.sky.day;
-        const maxTpl = day >= 3 || blood ? 4 : day >= 2 ? 3 : 2;
-        const tplIdx = Math.floor(Math.random() * maxTpl);
-        this.spawnSquad(sx, sz, tplIdx);
+        if (!night && !blood) {
+          this.spawnSquad(sx, sz, Math.floor(Math.random() * DAY_TEMPLATES.length), true);
+        } else {
+          const day = G.sky.day;
+          const maxTpl = day >= 3 || blood ? 4 : day >= 2 ? 3 : 2;
+          this.spawnSquad(sx, sz, Math.floor(Math.random() * maxTpl), false);
+        }
       }
     }
 
-    const detectRange = blood ? 110 : night ? 42 : 28;
-    const despawnDist = 135;
+    const detectRange = blood ? 55 : night ? 34 : 20;
+    const despawnDist = 130;
 
     for (let i = this.list.length - 1; i >= 0; i--) {
       const z = this.list[i];
@@ -287,57 +334,82 @@ export class Zombies {
       const dx = p.pos.x - z.pos.x, dz = p.pos.z - z.pos.z;
       const dist = Math.hypot(dx, dz);
 
-      if (dist > despawnDist) {
+      // Despawn far zombies — and thin excess night zombies once daytime arrives
+      if (dist > despawnDist || (!night && !blood && this.list.length > dayCap && dist > 52 && !z.alert)) {
         this.scene.remove(z.rig.root);
         this.list.splice(i, 1);
         continue;
       }
 
-      // hit flash
+      // Hit flash using shared material
       if (z.flashT > 0) {
         z.flashT -= dt;
-        z.rig.skinMat.emissive.setHex(z.flashT > 0 ? 0x661111 : 0x000000);
+        const matH = z.flashT > 0 ? FLASH_MAT : z.rig.baseSkin;
+        const matT = z.flashT > 0 ? FLASH_MAT : z.rig.baseShirt;
+        if (z.rig.head.material !== matH) z.rig.head.material = matH;
+        if (z.rig.torso.material !== matT) z.rig.torso.material = matT;
       }
 
-      // detection
-      if (dist < detectRange || blood) {
+      // Periodic real Line-of-Sight raycast through walls/buildings/rocks
+      z.losCd -= dt;
+      if (z.losCd <= 0) {
+        z.losCd = dist < 12 ? 0.14 : 0.28;
+        if (dist <= detectRange + 14) {
+          z.canSee = this.hasLOS(z.pos.x, z.pos.z, p.pos.x, p.pos.z);
+        } else {
+          z.canSee = false;
+        }
+      }
+
+      // Vision cone check (zombies cannot see behind walls or behind their backs unless very close)
+      const fx = Math.sin(z.yaw), fz = Math.cos(z.yaw);
+      const facingDot = dist > 0.01 ? (dx * fx + dz * fz) / dist : 1;
+      const inView = z.canSee && dist < detectRange && (facingDot > -0.15 || dist < 4.5 || z.alert);
+      const bloodSense = blood && dist < 38;
+
+      if (inView || bloodSense) {
         const wasAlert = z.alert;
         z.alert = true;
+        z.lostT = 0;
         z.alertPos.copy(p.pos);
-        if (!wasAlert) {
+        if (!wasAlert && inView) {
           this.alertSquad(z.squadId, p.pos.x, p.pos.z);
           if (z.spec.leader && z.screamCd <= 0) {
             z.screamCd = 18;
-            this.alertNoise(z.pos.x, z.pos.z, 70);
+            this.alertNoise(z.pos.x, z.pos.z, 65);
             G.audio.scream(clamp(1 - dist / 60, 0.1, 0.9));
             G.ui.toast('⚠️ قائد الزومبي صرخ واستدعى الفرقة!');
           }
         }
+      } else if (z.alert) {
+        // Player broke line of sight (e.g., hid behind a wall!) -> lose target after searching last known spot
+        z.lostT += dt;
       }
+
       if (z.screamCd > 0) z.screamCd -= dt;
       if (z.atkCd > 0) z.atkCd -= dt;
       if (z.spitCd > 0) z.spitCd -= dt;
 
       // groan ambience
       z.groanCd -= dt;
-      if (z.groanCd <= 0 && dist < 35) {
+      if (z.groanCd <= 0 && dist < 32) {
         z.groanCd = 5 + Math.random() * 10;
-        G.audio.groan(clamp((1 - dist / 35) * 0.45, 0, 0.45), z.type === 'brute' ? 0.65 : z.type === 'runner' ? 1.25 : 1);
+        G.audio.groan(clamp((1 - dist / 32) * 0.45, 0, 0.45), z.type === 'brute' ? 0.65 : z.type === 'runner' ? 1.25 : 1);
       }
 
       // target movement
       let moveSpd = 0;
       let targetYaw = z.yaw;
       if (z.alert) {
-        const tx = (dist < detectRange + 15 || blood) ? p.pos.x : z.alertPos.x;
-        const tz = (dist < detectRange + 15 || blood) ? p.pos.z : z.alertPos.z;
+        const tx = z.canSee ? p.pos.x : z.alertPos.x;
+        const tz = z.canSee ? p.pos.z : z.alertPos.z;
         const tdx = tx - z.pos.x, tdz = tz - z.pos.z;
         const td = Math.hypot(tdx, tdz);
         targetYaw = Math.atan2(tdx, tdz);
 
         const nightBoost = blood ? 1.25 : night ? 1.12 : 1.0;
-        if (z.spec.ranged && dist < 17 && dist > 6) {
-          // spitter pauses to spit acid
+        if (z.spec.ranged && z.canSee && dist < 17 && dist > 6) {
+          // spitter only spits with clear line of sight
           moveSpd = z.spec.speed * 0.35;
           if (z.spitCd <= 0 && p.hp > 0) {
             z.spitCd = 3.2 + Math.random() * 1.4;
@@ -349,10 +421,11 @@ export class Zombies {
             G.particles.spitAcid(origin, aim, z.spec.dmg);
             G.audio.spit();
           }
-        } else if (td > 1.35) {
+        } else if (td > 1.45 && z.lostT < 5.0) {
           moveSpd = z.spec.chase * nightBoost;
-        } else if (dist > 6) {
+        } else if (!z.canSee) {
           z.alert = false;
+          z.lostT = 0;
         }
       } else {
         z.wanderT -= dt;
@@ -409,9 +482,9 @@ export class Zombies {
       z.pos.z = clamp(z.pos.z, -LIMIT, LIMIT);
       z.pos.y = this.terrain.getHeight(z.pos.x, z.pos.z);
 
-      // melee attack player (or player's vehicle!)
+      // melee attack player (only with clear line of sight — cannot hit through walls!)
       const reach = (p.vehicle ? 2.6 : 1.75) * (z.type === 'brute' ? 1.25 : 1);
-      if (dist < reach && z.atkCd <= 0 && p.hp > 0) {
+      if (dist < reach && z.atkCd <= 0 && p.hp > 0 && z.canSee) {
         z.atkCd = z.type === 'runner' ? 0.8 : 1.15;
         if (p.vehicle) {
           p.vehicle.hp = Math.max(0, p.vehicle.hp - z.spec.dmg * 0.7);

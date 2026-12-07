@@ -212,10 +212,12 @@ export class Player {
       G.audio.setEngine(v.fuel > 0 && v.hp > 0, v.speed);
 
       // Third-person chase camera smoothly behind vehicle
-      const backX = v.pos.x - Math.sin(v.yaw) * 7.8;
-      const backZ = v.pos.z - Math.cos(v.yaw) * 7.8;
+      const camD = G.settings.vehCam || 7.8;
+      const camH = 2.2 + camD * 0.16;
+      const backX = v.pos.x - Math.sin(v.yaw) * camD;
+      const backZ = v.pos.z - Math.cos(v.yaw) * camD;
       const gh = G.terrain.getHeight(backX, backZ);
-      const targetCam = new THREE.Vector3(backX, Math.max(v.pos.y + 3.4, gh + 1.4), backZ);
+      const targetCam = new THREE.Vector3(backX, Math.max(v.pos.y + camH, gh + 1.4), backZ);
       this._camPos.lerp(targetCam, Math.min(1, dt * 7));
       this._camLook.set(v.pos.x + Math.sin(v.yaw) * 3, v.pos.y + 1.35, v.pos.z + Math.cos(v.yaw) * 3);
       G.camera.position.copy(this._camPos);
