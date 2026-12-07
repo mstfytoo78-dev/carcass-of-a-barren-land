@@ -1,4 +1,4 @@
-// Item definitions, crafting recipes and the inventory container.
+// Item definitions, crafting recipes, Green/Red crate loot tables, and inventory.
 
 export const ITEMS = {
   // resources
@@ -15,11 +15,13 @@ export const ITEMS = {
   water_bottle: { name: 'زجاجة ماء', icon: '🧴', type: 'food', water: 40 },
   soda: { name: 'مشروب غازي', icon: '🥤', type: 'food', water: 25, food: 5, stamina: 50 },
   bandage: { name: 'ضمادة', icon: '🩹', type: 'med', heal: 25 },
-  medkit: { name: 'حقيبة إسعاف', icon: '💊', type: 'med', heal: 70 },
+  medkit: { name: 'حقيبة إسعاف', icon: '💊', type: 'med', heal: 75 },
   // ammo
   ammo_9mm: { name: 'رصاص 9 ملم', icon: '🔸', type: 'ammo' },
   ammo_shell: { name: 'خرطوش', icon: '🔴', type: 'ammo' },
+  ammo_556: { name: 'رصاص 5.56 (M4)', icon: '🟢', type: 'ammo' },
   ammo_762: { name: 'رصاص 7.62', icon: '🟡', type: 'ammo' },
+  ammo_sniper: { name: 'رصاص قناص .308', icon: '🟣', type: 'ammo' },
   arrow: { name: 'سهام', icon: '➶', type: 'ammo' },
   // weapons & tools
   hands: { name: 'اليدين', icon: '✊', type: 'melee', dmg: 9, rate: 0.5, reach: 2.0, wood: 1, stone: 0.5 },
@@ -31,7 +33,10 @@ export const ITEMS = {
   bow: { name: 'قوس', icon: '🏹', type: 'bow', dmg: 55, rate: 0.9, ammo: 'arrow', mag: 1, reload: 0.6 },
   pistol: { name: 'مسدس', icon: '🔫', type: 'gun', dmg: 34, rate: 0.22, mag: 12, reload: 1.4, spread: 0.012, pellets: 1, ammo: 'ammo_9mm', auto: false, range: 120, loud: 60 },
   shotgun: { name: 'بندقية خرطوش', icon: '💥', type: 'gun', dmg: 18, rate: 0.85, mag: 6, reload: 2.4, spread: 0.07, pellets: 9, ammo: 'ammo_shell', auto: false, range: 45, loud: 90 },
-  rifle: { name: 'رشاش AK', icon: '🎯', type: 'gun', dmg: 40, rate: 0.1, mag: 30, reload: 2.2, spread: 0.02, pellets: 1, ammo: 'ammo_762', auto: true, range: 200, loud: 100 },
+  rifle: { name: 'رشاش AK', icon: '🔫', type: 'gun', dmg: 40, rate: 0.1, mag: 30, reload: 2.2, spread: 0.02, pellets: 1, ammo: 'ammo_762', auto: true, range: 200, loud: 95 },
+  m4: { name: 'بندقية M4', icon: '🪖', type: 'gun', dmg: 38, rate: 0.085, mag: 30, reload: 1.9, spread: 0.011, pellets: 1, ammo: 'ammo_556', auto: true, range: 220, loud: 90, zoomFov: 50 },
+  m60: { name: 'رشاش ثقيل M60', icon: '🔥', type: 'gun', dmg: 46, rate: 0.095, mag: 100, reload: 3.4, spread: 0.024, pellets: 1, ammo: 'ammo_762', auto: true, range: 230, loud: 115, zoomFov: 54 },
+  sniper: { name: 'قناص', icon: '🎯', type: 'gun', dmg: 120, rate: 1.25, mag: 5, reload: 2.5, spread: 0.0015, pellets: 1, ammo: 'ammo_sniper', auto: false, range: 320, loud: 115, scope: true, zoomFov: 20 },
   // placeables
   campfire: { name: 'نار مخيم', icon: '🔥', type: 'place' },
   wall: { name: 'حاجز خشبي', icon: '🧱', type: 'place' },
@@ -46,9 +51,14 @@ export const RECIPES = [
   { id: 'bow', out: 1, need: { wood: 5, fiber: 6 }, cat: 'أسلحة' },
   { id: 'arrow', out: 6, need: { wood: 2, stone: 1, fiber: 1 }, cat: 'ذخيرة' },
   { id: 'machete', out: 1, need: { scrap: 6, wood: 2, cloth: 1 }, cat: 'أسلحة' },
+  { id: 'm4', out: 1, need: { scrap: 14, wood: 4, cloth: 2 }, cat: 'أسلحة' },
+  { id: 'sniper', out: 1, need: { scrap: 18, wood: 5, stone: 3 }, cat: 'أسلحة' },
+  { id: 'm60', out: 1, need: { scrap: 24, cloth: 4, wood: 4 }, cat: 'أسلحة' },
   { id: 'ammo_9mm', out: 12, need: { scrap: 3 }, cat: 'ذخيرة' },
   { id: 'ammo_shell', out: 6, need: { scrap: 4, fiber: 1 }, cat: 'ذخيرة' },
-  { id: 'ammo_762', out: 15, need: { scrap: 6 }, cat: 'ذخيرة' },
+  { id: 'ammo_556', out: 20, need: { scrap: 5 }, cat: 'ذخيرة' },
+  { id: 'ammo_762', out: 20, need: { scrap: 6 }, cat: 'ذخيرة' },
+  { id: 'ammo_sniper', out: 8, need: { scrap: 5, stone: 1 }, cat: 'ذخيرة' },
   { id: 'bandage', out: 1, need: { fiber: 3 }, cat: 'طب' },
   { id: 'bandage', out: 2, need: { cloth: 2 }, cat: 'طب', alt: true },
   { id: 'medkit', out: 1, need: { bandage: 2, cloth: 2, scrap: 1 }, cat: 'طب' },
@@ -59,21 +69,39 @@ export const RECIPES = [
   { id: 'repair_kit', out: 1, need: { scrap: 5, cloth: 2, wood: 2 }, cat: 'مركبات' },
 ];
 
-export const HOTBAR_ORDER = ['hands', 'axe', 'pickaxe', 'machete', 'bat', 'spear', 'bow', 'pistol', 'shotgun', 'rifle', 'campfire', 'wall', 'spikes', 'torch_post'];
+export const HOTBAR_ORDER = [
+  'hands', 'axe', 'pickaxe', 'machete', 'bat', 'spear', 'bow',
+  'pistol', 'shotgun', 'rifle', 'm4', 'm60', 'sniper',
+  'campfire', 'wall', 'spikes', 'torch_post',
+];
 
+// Green crates = medium building gear; Red crates = top-floor high-tier rare loot!
 export const LOOT = {
-  house: [['canned', 1, 2, 3], ['water_bottle', 1, 2, 3], ['soda', 1, 1, 2], ['bandage', 1, 2, 2], ['cloth', 1, 3, 3],
-    ['ammo_9mm', 6, 14, 2], ['scrap', 1, 3, 2], ['bat', 1, 1, 0.6], ['pistol', 1, 1, 0.5], ['medkit', 1, 1, 0.5], ['fuel', 1, 1, 0.7], ['berries', 2, 4, 1]],
-  car: [['scrap', 2, 5, 5], ['fuel', 1, 1, 1.2], ['cloth', 1, 2, 2], ['water_bottle', 1, 1, 1.5], ['soda', 1, 1, 1.5], ['ammo_9mm', 4, 10, 1.2],
-    ['ammo_shell', 2, 5, 0.8], ['repair_kit', 1, 1, 0.5], ['canned', 1, 1, 1], ['machete', 1, 1, 0.3]],
-  military: [['ammo_762', 15, 30, 4], ['ammo_shell', 6, 12, 3], ['ammo_9mm', 12, 24, 3], ['medkit', 1, 2, 2], ['rifle', 1, 1, 1.2],
-    ['shotgun', 1, 1, 1.2], ['canned', 1, 3, 2], ['repair_kit', 1, 1, 1], ['fuel', 1, 1, 1]],
-  station: [['fuel', 1, 2, 5], ['soda', 1, 3, 3], ['canned', 1, 2, 2], ['scrap', 2, 4, 2], ['repair_kit', 1, 1, 1], ['shotgun', 1, 1, 0.4]],
-  zombie: [['cloth', 1, 2, 4], ['scrap', 1, 2, 3], ['ammo_9mm', 3, 8, 2], ['bandage', 1, 1, 1.5], ['canned', 1, 1, 1], ['ammo_shell', 2, 4, 1], ['ammo_762', 5, 10, 0.5]],
+  green: [
+    ['canned', 1, 2, 3], ['water_bottle', 1, 2, 3], ['soda', 1, 2, 2], ['bandage', 1, 2, 2.5], ['cloth', 1, 3, 2.5],
+    ['scrap', 2, 5, 2.5], ['ammo_9mm', 8, 16, 2.4], ['ammo_shell', 4, 8, 1.8], ['ammo_556', 10, 20, 1.5],
+    ['fuel', 1, 1, 1.2], ['repair_kit', 1, 1, 0.8], ['pistol', 1, 1, 0.8], ['shotgun', 1, 1, 0.7], ['bat', 1, 1, 0.6], ['medkit', 1, 1, 0.7],
+  ],
+  red: [
+    ['sniper', 1, 1, 2.4], ['m4', 1, 1, 2.5], ['m60', 1, 1, 2.2], ['rifle', 1, 1, 1.5],
+    ['ammo_sniper', 8, 16, 3.2], ['ammo_556', 30, 60, 3.5], ['ammo_762', 45, 90, 3.5],
+    ['medkit', 1, 3, 3.0], ['repair_kit', 1, 2, 1.8], ['fuel', 1, 2, 1.5], ['scrap', 6, 12, 1.5],
+  ],
+  car: [
+    ['scrap', 2, 5, 5], ['fuel', 1, 1, 1.5], ['cloth', 1, 2, 2], ['water_bottle', 1, 1, 1.5], ['soda', 1, 1, 1.5],
+    ['ammo_9mm', 6, 12, 1.4], ['ammo_556', 8, 16, 1.0], ['ammo_shell', 3, 6, 0.9], ['repair_kit', 1, 1, 0.7], ['canned', 1, 1, 1], ['machete', 1, 1, 0.4],
+  ],
+  station: [
+    ['fuel', 1, 2, 5], ['soda', 1, 3, 3], ['canned', 1, 2, 2], ['scrap', 2, 4, 2], ['repair_kit', 1, 1, 1.5], ['shotgun', 1, 1, 0.7], ['m4', 1, 1, 0.5],
+  ],
+  zombie: [
+    ['cloth', 1, 2, 4], ['scrap', 1, 2, 3], ['ammo_9mm', 4, 10, 2], ['ammo_556', 6, 12, 1.5],
+    ['bandage', 1, 1, 1.5], ['canned', 1, 1, 1], ['ammo_shell', 2, 4, 1], ['ammo_762', 6, 14, 0.8], ['ammo_sniper', 2, 4, 0.5],
+  ],
 };
 
 export function rollLoot(table, rolls, rng = Math.random) {
-  const list = LOOT[table];
+  const list = LOOT[table] || LOOT.green;
   const total = list.reduce((s, e) => s + e[3], 0);
   const out = {};
   for (let r = 0; r < rolls; r++) {
@@ -83,13 +111,23 @@ export function rollLoot(table, rolls, rng = Math.random) {
       if (x <= 0) { out[id] = (out[id] || 0) + a + Math.floor(rng() * (b - a + 1)); break; }
     }
   }
+  // Guarantee at least one top-tier weapon + matching ammo in Red Crates!
+  if (table === 'red') {
+    const topGuns = ['sniper', 'm4', 'm60'];
+    if (!topGuns.some(g => out[g])) {
+      const pick = topGuns[Math.floor(rng() * topGuns.length)];
+      out[pick] = 1;
+      const am = ITEMS[pick].ammo;
+      out[am] = (out[am] || 0) + (pick === 'sniper' ? 10 : pick === 'm60' ? 80 : 30);
+    }
+  }
   return out;
 }
 
 export class Inventory {
   constructor() {
     this.items = { hands: 1 };
-    this.mag = {}; // loaded ammo per gun id
+    this.mag = {};
     this.listeners = [];
   }
   count(id) { return this.items[id] || 0; }
@@ -97,7 +135,9 @@ export class Inventory {
   add(id, n = 1) {
     this.items[id] = this.count(id) + n;
     const def = ITEMS[id];
-    if (def && (def.type === 'gun' || def.type === 'bow') && this.mag[id] === undefined) this.mag[id] = def.type === 'gun' ? Math.floor(def.mag / 2) : 0;
+    if (def && (def.type === 'gun' || def.type === 'bow') && this.mag[id] === undefined) {
+      this.mag[id] = def.type === 'gun' ? Math.max(1, Math.floor(def.mag / 2)) : 0;
+    }
     this._emit();
   }
   remove(id, n = 1) {

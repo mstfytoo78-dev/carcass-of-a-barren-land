@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ColliderGrid, nextFrame } from './utils.js';
-import { Terrain, WATER } from './terrain.js';
+import { Terrain, WATER, LIMIT } from './terrain.js';
 import { Sky } from './sky.js';
 import { Grass } from './grass.js';
 import { Props } from './props.js';
@@ -22,17 +22,19 @@ export const QUALITY = {
 };
 
 const VIEW_MAP = { 50: 175, 75: 265, 100: 375 };
+const WORLDS_KEY = 'zs_worlds_v2';
+const LEGACY_SAVE_KEY = 'zs_save_v1';
 const isTouchDevice = () => ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || window.innerWidth < 960;
 
 class Game {
   constructor() {
     this.started = false;
-    this.saveKey = 'zs_save_v1';
+    this.activeWorld = null;
     this.settings = this._loadSettings();
     this.quality = this._resolvedQuality();
     this.viewDist = VIEW_MAP[this.settings.viewDist] || 265;
+    this._migrateLegacySave();
 
-    // Renderer (optimized for stable mobile Android FPS)
     this.renderer = new THREE.WebGLRenderer({
       antialias: this.settings.quality === 'high' || this.settings.quality === 'ultra',
       powerPreference: 'high-performance',
@@ -62,11 +64,74 @@ class Game {
 
     this._previewScene();
     this.ui.hideLoading();
-    this.ui.showMenu(this.hasSave());
+    this.ui.showMenu();
   }
 
-  hasSave() {
-    try { return !!localStorage.getItem(this.saveKey); } catch { return false; }
+  // ----- Minecraft-style Multi-World Storage -----
+  _migrateLegacySave() {
+    try {
+      const legacy = localStorage.getItem(LEGACY_SAVE_KEY);
+      if (!legacy) return;
+      const worlds = this.listWorlds();
+      const parsed = JSON.parse(legacy);
+      const id = 'w_legacy';
+      if (!worlds.some(w => w.id === id)) {
+        worlds.unshift({
+          id,
+          name: 'عالمي السابق',
+          seed: parsed.seed || 123456,
+          day: (parsed.sky && parsed.sky.day) || 1,
+          kills: parsed.kills || 0,
+          updatedAt: Date.now(),
+        });
+        localStorage.setItem(WORLDS_KEY, JSON.stringify(worlds));
+        localStorage.setItem(`zs_world_${id}`, legacy);
+      }
+      localStorage.removeItem(LEGACY_SAVE_KEY);
+    } catch {}
+  }
+
+  listWorlds() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(WORLDS_KEY) || '[]');
+      return Array.isArray(arr) ? arr.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  _saveWorldsIndex(list) {
+    try { localStorage.setItem(WORLDS_KEY, JSON.stringify(list)); } catch {}
+  }
+
+  async createWorld(name, customSeed) {
+    const cleanName = (name || '').trim() || `عالم ${this.listWorlds().length + 1}`;
+    let seed = parseInt(customSeed, 10);
+    if (!Number.isFinite(seed) || seed <= 0) seed = Math.floor(Math.random() * 900000 + 100000);
+    const id = `w_${Date.now()}`;
+    const meta = { id, name: cleanName, seed, day: 1, kills: 0, updatedAt: Date.now() };
+    const list = this.listWorlds();
+    list.unshift(meta);
+    this._saveWorldsIndex(list);
+    this.activeWorld = meta;
+    await this._boot(null, seed);
+    this.save(); // Auto-save immediately like Minecraft!
+  }
+
+  async loadWorld(id) {
+    const list = this.listWorlds();
+    const meta = list.find(w => w.id === id);
+    if (!meta) return;
+    this.activeWorld = meta;
+    let save = null;
+    try { save = JSON.parse(localStorage.getItem(`zs_world_${id}`)); } catch {}
+    await this._boot(save, meta.seed);
+  }
+
+  deleteWorld(id) {
+    const list = this.listWorlds().filter(w => w.id !== id);
+    this._saveWorldsIndex(list);
+    try { localStorage.removeItem(`zs_world_${id}`); } catch {}
   }
 
   _loadSettings() {
@@ -104,12 +169,7 @@ class Game {
     const base = QUALITY[this.settings.quality] || QUALITY.medium;
     const vd = VIEW_MAP[this.settings.viewDist] || 265;
     const gR = this.settings.viewDist <= 50 ? Math.min(base.grassR, 2) : base.grassR;
-    return {
-      ...base,
-      shadows: !!this.settings.shadows,
-      viewDist: vd,
-      grassR: gR,
-    };
+    return { ...base, shadows: !!this.settings.shadows, viewDist: vd, grassR: gR };
   }
 
   applySettings() {
@@ -121,18 +181,13 @@ class Game {
     this.renderer.shadowMap.enabled = !!this.settings.shadows;
     this.renderer.shadowMap.needsUpdate = true;
 
-    this.camera.fov = this.settings.fov || 72;
-    this.camera.updateProjectionMatrix();
-
-    if (this.sky) {
-      this.sky.applyGraphics(this.settings.shadows, this.quality.shadowSize, this.quality.shadowRange, this.viewDist);
+    if (!this.weapons || !this.weapons.scoped) {
+      this.camera.fov = this.settings.fov || 72;
+      this.camera.updateProjectionMatrix();
     }
-    if (this.grass) {
-      this.grass.applyGraphics(this.quality.grassR, this.quality.grassScale);
-    }
-    if (this.zombies) {
-      this.zombies.maxCount = this.quality.maxZombies;
-    }
+    if (this.sky) this.sky.applyGraphics(this.settings.shadows, this.quality.shadowSize, this.quality.shadowRange, this.viewDist);
+    if (this.grass) this.grass.applyGraphics(this.quality.grassR, this.quality.grassScale);
+    if (this.zombies) this.zombies.maxCount = this.quality.maxZombies;
     if (this.ui) {
       this.ui.applyTouchVisibility();
       this.ui.applyTouchLayouts();
@@ -154,18 +209,7 @@ class Game {
     this.renderer.render(this.scene, this.camera);
   }
 
-  async startNew() {
-    try { localStorage.removeItem(this.saveKey); } catch {}
-    await this._boot(null);
-  }
-
-  async startContinue() {
-    let save = null;
-    try { save = JSON.parse(localStorage.getItem(this.saveKey)); } catch {}
-    await this._boot(save);
-  }
-
-  async _boot(save) {
+  async _boot(save, forcedSeed) {
     try {
       try { this.audio.init(); } catch {}
       this.quality = this._resolvedQuality();
@@ -177,10 +221,10 @@ class Game {
 
       document.getElementById('loading').classList.remove('hidden');
       this.ui.hideMenu();
-      this.ui.setLoading(0.1, 'جاري توليد التضاريس والطرق...');
+      this.ui.setLoading(0.1, 'جاري توليد الغابة والمنطقة الثلجية والصحراء...');
       await nextFrame();
 
-      this.seed = (save && save.seed) || Math.floor(Math.random() * 900000 + 100000);
+      this.seed = (save && save.seed) || forcedSeed || Math.floor(Math.random() * 900000 + 100000);
       this.terrain = new Terrain(this.seed);
       this.terrain.build(this.scene);
 
@@ -199,12 +243,12 @@ class Game {
         this.sky.day = save.sky.day;
       }
 
-      this.ui.setLoading(0.5, 'جاري بناء الغابات والمباني المتحطمة...');
+      this.ui.setLoading(0.5, 'جاري بناء المباني الضخمة والصناديق الخضراء والحمراء...');
       await nextFrame();
       this.props = new Props(this);
       this.props.build(this.seed, save && save.props);
 
-      this.ui.setLoading(0.7, 'جاري زراعة الحشيش وتجهيز المركبات...');
+      this.ui.setLoading(0.7, 'جاري زراعة الحشيش وتجهيز المركبات الفيزيائية...');
       await nextFrame();
       this.grass = new Grass(this.scene, this.terrain, this.sky, this.quality);
       this.particles = new Particles(this);
@@ -213,7 +257,7 @@ class Game {
       this.vehicles = new Vehicles(this);
       this.vehicles.build(this.seed, save && save.vehicles);
 
-      this.ui.setLoading(0.88, 'جاري تجهيز فرق الزومبي والأسلحة...');
+      this.ui.setLoading(0.88, 'جاري تجهيز فرق الزومبي والأسلحة الجديدة...');
       await nextFrame();
       this.zombies = new Zombies(this);
       if (save && save.kills) this.zombies.kills = save.kills;
@@ -225,7 +269,6 @@ class Game {
         this.player.load(save.player);
         this.weapons.equip(this.inv.hotbar()[0] || 'hands');
       } else {
-        // Starter survival gear
         this.inv.add('axe', 1);
         this.inv.add('pistol', 1);
         this.inv.mag.pistol = 12;
@@ -234,7 +277,7 @@ class Game {
         this.inv.add('water_bottle', 1);
         this.inv.add('canned', 1);
         this.weapons.equip('axe');
-        // Calm daytime start: only 1 small walker patrol at safe distance (~72m)
+        // Calm daytime start: 1 small patrol at safe distance (~72m)
         for (let k = 0; k < 16; k++) {
           const a = (k / 8) * Math.PI * 2 + 0.5;
           if (this.zombies.spawnSquad(this.spawnPoint.x + Math.cos(a) * 72, this.spawnPoint.z + Math.sin(a) * 72, 1, true) > 0) {
@@ -243,6 +286,9 @@ class Game {
         }
       }
 
+      // Place rare sleeping zombies inside buildings & towers
+      this.zombies.spawnBuildingSleepers();
+
       this.inv.onChange(() => this.ui.updateHotbar());
       this.ui.updateHotbar();
       this.ui.applyTouchVisibility();
@@ -250,7 +296,7 @@ class Game {
       this.ui.setLoading(1.0, 'جاهز للبقاء!');
       await nextFrame();
       this.ui.hideLoading();
-      this.ui.toast('🪓 اجمع الموارد في النهار واستعد لفرق الزومبي في الليل!');
+      this.ui.toast('🏢 اصعد أعلى المباني الضخمة للصناديق الحمراء النادرة (قناص • M4 • M60)!');
 
       this.started = true;
       this.lastTime = performance.now();
@@ -264,26 +310,49 @@ class Game {
   }
 
   onDeath(source) {
+    if (this.weapons) this.weapons.toggleScope(false);
     this.ui.showDeath(source, this.sky.day, this.zombies.kills);
+  }
+
+  // Pick a random dry safe spot across the entire map (Forest / Snow / Desert!)
+  _randomSafeSpot() {
+    for (let tries = 0; tries < 80; tries++) {
+      const rx = (Math.random() - 0.5) * 2 * (LIMIT - 80);
+      const rz = (Math.random() - 0.5) * 2 * (LIMIT - 80);
+      const h = this.terrain.getHeight(rx, rz);
+      if (h < WATER + 1.8 || h > 45) continue;
+      if (this.terrain.slope(rx, rz) > 0.52) continue;
+      if (!this.terrain.isClear(rx, rz, 2)) continue;
+      return { x: rx, y: h, z: rz };
+    }
+    return { x: this.spawnPoint.x, y: this.terrain.getHeight(this.spawnPoint.x, this.spawnPoint.z), z: this.spawnPoint.z };
   }
 
   respawn() {
     this.ui.hideDeath();
     this.player.hp = 100;
-    this.player.food = 80;
-    this.player.water = 80;
+    this.player.food = 85;
+    this.player.water = 85;
     this.player.stamina = 100;
-    this.player.pos.set(this.spawnPoint.x, this.terrain.getHeight(this.spawnPoint.x, this.spawnPoint.z), this.spawnPoint.z);
+    if (this.weapons) {
+      this.weapons.toggleScope(false);
+      this.weapons.rig.visible = true;
+    }
+    const spot = this._randomSafeSpot();
+    this.player.pos.set(spot.x, spot.y, spot.z);
+    this.player.vel.set(0, 0, 0);
+    // Push any active zombies away from the random respawn point
     for (const z of this.zombies.list) {
-      if (z.alive && Math.hypot(z.pos.x - this.spawnPoint.x, z.pos.z - this.spawnPoint.z) < 28) {
-        z.pos.x += 35;
+      if (z.alive && !z.sleeping && Math.hypot(z.pos.x - spot.x, z.pos.z - spot.z) < 32) {
+        z.pos.x += 40;
       }
     }
-    this.ui.toast('عدت للبقاء على قيد الحياة!');
+    this.save();
+    this.ui.toast('🔄 عدت للحياة في مكان عشوائي جديد!');
   }
 
   save() {
-    if (!this.started || !this.player) return;
+    if (!this.started || !this.player || !this.activeWorld) return;
     const data = {
       seed: this.seed,
       sky: { time: this.sky.time, day: this.sky.day },
@@ -294,7 +363,21 @@ class Game {
       structures: this.structures.toJSON(),
       vehicles: this.vehicles.toJSON(),
     };
-    try { localStorage.setItem(this.saveKey, JSON.stringify(data)); } catch {}
+    try {
+      localStorage.setItem(`zs_world_${this.activeWorld.id}`, JSON.stringify(data));
+      const list = this.listWorlds();
+      const idx = list.findIndex(w => w.id === this.activeWorld.id);
+      const updated = {
+        ...this.activeWorld,
+        day: this.sky.day,
+        kills: this.zombies.kills,
+        updatedAt: Date.now(),
+      };
+      this.activeWorld = updated;
+      if (idx >= 0) list[idx] = updated;
+      else list.unshift(updated);
+      this._saveWorldsIndex(list);
+    } catch {}
   }
 
   _loop() {
@@ -311,6 +394,8 @@ class Game {
     this.sky.update(dt, this.player.pos);
     this.terrain.update(dt);
     this.player.update(dt);
+    // Extra safety guarantee: weapon hand/model NEVER renders while driving
+    if (this.player.vehicle && this.weapons) this.weapons.rig.visible = false;
     this.vehicles.update(dt);
     this.zombies.update(dt);
     this.props.update(dt, this.camera.position);
@@ -318,6 +403,13 @@ class Game {
     this.particles.update(dt);
     this.grass.update(dt, this.player.pos, this.camera.position);
     this.ui.update(dt);
+
+    // Gentle falling snowflakes in Snow Biome
+    if (this.terrain.biomeAt(this.player.pos.x, this.player.pos.z) === 'snow' && Math.random() < dt * 16) {
+      const sx = this.player.pos.x + (Math.random() - 0.5) * 26;
+      const sz = this.player.pos.z + (Math.random() - 0.5) * 26;
+      this.particles.burst(sx, this.player.pos.y + 10 + Math.random() * 4, sz, 0xffffff, 1, 0.6, 1.4, 0.85, 3.2);
+    }
 
     // Ambient nature sounds
     this.ambTimer -= dt;
@@ -327,9 +419,9 @@ class Game {
       else this.audio.bird();
     }
 
-    // Autosave every 30s
+    // Auto-save active world every 20s (Minecraft style)
     this.saveTimer += dt;
-    if (this.saveTimer >= 30) { this.saveTimer = 0; this.save(); }
+    if (this.saveTimer >= 20) { this.saveTimer = 0; this.save(); }
 
     this.renderer.render(this.scene, this.camera);
   }

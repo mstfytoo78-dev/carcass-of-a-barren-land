@@ -45,10 +45,44 @@ function buildModel(id) {
   } else if (id === 'rifle') {
     P.push(box(0.055, 0.09, 0.28, wood, { y: 0.01, z: 0.22 }));
     P.push(box(0.058, 0.09, 0.3, dark, { y: 0.04, z: -0.04 }));
-    P.push(box(0.045, 0.16, 0.065, dark, { y: -0.09, z: -0.12, rx: -0.25 })); // curved AK mag
+    P.push(box(0.045, 0.16, 0.065, dark, { y: -0.09, z: -0.12, rx: -0.25 }));
     P.push(box(0.04, 0.11, 0.05, grip, { y: -0.06, z: 0.06, rx: 0.25 }));
     P.push(box(0.058, 0.065, 0.2, wood, { y: 0.04, z: -0.27 }));
     P.push(part(new THREE.CylinderGeometry(0.015, 0.017, 0.36, 8), dark, { y: 0.055, z: -0.46, rx: Math.PI / 2 }));
+  } else if (id === 'm4') {
+    // Tactical M4A1 Carbine with quad-rail, collapsible stock, and holo sight
+    P.push(box(0.052, 0.088, 0.25, 0x26292e, { y: 0.02, z: 0.24 }));
+    P.push(box(0.06, 0.09, 0.28, 0x1d2024, { y: 0.045, z: -0.02 }));
+    P.push(box(0.042, 0.16, 0.06, 0x2a2e33, { y: -0.085, z: -0.09, rx: -0.12 })); // STANAG mag
+    P.push(box(0.038, 0.11, 0.048, dark, { y: -0.06, z: 0.07, rx: 0.28 }));
+    P.push(box(0.062, 0.068, 0.25, 0x2d3138, { y: 0.048, z: -0.28 })); // quad rail
+    P.push(part(new THREE.CylinderGeometry(0.014, 0.015, 0.28, 8), dark, { y: 0.052, z: -0.5, rx: Math.PI / 2 }));
+    // Holo sight on top rail
+    P.push(box(0.042, 0.042, 0.085, 0x353940, { y: 0.11, z: -0.03 }));
+    P.push(box(0.026, 0.024, 0.09, 0x33ddff, { y: 0.112, z: -0.03 }));
+  } else if (id === 'm60') {
+    // Heavy M60 Machine Gun with olive ammo box & brass belt feed
+    P.push(box(0.075, 0.11, 0.28, 0x242729, { y: 0.02, z: 0.24 }));
+    P.push(box(0.095, 0.115, 0.36, 0x202326, { y: 0.05, z: -0.04 }));
+    P.push(box(0.11, 0.12, 0.14, 0x45522c, { x: -0.09, y: -0.03, z: -0.08 })); // side ammo box
+    P.push(box(0.055, 0.025, 0.09, 0xd4a437, { x: -0.05, y: 0.055, z: -0.08 })); // brass ammo belt
+    P.push(box(0.044, 0.11, 0.05, grip, { y: -0.06, z: 0.06, rx: 0.22 }));
+    P.push(box(0.082, 0.082, 0.32, 0x34383d, { y: 0.055, z: -0.34 })); // vented shroud
+    P.push(part(new THREE.CylinderGeometry(0.02, 0.022, 0.38, 8), dark, { y: 0.06, z: -0.6, rx: Math.PI / 2 }));
+    P.push(box(0.02, 0.06, 0.14, 0x4a4e52, { y: 0.13, z: -0.18 })); // carry handle
+  } else if (id === 'sniper') {
+    // Long-range Tactical Sniper Rifle with telescopic scope & bipod
+    P.push(box(0.054, 0.095, 0.3, 0x3d4a35, { y: 0.015, z: 0.23 }));
+    P.push(box(0.06, 0.085, 0.34, 0x3d4a35, { y: 0.042, z: -0.08 }));
+    P.push(box(0.042, 0.11, 0.052, dark, { y: -0.06, z: 0.07, rx: 0.25 }));
+    P.push(box(0.044, 0.1, 0.08, dark, { y: -0.04, z: -0.09 }));
+    P.push(part(new THREE.CylinderGeometry(0.016, 0.019, 0.62, 8), dark, { y: 0.062, z: -0.48, rx: Math.PI / 2 }));
+    // Telescopic scope
+    P.push(box(0.02, 0.04, 0.02, dark, { y: 0.105, z: -0.02 }));
+    P.push(box(0.02, 0.04, 0.02, dark, { y: 0.105, z: -0.14 }));
+    P.push(part(new THREE.CylinderGeometry(0.024, 0.022, 0.3, 10), 0x1a1d20, { y: 0.135, z: -0.08, rx: Math.PI / 2 }));
+    P.push(part(new THREE.CylinderGeometry(0.03, 0.024, 0.08, 10), 0x1a1d20, { y: 0.135, z: -0.24, rx: Math.PI / 2 }));
+    P.push(part(new THREE.CylinderGeometry(0.026, 0.026, 0.01, 10), 0x2288bb, { y: 0.135, z: -0.28, rx: Math.PI / 2 }));
   } else {
     // placeable blueprint box in hand
     P.push(box(0.16, 0.14, 0.16, 0x7c5a38, { y: 0.02, z: -0.08 }));
@@ -91,6 +125,7 @@ export class Weapons {
     this.muzzleT = 0;
     this.bobT = 0;
     this.triggerDown = false;
+    this.scoped = false;
     this.equip('hands');
   }
 
@@ -100,8 +135,21 @@ export class Weapons {
     this.G.audio.empty();
   }
 
+  toggleScope(force) {
+    const d = this.def;
+    const canZoom = d.type === 'gun' && (d.scope || d.zoomFov);
+    const next = force !== undefined ? (force && canZoom) : (!this.scoped && canZoom);
+    if (this.scoped === next) return;
+    this.scoped = next;
+    const baseFov = this.G.settings.fov || 72;
+    this.camera.fov = next ? (d.zoomFov || 48) : baseFov;
+    this.camera.updateProjectionMatrix();
+    if (this.G.ui && this.G.ui.setScopeUI) this.G.ui.setScopeUI(next && !!d.scope);
+  }
+
   equip(id) {
     if (!ITEMS[id]) return;
+    if (this.scoped) this.toggleScope(false);
     if (this.mesh) this.rig.remove(this.mesh);
     if (!this.models[id]) this.models[id] = buildModel(id);
     this.mesh = this.models[id];
@@ -125,6 +173,7 @@ export class Weapons {
       this.G.ui.toast('لا توجد ذخيرة!');
       return;
     }
+    if (this.scoped) this.toggleScope(false);
     this.reloadT = d.reload;
     this.reloadTotal = d.reload;
     this.G.audio.reload();
@@ -263,10 +312,11 @@ export class Weapons {
     }
     G.inv.mag[this.current] = loaded - 1;
     this.cd = d.rate;
-    this.recoil = this.current === 'shotgun' ? 0.5 : this.current === 'rifle' ? 0.24 : 0.28;
+    this.recoil = this.current === 'sniper' ? 0.55 : this.current === 'shotgun' ? 0.5 : this.current === 'm60' ? 0.22 : this.current === 'm4' ? 0.16 : 0.26;
     this.muzzleT = 0.055;
     this.muzzle.intensity = 10;
-    G.player.pitch = Math.min(1.42, G.player.pitch + (this.current === 'shotgun' ? 0.06 : 0.018));
+    const kick = this.current === 'sniper' ? 0.055 : this.current === 'shotgun' ? 0.06 : this.current === 'm4' ? 0.012 : 0.018;
+    G.player.pitch = Math.min(1.42, G.player.pitch + kick);
     G.audio.shot(this.current);
     G.zombies.alertNoise(G.player.pos.x, G.player.pos.z, d.loud || 60);
 
@@ -281,13 +331,12 @@ export class Weapons {
     const pellets = d.pellets || 1;
     for (let i = 0; i < pellets; i++) {
       const dir = baseDir.clone();
-      const sp = d.spread || 0.01;
+      const sp = (d.spread || 0.01) * (this.scoped ? 0.2 : 1);
       dir.x += (Math.random() - 0.5) * sp;
       dir.y += (Math.random() - 0.5) * sp;
       dir.z += (Math.random() - 0.5) * sp;
       dir.normalize();
 
-      // check building / obstacle distance first
       let maxD = d.range || 120;
       const hLen = Math.hypot(dir.x, dir.z) || 0.001;
       const hdx = dir.x / hLen, hdz = dir.z / hLen;
@@ -307,7 +356,7 @@ export class Weapons {
         anyHit = true;
         if (zhit.head) anyHead = true;
       } else {
-        endPt = origin.clone().addScaledVector(dir, Math.min(maxD, 65));
+        endPt = origin.clone().addScaledVector(dir, Math.min(maxD, 85));
         if (maxD < (d.range || 120)) G.particles.stone(endPt.x, endPt.y, endPt.z);
       }
       if (i % 2 === 0 || pellets === 1) G.particles.tracer(muzzleStart, endPt);
@@ -323,7 +372,7 @@ export class Weapons {
 
   update(dt, moving, sprinting) {
     const G = this.G;
-    this.rig.visible = !G.player.vehicle && G.player.hp > 0;
+    this.rig.visible = !G.player.vehicle && G.player.hp > 0 && !(this.scoped && this.def.scope);
     if (this.cd > 0) this.cd -= dt;
     if (this.muzzleT > 0) {
       this.muzzleT -= dt;

@@ -175,6 +175,7 @@ export class Vehicles {
       spec: sp,
       color: color || sp.color,
       pos: new THREE.Vector3(x, y, z),
+      vel: new THREE.Vector3(),
       yaw,
       speed: 0,
       steer: 0,
@@ -183,11 +184,17 @@ export class Vehicles {
       maxHp: sp.hp,
       lights: false,
       driver: false,
+      grounded: true,
+      suspY: 0,
+      suspVel: 0,
+      bodyPitch: 0,
+      bodyRoll: 0,
+      noiseCd: 0,
       root, wheels, beam, hlMat,
       pitch: 0, roll: 0,
     };
     v.col = this.grid.add({ kind: 'circle', x, z, r: 1.75, ref: v });
-    this._align(v, 1);
+    this._align(v, 1, 0, 0);
     this.list.push(v);
     return v;
   }
@@ -218,7 +225,7 @@ export class Vehicles {
     return true;
   }
 
-  _align(v, rate) {
+  _align(v, rate, dynPitch = 0, dynRoll = 0) {
     const t = this.terrain;
     const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
     const rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw);
@@ -226,18 +233,18 @@ export class Vehicles {
     const hb = t.getHeight(v.pos.x - fx * 1.6, v.pos.z - fz * 1.6);
     const hl = t.getHeight(v.pos.x + rx * 1.0, v.pos.z + rz * 1.0);
     const hr = t.getHeight(v.pos.x - rx * 1.0, v.pos.z - rz * 1.0);
-    const targetPitch = -Math.atan2(hf - hb, 3.2);
-    const targetRoll = Math.atan2(hr - hl, 2.0);
-    v.pitch = lerp(v.pitch, clamp(targetPitch, -0.55, 0.55), rate);
-    v.roll = lerp(v.roll, clamp(targetRoll, -0.45, 0.45), rate);
-    v.pos.y = t.getHeight(v.pos.x, v.pos.z);
-    v.root.position.copy(v.pos);
+    const targetPitch = v.grounded ? clamp(-Math.atan2(hf - hb, 3.2), -0.58, 0.58) : clamp(-v.vel.y * 0.04, -0.45, 0.45);
+    const targetRoll = v.grounded ? clamp(Math.atan2(hr - hl, 2.0), -0.48, 0.48) : 0;
+    v.pitch = lerp(v.pitch, targetPitch + dynPitch, rate);
+    v.roll = lerp(v.roll, targetRoll + dynRoll, rate);
+    v.root.position.set(v.pos.x, v.pos.y + v.suspY, v.pos.z);
     v.root.rotation.order = 'YXZ';
     v.root.rotation.set(v.pitch, v.yaw, v.roll);
   }
 
   update(dt) {
     const G = this.G;
+    const t = this.terrain;
     for (const v of this.list) {
       let throttle = 0, steerIn = 0, handbrake = false;
       if (v.driver) {
@@ -248,97 +255,182 @@ export class Vehicles {
       }
 
       const sp = v.spec;
-      const onRoad = this.terrain.roadDist(v.pos.x, v.pos.z) < 6;
+      const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
+      const rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw);
+
+      // Compute terrain surface slope gradient under vehicle
+      const e = 1.4;
+      const gx = (t.getHeight(v.pos.x + e, v.pos.z) - t.getHeight(v.pos.x - e, v.pos.z)) / (2 * e);
+      const gz = (t.getHeight(v.pos.x, v.pos.z + e) - t.getHeight(v.pos.x, v.pos.z - e)) / (2 * e);
+      const slopeMag = Math.hypot(gx, gz);
+      const onRoad = t.roadDist(v.pos.x, v.pos.z) < 6;
+      const biome = t.biomeAt(v.pos.x, v.pos.z);
       const inWater = v.pos.y < WATER + 0.25;
-      const maxSpd = sp.maxSpeed * (inWater ? 0.3 : onRoad ? 1.0 : 0.78);
+      const maxSpd = sp.maxSpeed * (inWater ? 0.35 : onRoad ? 1.05 : 0.84);
 
-      if (throttle > 0.05) {
-        if (v.speed < 0) v.speed += sp.brake * dt;
-        else v.speed += sp.accel * throttle * dt;
-      } else if (throttle < -0.05) {
-        if (v.speed > 0) v.speed -= sp.brake * dt;
-        else v.speed += sp.accel * 0.55 * throttle * dt;
-      } else {
-        // rolling resistance
-        const drag = (v.driver ? 4.5 : 10) * dt;
-        if (Math.abs(v.speed) <= drag) v.speed = 0;
-        else v.speed -= Math.sign(v.speed) * drag;
-      }
-      if (handbrake) {
-        const b = sp.brake * 1.4 * dt;
-        if (Math.abs(v.speed) <= b) v.speed = 0;
-        else v.speed -= Math.sign(v.speed) * b;
-      }
-      v.speed = clamp(v.speed, -maxSpd * 0.4, maxSpd);
+      // Decompose horizontal velocity into forward & lateral components
+      let fwd = v.vel.x * fx + v.vel.z * fz;
+      let lat = v.vel.x * rx + v.vel.z * rz;
 
-      // fuel burn
-      if (v.driver && Math.abs(v.speed) > 0.5 && v.fuel > 0) {
-        v.fuel = Math.max(0, v.fuel - sp.fuelBurn * dt * (0.4 + Math.abs(v.speed) / sp.maxSpeed));
-      }
-
-      // steering
-      v.steer = lerp(v.steer, steerIn * 0.55, Math.min(1, dt * 8));
-      const speedFactor = clamp(Math.abs(v.speed) / 5.5, 0, 1);
-      if (Math.abs(v.speed) > 0.15) {
-        v.yaw += v.steer * sp.turn * speedFactor * Math.sign(v.speed) * dt;
-      }
-
-      // move
-      if (Math.abs(v.speed) > 0.03) {
-        const prevX = v.pos.x, prevZ = v.pos.z;
-        v.pos.x += Math.sin(v.yaw) * v.speed * dt;
-        v.pos.z += Math.cos(v.yaw) * v.speed * dt;
-        v.pos.x = clamp(v.pos.x, -LIMIT, LIMIT);
-        v.pos.z = clamp(v.pos.z, -LIMIT, LIMIT);
-
-        // collisions with trees/buildings/rocks
-        const hit = resolveCollisions(this.grid, v.pos, 1.7, v, c => c.ref !== v && (!c.ref || c.ref.kind !== 'bush'));
-        if (hit) {
-          const impact = Math.abs(v.speed);
-          if (impact > 7) {
-            v.hp = Math.max(0, v.hp - (impact - 6) * 2.8);
-            G.audio.carHit();
-            G.particles.stone(v.pos.x, v.pos.y + 0.8, v.pos.z);
-          }
-          v.speed *= -0.25;
+      // Engine & braking forces (only when grounded!)
+      let accelPitch = 0;
+      if (v.grounded) {
+        // Steep cliffs kill traction so cars cannot climb vertical mountains!
+        const traction = clamp(1 - Math.max(0, slopeMag - 0.32) * 2.1, 0.06, 1.0);
+        if (throttle > 0.05) {
+          if (fwd < -0.5) { fwd += sp.brake * traction * dt; accelPitch = 0.07; }
+          else { fwd += sp.accel * throttle * traction * dt; accelPitch = -0.055 * throttle; }
+        } else if (throttle < -0.05) {
+          if (fwd > 0.5) { fwd -= sp.brake * traction * dt; accelPitch = 0.08; }
+          else { fwd += sp.accel * 0.55 * throttle * traction * dt; accelPitch = 0.04; }
+        } else {
+          // Natural rolling resistance (parked cars brake harder unless on a steep slope)
+          const drag = (v.driver ? 2.4 : (slopeMag > 0.42 ? 1.2 : 9.0)) * dt;
+          if (Math.abs(fwd) <= drag) fwd = 0;
+          else fwd -= Math.sign(fwd) * drag;
+        }
+        if (handbrake) {
+          const b = sp.brake * 1.45 * dt;
+          if (Math.abs(fwd) <= b) fwd = 0;
+          else fwd -= Math.sign(fwd) * b;
+          accelPitch = Math.sign(fwd) * 0.09;
         }
 
-        // ram zombies!
-        if (Math.abs(v.speed) > 5.5) {
+        // Lateral tire grip (lower grip on snow/sand/handbrake creates realistic drifting!)
+        const grip = handbrake ? 2.2 : (onRoad ? 9.5 : (biome === 'snow' ? 3.8 : biome === 'desert' ? 5.2 : 6.4));
+        lat *= Math.max(0, 1 - grip * dt);
+      }
+
+      fwd = clamp(fwd, -maxSpd * 0.42, maxSpd);
+      v.vel.x = fx * fwd + rx * lat;
+      v.vel.z = fz * fwd + rz * lat;
+
+      // Real downhill gravity pull on slopes & cliffs!
+      if (v.grounded && slopeMag > 0.08) {
+        const gravScale = slopeMag > 0.5 ? 24.0 : 12.0;
+        v.vel.x -= gx * gravScale * dt;
+        v.vel.z -= gz * gravScale * dt;
+      }
+
+      // Air drag at high speeds
+      const hSpd = Math.hypot(v.vel.x, v.vel.z);
+      if (hSpd > 1) {
+        const air = Math.min(0.35, 0.004 * hSpd) * dt;
+        v.vel.x *= (1 - air);
+        v.vel.z *= (1 - air);
+      }
+
+      // Steering (smooth speed-sensitive turn rate)
+      v.steer = lerp(v.steer, steerIn * 0.58, Math.min(1, dt * 8));
+      v.speed = v.vel.x * fx + v.vel.z * fz;
+      const speedFactor = clamp(Math.abs(v.speed) / 4.5, 0, 1);
+      if (v.grounded && Math.abs(v.speed) > 0.18) {
+        v.yaw += v.steer * sp.turn * speedFactor * Math.sign(v.speed) * (handbrake ? 1.35 : 1.0) * dt;
+      }
+
+      // Fuel burn & loud engine noise alert
+      if (v.driver && Math.abs(v.speed) > 0.5 && v.fuel > 0) {
+        v.fuel = Math.max(0, v.fuel - sp.fuelBurn * dt * (0.4 + Math.abs(v.speed) / sp.maxSpeed));
+        v.noiseCd -= dt;
+        if (v.noiseCd <= 0) {
+          v.noiseCd = 0.65;
+          G.zombies.alertNoise(v.pos.x, v.pos.z, 26 + Math.abs(v.speed) * 0.9);
+        }
+      }
+
+      // Integrate 3D position + real gravity / hill-crest jumping + spring suspension!
+      const prevX = v.pos.x, prevZ = v.pos.z;
+      const prevGroundY = t.getHeight(prevX, prevZ);
+      v.pos.x = clamp(v.pos.x + v.vel.x * dt, -LIMIT, LIMIT);
+      v.pos.z = clamp(v.pos.z + v.vel.z * dt, -LIMIT, LIMIT);
+      const groundY = t.getHeight(v.pos.x, v.pos.z);
+
+      if (v.grounded) {
+        // Launch airborne if driving fast off a crest!
+        const dropRate = (groundY - prevGroundY) / (dt || 0.016);
+        if (dropRate < -4.2 && hSpd > 8) {
+          v.grounded = false;
+          v.vel.y = Math.max(-2.5, (groundY - prevGroundY) * 0.45 / (dt || 0.016));
+          v.pos.y = prevGroundY + v.vel.y * dt;
+        } else {
+          v.pos.y = groundY;
+          v.vel.y = 0;
+        }
+      } else {
+        v.vel.y -= 20.0 * dt;
+        v.pos.y += v.vel.y * dt;
+        if (v.pos.y <= groundY) {
+          const impactY = Math.abs(v.vel.y);
+          v.pos.y = groundY;
+          v.vel.y = 0;
+          v.grounded = true;
+          // Suspension landing bounce!
+          v.suspVel -= Math.min(impactY, 14) * 0.14;
+          if (impactY > 5.5) {
+            G.audio.carHit();
+            G.particles.dust(v.pos.x, v.pos.y + 0.25, v.pos.z);
+          }
+        }
+      }
+
+      // Spring-damper suspension physics
+      v.suspVel += (-72 * v.suspY - 10.5 * v.suspVel) * dt;
+      v.suspY = clamp(v.suspY + v.suspVel * dt, -0.35, 0.35);
+
+      // Collisions with trees/buildings/rocks
+      if (Math.hypot(v.pos.x - prevX, v.pos.z - prevZ) > 0.005) {
+        const hit = resolveCollisions(this.grid, v.pos, 1.7, v, c => c.ref !== v && (!c.ref || c.ref.kind !== 'bush'));
+        if (hit) {
+          const impact = Math.hypot(v.vel.x, v.vel.z);
+          if (impact > 6.5) {
+            v.hp = Math.max(0, v.hp - (impact - 5.5) * 2.5);
+            G.audio.carHit();
+            G.particles.stone(v.pos.x, v.pos.y + 0.8, v.pos.z);
+            v.suspVel -= 0.4;
+          }
+          v.vel.x *= -0.32;
+          v.vel.z *= -0.32;
+        }
+
+        // Ram zombies!
+        if (hSpd > 5.5) {
           for (const z of G.zombies.list) {
             if (!z.alive) continue;
             const d = Math.hypot(z.pos.x - v.pos.x, z.pos.z - v.pos.z);
             if (d < 2.2) {
-              const dmg = Math.abs(v.speed) * 6.5;
-              const kx = (z.pos.x - v.pos.x) / (d || 1) + Math.sin(v.yaw) * 0.8;
-              const kz = (z.pos.z - v.pos.z) / (d || 1) + Math.cos(v.yaw) * 0.8;
-              G.zombies.damage(z, dmg, false, kx * Math.abs(v.speed) * 0.45, kz * Math.abs(v.speed) * 0.45);
+              const dmg = hSpd * 6.8;
+              const kx = (z.pos.x - v.pos.x) / (d || 1) + fx * 0.8;
+              const kz = (z.pos.z - v.pos.z) / (d || 1) + fz * 0.8;
+              G.zombies.damage(z, dmg, false, kx * hSpd * 0.5, kz * hSpd * 0.5);
               v.hp = Math.max(10, v.hp - 3);
-              v.speed *= 0.88;
+              v.vel.x *= 0.88; v.vel.z *= 0.88;
               G.audio.carHit();
             }
           }
         }
 
-        // update spatial grid collider
-        if (Math.hypot(v.pos.x - prevX, v.pos.z - prevZ) > 0.05) {
-          v.col.x = v.pos.x; v.col.z = v.pos.z;
-          this.grid.move(v.col);
-        }
+        v.col.x = v.pos.x; v.col.z = v.pos.z;
+        this.grid.move(v.col);
 
-        // dust trail off-road
-        if (!onRoad && Math.abs(v.speed) > 6 && Math.random() < dt * 12) {
-          G.particles.dust(v.pos.x - Math.sin(v.yaw) * 2, v.pos.y + 0.25, v.pos.z - Math.cos(v.yaw) * 2);
+        // Tire dust / snow spray while drifting or driving off-road
+        if (v.grounded && (!onRoad || Math.abs(lat) > 2.2) && hSpd > 5.5 && Math.random() < dt * 14) {
+          const pCol = biome === 'snow' ? 0xeef6ff : biome === 'desert' ? 0xdcc07c : 0x8c7b62;
+          G.particles.burst(v.pos.x - fx * 2, v.pos.y + 0.25, v.pos.z - fz * 2, pCol, 2, 1.8, 2.0, 1.7, 0.55);
         }
       }
 
-      // animate wheels
+      // Dynamic suspension body roll (leans outward in turns) & pitch (squat/dive)
+      v.bodyPitch = lerp(v.bodyPitch, accelPitch, Math.min(1, dt * 8));
+      const targetBodyRoll = clamp(-v.steer * clamp(v.speed / 12, -1, 1) * 0.16, -0.18, 0.18);
+      v.bodyRoll = lerp(v.bodyRoll, targetBodyRoll, Math.min(1, dt * 8));
+
+      // Animate wheels
       for (const w of v.wheels) {
         if (w.front) w.pivot.rotation.y = v.steer;
         w.mesh.rotation.x += (v.speed / 0.4) * dt;
       }
 
-      this._align(v, Math.min(1, dt * 10));
+      this._align(v, Math.min(1, dt * 10), v.bodyPitch, v.bodyRoll);
     }
   }
 

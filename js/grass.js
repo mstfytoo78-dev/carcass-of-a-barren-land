@@ -112,6 +112,9 @@ export class Grass {
     const tries = this.perChunk * 1.6;
     for (let k = 0; k < tries && n < this.perChunk; k++) {
       const x = x0 + rng() * CHUNK, z = z0 + rng() * CHUNK;
+      const { snow, desert } = t.biomeWeights(x, z);
+      if (snow > 0.55) continue;
+      if (desert > 0.55 && rng() < 0.82) continue;
       const patch = t.n2(x * 0.04, z * 0.04);
       if (patch < -0.35 && rng() < 0.8) continue;
       const h = t.getHeight(x, z);
@@ -120,14 +123,14 @@ export class Grass {
       if (!t.isClear(x, z, -1)) continue;
       if (t.slope(x, z) > 0.75) continue;
       q.setFromAxisAngle(up, rng() * Math.PI * 2);
-      const tall = 0.45 + rng() * 0.45 + Math.max(0, patch) * 0.6;
+      const tall = (0.45 + rng() * 0.45 + Math.max(0, patch) * 0.6) * (desert > 0.5 ? 0.65 : 1);
       const wd = 0.8 + rng() * 0.5;
       s.set(wd, tall, wd);
       p.set(x - (x0 + CHUNK / 2), h - 0.05, z - (z0 + CHUNK / 2));
       m.compose(p, q, s);
       mesh.setMatrixAt(n, m);
       const dry = smoothstep(0.3, 0.8, t.n3(x * 0.008 + 50, z * 0.008));
-      col.copy(this.cA).lerp(this.cB, rng()).lerp(this.cDry, dry * 0.5 + (rng() < 0.06 ? 0.5 : 0));
+      col.copy(this.cA).lerp(this.cB, rng()).lerp(this.cDry, Math.min(1, dry * 0.5 + desert * 0.85 + (rng() < 0.06 ? 0.5 : 0)));
       mesh.setColorAt(n, col);
       n++;
     }

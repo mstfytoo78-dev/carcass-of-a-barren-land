@@ -56,6 +56,20 @@ export class Terrain {
     return h;
   }
 
+  // ----- biomes: forest (center/west), snow (north), desert (south/east) -----
+  biomeWeights(x, z) {
+    const warp = this.n4(x * 0.0024, z * 0.0024) * 65;
+    const snow = smoothstep(-75, -175, z + warp);
+    const desert = smoothstep(80, 185, z - warp * 0.75 + x * 0.35) * (1 - snow);
+    return { snow, desert };
+  }
+  biomeAt(x, z) {
+    const { snow, desert } = this.biomeWeights(x, z);
+    if (snow > 0.52) return 'snow';
+    if (desert > 0.52) return 'desert';
+    return 'forest';
+  }
+
   _pickSites() {
     const rng = mulberry32(this.seed + 77);
     const tryAdd = (px, pz, rot, type, r) => {
@@ -65,12 +79,49 @@ export class Terrain {
       const { raw, low } = this._components(px, pz);
       const rd = this.roadDist(px, pz);
       const h = lerp(Math.max(low, WATER + 1.3), raw, smoothstep(5, 15, rd));
-      if (h < WATER + 2.2 || h > 40) return false;
+      if (h < WATER + 2.2 || h > 42) return false;
       this.sites.push({ x: px, z: pz, rot, type, r, h: h + 0.15 });
-      this.clearZones.push({ x: px, z: pz, r: r + 2 });
+      this.clearZones.push({ x: px, z: pz, r: r + 2.5 });
       return true;
     };
     const snap = a => Math.round(a / (Math.PI / 2)) * (Math.PI / 2);
+
+    // Huge multi-story buildings (mega towers) — placed FIRST so they always appear in all 3 biomes!
+    const megaSpots = [
+      [55, this.fA(55) + 34, Math.PI],          // near starting road (forest)
+      [-145, this.fA(-145) - 34, 0],            // west forest
+      [this.fB(-215) + 36, -215, -Math.PI / 2], // snow biome north
+      [this.fB(215) - 36, 215, Math.PI / 2],    // desert biome south
+      [210, this.fA(210) + 34, Math.PI],        // east highway / desert border
+    ];
+    for (const [mx, mz, rot] of megaSpots) {
+      if (!tryAdd(mx, mz, snap(rot), 'mega', 13)) {
+        // fallback nearby offset if first spot was underwater/steep
+        for (const [ox, oz] of [[25, 0], [-25, 0], [0, 28], [0, -28], [45, 25], [-45, -25]]) {
+          if (tryAdd(mx + ox, mz + oz, snap(rot), 'mega', 13)) break;
+        }
+      }
+    }
+
+    // military camp: far from spawn, near road B
+    const zs = [-300, 300, -220, 220, -150, 150];
+    for (const z of zs) {
+      let ok = false;
+      for (const side of [1, -1]) {
+        const px = this.fB(z) + side * 48;
+        if (tryAdd(px, z, 0, 'camp', 20)) { ok = true; break; }
+      }
+      if (ok) break;
+    }
+    // gas station near road A
+    for (const x of [140, -160, 260, -260]) {
+      const z0 = this.fA(x);
+      if (tryAdd(x, z0 + 22, Math.PI, 'station', 9) || tryAdd(x, z0 - 22, 0, 'station', 9)) break;
+    }
+    // ruined industrial warehouses
+    for (const [wx, wz] of [[-110, 90], [180, -130], [-240, -180], [95, 220]]) {
+      tryAdd(wx, wz, snap(rng() * Math.PI * 2), 'warehouse', 10);
+    }
     // houses & ruined buildings along road A
     for (let x = -400; x < 400; x += 38 + rng() * 42) {
       const z0 = this.fA(x), d = this.dfA(x), len = Math.sqrt(1 + d * d);
@@ -89,25 +140,6 @@ export class Terrain {
       const kind = rng() < 0.55 ? 'ruin' : 'house';
       tryAdd(px, pz, snap(Math.atan2(-nx, -nz)), kind, 6.5);
     }
-    // ruined industrial warehouses
-    for (const [wx, wz] of [[-110, 90], [180, -130], [-240, -180], [95, 220]]) {
-      tryAdd(wx, wz, snap(rng() * Math.PI * 2), 'warehouse', 10);
-    }
-    // military camp: far from spawn, near road B
-    const zs = [-300, 300, -220, 220, -150, 150];
-    for (const z of zs) {
-      let ok = false;
-      for (const side of [1, -1]) {
-        const px = this.fB(z) + side * 48;
-        if (tryAdd(px, z, 0, 'camp', 20)) { ok = true; break; }
-      }
-      if (ok) break;
-    }
-    // gas station near road A
-    for (const x of [140, -160, 260, -260]) {
-      const z0 = this.fA(x);
-      if (tryAdd(x, z0 + 22, Math.PI, 'station', 9) || tryAdd(x, z0 - 22, 0, 'station', 9)) break;
-    }
   }
 
   // ----- build meshes -----
@@ -123,8 +155,9 @@ export class Terrain {
     const pos = new Float32Array(count * 3), col = new Float32Array(count * 3), uv = new Float32Array(count * 2);
     const cGrassA = new THREE.Color(0x3f6b22), cGrassB = new THREE.Color(0x5c7f2c), cDry = new THREE.Color(0x7d7a3a);
     const cDirt = new THREE.Color(0x6b5236), cRock = new THREE.Color(0x77736b), cSand = new THREE.Color(0xc2b280);
-    const cMud = new THREE.Color(0x4d4433), cSnow = new THREE.Color(0xeef2f5);
-    const tmp = new THREE.Color();
+    const cMud = new THREE.Color(0x4d4433), cSnow = new THREE.Color(0xeef4fa), cIceRock = new THREE.Color(0x8ea3b5);
+    const cDesA = new THREE.Color(0xdcc17e), cDesB = new THREE.Color(0xc89f58), cDesRock = new THREE.Color(0xb27345);
+    const tmp = new THREE.Color(), tmpDes = new THREE.Color();
     for (let j = 0; j <= N; j++) {
       for (let i = 0; i <= N; i++) {
         const k = j * (N + 1) + i;
@@ -136,18 +169,32 @@ export class Terrain {
         const slope = Math.sqrt(hx * hx + hz * hz) / (2 * cell);
         const nv = this.n2(x * 0.03, z * 0.03) * 0.5 + 0.5;
         const dry = smoothstep(0.3, 0.8, this.n3(x * 0.008 + 50, z * 0.008));
+        const { snow, desert } = this.biomeWeights(x, z);
+
+        // Forest base
         tmp.copy(cGrassA).lerp(cGrassB, nv).lerp(cDry, dry * 0.45);
+        // Desert blend
+        if (desert > 0.01) {
+          tmpDes.copy(cDesA).lerp(cDesB, nv);
+          tmp.lerp(tmpDes, desert);
+        }
+        // Snow blend
+        if (snow > 0.01) {
+          tmp.lerp(cSnow, snow * 0.96);
+        }
+
         const rd = this.roadDist(x, z);
-        tmp.lerp(cDirt, 1 - smoothstep(5, 8, rd));
-        tmp.lerp(cDirt, smoothstep(0.55, 0.9, this.n1(x * 0.05, z * 0.05)) * 0.6);
+        tmp.lerp(cDirt, (1 - smoothstep(5, 8, rd)) * (1 - snow * 0.5));
+        tmp.lerp(cDirt, smoothstep(0.55, 0.9, this.n1(x * 0.05, z * 0.05)) * 0.45 * (1 - snow * 0.7) * (1 - desert * 0.6));
         for (const s of this.sites) {
           const d = Math.hypot(x - s.x, z - s.z);
-          if (d < s.r + 4) tmp.lerp(cDirt, (1 - smoothstep(s.r - 2, s.r + 4, d)) * 0.7);
+          if (d < s.r + 4) tmp.lerp(cDirt, (1 - smoothstep(s.r - 2, s.r + 4, d)) * 0.65);
         }
-        tmp.lerp(cRock, smoothstep(0.5, 0.85, slope));
-        tmp.lerp(cRock, smoothstep(38, 50, h) * 0.8);
-        tmp.lerp(cSnow, smoothstep(62, 72, h));
-        tmp.lerp(cSand, 1 - smoothstep(WATER + 0.8, WATER + 2.0, h));
+        const rockCol = snow > 0.5 ? cIceRock : desert > 0.5 ? cDesRock : cRock;
+        tmp.lerp(rockCol, smoothstep(0.5, 0.85, slope));
+        tmp.lerp(rockCol, smoothstep(38, 50, h) * 0.75);
+        tmp.lerp(cSnow, smoothstep(58, 70, h));
+        tmp.lerp(cSand, (1 - smoothstep(WATER + 0.8, WATER + 2.0, h)) * (1 - snow * 0.5));
         tmp.lerp(cMud, 1 - smoothstep(WATER - 2, WATER, h));
         col[k * 3] = tmp.r; col[k * 3 + 1] = tmp.g; col[k * 3 + 2] = tmp.b;
       }

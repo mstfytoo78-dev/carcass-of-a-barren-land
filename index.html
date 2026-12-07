@@ -19,6 +19,15 @@
   <!-- Damage / low HP vignette -->
   <div id="vignette"></div>
 
+  <!-- Sniper Telescopic Scope Overlay -->
+  <div id="scope-overlay" class="hidden">
+    <div class="scope-ring">
+      <div class="scope-h"></div>
+      <div class="scope-v"></div>
+      <div class="scope-dot"></div>
+    </div>
+  </div>
+
   <!-- Loading screen -->
   <div id="loading" class="overlay">
     <div class="card load-card">
@@ -28,32 +37,52 @@
     </div>
   </div>
 
-  <!-- Redesigned Main Menu: Play -> Settings -> Exit -->
+  <!-- Main Menu: Play -> Settings -> Exit -->
   <div id="menu" class="overlay menu-bg hidden">
     <div class="menu-shell">
       <div class="menu-hero">
-        <div class="badge">ZOMBIE SURVIVAL 3D • v1.1.0</div>
+        <div class="badge">ZOMBIE SURVIVAL 3D • v1.2.0</div>
         <h1 class="game-title">البقاء الأخير</h1>
-        <p class="subtitle">عالم مفتوح • فرق زومبي • مركبات • صناعة وبناء • ليل ونهار</p>
+        <p class="subtitle">غابة • ثلج • صحراء • مبانٍ ضخمة • مركبات فيزيائية • قناص و M4 و M60</p>
       </div>
       <div class="menu-stack">
         <button id="btn-play" class="mbtn mbtn-play">▶ العب</button>
         <button id="btn-menu-settings" class="mbtn mbtn-mid">⚙️ الإعدادات</button>
         <button id="btn-exit" class="mbtn mbtn-exit">🚪 الخروج من اللعبة</button>
       </div>
-      <div class="menu-foot">تطوير: <strong>مصطفى</strong> • الإصدار 1.1.0</div>
+      <div class="menu-foot">تطوير: <strong>مصطفى</strong> • الإصدار 1.2.0</div>
     </div>
   </div>
 
-  <!-- Play Choice Modal (shown when saved progress exists) -->
-  <div id="play-modal" class="overlay hidden">
+  <!-- Minecraft-style Worlds Screen -->
+  <div id="worlds-modal" class="overlay hidden">
+    <div class="card worlds-card">
+      <div class="modal-head">
+        <h2>🌍 عوالمي المحفوظة</h2>
+        <div class="head-acts">
+          <button id="btn-new-world-open" class="btn-sm save-sm">➕ إضافة عالم جديد</button>
+          <button id="btn-worlds-close" class="btn-sm">✕ رجوع</button>
+        </div>
+      </div>
+      <div id="worlds-list" class="scroll-list worlds-list"></div>
+    </div>
+  </div>
+
+  <!-- Create New World Modal -->
+  <div id="create-world-modal" class="overlay hidden">
     <div class="card pause-card">
-      <h2>▶ بدء اللعب</h2>
-      <p class="subtitle">يوجد حفظ سابق للعالم، ماذا تريد؟</p>
+      <h2>➕ إنشاء عالم جديد</h2>
+      <div class="form-col">
+        <label class="flabel">اسم العالم:
+          <input type="text" id="inp-world-name" class="tinput" maxlength="28" placeholder="مثلاً: عالم البقاء 1" />
+        </label>
+        <label class="flabel">بذرة العالم (Seed - اختياري):
+          <input type="number" id="inp-world-seed" class="tinput" placeholder="عشوائي تلقائياً" />
+        </label>
+      </div>
       <div class="menu-btns">
-        <button id="btn-continue" class="btn primary">▶ متابعة الحفظ السابق</button>
-        <button id="btn-new" class="btn accent">⚔️ بدء عالم جديد</button>
-        <button id="btn-play-cancel" class="btn">إلغاء</button>
+        <button id="btn-create-world-go" class="btn primary">⚔️ إنشاء وحفظ تلقائي</button>
+        <button id="btn-create-world-cancel" class="btn">إلغاء</button>
       </div>
     </div>
   </div>
@@ -66,14 +95,12 @@
         <button id="btn-settings-close" class="btn-sm">✕ إغلاق</button>
       </div>
       <div class="settings-layout">
-        <!-- 3 Corner Tabs -->
         <aside class="settings-tabs">
           <button class="stab active" data-tab="basic">🎮 الإعداد الأساسي</button>
           <button class="stab" data-tab="graphics">🖼️ الجرافيك</button>
           <button class="stab" data-tab="about">ℹ️ حول اللعبة</button>
         </aside>
 
-        <!-- Tab Panels -->
         <div class="settings-content">
           <!-- Tab 1: Basic Settings -->
           <div id="tab-basic" class="spanel">
@@ -149,17 +176,18 @@
             <div class="about-box">
               <div class="about-row"><span>اسم اللعبة:</span><strong>البقاء الأخير 3D</strong></div>
               <div class="about-row"><span>المطور:</span><strong class="dev-name">مصطفى</strong></div>
-              <div class="about-row"><span>الإصدار:</span><strong>1.1.0</strong></div>
+              <div class="about-row"><span>الإصدار:</span><strong>1.2.0</strong></div>
             </div>
-            <h3 class="changelog-title">✨ الإضافات والتحسينات في هذا التحديث:</h3>
+            <h3 class="changelog-title">✨ الإضافات في تحديث v1.2.0:</h3>
             <ul class="changelog">
-              <li>إعادة تصميم قائمة البداية بالكامل (العب • الإعدادات • الخروج).</li>
-              <li>إضافة قائمة إعدادات متكاملة بـ 3 أقسام (الإعداد الأساسي • الجرافيك • حول اللعبة).</li>
-              <li>محرر تفاعلي لتخصيص مواقع وأحجام أزرار اللاعب وأزرار المركبة باللمس.</li>
-              <li>التحكم بالحساسية، أبعاد الكاميرا، مسافة الرؤية (50 / 75 / 100)، جودة الصورة، والظلال.</li>
-              <li>إصلاح رؤية الزومبي خلف الجدران بإضافة نظام خط رؤية حقيقي (Line of Sight).</li>
-              <li>تقليل أعداد الزومبي نهاراً لجعل الاستكشاف واقعياً وزيادة خطورتهم ليلاً.</li>
-              <li>تحسين الأداء وثبات الإطارات (FPS) وتقليل استهلاك المعالج الرسومي على أندرويد.</li>
+              <li>نظام عوالم متعددة وحفظ تلقائي لكل عالم مثل ماين كرافت داخل زر "العب".</li>
+              <li>فيزياء حقيقية للمركبات (جاذبية، انزلاق ودريفت، نظام تعليق، منع تسلق الجبال العمودية).</li>
+              <li>إصلاح ظهور اليد/السلاح عند ركوب المركبات.</li>
+              <li>العودة في موقع عشوائي جديد على الخريطة عند الموت.</li>
+              <li>إضافة المنطقة الثلجية (أشجار ثلجية وتساقط ثلج) والمنطقة الصحراوية (رمال وصبار).</li>
+              <li>مبانٍ ضخمة من 3 طوابق بسلالم: صناديق خضراء (معدات متوسطة) وصندوق أحمر في أعلى طابق (لوت أسطوري).</li>
+              <li>أسلحة جديدة: القناص (مع منظار تقريب 🎯)، بندقية M4، والرشاش الثقيل M60.</li>
+              <li>زومبي نائمون نادرون داخل المباني يستيقظون ويهجمون عند سماع الصوت.</li>
             </ul>
           </div>
         </div>
@@ -188,7 +216,7 @@
       <canvas id="minimap" width="116" height="116"></canvas>
       <div class="top-info">
         <div id="day-clock">☀️ اليوم 1 • 07:12</div>
-        <div class="stat-line"><span id="kill-count">☠️ 0</span><span id="fps-badge">60 FPS</span></div>
+        <div class="stat-line"><span id="biome-badge">🌲 الغابة</span><span id="kill-count">☠️ 0</span><span id="fps-badge">60 FPS</span></div>
         <div id="blood-alert" class="hidden">🩸 ليلة القمر الدموي!</div>
       </div>
     </div>
@@ -231,7 +259,7 @@
     <!-- Notifications -->
     <div id="toasts"></div>
 
-    <!-- Android Touch Controls (each button independently customizable!) -->
+    <!-- Android Touch Controls -->
     <div id="touch-layer">
       <div id="look-pad"></div>
 
@@ -243,6 +271,7 @@
         <button id="t-fire" class="tbtn fire ctl-item" data-ctl="t-fire" data-group="foot" data-label="إطلاق / ضرب">🔥</button>
         <button id="t-jump" class="tbtn sm ctl-item" data-ctl="t-jump" data-group="foot" data-label="القفز">⬆️</button>
         <button id="t-reload" class="tbtn sm ctl-item" data-ctl="t-reload" data-group="foot" data-label="التلقيم">🔄</button>
+        <button id="t-scope" class="tbtn sm ctl-item hidden" data-ctl="t-scope" data-group="foot" data-label="المنظار">🔍</button>
         <button id="t-interact" class="tbtn act ctl-item hidden" data-ctl="t-interact" data-group="foot" data-label="تفاعل">✋ تفاعل</button>
         <button id="t-service" class="tbtn srv ctl-item hidden" data-ctl="t-service" data-group="foot" data-label="وقود / إصلاح">⛽/🧰</button>
       </div>
@@ -287,8 +316,8 @@
       <div class="menu-btns">
         <button id="btn-resume" class="btn primary">▶ متابعة</button>
         <button id="btn-pause-settings" class="btn">⚙️ الإعدادات</button>
-        <button id="btn-save" class="btn">💾 حفظ التقدم</button>
-        <button id="btn-reset" class="btn danger">🗑️ عالم جديد</button>
+        <button id="btn-save" class="btn">💾 حفظ العالم</button>
+        <button id="btn-to-worlds" class="btn">🌍 حفظ والعودة للعوالم</button>
         <button id="btn-pause-exit" class="btn danger">🚪 الخروج من اللعبة</button>
       </div>
     </div>
@@ -300,7 +329,7 @@
       <h1>☠️ لقد سقطت!</h1>
       <p id="death-reason"></p>
       <p id="death-stats"></p>
-      <button id="btn-respawn" class="btn accent">🔄 العودة للحياة</button>
+      <button id="btn-respawn" class="btn accent">🔄 العودة في مكان عشوائي</button>
     </div>
   </div>
 

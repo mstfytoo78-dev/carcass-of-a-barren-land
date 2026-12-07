@@ -8,8 +8,9 @@ const DEFAULT_FOOT = {
   't-fire':     { x: 89, y: 77, s: 1.0, o: 0.92 },
   't-jump':     { x: 77, y: 82, s: 1.0, o: 0.9 },
   't-reload':   { x: 88, y: 56, s: 1.0, o: 0.9 },
-  't-interact': { x: 76, y: 63, s: 1.0, o: 0.95 },
-  't-service':  { x: 64, y: 63, s: 1.0, o: 0.95 },
+  't-scope':    { x: 77, y: 65, s: 1.0, o: 0.9 },
+  't-interact': { x: 64, y: 74, s: 1.0, o: 0.95 },
+  't-service':  { x: 52, y: 74, s: 1.0, o: 0.95 },
 };
 
 const DEFAULT_DRIVE = {
@@ -58,7 +59,8 @@ export class UI {
   }
   hideMenu() {
     $('menu').classList.add('hidden');
-    $('play-modal').classList.add('hidden');
+    $('worlds-modal').classList.add('hidden');
+    $('create-world-modal').classList.add('hidden');
     $('hud').classList.remove('hidden');
   }
 
@@ -70,9 +72,15 @@ export class UI {
   }
   hideDeath() { $('death').classList.add('hidden'); }
 
+  setScopeUI(active) {
+    $('scope-overlay').classList.toggle('hidden', !active);
+    $('crosshair').classList.toggle('hidden', active || !!(this.G.player && this.G.player.vehicle));
+  }
+
   setDriveUI(driving) {
     $('veh-hud').classList.toggle('hidden', !driving);
     $('crosshair').classList.toggle('hidden', driving);
+    $('scope-overlay').classList.add('hidden');
     $('touch-foot').classList.toggle('hidden', driving);
     $('touch-drive').classList.toggle('hidden', !driving);
     $('hotbar').classList.toggle('hidden', driving);
@@ -262,6 +270,7 @@ export class UI {
     $('touch-foot').classList.toggle('hidden', group !== 'foot');
     $('touch-drive').classList.toggle('hidden', group !== 'drive');
     if (group === 'foot') {
+      $('t-scope').classList.remove('hidden');
       $('t-interact').classList.remove('hidden');
       $('t-service').classList.remove('hidden');
     }
@@ -316,10 +325,48 @@ export class UI {
       this.setDriveUI(driving);
       $('t-interact').classList.add('hidden');
       $('t-service').classList.add('hidden');
+      this.updateHotbar();
       this.applyTouchVisibility();
       if (this.pauseOpen) $('pause-modal').classList.remove('hidden');
     }
     this.openSettings('basic');
+  }
+
+  // ----- Minecraft-style Worlds Screen -----
+  openWorlds() {
+    this.renderWorlds();
+    $('worlds-modal').classList.remove('hidden');
+  }
+
+  renderWorlds() {
+    const box = $('worlds-list');
+    const worlds = this.G.listWorlds();
+    box.innerHTML = '';
+    if (!worlds.length) {
+      box.innerHTML = '<div class="empty">لا توجد عوالم بعد — اضغط "➕ إضافة عالم جديد" وسيتم حفظه تلقائياً مثل ماين كرافت!</div>';
+      return;
+    }
+    for (const w of worlds) {
+      const row = document.createElement('div');
+      row.className = 'world-item';
+      const dt = w.updatedAt ? new Date(w.updatedAt).toLocaleDateString('ar') : '';
+      row.innerHTML = `
+        <div class="world-meta">
+          <div class="world-name">🌍 ${w.name}</div>
+          <div class="world-sub">☀️ اليوم ${w.day || 1}  •  ☠️ ${w.kills || 0} قتيل  •  بذرة ${w.seed}${dt ? ` • ${dt}` : ''}</div>
+        </div>
+        <div class="world-acts">
+          <button class="btn-sm save-sm play-w" data-id="${w.id}">▶ دخول</button>
+          <button class="btn-sm del-sm del-w" data-id="${w.id}" title="حذف">🗑️</button>
+        </div>`;
+      box.appendChild(row);
+    }
+    box.querySelectorAll('.play-w').forEach(b => b.onclick = () => this.G.loadWorld(b.dataset.id));
+    box.querySelectorAll('.del-w').forEach(b => b.onclick = () => {
+      this.G.deleteWorld(b.dataset.id);
+      this.renderWorlds();
+      this.toast('🗑️ تم حذف العالم');
+    });
   }
 
   renderCraft() {
@@ -379,29 +426,33 @@ export class UI {
   }
 
   _bindButtons() {
-    // Main Menu 3 primary buttons: Play -> Settings -> Exit
-    $('btn-play').onclick = () => {
-      if (this.G.hasSave()) $('play-modal').classList.remove('hidden');
-      else this.G.startNew();
-    };
+    // Main Menu 3 primary buttons: Play (Worlds) -> Settings -> Exit
+    $('btn-play').onclick = () => this.openWorlds();
     $('btn-menu-settings').onclick = () => this.openSettings('basic');
     $('btn-exit').onclick = () => this.G.exitGame();
 
-    // Play choice modal
-    $('btn-continue').onclick = () => this.G.startContinue();
-    $('btn-new').onclick = () => this.G.startNew();
-    $('btn-play-cancel').onclick = () => $('play-modal').classList.add('hidden');
+    // Worlds modal & Create New World modal
+    $('btn-worlds-close').onclick = () => $('worlds-modal').classList.add('hidden');
+    $('btn-new-world-open').onclick = () => {
+      $('inp-world-name').value = `عالم البقاء ${this.G.listWorlds().length + 1}`;
+      $('inp-world-seed').value = '';
+      $('create-world-modal').classList.remove('hidden');
+    };
+    $('btn-create-world-cancel').onclick = () => $('create-world-modal').classList.add('hidden');
+    $('btn-create-world-go').onclick = () => {
+      const name = $('inp-world-name').value;
+      const seed = $('inp-world-seed').value;
+      $('create-world-modal').classList.add('hidden');
+      this.G.createWorld(name, seed);
+    };
 
     // Modals & Pause
     $('btn-respawn').onclick = () => this.G.respawn();
     $('btn-craft-close').onclick = () => this.toggleCraft(false);
     $('btn-resume').onclick = () => this.togglePause(false);
     $('btn-pause-settings').onclick = () => this.openSettings('basic');
-    $('btn-save').onclick = () => { this.G.save(); this.toast('💾 تم حفظ اللعبة'); };
-    $('btn-reset').onclick = () => {
-      try { localStorage.removeItem('zs_save_v1'); } catch {}
-      location.reload();
-    };
+    $('btn-save').onclick = () => { this.G.save(); this.toast('💾 تم حفظ العالم'); };
+    $('btn-to-worlds').onclick = () => { this.G.save(); location.reload(); };
     $('btn-pause-exit').onclick = () => this.G.exitGame();
 
     // In-game top buttons
@@ -569,11 +620,13 @@ export class UI {
     window.addEventListener('keyup', (e) => { if (G.player) G.player.keys[e.code] = false; });
 
     const canvas = G.renderer.domElement;
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('mousedown', (e) => {
       if (!G.started || !G.weapons || this.craftOpen || this.pauseOpen || this.settingsOpen || this.editorMode || G.settings.touch) return;
       G.audio.init();
       if (document.pointerLockElement !== canvas) { canvas.requestPointerLock?.(); return; }
       if (e.button === 0) { G.weapons.triggerDown = true; G.weapons.fireOnce(); }
+      else if (e.button === 2) { G.weapons.toggleScope(); }
     });
     window.addEventListener('mouseup', () => { if (G.weapons) G.weapons.triggerDown = false; });
     window.addEventListener('mousemove', (e) => {
@@ -677,6 +730,7 @@ export class UI {
     hold($('t-fire'), () => { G.weapons.triggerDown = true; G.weapons.fireOnce(); }, () => { G.weapons.triggerDown = false; });
     hold($('t-jump'), () => G.player.jump());
     hold($('t-reload'), () => G.weapons.startReload());
+    hold($('t-scope'), () => G.weapons.toggleScope());
     hold($('t-interact'), () => G.player.interact());
     hold($('t-service'), () => {
       const t = G.player.interactTarget;
@@ -730,8 +784,8 @@ export class UI {
     for (const st of G.terrain.sites) {
       if (Math.abs(st.x - px) > 140 || Math.abs(st.z - pz) > 140) continue;
       const [mx, my] = toMap(st.x, st.z);
-      ctx.fillStyle = st.type === 'camp' ? '#88cc44' : st.type === 'station' ? '#e05050' : '#b8b0a0';
-      const sz = st.type === 'camp' ? 8 : 5;
+      ctx.fillStyle = st.type === 'mega' ? '#ff6644' : st.type === 'camp' ? '#88cc44' : st.type === 'station' ? '#e05050' : '#b8b0a0';
+      const sz = st.type === 'mega' ? 9 : st.type === 'camp' ? 8 : 5;
       ctx.fillRect(mx - sz / 2, my - sz / 2, sz, sz);
     }
 
@@ -749,7 +803,7 @@ export class UI {
     }
 
     for (const z of G.zombies.list) {
-      if (!z.alive) continue;
+      if (!z.alive || z.sleeping) continue;
       if (Math.abs(z.pos.x - px) > 105 || Math.abs(z.pos.z - pz) > 105) continue;
       const [mx, my] = toMap(z.pos.x, z.pos.z);
       ctx.fillStyle = z.type === 'brute' ? '#ffaa00' : z.type === 'spitter' ? '#44ff44' : '#ff3333';
@@ -768,7 +822,6 @@ export class UI {
     const p = G.player;
     const C = this._cache;
 
-    // FPS counter (updated every 0.5s)
     this._fpsFrames++;
     this._fpsTime += dt;
     if (this._fpsTime >= 0.5) {
@@ -778,7 +831,6 @@ export class UI {
       this._fpsTime = 0;
     }
 
-    // Cached DOM updates to avoid per-frame layout thrashing
     const hp = Math.round(p.hp), fd = Math.round(p.food), wt = Math.round(p.water), st = Math.round(p.stamina);
     if (C.hp !== hp) { C.hp = hp; $('bar-hp').style.width = `${hp}%`; }
     if (C.fd !== fd) { C.fd = fd; $('bar-food').style.width = `${fd}%`; }
@@ -790,6 +842,18 @@ export class UI {
     if (C.clk !== clk) { C.clk = clk; $('day-clock').textContent = clk; }
     if (C.kills !== G.zombies.kills) { C.kills = G.zombies.kills; $('kill-count').textContent = `☠️ ${C.kills}`; }
     if (C.blood !== G.sky.bloodMoon) { C.blood = G.sky.bloodMoon; $('blood-alert').classList.toggle('hidden', !C.blood); }
+
+    const b = G.terrain.biomeAt(p.pos.x, p.pos.z);
+    if (C.biome !== b) {
+      C.biome = b;
+      $('biome-badge').textContent = b === 'snow' ? '❄️ ثلج' : b === 'desert' ? '🏜️ صحراء' : '🌲 الغابة';
+    }
+
+    const canScope = !!(G.weapons && !p.vehicle && (G.weapons.def.scope || G.weapons.def.zoomFov));
+    if (C.canScope !== canScope && !this.editorMode) {
+      C.canScope = canScope;
+      $('t-scope').classList.toggle('hidden', !canScope);
+    }
 
     const vig = Math.round(Math.max(p.hurtFlash, p.hp < 25 ? 0.35 : 0) * 50) / 50;
     if (C.vig !== vig) { C.vig = vig; $('vignette').style.opacity = String(vig); }
@@ -816,8 +880,11 @@ export class UI {
     const tSrv = $('t-service');
     let pText = '', canSrv = false;
     if (t && !p.vehicle) {
-      if (t.kind === 'crate') pText = '📦 فتح الصندوق';
-      else if (t.kind === 'bush') pText = '🫐 قطف التوت والألياف';
+      if (t.kind === 'crate') {
+        pText = t.table === 'red' ? '🟥 فتح الصندوق الأحمر (لوت نادر وقوي!)'
+          : t.table === 'green' ? '🟩 فتح الصندوق الأخضر (معدات متوسطة)'
+          : '📦 فتح الصندوق';
+      } else if (t.kind === 'bush') pText = '🫐 قطف التوت والألياف';
       else if (t.kind === 'bag') pText = '🎒 جمع الغنائم';
       else if (t.kind === 'vehicle') {
         pText = `🚗 قيادة ${t.name} (وقود ${Math.round(t.fuel)}%)`;

@@ -162,12 +162,18 @@ export class Zombies {
     return true;
   }
 
-  spawnOne(type, x, z, squadId = 0, squadName = '') {
+  spawnOne(type, x, z, squadId = 0, squadName = '', opts = {}) {
     const t = TYPES[type] || TYPES.walker;
     const rig = buildZombieRig(type);
-    const y = this.terrain.getHeight(x, z);
+    const y = opts.y !== undefined ? opts.y : this.terrain.getHeight(x, z);
     rig.root.position.set(x, y, z);
     this.scene.add(rig.root);
+
+    const sleeping = !!opts.sleeping;
+    if (sleeping) {
+      rig.body.rotation.x = -Math.PI / 2;
+      rig.body.position.y = 0.22;
+    }
 
     const zmb = {
       kind: 'zombie',
@@ -181,6 +187,9 @@ export class Zombies {
       hp: t.hp,
       maxHp: t.hp,
       alive: true,
+      sleeping,
+      wakeT: 0,
+      persistent: sleeping,
       deathT: 0,
       alert: false,
       alertPos: new THREE.Vector3(),
@@ -201,13 +210,47 @@ export class Zombies {
     return zmb;
   }
 
-  // Alert nearby zombies to gunfire, screams, or engines
+  // Spawn rare sleeping zombies inside buildings, ruins, and huge towers!
+  spawnBuildingSleepers() {
+    const spots = this.G.props && this.G.props.sleepSpots;
+    if (!spots || !spots.length) return;
+    let count = 0;
+    for (const sp of spots) {
+      if (count >= 12) break;
+      if (Math.random() > 0.28) continue; // Rare! ~28% of building spots have a sleeping zombie
+      const type = Math.random() < 0.25 ? 'runner' : 'walker';
+      this.spawnOne(type, sp.x, sp.z, 0, 'نائم', { sleeping: true, y: sp.y });
+      count++;
+    }
+  }
+
+  wakeUp(zmb, x, z, announce = true) {
+    if (!zmb.sleeping || !zmb.alive) return;
+    zmb.sleeping = false;
+    zmb.wakeT = 0.72;
+    zmb.alert = true;
+    zmb.lostT = 0;
+    zmb.alertPos.set(x, zmb.pos.y, z);
+    this.G.audio.groan(0.55, 0.85);
+    if (announce) this.G.ui.toast('😱 أيقظت زومبي نائم بالصوت!');
+  }
+
+  // Alert nearby zombies (and wake up sleeping ones!) to gunfire, screams, or engines
   alertNoise(x, z, radius) {
+    let wokeAny = false;
     for (const zmb of this.list) {
       if (!zmb.alive) continue;
       const d = Math.hypot(zmb.pos.x - x, zmb.pos.z - z);
+      if (zmb.sleeping) {
+        if (d <= radius * 0.7) {
+          this.wakeUp(zmb, x, z, !wokeAny);
+          wokeAny = true;
+        }
+        continue;
+      }
       if (d <= radius) {
         zmb.alert = true;
+        zmb.lostT = 0;
         zmb.alertPos.set(x, 0, z);
       }
     }
@@ -216,7 +259,7 @@ export class Zombies {
   alertSquad(squadId, x, z) {
     if (!squadId) return;
     for (const zmb of this.list) {
-      if (zmb.alive && zmb.squadId === squadId) {
+      if (zmb.alive && !zmb.sleeping && zmb.squadId === squadId) {
         zmb.alert = true;
         zmb.alertPos.set(x, 0, z);
       }
@@ -230,11 +273,15 @@ export class Zombies {
     for (const z of this.list) {
       if (!z.alive) continue;
       const sc = z.spec.scale;
-      // head sphere
+      if (z.sleeping) {
+        c.set(z.pos.x, z.pos.y + 0.32, z.pos.z);
+        const ts = raySphere(origin, dir, c, 0.65 * sc);
+        if (ts < bestD) { bestD = ts; best = { zombie: z, dist: ts, head: false }; }
+        continue;
+      }
       c.set(z.pos.x, z.pos.y + 1.54 * sc, z.pos.z);
       const th = raySphere(origin, dir, c, 0.28 * sc);
       if (th < bestD) { bestD = th; best = { zombie: z, dist: th, head: true }; }
-      // torso sphere
       c.set(z.pos.x, z.pos.y + 0.95 * sc, z.pos.z);
       const tb = raySphere(origin, dir, c, 0.44 * sc);
       if (tb < bestD) { bestD = tb; best = { zombie: z, dist: tb, head: false }; }
@@ -257,10 +304,12 @@ export class Zombies {
 
   damage(z, dmg, head = false, kx = 0, kz = 0, hitPoint = null) {
     if (!z.alive) return;
+    if (z.sleeping) this.wakeUp(z, this.G.player.pos.x, this.G.player.pos.z, false);
     const mult = head ? 2.2 : 1.0;
     z.hp -= dmg * mult;
     z.flashT = 0.14;
     z.alert = true;
+    z.lostT = 0;
     z.alertPos.copy(this.G.player.pos);
     this.alertSquad(z.squadId, this.G.player.pos.x, this.G.player.pos.z);
     z.vel.x += kx; z.vel.z += kz;
@@ -331,11 +380,11 @@ export class Zombies {
         continue;
       }
 
-      const dx = p.pos.x - z.pos.x, dz = p.pos.z - z.pos.z;
+      const dx = p.pos.x - z.pos.x, dz = p.pos.z - z.pos.z, dy = Math.abs(p.pos.y - z.pos.y);
       const dist = Math.hypot(dx, dz);
 
-      // Despawn far zombies — and thin excess night zombies once daytime arrives
-      if (dist > despawnDist || (!night && !blood && this.list.length > dayCap && dist > 52 && !z.alert)) {
+      // Despawn far roaming zombies (never despawn persistent building sleepers)
+      if (!z.persistent && (dist > despawnDist || (!night && !blood && this.list.length > dayCap && dist > 52 && !z.alert))) {
         this.scene.remove(z.rig.root);
         this.list.splice(i, 1);
         continue;
@@ -349,6 +398,29 @@ export class Zombies {
         if (z.rig.head.material !== matH) z.rig.head.material = matH;
         if (z.rig.torso.material !== matT) z.rig.torso.material = matT;
       }
+
+      // Sleeping zombie: lies flat until woken by sound (sprint / gunfire / vehicle) or close bump!
+      if (z.sleeping) {
+        z.rig.body.rotation.x = -Math.PI / 2;
+        z.rig.body.position.y = 0.22;
+        const noisySprint = p.sprinting && dist < 11 && dy < 3.2;
+        const closeBump = dist < 2.4 && dy < 2.2;
+        if (noisySprint || closeBump) {
+          this.wakeUp(z, p.pos.x, p.pos.z, true);
+        }
+        continue;
+      }
+
+      // Stand-up transition right after waking up
+      if (z.wakeT > 0) {
+        z.wakeT = Math.max(0, z.wakeT - dt);
+        const f = z.wakeT / 0.72;
+        z.rig.body.rotation.x = -f * (Math.PI / 2);
+        z.rig.body.position.y = f * 0.22;
+        continue;
+      }
+      z.rig.body.rotation.x = 0;
+      z.rig.body.position.y = 0;
 
       // Periodic real Line-of-Sight raycast through walls/buildings/rocks
       z.losCd -= dt;
@@ -480,11 +552,20 @@ export class Zombies {
 
       z.pos.x = clamp(z.pos.x, -LIMIT, LIMIT);
       z.pos.z = clamp(z.pos.z, -LIMIT, LIMIT);
-      z.pos.y = this.terrain.getHeight(z.pos.x, z.pos.z);
+      // Support building floors (so upper-floor zombies stay on their floor!)
+      let zh = this.terrain.getHeight(z.pos.x, z.pos.z);
+      const fCols = this.grid.query(z.pos.x, z.pos.z, 1.0);
+      for (let fi = 0; fi < fCols.length; fi++) {
+        const fc = fCols[fi];
+        if (fc.top !== undefined && fc.top <= z.pos.y + 1.0 && z.pos.x >= fc.x - fc.hx && z.pos.x <= fc.x + fc.hx && z.pos.z >= fc.z - fc.hz && z.pos.z <= fc.z + fc.hz) {
+          if (fc.top > zh) zh = fc.top;
+        }
+      }
+      z.pos.y = zh;
 
-      // melee attack player (only with clear line of sight — cannot hit through walls!)
+      // melee attack player (only with clear line of sight and same floor elevation!)
       const reach = (p.vehicle ? 2.6 : 1.75) * (z.type === 'brute' ? 1.25 : 1);
-      if (dist < reach && z.atkCd <= 0 && p.hp > 0 && z.canSee) {
+      if (dist < reach && dy < 2.2 && z.atkCd <= 0 && p.hp > 0 && z.canSee) {
         z.atkCd = z.type === 'runner' ? 0.8 : 1.15;
         if (p.vehicle) {
           p.vehicle.hp = Math.max(0, p.vehicle.hp - z.spec.dmg * 0.7);

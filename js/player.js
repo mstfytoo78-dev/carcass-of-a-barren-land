@@ -55,7 +55,8 @@ export class Player {
   }
 
   look(dx, dy) {
-    const sens = this.G.settings.sens || 0.0024;
+    const zoomScale = (this.G.weapons && this.G.weapons.scoped) ? (this.G.weapons.def.scope ? 0.32 : 0.65) : 1;
+    const sens = (this.G.settings.sens || 0.0024) * zoomScale;
     this.yaw -= dx * sens;
     this.pitch = clamp(this.pitch - dy * sens, -1.38, 1.38);
   }
@@ -98,7 +99,15 @@ export class Player {
   enterVehicle(v) {
     if (this.vehicle) return;
     this.vehicle = v;
+    this.sprinting = false;
     v.driver = true;
+    // Fix: immediately hide first-person hand/weapon & scope & placement ghost while driving!
+    if (this.G.weapons) {
+      this.G.weapons.triggerDown = false;
+      this.G.weapons.toggleScope(false);
+      this.G.weapons.rig.visible = false;
+    }
+    if (this.G.structures) this.G.structures.updateGhost(null, this);
     if (this.G.sky.isNight && !v.lights) this.G.vehicles.toggleLights(v);
     this.G.audio.setEngine(true, 0);
     this.G.ui.setDriveUI(true);
@@ -110,11 +119,11 @@ export class Player {
     if (!v) return;
     v.driver = false;
     this.vehicle = null;
-    // exit to the left side of the vehicle
     const lx = Math.cos(v.yaw) * 2.5, lz = -Math.sin(v.yaw) * 2.5;
     this.pos.set(v.pos.x + lx, this.G.terrain.getHeight(v.pos.x + lx, v.pos.z + lz), v.pos.z + lz);
     this.yaw = v.yaw + Math.PI;
     this.pitch = 0;
+    if (this.G.weapons) this.G.weapons.rig.visible = this.hp > 0;
     this.G.audio.setEngine(false, 0);
     this.G.ui.setDriveUI(false);
   }
@@ -129,6 +138,7 @@ export class Player {
       const loot = G.props.lootCrate(t);
       if (loot) {
         G.audio.pickup();
+        if (t.table === 'red') G.ui.toast('🔥 فتحت صندوقاً أحمر نادراً!');
         for (const [id, n] of Object.entries(loot)) { G.inv.add(id, n); G.ui.gainToast(id, n); }
       }
     } else if (t.kind === 'bush') {
@@ -149,8 +159,10 @@ export class Player {
   _floorHeight(x, z) {
     let h = this.G.terrain.getHeight(x, z);
     const cols = this.G.grid.query(x, z, 1.5);
+    // Support multi-story buildings & staircases: only step onto floors within +1.15m of current feet!
+    const maxStep = this.pos.y + 1.15;
     for (const c of cols) {
-      if (c.top !== undefined && x >= c.x - c.hx && x <= c.x + c.hx && z >= c.z - c.hz && z <= c.z + c.hz) {
+      if (c.top !== undefined && c.top <= maxStep && x >= c.x - c.hx && x <= c.x + c.hx && z >= c.z - c.hz && z <= c.z + c.hz) {
         if (c.top > h) h = c.top;
       }
     }
@@ -168,6 +180,7 @@ export class Player {
       if (r.kind === 'crate' && r.looted) continue;
       if (r.kind === 'bush' && r.harvested >= 0) continue;
       if (!['crate', 'bush', 'bag', 'vehicle'].includes(r.kind)) continue;
+      if (r.y !== undefined && Math.abs(r.y - this.pos.y) > 2.2) continue;
       const d = Math.hypot(c.x - this.pos.x, c.z - this.pos.z);
       const maxD = r.kind === 'vehicle' ? 3.8 : 2.9;
       if (d > maxD) continue;
@@ -237,6 +250,7 @@ export class Player {
     const moving = len > 0.08;
     const wantSprint = (!!k['ShiftLeft'] || !!k['ShiftRight'] || this.touchSprint || this.joy.y > 0.85) && mz > 0.2;
     const sprinting = moving && wantSprint && this.stamina > 2 && this.pos.y > WATER;
+    this.sprinting = sprinting;
 
     if (sprinting) this.stamina = Math.max(0, this.stamina - dt * 16);
     else this.stamina = Math.min(100, this.stamina + dt * (moving ? 9 : 17));
