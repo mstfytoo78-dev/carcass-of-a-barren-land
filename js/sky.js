@@ -1,0 +1,225 @@
+import * as THREE from 'three';
+import { smoothstep, clamp, canvasTexture } from './utils.js';
+
+// time: 0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset
+const C = (h) => new THREE.Color(h);
+const PAL = {
+  dayZ: C(0x2f6fc9), dayH: C(0xa9cff0),
+  setZ: C(0x2b3a6b), setH: C(0xf0884a),
+  nightZ: C(0x02040b), nightH: C(0x0a1324),
+  bloodZ: C(0x0a0103), bloodH: C(0x3a0808),
+};
+
+export class Sky {
+  constructor(scene, quality) {
+    this.scene = scene;
+    this.time = 0.3;
+    this.day = 1;
+    this.dayLength = 720; // seconds for a full 24h cycle
+    this.sunDir = new THREE.Vector3();
+    this.moonDir = new THREE.Vector3();
+    this.lightDir = new THREE.Vector3(0, 1, 0);
+    this.lightColor = new THREE.Color();
+    this.ambient = new THREE.Color();
+    this.fogColor = new THREE.Color();
+    this.isNight = false;
+    this.bloodMoon = false;
+    this.elapsed = 0;
+
+    const uniforms = {
+      uSunDir: { value: new THREE.Vector3() },
+      uMoonDir: { value: new THREE.Vector3() },
+      uZenith: { value: new THREE.Color() },
+      uHorizon: { value: new THREE.Color() },
+      uSunColor: { value: new THREE.Color() },
+      uMoonGlow: { value: new THREE.Color() },
+      uCloudColor: { value: new THREE.Color() },
+      uStars: { value: 0 },
+      uTime: { value: 0 },
+      uStarRot: { value: 0 },
+    };
+    this.uniforms = uniforms;
+    const mat = new THREE.ShaderMaterial({
+      uniforms, side: THREE.BackSide, depthWrite: false, fog: false,
+      vertexShader: /* glsl */`
+        varying vec3 vDir;
+        void main(){
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0);
+        }`,
+      fragmentShader: /* glsl */`
+        varying vec3 vDir;
+        uniform vec3 uSunDir, uMoonDir, uZenith, uHorizon, uSunColor, uMoonGlow, uCloudColor;
+        uniform float uStars, uTime, uStarRot;
+        float hash(vec3 p){ p = fract(p*0.3183099 + 0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+        float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+        float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+          return mix(mix(h2(i),h2(i+vec2(1,0)),f.x), mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x), f.y); }
+        float fbm(vec2 p){ float s=0.0, a=0.5; for(int i=0;i<5;i++){ s+=vnoise(p)*a; p=p*2.03+vec2(1.7,9.2); a*=0.5; } return s; }
+        void main(){
+          vec3 d = normalize(vDir);
+          float h = d.y;
+          vec3 col = mix(uHorizon, uZenith, pow(clamp(h,0.0,1.0), 0.45));
+          if (h < 0.0) col = mix(uHorizon, uHorizon*0.35, clamp(-h*5.0,0.0,1.0));
+          float sd = max(dot(d, uSunDir), 0.0);
+          col += uSunColor * (pow(sd, 6.0)*0.22 + pow(sd, 60.0)*0.6);
+          col += uSunColor * smoothstep(0.9992, 0.9996, sd) * 6.0;
+          float md = max(dot(d, uMoonDir), 0.0);
+          col += uMoonGlow * (pow(md, 24.0)*0.35 + pow(md, 300.0)*0.6);
+          if (uStars > 0.01 && h > 0.0) {
+            float c = cos(uStarRot), s = sin(uStarRot);
+            vec3 sdir = vec3(c*d.x - s*d.y, s*d.x + c*d.y, d.z);
+            vec3 p = sdir * 260.0;
+            vec3 cell = floor(p);
+            float r = hash(cell);
+            if (r > 0.993) {
+              vec3 cp = cell + 0.5 + (vec3(hash(cell+1.3), hash(cell+2.7), hash(cell+4.1)) - 0.5) * 0.5;
+              float dist = length(p - cp);
+              float tw = 0.65 + 0.35*sin(uTime*2.5 + r*400.0);
+              vec3 sc = mix(vec3(0.8,0.85,1.0), vec3(1.0,0.9,0.7), hash(cell+7.0));
+              col += sc * smoothstep(0.32, 0.0, dist) * uStars * tw * 2.2 * smoothstep(0.0, 0.15, h);
+            }
+          }
+          if (h > 0.0) {
+            vec2 uv = d.xz / (h + 0.12) * 1.3 + vec2(uTime*0.006, uTime*0.0025);
+            float cl = fbm(uv);
+            cl = smoothstep(0.48, 0.78, cl) * smoothstep(0.0, 0.2, h);
+            vec3 cc = uCloudColor + uSunColor * pow(sd, 4.0) * 0.4;
+            col = mix(col, cc, cl * 0.85);
+          }
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(950, 32, 16), mat);
+    this.dome.renderOrder = -10;
+    this.dome.frustumCulled = false;
+    scene.add(this.dome);
+
+    // moon with crater texture
+    const moonTex = canvasTexture(256, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#d8d8d0'; ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 70; i++) {
+        const x = Math.random() * w, y = Math.random() * h, r = 3 + Math.random() * 22;
+        ctx.fillStyle = `rgba(${120 + Math.random() * 40},${120 + Math.random() * 40},${115 + Math.random() * 40},${0.25 + Math.random() * 0.4})`;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      }
+    }, false);
+    this.moonMat = new THREE.MeshBasicMaterial({ map: moonTex, fog: false, transparent: true });
+    this.moon = new THREE.Mesh(new THREE.SphereGeometry(28, 24, 16), this.moonMat);
+    this.moon.renderOrder = -9;
+    scene.add(this.moon);
+
+    // sun sprite (bright core visible through glow)
+    const sunTex = canvasTexture(128, 128, (ctx, w, h) => {
+      const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      g.addColorStop(0, 'rgba(255,255,240,1)'); g.addColorStop(0.25, 'rgba(255,240,200,0.9)');
+      g.addColorStop(0.5, 'rgba(255,200,120,0.25)'); g.addColorStop(1, 'rgba(255,160,80,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    }, false);
+    this.sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: sunTex, fog: false, depthWrite: false, blending: THREE.AdditiveBlending, transparent: true }));
+    this.sun.scale.set(140, 140, 1);
+    this.sun.renderOrder = -9;
+    scene.add(this.sun);
+
+    // lights
+    this.light = new THREE.DirectionalLight(0xffffff, 3);
+    this.light.castShadow = !!quality.shadows;
+    if (quality.shadows) {
+      this.light.shadow.mapSize.set(quality.shadowSize, quality.shadowSize);
+      const s = quality.shadowRange;
+      Object.assign(this.light.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 400 });
+      this.light.shadow.bias = -0.0006;
+      this.light.shadow.normalBias = 0.04;
+    }
+    scene.add(this.light);
+    scene.add(this.light.target);
+    this.hemi = new THREE.HemisphereLight(0xbcd8ff, 0x4a4030, 1);
+    scene.add(this.hemi);
+    scene.fog = new THREE.Fog(0xa9cff0, 60, quality.viewDist);
+    this.viewDist = quality.viewDist;
+  }
+
+  get hours() { return this.time * 24; }
+  clockString() {
+    const h = Math.floor(this.hours), m = Math.floor((this.hours - h) * 60);
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
+  get nightIndex() { return this.time >= 0.5 ? this.day : this.day - 1; }
+
+  update(dt, center) {
+    this.elapsed += dt;
+    this.time += dt / this.dayLength;
+    if (this.time >= 1) { this.time -= 1; this.day++; }
+    const ang = (this.time - 0.25) * Math.PI * 2;
+    this.sunDir.set(Math.cos(ang), Math.sin(ang), 0.35).normalize();
+    this.moonDir.set(-Math.cos(ang), -Math.sin(ang), -0.25).normalize();
+    const sy = this.sunDir.y, my = this.moonDir.y;
+    this.isNight = sy < -0.04;
+    const ni = this.nightIndex;
+    this.bloodMoon = this.isNight && ni > 0 && ni % 5 === 0;
+
+    // sky palette
+    const z = this.uniforms.uZenith.value, hz = this.uniforms.uHorizon.value;
+    if (sy > 0) {
+      const t = smoothstep(0, 0.3, sy);
+      z.copy(PAL.setZ).lerp(PAL.dayZ, t); hz.copy(PAL.setH).lerp(PAL.dayH, t);
+    } else {
+      const t = smoothstep(0, -0.22, sy);
+      const nz = this.bloodMoon ? PAL.bloodZ : PAL.nightZ, nh = this.bloodMoon ? PAL.bloodH : PAL.nightH;
+      z.copy(PAL.setZ).lerp(nz, t); hz.copy(PAL.setH).lerp(nh, t);
+    }
+    const sunUp = smoothstep(-0.08, 0.15, sy);
+    const sunset = 1 - smoothstep(0.0, 0.35, Math.abs(sy));
+    this.uniforms.uSunColor.value.setRGB(1.0, 0.75 + 0.2 * (1 - sunset), 0.45 + 0.45 * (1 - sunset)).multiplyScalar(sunUp);
+    this.uniforms.uSunDir.value.copy(this.sunDir);
+    this.uniforms.uMoonDir.value.copy(this.moonDir);
+    const moonUp = smoothstep(-0.05, 0.1, my);
+    this.uniforms.uMoonGlow.value.set(this.bloodMoon ? 0xff3020 : 0x9fb6e0).multiplyScalar(moonUp);
+    this.uniforms.uStars.value = smoothstep(0.05, -0.2, sy);
+    this.uniforms.uTime.value = this.elapsed;
+    this.uniforms.uStarRot.value = ang * 0.5;
+    const cloud = this.uniforms.uCloudColor.value;
+    cloud.copy(hz).lerp(new THREE.Color(1, 1, 1), sunUp * 0.7).multiplyScalar(0.5 + sunUp * 0.6);
+
+    this.dome.position.copy(center);
+    this.moon.position.copy(center).addScaledVector(this.moonDir, 800);
+    this.moon.lookAt(center);
+    this.moonMat.color.set(this.bloodMoon ? 0xff4a3a : 0xffffff);
+    this.moonMat.opacity = clamp(0.25 + moonUp, 0, 1) * (1 - sunUp * 0.6);
+    this.sun.position.copy(center).addScaledVector(this.sunDir, 800);
+    this.sun.material.opacity = sunUp;
+
+    // main light follows sun by day, moon by night
+    const useSun = sy > my;
+    const dir = useSun ? this.sunDir : this.moonDir;
+    this.lightDir.copy(dir);
+    let intensity, lc;
+    if (useSun) {
+      intensity = sunUp * 3.2;
+      lc = new THREE.Color().setRGB(1, 0.8 + 0.18 * (1 - sunset), 0.6 + 0.35 * (1 - sunset));
+    } else {
+      intensity = moonUp * (this.bloodMoon ? 0.9 : 0.7);
+      lc = this.bloodMoon ? new THREE.Color(0xff5544) : new THREE.Color(0x8fa8e0);
+    }
+    this.light.color.copy(lc);
+    this.light.intensity = intensity;
+    this.lightColor.copy(lc).multiplyScalar(intensity);
+    // snap shadow camera to texels to reduce shimmering
+    const lp = center.clone().addScaledVector(dir, 180);
+    this.light.position.copy(lp);
+    this.light.target.position.copy(center);
+
+    const dayAmt = smoothstep(-0.15, 0.25, sy);
+    this.hemi.color.copy(z).lerp(new THREE.Color(0xcfe3ff), dayAmt * 0.5);
+    this.hemi.groundColor.set(0x3d3426).lerp(new THREE.Color(0x0a0a10), 1 - dayAmt);
+    this.hemi.intensity = 0.55 + dayAmt * 0.9 + (this.isNight ? 0.45 : 0);
+    this.ambient.copy(this.hemi.color).lerp(this.hemi.groundColor, 0.3).multiplyScalar(this.hemi.intensity);
+
+    this.fogColor.copy(hz).lerp(z, 0.15);
+    this.scene.fog.color.copy(this.fogColor);
+    this.scene.fog.near = 20 + dayAmt * 50;
+    this.scene.fog.far = this.viewDist * (0.45 + 0.55 * dayAmt);
+  }
+}

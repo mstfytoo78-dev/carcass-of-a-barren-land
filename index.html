@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d1318" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>البقاء الأخير — Zombie Survival 3D</title>
+  <link rel="stylesheet" href="./css/style.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./lib/three.module.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <!-- Damage / low HP vignette -->
+  <div id="vignette"></div>
+
+  <!-- Loading screen -->
+  <div id="loading" class="overlay">
+    <div class="card load-card">
+      <h1>🧟 البقاء الأخير 3D</h1>
+      <p id="load-text">جاري تحميل العالم...</p>
+      <div class="progress"><div id="load-fill"></div></div>
+    </div>
+  </div>
+
+  <!-- Main menu -->
+  <div id="menu" class="overlay hidden">
+    <div class="card menu-card">
+      <div class="badge">ANDROID &amp; WEB 3D SURVIVAL</div>
+      <h1>🧟 البقاء الأخير</h1>
+      <p class="subtitle">عالم مفتوح • فرق زومبي • مركبات • صناعة وبناء • ليل ونهار</p>
+      <div class="menu-btns">
+        <button id="btn-continue" class="btn primary hidden">▶ متابعة اللعب</button>
+        <button id="btn-new" class="btn accent">⚔️ لعبة جديدة</button>
+      </div>
+      <div class="menu-opts">
+        <label>دقة الرسوميات:
+          <select id="sel-quality">
+            <option value="low">منخفضة (أسرع)</option>
+            <option value="medium">متوسطة</option>
+            <option value="high" selected>عالية (موصى بها)</option>
+            <option value="ultra">فائقة (Ultra)</option>
+          </select>
+        </label>
+        <label class="chk">
+          <input type="checkbox" id="chk-touch" />
+          <span>أزرار اللمس للأندرويد</span>
+        </label>
+      </div>
+      <div class="tips">
+        <span>🪓 اقطع الأشجار واجمع الخشب والحجر</span>
+        <span>🏚️ استكشف المباني المتحطمة والصناديق</span>
+        <span>🚗 قُد الشاحنات والجيب (تعبئة وقود وإصلاح)</span>
+        <span>🌙 احذر فرق الزومبي وليلة القمر الدموي</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-game HUD -->
+  <div id="hud" class="hidden">
+    <!-- Top-right: Minimap & stats -->
+    <div class="hud-tr">
+      <canvas id="minimap" width="116" height="116"></canvas>
+      <div class="top-info">
+        <div id="day-clock">☀️ اليوم 1 • 07:12</div>
+        <div id="kill-count">☠️ 0</div>
+        <div id="blood-alert" class="hidden">🩸 ليلة القمر الدموي!</div>
+      </div>
+    </div>
+
+    <!-- Top-left: Quick buttons & vitals -->
+    <div class="hud-tl">
+      <div class="quick-btns">
+        <button id="btn-open-pause" class="qbtn" title="إيقاف">⏸️</button>
+        <button id="btn-open-craft" class="qbtn" title="الحقيبة والصناعة">🎒 صناعة</button>
+        <button id="btn-flash" class="qbtn" title="الكشاف">🔦</button>
+      </div>
+      <div class="vitals">
+        <div class="vbar"><span>❤️</span><div class="track"><div id="bar-hp" class="fill hp"></div></div></div>
+        <div class="vbar"><span>🍖</span><div class="track"><div id="bar-food" class="fill food"></div></div></div>
+        <div class="vbar"><span>💧</span><div class="track"><div id="bar-water" class="fill water"></div></div></div>
+        <div class="vbar"><span>⚡</span><div class="track"><div id="bar-stam" class="fill stam"></div></div></div>
+      </div>
+    </div>
+
+    <!-- Center crosshair & prompts -->
+    <div id="crosshair">
+      <span class="ch h l"></span><span class="ch h r"></span>
+      <span class="ch v t"></span><span class="ch v b"></span>
+      <span class="ch dot"></span>
+    </div>
+    <div id="hitmarker" class="hidden">✕</div>
+    <div id="prompt" class="hidden"></div>
+
+    <!-- Vehicle HUD -->
+    <div id="veh-hud" class="hidden">
+      <div class="vh-top"><span id="veh-name">شاحنة</span><strong id="veh-speed">0 كم/س</strong></div>
+      <div class="vbar"><span>⛽</span><div class="track"><div id="veh-fuel" class="fill fuel"></div></div></div>
+      <div class="vbar"><span>🛡️</span><div class="track"><div id="veh-hp" class="fill vhp"></div></div></div>
+    </div>
+
+    <!-- Ammo & Hotbar -->
+    <div id="ammo-box" class="hidden"></div>
+    <div id="hotbar"></div>
+
+    <!-- Notifications -->
+    <div id="toasts"></div>
+
+    <!-- Android Touch Controls -->
+    <div id="touch-layer">
+      <div id="look-pad"></div>
+
+      <!-- On-foot touch controls -->
+      <div id="touch-foot">
+        <div id="joy-zone">
+          <div class="joy-ring"><div id="joy-knob"></div></div>
+        </div>
+        <div class="t-actions">
+          <button id="t-interact" class="tbtn act hidden">✋ تفاعل</button>
+          <button id="t-service" class="tbtn srv hidden">⛽/🧰</button>
+          <button id="t-jump" class="tbtn sm">⬆️</button>
+          <button id="t-reload" class="tbtn sm">🔄</button>
+          <button id="t-fire" class="tbtn fire">🔥</button>
+        </div>
+      </div>
+
+      <!-- Driving touch controls -->
+      <div id="touch-drive" class="hidden">
+        <div class="td-steer">
+          <button id="td-left" class="tbtn drive">◀</button>
+          <button id="td-right" class="tbtn drive">▶</button>
+        </div>
+        <div class="td-pedals">
+          <button id="td-lights" class="tbtn sm">💡</button>
+          <button id="td-exit" class="tbtn sm warn">🚪 نزول</button>
+          <button id="td-brake" class="tbtn sm">🛑</button>
+          <button id="td-rev" class="tbtn drive">▼</button>
+          <button id="td-gas" class="tbtn fire">▲ بنزين</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Inventory & Crafting Modal -->
+  <div id="craft-modal" class="overlay hidden">
+    <div class="card modal-card">
+      <div class="modal-head">
+        <h2>🎒 الحقيبة وأدوات الصناعة</h2>
+        <button id="btn-craft-close" class="btn-sm">✕ إغلاق</button>
+      </div>
+      <div class="modal-body">
+        <div class="col">
+          <h3>الممتلكات</h3>
+          <div id="inv-list" class="scroll-list"></div>
+        </div>
+        <div class="col">
+          <h3>الصناعة والبناء</h3>
+          <div id="craft-list" class="scroll-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause Modal -->
+  <div id="pause-modal" class="overlay hidden">
+    <div class="card pause-card">
+      <h2>⏸️ إيقاف مؤقت</h2>
+      <div class="menu-btns">
+        <button id="btn-resume" class="btn primary">▶ متابعة</button>
+        <button id="btn-save" class="btn">💾 حفظ التقدم</button>
+        <button id="btn-reset" class="btn danger">🗑️ مسح الحفظ وإعادة البدء</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Death Screen -->
+  <div id="death" class="overlay hidden">
+    <div class="card death-card">
+      <h1>☠️ لقد سقطت!</h1>
+      <p id="death-reason"></p>
+      <p id="death-stats"></p>
+      <button id="btn-respawn" class="btn accent">🔄 العودة للحياة</button>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
