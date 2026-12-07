@@ -70,6 +70,7 @@ export class UI {
   }
 
   updateHotbar() {
+    if (!this.G.weapons) return;
     const bar = $('hotbar');
     const list = this.G.inv.hotbar();
     const cur = this.G.weapons.current;
@@ -90,6 +91,7 @@ export class UI {
   }
 
   updateAmmo() {
+    if (!this.G.weapons) return;
     const box = $('ammo-box');
     const w = this.G.weapons;
     const d = w.def;

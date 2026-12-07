@@ -90,88 +90,98 @@ class Game {
   }
 
   async _boot(save) {
-    this.audio.init();
-    this.quality = QUALITY[this.settings.quality] || QUALITY.high;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.dpr));
-    this.renderer.shadowMap.enabled = this.quality.shadows;
+    try {
+      try { this.audio.init(); } catch {}
+      this.quality = QUALITY[this.settings.quality] || QUALITY.high;
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.dpr));
+      this.renderer.shadowMap.enabled = this.quality.shadows;
 
-    document.getElementById('loading').classList.remove('hidden');
-    this.ui.hideMenu();
-    this.ui.setLoading(0.1, 'جاري توليد التضاريس والطرق...');
-    await nextFrame();
+      document.getElementById('loading').classList.remove('hidden');
+      this.ui.hideMenu();
+      this.ui.setLoading(0.1, 'جاري توليد التضاريس والطرق...');
+      await nextFrame();
 
-    this.seed = (save && save.seed) || Math.floor(Math.random() * 900000 + 100000);
-    this.terrain = new Terrain(this.seed);
-    this.terrain.build(this.scene);
+      this.seed = (save && save.seed) || Math.floor(Math.random() * 900000 + 100000);
+      this.terrain = new Terrain(this.seed);
+      this.terrain.build(this.scene);
 
-    // Find safe dry spawn near main road A
-    this.spawnPoint = { x: 0, z: this.terrain.fA(0) + 10 };
-    for (let x = 0; x < 300; x += 12) {
-      const z = this.terrain.fA(x) + 10;
-      if (this.terrain.getHeight(x, z) > WATER + 2) { this.spawnPoint = { x, z }; break; }
-    }
-
-    this.ui.setLoading(0.3, 'جاري بناء السماء والشمس والقمر...');
-    await nextFrame();
-    this.sky = new Sky(this.scene, this.quality);
-    if (save && save.sky) {
-      this.sky.time = save.sky.time;
-      this.sky.day = save.sky.day;
-    }
-
-    this.ui.setLoading(0.5, 'جاري بناء الغابات والمباني المتحطمة...');
-    await nextFrame();
-    this.props = new Props(this);
-    this.props.build(this.seed, save && save.props);
-
-    this.ui.setLoading(0.7, 'جاري زراعة الحشيش وتجهيز المركبات...');
-    await nextFrame();
-    this.grass = new Grass(this.scene, this.terrain, this.sky, this.quality);
-    this.particles = new Particles(this);
-    this.structures = new Structures(this);
-    this.structures.load(save && save.structures);
-    this.vehicles = new Vehicles(this);
-    this.vehicles.build(this.seed, save && save.vehicles);
-
-    this.ui.setLoading(0.88, 'جاري تجهيز فرق الزومبي والأسلحة...');
-    await nextFrame();
-    this.zombies = new Zombies(this);
-    if (save && save.kills) this.zombies.kills = save.kills;
-    this.player = new Player(this);
-    this.weapons = new Weapons(this);
-
-    if (save) {
-      this.inv.load(save.inv || {});
-      this.player.load(save.player);
-    } else {
-      // Starter survival gear so the player can chop trees, fight zombies, and craft right away
-      this.inv.add('axe', 1);
-      this.inv.add('pistol', 1);
-      this.inv.mag.pistol = 12;
-      this.inv.add('ammo_9mm', 24);
-      this.inv.add('bandage', 2);
-      this.inv.add('water_bottle', 1);
-      this.inv.add('canned', 1);
-      this.weapons.equip('axe');
-      // Spawn 3 initial zombie squads at safe distances (45-85m)
-      for (let i = 0; i < 3; i++) {
-        const a = (i / 3) * Math.PI * 2 + 0.5;
-        this.zombies.spawnSquad(this.spawnPoint.x + Math.cos(a) * 58, this.spawnPoint.z + Math.sin(a) * 58, i % 3);
+      // Find safe dry spawn near main road A
+      this.spawnPoint = { x: 0, z: this.terrain.fA(0) + 10 };
+      for (let x = 0; x < 300; x += 12) {
+        const z = this.terrain.fA(x) + 10;
+        if (this.terrain.getHeight(x, z) > WATER + 2) { this.spawnPoint = { x, z }; break; }
       }
+
+      this.ui.setLoading(0.3, 'جاري بناء السماء والشمس والقمر...');
+      await nextFrame();
+      this.sky = new Sky(this.scene, this.quality);
+      if (save && save.sky) {
+        this.sky.time = save.sky.time;
+        this.sky.day = save.sky.day;
+      }
+
+      this.ui.setLoading(0.5, 'جاري بناء الغابات والمباني المتحطمة...');
+      await nextFrame();
+      this.props = new Props(this);
+      this.props.build(this.seed, save && save.props);
+
+      this.ui.setLoading(0.7, 'جاري زراعة الحشيش وتجهيز المركبات...');
+      await nextFrame();
+      this.grass = new Grass(this.scene, this.terrain, this.sky, this.quality);
+      this.particles = new Particles(this);
+      this.structures = new Structures(this);
+      this.structures.load(save && save.structures);
+      this.vehicles = new Vehicles(this);
+      this.vehicles.build(this.seed, save && save.vehicles);
+
+      this.ui.setLoading(0.88, 'جاري تجهيز فرق الزومبي والأسلحة...');
+      await nextFrame();
+      this.zombies = new Zombies(this);
+      if (save && save.kills) this.zombies.kills = save.kills;
+      this.player = new Player(this);
+      this.weapons = new Weapons(this);
+
+      if (save) {
+        this.inv.load(save.inv || {});
+        this.player.load(save.player);
+        this.weapons.equip(this.inv.hotbar()[0] || 'hands');
+      } else {
+        // Starter survival gear so the player can chop trees, fight zombies, and craft right away
+        this.inv.add('axe', 1);
+        this.inv.add('pistol', 1);
+        this.inv.mag.pistol = 12;
+        this.inv.add('ammo_9mm', 24);
+        this.inv.add('bandage', 2);
+        this.inv.add('water_bottle', 1);
+        this.inv.add('canned', 1);
+        this.weapons.equip('axe');
+        // Spawn 3 initial zombie squads at safe distances on dry land (45-85m)
+        let spawnedSquads = 0;
+        for (let k = 0; k < 24 && spawnedSquads < 3; k++) {
+          const a = (k / 12) * Math.PI * 2 + 0.4;
+          const dist = 48 + (k % 3) * 14;
+          if (this.zombies.spawnSquad(this.spawnPoint.x + Math.cos(a) * dist, this.spawnPoint.z + Math.sin(a) * dist, spawnedSquads % 3) > 0) {
+            spawnedSquads++;
+          }
+        }
+      }
+
+      this.inv.onChange(() => this.ui.updateHotbar());
+      this.ui.updateHotbar();
+      this.ui.setLoading(1.0, 'جاهز للبقاء!');
+      await nextFrame();
+      this.ui.hideLoading();
+      this.ui.toast('🪓 اقطع الأشجار، استكشف المباني المتحطمة، قد المركبات، واصمد أمام فرق الزومبي!');
+
+      this.started = true;
+      this.lastTime = performance.now();
+      this.saveTimer = 0;
+      this.ambTimer = 4;
+      this._loop();
+    } catch (err) {
+      console.error('Boot error:', err);
+      this.ui.setLoading(0, 'حدث خطأ أثناء التحميل: ' + (err && err.message ? err.message : String(err)));
     }
-
-    this.inv.onChange(() => this.ui.updateHotbar());
-    this.ui.updateHotbar();
-    this.ui.setLoading(1.0, 'جاهز للبقاء!');
-    await nextFrame();
-    this.ui.hideLoading();
-    this.ui.toast('🪓 اقطع الأشجار، استكشف المباني المتحطمة، قد المركبات، واصمد أمام فرق الزومبي!');
-
-    this.started = true;
-    this.lastTime = performance.now();
-    this.saveTimer = 0;
-    this.ambTimer = 4;
-    this._loop();
   }
 
   onDeath(source) {

@@ -138,7 +138,7 @@ export class Grass {
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.boundingSphere = null;
     mesh.updateMatrixWorld(true);
-    mesh.computeBoundingSphere();
+    if (n > 0) mesh.computeBoundingSphere();
   }
 
   update(dt, playerPos, camPos) {
@@ -174,12 +174,13 @@ export class Grass {
           this.scene.add(mesh);
         }
         this._fill(mesh, cx, cz);
-        mesh.visible = true;
+        mesh.visible = mesh.userData.full > 0;
         this.chunks.set(k, mesh);
       }
       // LOD: fewer instances for distant chunks
       const d = Math.max(Math.abs(cx - ccx), Math.abs(cz - ccz));
       mesh.count = Math.floor(mesh.userData.full * (d <= 1 ? 1 : d === 2 ? 0.6 : 0.35));
+      mesh.visible = mesh.count > 0;
     }
   }
 }

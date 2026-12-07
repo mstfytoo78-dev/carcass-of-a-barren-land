@@ -109,7 +109,7 @@ export class Weapons {
     this.current = id;
     this.reloadT = 0;
     this.cd = 0.15;
-    this.G.ui.updateHotbar();
+    if (this.G.weapons) this.G.ui.updateHotbar();
   }
 
   get def() { return ITEMS[this.current] || ITEMS.hands; }
