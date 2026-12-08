@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, lerp, resolveCollisions, rayCollider2D, pointInCollider, hasLineOfSight } from './utils.js';
+import { clamp, lerp, resolveCollisions, rayCollider2D, pointInCollider, hasLineOfSight, buildTacticalHand, solveArmIK } from './utils.js';
 import { WATER, LIMIT } from './terrain.js';
 import { ITEMS } from './items.js';
 import { buildWeaponMesh } from './weapons.js';
@@ -155,7 +155,7 @@ export class Player {
     head.add(skull, gaiter, helmetDome, helmetCrown, helmetRim, nvgMount, visorFrame, visorLens, earCupL, earCupR, backHair, eL, eR);
     torso.add(head);
 
-    // Articulated Arms (Shoulder Pad -> Upper Arm -> Elbow Pad -> Forearm -> Tactical Combat Glove)
+    // Articulated Arms (Shoulder Pad -> Upper Arm -> Elbow Pad -> Forearm -> Sculpted Fingered Tactical Hand)
     const makeArm = (side) => {
       const shoulder = new THREE.Group();
       shoulder.position.set(side * 0.295, 0.49, 0);
@@ -171,21 +171,19 @@ export class Player {
       elbowPad.position.set(0, -0.02, 0.01);
       const lower = new THREE.Mesh(new THREE.BoxGeometry(0.118, 0.24, 0.118), jacket);
       lower.position.y = -0.12; lower.castShadow = true;
-      const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.122, 0.05, 0.122), gearDark);
-      cuff.position.y = -0.21;
-      const hand = new THREE.Mesh(new THREE.BoxGeometry(0.098, 0.10, 0.10), gearDark);
-      hand.position.y = -0.265;
-      forearm.add(elbowPad, lower, cuff, hand);
+      const hand = buildTacticalHand(skin, gearDark, metalMat, side > 0 ? -1 : 1);
+      if (side > 0) hand.rotation.y = -Math.PI / 2; // Right hand fingers curl across front of pistol grip & thumb locks top!
+      forearm.add(elbowPad, lower, hand);
       shoulder.add(forearm);
       torso.add(shoulder);
-      return { shoulder, forearm };
+      return { shoulder, forearm, hand };
     };
     const rightArm = makeArm(1);
     const leftArm = makeArm(-1);
 
-    // Weapon socket on right hand (-Z weapon forward aligns with forearm -Y!)
+    // Weapon socket seated DEAD CENTER inside right hand's palm & curled fingertips (-Z weapon forward aligns with forearm -Y!)
     const weaponMount = new THREE.Group();
-    weaponMount.position.set(0, -0.28, -0.02);
+    weaponMount.position.set(0, -0.265, 0);
     weaponMount.rotation.x = -Math.PI / 2;
     rightArm.forearm.add(weaponMount);
 
@@ -221,6 +219,9 @@ export class Player {
 
     this.G.scene.add(root);
     this.bodyRoot = root;
+    this._ikTargetL = new THREE.Vector3();
+    this._ikPalmL = new THREE.Vector3();
+    this._ikPoleL = new THREE.Vector3(-0.85, -0.45, 0.30);
     this.rig = {
       pelvis, torso, head, weaponMount,
       armR: rightArm.shoulder, forearmR: rightArm.forearm,
@@ -245,7 +246,51 @@ export class Player {
   syncWeaponMesh(id) {
     if (!this.rig || !this.rig.weaponMount) return;
     if (this._tpWeaponMesh) this.rig.weaponMount.remove(this._tpWeaponMesh);
-    if (!this._tpWeapons[id]) this._tpWeapons[id] = buildWeaponMesh(id, false);
+    if (!this._tpWeapons[id]) {
+      const holder = new THREE.Group();
+      const mesh = buildWeaponMesh(id, false);
+      // Seat each weapon's exact pistol grip / handle DEAD CENTER inside right hand's curled fingers!
+      const gripOffsets = {
+        m4:      [0,  0.064, -0.074],
+        rifle:   [0,  0.062, -0.065],
+        sniper:  [0,  0.062, -0.072],
+        m60:     [0,  0.062, -0.065],
+        shotgun: [0,  0.005, -0.095],
+        pistol:  [0,  0.015, -0.022],
+        axe:     [0,  0.075,  0.0],
+        hammer:  [0,  0.070,  0.0],
+        pickaxe: [0,  0.075,  0.0],
+        bat:     [0,  0.075,  0.0],
+        machete: [0,  0.025,  0.0],
+        spear:   [0,  0.020, -0.080],
+        bow:     [0, -0.100, -0.020],
+      };
+      const off = gripOffsets[id];
+      if (off) mesh.position.set(off[0], off[1], off[2]);
+      holder.add(mesh);
+
+      // Attach exact Left Support Handguard / Forend IK anchor sockets for every two-handed weapon!
+      const supportAnchors = {
+        m4:      { pos: [0, 0.020, -0.27], palm: [0.22, 0.25, -0.27] },
+        rifle:   { pos: [0, 0.012, -0.26], palm: [0.22, 0.25, -0.26] },
+        sniper:  { pos: [0, 0.012, -0.25], palm: [0.22, 0.25, -0.25] },
+        m60:     { pos: [0, 0.012, -0.33], palm: [0.22, 0.25, -0.33] },
+        shotgun: { pos: [0, 0.000, -0.31], palm: [0.22, 0.25, -0.31] },
+        pistol:  { pos: [-0.02, -0.020, 0.015], palm: [0.22, -0.02, -0.15] },
+        spear:   { pos: [0, 0.13, -0.24], palm: [0.20, 0.30, -0.24] },
+      };
+      const sup = supportAnchors[id];
+      if (sup) {
+        const sock = new THREE.Object3D();
+        sock.position.set(sup.pos[0], sup.pos[1], sup.pos[2]);
+        const pref = new THREE.Object3D();
+        pref.position.set(sup.palm[0], sup.palm[1], sup.palm[2]);
+        mesh.add(sock, pref);
+        holder.userData.supportSocket = sock;
+        holder.userData.supportPalmRef = pref;
+      }
+      this._tpWeapons[id] = holder;
+    }
     this._tpWeaponMesh = this._tpWeapons[id];
     this.rig.weaponMount.add(this._tpWeaponMesh);
   }
@@ -721,11 +766,6 @@ export class Player {
     R.armR.rotation.z = lerp(R.armR.rotation.z, armRRZ, rate);
     R.forearmR.rotation.x = lerp(R.forearmR.rotation.x, foreRRX, rate);
 
-    R.armL.rotation.x = lerp(R.armL.rotation.x, armLRX, rate);
-    R.armL.rotation.y = lerp(R.armL.rotation.y, armLRY, rate);
-    R.armL.rotation.z = lerp(R.armL.rotation.z, armLRZ, rate);
-    R.forearmL.rotation.x = lerp(R.forearmL.rotation.x, foreLRX, rate);
-
     if (R.weaponMount) {
       R.weaponMount.rotation.x = lerp(R.weaponMount.rotation.x, mountRX, rate);
       R.weaponMount.rotation.y = lerp(R.weaponMount.rotation.y, mountRY, rate);
@@ -734,6 +774,23 @@ export class Player {
 
     this.bodyRoot.position.copy(this.pos);
     this.bodyRoot.rotation.y = this.yaw;
+
+    // Exact 2-Bone Arm IK for Left Support Hand on ALL two-handed weapons (locked directly onto handguard/forend!)
+    const supSock = this._tpWeaponMesh && this._tpWeaponMesh.userData && this._tpWeaponMesh.userData.supportSocket;
+    if (supSock && !(isProne && moving)) {
+      this.bodyRoot.updateMatrixWorld(true);
+      supSock.getWorldPosition(this._ikTargetL);
+      R.torso.worldToLocal(this._ikTargetL);
+      const pref = this._tpWeaponMesh.userData.supportPalmRef;
+      pref.getWorldPosition(this._ikPalmL);
+      R.torso.worldToLocal(this._ikPalmL).sub(this._ikTargetL).normalize();
+      solveArmIK(R.armL, R.forearmL, this._ikTargetL, this._ikPoleL, this._ikPalmL, 0.26, 0.265);
+    } else {
+      R.armL.rotation.x = lerp(R.armL.rotation.x, armLRX, rate);
+      R.armL.rotation.y = lerp(R.armL.rotation.y, armLRY, rate);
+      R.armL.rotation.z = lerp(R.armL.rotation.z, armLRZ, rate);
+      R.forearmL.rotation.set(lerp(R.forearmL.rotation.x, foreLRX, rate), 0, 0);
+    }
   }
 
   update(dt) {

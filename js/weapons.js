@@ -5,12 +5,29 @@ import { part, mergeGeometries, rayCollider2D } from './utils.js';
 const box = (w, h, d, c, o = {}) => part(new THREE.BoxGeometry(w, h, d), c, o);
 
 export function buildWeaponMesh(id, withHands = false) {
-  const skin = 0xd2a37e, sleeve = 0x3b4f3a, glove = 0x26282a;
+  const skin = 0xd2a37e, sleeve = 0x3b4f3a, glove = 0x202328, knuckle = 0x525a64;
   const wood = 0x6f4a2b, steel = 0x8f969c, dark = 0x222528, grip = 0x2d241e;
   const P = [];
-  const addHand = (x, y, z, rx = 0, ry = 0, rz = 0) => {
-    P.push(box(0.072, 0.068, 0.088, skin, { x, y, z, rx, ry, rz }));
-    P.push(box(0.078, 0.072, 0.042, glove, { x, y: y - 0.005, z: z + 0.025, rx, ry, rz }));
+  // Sculpted 1st-person fingerless tactical glove with 4 curled fingers + visible skin fingertips + thumb!
+  const addHand = (x, y, z, rx = 0, ry = 0, rz = 0, side = 1) => {
+    const cY = Math.cos(ry), sY = Math.sin(ry);
+    const addLocal = (w, h, d, col, lx, ly, lz, lrx = 0, lry = 0, lrz = 0) => {
+      const wx = x + lx * cY + lz * sY;
+      const wz = z - lx * sY + lz * cY;
+      P.push(box(w, h, d, col, { x: wx, y: y + ly, z: wz, rx: rx + lrx, ry: ry + lry, rz: rz + lrz }));
+    };
+    // Armored glove back & wrist cuff
+    addLocal(0.068, 0.056, 0.066, glove, 0, -0.004, 0.012);
+    addLocal(0.072, 0.020, 0.022, knuckle, 0, 0.020, -0.008);
+    // 4 curled fingers with visible skin fingertips gripping the weapon tightly!
+    for (let i = 0; i < 4; i++) {
+      const fy = 0.022 - i * 0.017;
+      addLocal(0.022, 0.014, 0.032, glove, -side * 0.026, fy, -0.022, 0, side * 0.25, 0);
+      addLocal(0.028, 0.013, 0.018, skin,  -side * 0.010, fy, -0.036, 0, -side * 0.35, 0);
+    }
+    // Opposing thumb with skin thumbtip locking the top/side of the grip!
+    addLocal(0.022, 0.020, 0.032, glove, side * 0.028, 0.022, -0.008, -0.2, -side * 0.3, 0);
+    addLocal(0.020, 0.018, 0.028, skin,  side * 0.014, 0.030, -0.028, -0.35, -side * 0.6, 0);
   };
   const addForearm = (x, y, z, rx = 0, ry = 0, rz = 0, len = 0.28) => {
     P.push(box(0.084, 0.084, len, sleeve, { x, y, z, rx, ry, rz }));
@@ -19,9 +36,9 @@ export function buildWeaponMesh(id, withHands = false) {
   if (id === 'hands') {
     if (withHands) {
       // Raised dual fists + forearms in combat stance
-      addHand(0.04, -0.02, -0.1, 0.15, -0.15, 0);
+      addHand(0.04, -0.02, -0.1, 0.15, -0.15, 0, 1);
       addForearm(0.09, -0.09, 0.12, 0.22, -0.18, 0, 0.34);
-      addHand(-0.48, -0.05, -0.14, 0.18, 0.22, 0);
+      addHand(-0.48, -0.05, -0.14, 0.18, 0.22, 0, -1);
       addForearm(-0.56, -0.12, 0.08, 0.24, 0.24, 0, 0.34);
     } else {
       return new THREE.Group();
@@ -31,7 +48,7 @@ export function buildWeaponMesh(id, withHands = false) {
     P.push(box(0.04, 0.16, 0.2, steel, { y: 0.36, z: -0.08 }));
     P.push(box(0.02, 0.17, 0.06, 0xc8d0d6, { y: 0.36, z: -0.18 }));
     if (withHands) {
-      addHand(0, -0.08, 0.02, 0.1, 0, 0);
+      addHand(0, -0.08, 0.02, 0.1, 0, 0, 1);
       addForearm(0.06, -0.16, 0.22, 0.25, -0.22, 0, 0.34);
     }
   } else if (id === 'hammer') {
@@ -41,31 +58,31 @@ export function buildWeaponMesh(id, withHands = false) {
     P.push(box(0.074, 0.076, 0.055, 0xc2cbd2, { y: 0.36, z: -0.12 })); // striking face
     P.push(box(0.046, 0.032, 0.09, 0x6c737a, { y: 0.34, z: 0.11, rx: -0.35 })); // claw
     if (withHands) {
-      addHand(0, -0.07, 0.02, 0.1, 0, 0);
+      addHand(0, -0.07, 0.02, 0.1, 0, 0, 1);
       addForearm(0.06, -0.15, 0.22, 0.25, -0.22, 0, 0.34);
     }
   } else if (id === 'pickaxe') {
     P.push(part(new THREE.CylinderGeometry(0.022, 0.026, 0.65, 6), wood, { y: 0.12 }));
     P.push(box(0.05, 0.06, 0.42, steel, { y: 0.4, rx: 0.12 }));
     if (withHands) {
-      addHand(0, -0.08, 0.02, 0.1, 0, 0);
+      addHand(0, -0.08, 0.02, 0.1, 0, 0, 1);
       addForearm(0.06, -0.16, 0.22, 0.25, -0.22, 0, 0.34);
     }
   } else if (id === 'bat') {
     P.push(part(new THREE.CylinderGeometry(0.042, 0.02, 0.72, 8), 0x8a6036, { y: 0.22 }));
     P.push(part(new THREE.CylinderGeometry(0.024, 0.024, 0.2, 8), dark, { y: -0.08 }));
     if (withHands) {
-      addHand(0, -0.06, 0.02);
-      addHand(-0.02, -0.14, 0.02);
+      addHand(0, -0.06, 0.02, 0, 0, 0, 1);
+      addHand(-0.02, -0.14, 0.02, 0, 0, 0, -1);
       addForearm(0.06, -0.15, 0.22, 0.24, -0.2, 0, 0.34);
     }
   } else if (id === 'spear') {
     P.push(part(new THREE.CylinderGeometry(0.018, 0.02, 1.1, 6), wood, { y: 0.1, rx: -1.1 }));
     P.push(part(new THREE.ConeGeometry(0.045, 0.24, 5), steel, { y: 0.37, z: -0.56, rx: -1.1 }));
     if (withHands) {
-      addHand(0.01, -0.02, 0.08, -0.3, 0, 0);
+      addHand(0.01, -0.02, 0.08, -0.3, 0, 0, 1);
       addForearm(0.08, -0.11, 0.26, 0.22, -0.25, 0, 0.32);
-      addHand(-0.04, 0.12, -0.22, -0.2, 0.25, 0);
+      addHand(-0.04, 0.12, -0.22, -0.2, 0.25, 0, -1);
       addForearm(-0.26, 0.02, -0.05, 0.15, 0.65, 0, 0.32);
     }
   } else if (id === 'machete') {
@@ -73,7 +90,7 @@ export function buildWeaponMesh(id, withHands = false) {
     P.push(box(0.018, 0.46, 0.075, steel, { y: 0.28, z: -0.015 }));
     P.push(box(0.012, 0.44, 0.02, 0xd8dfe6, { y: 0.28, z: -0.05 }));
     if (withHands) {
-      addHand(0, -0.03, 0.02);
+      addHand(0, -0.03, 0.02, 0, 0, 0, 1);
       addForearm(0.06, -0.12, 0.22, 0.22, -0.2, 0, 0.34);
     }
   } else if (id === 'bow') {
@@ -83,9 +100,9 @@ export function buildWeaponMesh(id, withHands = false) {
     P.push(box(0.008, 0.84, 0.008, 0xd8d0b8, { y: 0.12, z: 0.16 }));
     P.push(part(new THREE.CylinderGeometry(0.01, 0.01, 0.65, 5), 0x8b6b42, { x: 0.03, y: 0.14, z: -0.1, rx: Math.PI / 2 }));
     if (withHands) {
-      addHand(-0.02, 0.1, 0.02); // grip hand on bow riser
+      addHand(-0.02, 0.1, 0.02, 0, 0, 0, -1); // grip hand on bow riser
       addForearm(-0.18, 0.0, 0.22, 0.18, 0.45, 0, 0.32);
-      addHand(0.05, 0.14, 0.18); // draw hand on bowstring
+      addHand(0.05, 0.14, 0.18, 0, 0, 0, 1); // draw hand on bowstring
       addForearm(0.16, 0.04, 0.36, 0.18, -0.35, 0, 0.3);
     }
   } else if (id === 'pistol') {
@@ -94,9 +111,9 @@ export function buildWeaponMesh(id, withHands = false) {
     P.push(box(0.02, 0.025, 0.02, 0xeeeeee, { y: 0.12, z: -0.19 }));
     if (withHands) {
       // Tactical two-handed pistol grip
-      addHand(0.015, -0.01, 0.04, 0.15, -0.08, 0);
+      addHand(0.015, -0.01, 0.04, 0.15, -0.08, 0, 1);
       addForearm(0.09, -0.09, 0.24, 0.2, -0.26, 0, 0.34);
-      addHand(-0.035, -0.02, 0.03, 0.15, 0.28, 0);
+      addHand(-0.035, -0.02, 0.03, 0.15, 0.28, 0, -1);
       addForearm(-0.22, -0.11, 0.2, 0.2, 0.58, 0, 0.34);
     }
   } else if (id === 'shotgun') {
@@ -106,9 +123,9 @@ export function buildWeaponMesh(id, withHands = false) {
     P.push(part(new THREE.CylinderGeometry(0.018, 0.018, 0.42, 8), 0x3b3d40, { y: 0.038, z: -0.32, rx: Math.PI / 2 }));
     P.push(box(0.065, 0.06, 0.16, wood, { y: 0.03, z: -0.32 }));
     if (withHands) {
-      addHand(0.01, -0.02, 0.09, 0.1, 0, 0);
+      addHand(0.01, -0.02, 0.09, 0.1, 0, 0, 1);
       addForearm(0.09, -0.11, 0.27, 0.2, -0.22, 0, 0.32);
-      addHand(-0.02, -0.01, -0.31, 0, 0.2, 0); // pump-action forend hand
+      addHand(-0.02, -0.01, -0.31, 0, 0.2, 0, -1); // pump-action forend hand
       addForearm(-0.24, -0.1, -0.12, 0.18, 0.65, 0, 0.34);
     }
   } else if (id === 'rifle') {
@@ -119,9 +136,9 @@ export function buildWeaponMesh(id, withHands = false) {
     P.push(box(0.058, 0.065, 0.2, wood, { y: 0.04, z: -0.27 }));
     P.push(part(new THREE.CylinderGeometry(0.015, 0.017, 0.36, 8), dark, { y: 0.055, z: -0.46, rx: Math.PI / 2 }));
     if (withHands) {
-      addHand(0.01, -0.06, 0.07);
+      addHand(0.01, -0.06, 0.07, 0, 0, 0, 1);
       addForearm(0.09, -0.14, 0.25, 0.2, -0.22, 0, 0.32);
-      addHand(-0.02, 0.0, -0.27, 0, 0.25, 0);
+      addHand(-0.02, 0.0, -0.27, 0, 0.25, 0, -1);
       addForearm(-0.24, -0.1, -0.08, 0.2, 0.68, 0, 0.34);
     }
   } else if (id === 'm4') {
@@ -134,9 +151,9 @@ export function buildWeaponMesh(id, withHands = false) {
     P.push(box(0.042, 0.042, 0.085, 0x353940, { y: 0.11, z: -0.03 }));
     P.push(box(0.026, 0.024, 0.09, 0x33ddff, { y: 0.112, z: -0.03 }));
     if (withHands) {
-      addHand(0.01, -0.06, 0.08);
+      addHand(0.01, -0.06, 0.08, 0, 0, 0, 1);
       addForearm(0.09, -0.14, 0.26, 0.2, -0.22, 0, 0.32);
-      addHand(-0.02, 0.01, -0.28, 0, 0.25, 0);
+      addHand(-0.02, 0.01, -0.28, 0, 0.25, 0, -1);
       addForearm(-0.24, -0.09, -0.09, 0.18, 0.68, 0, 0.34);
     }
   } else if (id === 'm60') {
@@ -149,9 +166,9 @@ export function buildWeaponMesh(id, withHands = false) {
     P.push(part(new THREE.CylinderGeometry(0.02, 0.022, 0.38, 8), dark, { y: 0.06, z: -0.6, rx: Math.PI / 2 }));
     P.push(box(0.02, 0.06, 0.14, 0x4a4e52, { y: 0.13, z: -0.18 }));
     if (withHands) {
-      addHand(0.01, -0.06, 0.08);
+      addHand(0.01, -0.06, 0.08, 0, 0, 0, 1);
       addForearm(0.1, -0.14, 0.27, 0.2, -0.22, 0, 0.32);
-      addHand(-0.03, -0.01, -0.33, 0, 0.22, 0);
+      addHand(-0.03, -0.01, -0.33, 0, 0.22, 0, -1);
       addForearm(-0.26, -0.11, -0.14, 0.2, 0.66, 0, 0.34);
     }
   } else if (id === 'sniper') {
@@ -166,16 +183,16 @@ export function buildWeaponMesh(id, withHands = false) {
     P.push(part(new THREE.CylinderGeometry(0.03, 0.024, 0.08, 10), 0x1a1d20, { y: 0.135, z: -0.24, rx: Math.PI / 2 }));
     P.push(part(new THREE.CylinderGeometry(0.026, 0.026, 0.01, 10), 0x2288bb, { y: 0.135, z: -0.28, rx: Math.PI / 2 }));
     if (withHands) {
-      addHand(0.01, -0.06, 0.08);
+      addHand(0.01, -0.06, 0.08, 0, 0, 0, 1);
       addForearm(0.09, -0.14, 0.26, 0.2, -0.22, 0, 0.32);
-      addHand(-0.02, 0.0, -0.25, 0, 0.24, 0);
+      addHand(-0.02, 0.0, -0.25, 0, 0.24, 0, -1);
       addForearm(-0.24, -0.1, -0.06, 0.18, 0.66, 0, 0.34);
     }
   } else {
     P.push(box(0.16, 0.14, 0.16, 0x7c5a38, { y: 0.02, z: -0.08 }));
     if (withHands) {
-      addHand(0.09, -0.02, -0.06);
-      addHand(-0.09, -0.02, -0.06);
+      addHand(0.09, -0.02, -0.06, 0, 0, 0, 1);
+      addHand(-0.09, -0.02, -0.06, 0, 0, 0, -1);
       addForearm(0.14, -0.11, 0.14, 0.2, -0.15, 0, 0.3);
     }
   }

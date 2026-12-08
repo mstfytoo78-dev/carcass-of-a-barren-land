@@ -389,3 +389,113 @@ export function canvasTexture(w, h, draw, repeat = true) {
 }
 
 export const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
+
+// Detailed sculpted Spec-Ops tactical fingerless glove hand with 4 curled fingers, visible skin fingertips & opposing thumb.
+// Centered around grip cavity (0, -0.265, 0) in forearm local space (arm along -Y, curled fingertips wrap toward +Z).
+export function buildTacticalHand(skinMat, gloveMat, metalMat, thumbSide = 1) {
+  const hand = new THREE.Group();
+  hand.position.set(0, -0.265, 0);
+
+  // Wrist cuff & back-of-hand armored tactical glove
+  const wrist = new THREE.Mesh(new THREE.BoxGeometry(0.104, 0.042, 0.088), gloveMat);
+  wrist.position.set(0, 0.042, -0.008);
+  const palm = new THREE.Mesh(new THREE.BoxGeometry(0.094, 0.068, 0.036), gloveMat);
+  palm.position.set(0, 0.002, -0.026);
+  const knuckles = new THREE.Mesh(new THREE.BoxGeometry(0.092, 0.022, 0.022), metalMat);
+  knuckles.position.set(0, -0.024, -0.040);
+  hand.add(wrist, palm, knuckles);
+
+  // 4 distinct curled fingers (gloved base + visible skin fingertips wrapping firmly around weapon grip!)
+  const fxList = [-0.033, -0.011, 0.011, 0.033];
+  for (let i = 0; i < 4; i++) {
+    const fx = fxList[i];
+    const lenBoost = (i === 1 || i === 2) ? 0.005 : 0;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.024, 0.038 + lenBoost), gloveMat);
+    base.position.set(fx, -0.034, -0.006);
+    base.rotation.x = 0.25;
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.017, 0.034 + lenBoost, 0.020), skinMat);
+    tip.position.set(fx, -0.018, 0.024 + lenBoost * 0.4);
+    tip.rotation.x = -0.32;
+    hand.add(base, tip);
+  }
+
+  // Opposing thumb (gloved base + skin thumbtip locking the grip from the side/top!)
+  const tBase = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.026, 0.036), gloveMat);
+  tBase.position.set(thumbSide * 0.046, 0.016, -0.004);
+  tBase.rotation.y = -thumbSide * 0.35;
+  const tTip = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.022, 0.032), skinMat);
+  tTip.position.set(thumbSide * 0.032, 0.018, 0.024);
+  tTip.rotation.y = -thumbSide * 0.72;
+  hand.add(tBase, tTip);
+
+  return hand;
+}
+
+const _ikV = new THREE.Vector3();
+const _ikU = new THREE.Vector3();
+const _ikB = new THREE.Vector3();
+const _ikE = new THREE.Vector3();
+const _ikDir1 = new THREE.Vector3();
+const _ikDir2 = new THREE.Vector3();
+const _ikX = new THREE.Vector3();
+const _ikY = new THREE.Vector3();
+const _ikZ = new THREE.Vector3();
+const _ikM = new THREE.Matrix4();
+const _ikQ1 = new THREE.Quaternion();
+const _ikQ2 = new THREE.Quaternion();
+
+// Exact 2-bone analytical arm IK solver in parent (torso) local space.
+// Places forearm grip center (0, -L2, 0) onto targetPos with 0mm error and aligns hand's +Z curled fingertips toward handPalmDir!
+export function solveArmIK(shoulder, forearm, targetPos, poleHint, handPalmDir, L1 = 0.26, L2 = 0.265) {
+  const S = shoulder.position;
+  _ikV.subVectors(targetPos, S);
+  const rawD = _ikV.length();
+  if (rawD < 1e-4) return;
+  _ikU.copy(_ikV).divideScalar(rawD);
+
+  const minD = Math.abs(L1 - L2) + 0.025;
+  const maxD = L1 + L2 - 0.004;
+  const d = clamp(rawD, minD, maxD);
+
+  const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d);
+  const h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+
+  _ikB.copy(poleHint).addScaledVector(_ikU, -poleHint.dot(_ikU));
+  if (_ikB.lengthSq() < 1e-5) {
+    _ikB.set(0, -1, 0).cross(_ikU);
+    if (_ikB.lengthSq() < 1e-5) _ikB.set(1, 0, 0);
+  }
+  _ikB.normalize();
+
+  _ikE.copy(S).addScaledVector(_ikU, a).addScaledVector(_ikB, h);
+
+  // 1. Upper arm (shoulder): local -Y points S -> E
+  _ikDir1.subVectors(_ikE, S).normalize();
+  _ikY.copy(_ikDir1).negate();
+  _ikZ.copy(_ikB).negate().addScaledVector(_ikY, _ikB.dot(_ikY));
+  if (_ikZ.lengthSq() < 1e-5) _ikZ.set(0, 0, 1);
+  _ikZ.normalize();
+  _ikX.crossVectors(_ikY, _ikZ).normalize();
+  _ikZ.crossVectors(_ikX, _ikY).normalize();
+  _ikM.makeBasis(_ikX, _ikY, _ikZ);
+  _ikQ1.setFromRotationMatrix(_ikM);
+  shoulder.quaternion.copy(_ikQ1);
+
+  // 2. Forearm: local -Y points E -> T, local +Z (curled fingertips) faces handPalmDir
+  _ikDir2.subVectors(targetPos, _ikE);
+  if (_ikDir2.lengthSq() < 1e-6) _ikDir2.copy(_ikDir1);
+  else _ikDir2.normalize();
+  _ikY.copy(_ikDir2).negate();
+  _ikZ.copy(handPalmDir).addScaledVector(_ikY, -handPalmDir.dot(_ikY));
+  if (_ikZ.lengthSq() < 1e-5) {
+    _ikZ.copy(_ikB).addScaledVector(_ikY, -_ikB.dot(_ikY));
+    if (_ikZ.lengthSq() < 1e-5) _ikZ.set(0, 0, 1);
+  }
+  _ikZ.normalize();
+  _ikX.crossVectors(_ikY, _ikZ).normalize();
+  _ikZ.crossVectors(_ikX, _ikY).normalize();
+  _ikM.makeBasis(_ikX, _ikY, _ikZ);
+  _ikQ2.setFromRotationMatrix(_ikM);
+
+  forearm.quaternion.copy(_ikQ1).invert().multiply(_ikQ2);
+}

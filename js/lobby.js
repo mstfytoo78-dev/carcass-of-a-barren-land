@@ -1,6 +1,7 @@
 // PUBG Mobile / COD Mobile Style Interactive 3D Lobby Stage, Character Outfits & Player Profile
 import * as THREE from 'three';
 import { buildWeaponMesh } from './weapons.js';
+import { buildTacticalHand, solveArmIK } from './utils.js';
 
 export const OUTFITS = [
   { id: 'ranger',  name: 'جندي الغابة',  icon: '🌲', jacket: 0x3b4f3a, vest: 0x262c28, pants: 0x2c343d, boots: 0x1d1b19, pack: 0x6b4e30, hair: 0x26201a, skin: 0xd2a37e },
@@ -61,11 +62,14 @@ export class LobbyStage {
     this.camera.position.set(0, 1.44, 3.65);
     this.camera.lookAt(0, 1.05, 0);
 
-    // Moody PUBG/COD Mobile style 3-point lighting + warm campfire rim light
-    this.scene.add(new THREE.HemisphereLight(0x8db8eb, 0x2a1f16, 0.78));
-    const key = new THREE.DirectionalLight(0xfff1dc, 1.5);
+    // Moody PUBG/COD Mobile style 3-point lighting + crisp front fill + warm campfire rim light
+    this.scene.add(new THREE.HemisphereLight(0x8db8eb, 0x2a1f16, 0.82));
+    const key = new THREE.DirectionalLight(0xfff1dc, 1.55);
     key.position.set(3.5, 6.0, 4.5);
     this.scene.add(key);
+    const fill = new THREE.DirectionalLight(0xd8e8ff, 0.62);
+    fill.position.set(0.3, 1.9, 5.2);
+    this.scene.add(fill);
     const rim = new THREE.DirectionalLight(0x4895ef, 1.25);
     rim.position.set(-4.0, 3.5, -3.5);
     this.scene.add(rim);
@@ -147,6 +151,13 @@ export class LobbyStage {
     this.inspectT = 0;
     this.inspectDur = 3.2;
     this.inspectStyle = 0;
+    this._ikTargetR = new THREE.Vector3();
+    this._ikTargetL = new THREE.Vector3();
+    this._ikMagPos = new THREE.Vector3();
+    this._ikPalmR = new THREE.Vector3();
+    this._ikPalmL = new THREE.Vector3();
+    this._poleR = new THREE.Vector3(-0.85, -0.45, -0.32);
+    this._poleL = new THREE.Vector3( 0.85, -0.45, -0.26);
     this._buildCharacter();
     this.applyOutfit(G.profile ? G.profile.outfit : 'ranger');
   }
@@ -280,7 +291,7 @@ export class LobbyStage {
     head.add(skull, gaiter, helmetDome, helmetCrown, helmetRim, nvgMount, visorFrame, visorLens, earCupL, earCupR, backHair, eyeL, eyeR);
     torso.add(head);
 
-    // Articulated Arms with Armored Pauldrons, Elbow Pads & Combat Gloves holding M4 Rifle professionally!
+    // Articulated IK Arms with Armored Pauldrons, Elbow Pads & Sculpted Fingered Tactical Hands!
     const mkArm = (side) => {
       const shoulder = new THREE.Group();
       shoulder.position.set(side * 0.31, 0.51, 0);
@@ -296,22 +307,36 @@ export class LobbyStage {
       elbow.position.set(0, -0.02, -0.01);
       const lower = new THREE.Mesh(new THREE.BoxGeometry(0.122, 0.24, 0.122), this.mats.jacket);
       lower.position.y = -0.12;
-      const glove = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.108, 0.105), gearDark);
-      glove.position.y = -0.265;
-      forearm.add(elbow, lower, glove);
+      const hand = buildTacticalHand(this.mats.skin, gearDark, metalMat, side > 0 ? 1 : -1);
+      forearm.add(elbow, lower, hand);
       shoulder.add(forearm);
       torso.add(shoulder);
-      return { shoulder, forearm };
+      return { shoulder, forearm, hand };
     };
-    const leftArm = mkArm(1);   // Support hand (+X) gripping M4 handguard
-    const rightArm = mkArm(-1); // Firing hand (-X) gripping M4 pistol grip
+    const leftArm = mkArm(1);   // Support hand (+X) wrapping fingertips around M4 handguard
+    const rightArm = mkArm(-1); // Firing hand (-X) wrapping fingertips around M4 pistol grip
 
-    // Pro Tactical M4 Rifle Group held across chest in crisp Warzone Low-Ready!
+    // Pro Tactical M4 Rifle with exact Pistol Grip, Handguard & Magazine Anchor Sockets for 0mm-error IK!
     const riflePivot = new THREE.Group();
-    riflePivot.position.set(-0.02, 0.25, 0.27);
+    riflePivot.position.set(-0.04, 0.26, 0.30);
     const rifle = buildWeaponMesh('m4', false);
-    rifle.rotation.set(0.10, -1.28, 0.20);
+    rifle.rotation.set(0.06, -1.24, 0.14);
     rifle.scale.setScalar(1.08);
+
+    const gripSocketR = new THREE.Object3D();
+    gripSocketR.position.set(0.005, -0.066, 0.074); // EXACT M4 Pistol Grip center!
+    const palmRefR = new THREE.Object3D();
+    palmRefR.position.set(0.18, -0.066, -0.18);     // Curled fingertips wrap around FRONT of pistol grip & trigger!
+
+    const gripSocketL = new THREE.Object3D();
+    gripSocketL.position.set(0.0, 0.024, -0.27);    // EXACT M4 Front Handguard underside!
+    const palmRefL = new THREE.Object3D();
+    palmRefL.position.set(0.24, 0.24, -0.27);       // Curled fingertips wrap UP & OVER camera-facing outer rail!
+
+    const magSocket = new THREE.Object3D();
+    magSocket.position.set(0.0, -0.15, -0.095);     // EXACT M4 Magazine base for Style 1 mag-tap inspect!
+
+    rifle.add(gripSocketR, palmRefR, gripSocketL, palmRefL, magSocket);
     riflePivot.add(rifle);
     torso.add(riflePivot);
 
@@ -321,61 +346,62 @@ export class LobbyStage {
     this.charHead = head;
     this.armL = leftArm.shoulder;
     this.forearmL = leftArm.forearm;
+    this.handL = leftArm.hand;
     this.armR = rightArm.shoulder;
     this.forearmR = rightArm.forearm;
+    this.handR = rightArm.hand;
     this.riflePivot = riflePivot;
+    this.gripSocketR = gripSocketR;
+    this.palmRefR = palmRefR;
+    this.gripSocketL = gripSocketL;
+    this.palmRefL = palmRefL;
+    this.magSocket = magSocket;
     this._applyPose(0);
   }
 
   _applyPose(dt) {
     // Base Warzone Low-Ready Tactical Carry
-    let aLRX = -0.58, aLRY = -0.28, aLRZ = -0.16, fLRX = -0.56;
-    let aRRX = -0.68, aRRY =  0.26, aRRZ =  0.14, fRRX = -0.52;
-    let rPX = -0.02, rPY = 0.25, rPZ = 0.27;
+    let rPX = -0.04, rPY = 0.26, rPZ = 0.30;
     let rRX = 0, rRY = 0, rRZ = 0;
     let headRX = 0.02, headRY = 0.18 + Math.sin(this.t * 0.7) * 0.10;
     let torsoRY = -0.18;
+    let magTapBlend = 0;
 
-    // 10-Second Warzone Idle Weapon Inspection Animations in the Lobby!
+    // 10-Second Warzone Idle Weapon Inspection Animations in the Lobby (Hands stay IK-LOCKED to Rifle!)
     if (this.inspectT > 0) {
       const u = Math.min(1, this.inspectT / this.inspectDur);
       const env = Math.sin(u * Math.PI);
       if (this.inspectStyle === 0) {
         // Style 0: Raise M4 & tilt receiver left/right to inspect optic & rail
         const tilt = Math.sin(u * Math.PI * 2);
-        rPY += 0.13 * env;
-        rPZ += 0.09 * env;
-        rRX += 0.28 * env + tilt * 0.34 * env;
-        rRY += 0.42 * env;
-        rRZ += -0.26 * tilt * env;
-        aRRX -= 0.42 * env; fRRX -= 0.25 * env;
-        aLRX -= 0.38 * env; fLRX -= 0.20 * env;
+        rPY += 0.12 * env;
+        rPZ += 0.07 * env;
+        rRX += 0.24 * env + tilt * 0.32 * env;
+        rRY += 0.36 * env;
+        rRZ += -0.22 * tilt * env;
         headRX = 0.22 * env;
         headRY = 0.06 + tilt * 0.18 * env;
       } else if (this.inspectStyle === 1) {
-        // Style 1: Magazine Tap & Bolt / Chamber Rack Check!
+        // Style 1: Magazine Seating Check — left hand smoothly reaches to tap the magazine base then returns to handguard!
         const tap = Math.pow(Math.max(0, Math.sin(u * Math.PI * 3)), 4);
-        rPX += 0.05 * env;
-        rPY += 0.15 * env - tap * 0.04;
-        rPZ += 0.08 * env;
-        rRX += 0.44 * env - tap * 0.16;
-        rRY += 0.24 * env;
-        rRZ += 0.42 * env;
-        aRRX -= 0.48 * env; fRRX -= 0.32 * env;
-        aLRX -= 0.55 * env + tap * 0.22; fLRX -= 0.45 * env - tap * 0.25;
+        magTapBlend = Math.sin(Math.min(1, Math.max(0, (u - 0.15) / 0.70)) * Math.PI);
+        rPX += 0.04 * env;
+        rPY += 0.14 * env - tap * 0.03;
+        rPZ += 0.06 * env;
+        rRX += 0.36 * env - tap * 0.12;
+        rRY += 0.22 * env;
+        rRZ += 0.32 * env;
         headRX = 0.26 * env;
         headRY = 0.02 * env;
       } else {
         // Style 2: High-Ready Shoulder Check & Heroic Barrel Sweep
         const sweep = Math.sin(u * Math.PI * 2);
-        rPY += 0.16 * env;
-        rPZ += 0.06 * env;
-        rRX += -0.22 * env;
-        rRY += 0.65 * env + sweep * 0.25 * env;
-        rRZ += -0.28 * env;
-        aRRX -= 0.52 * env; aRRY += 0.15 * env; fRRX -= 0.22 * env;
-        aLRX -= 0.44 * env; fLRX -= 0.24 * env;
-        torsoRY = -0.18 - 0.12 * env;
+        rPY += 0.13 * env;
+        rPZ += 0.05 * env;
+        rRX += -0.18 * env;
+        rRY += 0.48 * env + sweep * 0.22 * env;
+        rRZ += -0.22 * env;
+        torsoRY = -0.18 - 0.10 * env;
         headRX = 0.10 * env;
         headRY = 0.26 + sweep * 0.16 * env;
       }
@@ -383,15 +409,6 @@ export class LobbyStage {
 
     const k = dt > 0 ? Math.min(1, dt * 10) : 1;
     const mix = (a, b) => a + (b - a) * k;
-    this.armL.rotation.x = mix(this.armL.rotation.x, aLRX);
-    this.armL.rotation.y = mix(this.armL.rotation.y, aLRY);
-    this.armL.rotation.z = mix(this.armL.rotation.z, aLRZ);
-    this.forearmL.rotation.x = mix(this.forearmL.rotation.x, fLRX);
-
-    this.armR.rotation.x = mix(this.armR.rotation.x, aRRX);
-    this.armR.rotation.y = mix(this.armR.rotation.y, aRRY);
-    this.armR.rotation.z = mix(this.armR.rotation.z, aRRZ);
-    this.forearmR.rotation.x = mix(this.forearmR.rotation.x, fRRX);
 
     this.riflePivot.position.x = mix(this.riflePivot.position.x, rPX);
     this.riflePivot.position.y = mix(this.riflePivot.position.y, rPY);
@@ -403,6 +420,26 @@ export class LobbyStage {
     this.charTorso.rotation.y = mix(this.charTorso.rotation.y, torsoRY);
     this.charHead.rotation.x = mix(this.charHead.rotation.x, headRX);
     this.charHead.rotation.y = mix(this.charHead.rotation.y, headRY);
+
+    // Solve EXACT 2-Bone Arm IK in Torso Space so BOTH sculpted fingered hands stay 100% locked onto M4 grip & handguard!
+    this.charRoot.updateMatrixWorld(true);
+    const toTorso = (obj, out) => {
+      obj.getWorldPosition(out);
+      this.charTorso.worldToLocal(out);
+      return out;
+    };
+
+    toTorso(this.gripSocketR, this._ikTargetR);
+    toTorso(this.palmRefR, this._ikPalmR).sub(this._ikTargetR).normalize();
+    solveArmIK(this.armR, this.forearmR, this._ikTargetR, this._poleR, this._ikPalmR, 0.26, 0.265);
+
+    toTorso(this.gripSocketL, this._ikTargetL);
+    if (magTapBlend > 0.01) {
+      toTorso(this.magSocket, this._ikMagPos);
+      this._ikTargetL.lerp(this._ikMagPos, magTapBlend);
+    }
+    toTorso(this.palmRefL, this._ikPalmL).sub(this._ikTargetL).normalize();
+    solveArmIK(this.armL, this.forearmL, this._ikTargetL, this._poleL, this._ikPalmL, 0.26, 0.265);
   }
 
   applyOutfit(outfitId) {
