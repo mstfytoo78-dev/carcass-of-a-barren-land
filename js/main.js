@@ -108,12 +108,13 @@ class Game {
     try { localStorage.setItem(WORLDS_KEY, JSON.stringify(list)); } catch {}
   }
 
-  async createWorld(name, customSeed) {
+  async createWorld(name, customSeed, keepInventory = true) {
     const cleanName = (name || '').trim() || `عالم ${this.listWorlds().length + 1}`;
     let seed = parseInt(customSeed, 10);
     if (!Number.isFinite(seed) || seed <= 0) seed = Math.floor(Math.random() * 900000 + 100000);
     const id = `w_${Date.now()}`;
-    const meta = { id, name: cleanName, seed, day: 1, kills: 0, updatedAt: Date.now() };
+    const keepInv = keepInventory !== false;
+    const meta = { id, name: cleanName, seed, keepInventory: keepInv, day: 1, kills: 0, updatedAt: Date.now() };
     const list = this.listWorlds();
     list.unshift(meta);
     this._saveWorldsIndex(list);
@@ -126,9 +127,12 @@ class Game {
     const list = this.listWorlds();
     const meta = list.find(w => w.id === id);
     if (!meta) return;
-    this.activeWorld = meta;
     let save = null;
     try { save = JSON.parse(localStorage.getItem(`zs_world_${id}`)); } catch {}
+    if (meta.keepInventory === undefined) {
+      meta.keepInventory = save && save.keepInventory !== undefined ? !!save.keepInventory : true;
+    }
+    this.activeWorld = meta;
     await this._boot(save, meta.seed);
   }
 
@@ -324,7 +328,24 @@ class Game {
 
   onDeath(source) {
     if (this.weapons) this.weapons.toggleScope(false);
-    this.ui.showDeath(source, this.sky.day, this.zombies.kills);
+    const keepInv = !this.activeWorld || this.activeWorld.keepInventory !== false;
+    let droppedCorpse = false;
+    if (!keepInv && this.inv && this.props) {
+      const droppedItems = {};
+      for (const [id, n] of Object.entries(this.inv.items)) {
+        if (id !== 'hands' && n > 0) droppedItems[id] = n;
+      }
+      if (Object.keys(droppedItems).length > 0) {
+        const droppedMag = { ...this.inv.mag };
+        this.props.spawnCorpse(this.player.pos.x, this.player.pos.y, this.player.pos.z, this.player.yaw, droppedItems, droppedMag);
+        this.inv.load({ items: { hands: 1 }, mag: {} });
+        if (this.weapons) this.weapons.equip('hands');
+        droppedCorpse = true;
+      }
+    }
+    this._lastDroppedCorpse = droppedCorpse;
+    this.save();
+    this.ui.showDeath(source, this.sky.day, this.zombies.kills, droppedCorpse);
   }
 
   // Pick a random dry safe spot across the entire map (Forest / Snow / Desert!)
@@ -347,9 +368,11 @@ class Game {
     this.player.food = 85;
     this.player.water = 85;
     this.player.stamina = 100;
+    this.player.stance = 'stand';
+    if (this.ui.syncStanceUI) this.ui.syncStanceUI();
     if (this.weapons) {
       this.weapons.toggleScope(false);
-      this.weapons.rig.visible = true;
+      this.weapons.rig.visible = this.player.viewMode === 'fp';
     }
     const spot = this._randomSafeSpot();
     this.player.pos.set(spot.x, spot.y, spot.z);
@@ -361,13 +384,19 @@ class Game {
       }
     }
     this.save();
-    this.ui.toast('🔄 عدت للحياة في مكان عشوائي جديد!');
+    if (this._lastDroppedCorpse) {
+      this._lastDroppedCorpse = false;
+      this.ui.toast('💀 عدت بدون أغراض! اتبع علامة 💀 على الخريطة لاستعادة معداتك من جثتك');
+    } else {
+      this.ui.toast('🔄 عدت للحياة في مكان عشوائي جديد!');
+    }
   }
 
   save() {
     if (!this.started || !this.player || !this.activeWorld) return;
     const data = {
       seed: this.seed,
+      keepInventory: this.activeWorld.keepInventory !== false,
       sky: { time: this.sky.time, day: this.sky.day },
       kills: this.zombies.kills,
       player: this.player.toJSON(),

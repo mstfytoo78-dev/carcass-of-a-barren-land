@@ -104,60 +104,85 @@ function crateGeo(color, trim = 0x2a241c) {
 
 // buildings in local space; returns {parts, walls, crates:[[x,z,table,y?]], floor/floors, sleepSpots}
 function houseLayout(rng) {
-  const w = 8, d = 7, H = 3, t = 0.2;
+  const w = 8.2, d = 7.2, H = 3.1, t = 0.3;
   const wallC = [0xcfc4a8, 0xa9b8c2, 0xd8d0c4, 0xb59a7a, 0x9aa58a][Math.floor(rng() * 5)];
   const roofC = [0x6a2e24, 0x3e4a52, 0x4a3a30][Math.floor(rng() * 3)];
-  const win = 0x161e24, trim = 0xeeeeea;
+  const trim = 0x524c46, frame = 0x2b2826, win = 0x18232b;
   const P = [];
-  P.push(box(w + 0.3, 2.4, d + 0.3, 0x85807a, { y: -1.2 }));
-  P.push(box(w - 0.1, 0.06, d - 0.1, 0x6b5038, { y: 0.03, vary: 0.1 }));
-  P.push(box(w, H, t, wallC, { y: H / 2, z: -d / 2 }));
-  P.push(box(t, H, d, wallC, { x: -w / 2, y: H / 2 }));
-  P.push(box(t, H, d, wallC, { x: w / 2, y: H / 2 }));
-  P.push(box(4.8, H, t, wallC, { x: -1.6, y: H / 2, z: d / 2 }));
-  P.push(box(1.8, H, t, wallC, { x: 3.1, y: H / 2, z: d / 2 }));
-  P.push(box(1.4, 0.8, t, wallC, { x: 1.5, y: 2.6, z: d / 2 }));
-  P.push(box(1.6, 0.12, 0.3, trim, { x: 1.5, y: 2.2, z: d / 2 }));
-  for (const [x, z, ry] of [[-2, -d / 2, 0], [2, -d / 2, 0], [-w / 2, 0, Math.PI / 2], [w / 2, -1, Math.PI / 2], [-2, d / 2, 0]]) {
-    P.push(box(1.3, 1.0, t + 0.06, win, { x, y: 1.6, z, ry }));
-    P.push(box(1.5, 0.1, t + 0.12, trim, { x, y: 1.05, z, ry }));
+  // Deep solid stone foundation so the house NEVER floats on hills/slopes
+  P.push(box(w + 0.5, 3.6, d + 0.5, 0x77736d, { y: -1.8 }));
+  // Solid floor + front doorstep
+  P.push(box(w, 0.14, d, 0x6b5038, { y: 0.07, vary: 0.08 }));
+  P.push(box(2.0, 0.12, 0.9, 0x807c76, { x: 1.5, y: 0.06, z: d / 2 + 0.45 }));
+  // Corner reinforced pillars
+  for (const [px, pz] of [[-w / 2, -d / 2], [w / 2, -d / 2], [-w / 2, d / 2], [w / 2, d / 2]]) {
+    P.push(box(0.42, H + 0.1, 0.42, trim, { x: px, y: H / 2, z: pz }));
   }
-  P.push(prism(d / 2 + 0.5, 1.9, w + 0.7, roofC, { y: H, vary: 0.08 }));
-  P.push(box(1.6, 0.8, 0.9, 0x5a4030, { x: 2.2, y: 0.4, z: -2.2 }));
-  P.push(box(2.0, 0.5, 1.2, 0x7a3030, { x: -2.6, y: 0.25, z: 1.6 }));
-  P.push(box(0.6, 1.8, 0.4, 0x4a3828, { x: 3.6, y: 0.9, z: 1.6 }));
+  // Thick solid walls
+  P.push(box(w, H, t, wallC, { y: H / 2, z: -d / 2, vary: 0.06 }));
+  P.push(box(t, H, d, wallC, { x: -w / 2, y: H / 2, vary: 0.06 }));
+  P.push(box(t, H, d, wallC, { x: w / 2, y: H / 2, vary: 0.06 }));
+  // Front wall with real framed doorway (door opening x in [0.75..2.25])
+  P.push(box(4.85, H, t, wallC, { x: -1.675, y: H / 2, z: d / 2, vary: 0.06 }));
+  P.push(box(1.85, H, t, wallC, { x: 3.175, y: H / 2, z: d / 2, vary: 0.06 }));
+  P.push(box(1.6, 0.85, t, wallC, { x: 1.5, y: H - 0.425, z: d / 2 }));
+  P.push(box(1.8, 0.16, t + 0.12, frame, { x: 1.5, y: 2.28, z: d / 2 }));
+  P.push(box(0.14, 2.28, t + 0.1, frame, { x: 0.72, y: 1.14, z: d / 2 }));
+  P.push(box(0.14, 2.28, t + 0.1, frame, { x: 2.28, y: 1.14, z: d / 2 }));
+  // Framed windows with sills & mullions
+  for (const [x, z, ry] of [[-2.0, -d / 2, 0], [2.0, -d / 2, 0], [-w / 2, 0, Math.PI / 2], [w / 2, -0.8, Math.PI / 2], [-2.0, d / 2, 0]]) {
+    P.push(box(1.36, 1.06, t + 0.08, frame, { x, y: 1.62, z, ry }));
+    P.push(box(1.18, 0.88, t + 0.11, win, { x, y: 1.62, z, ry }));
+    P.push(box(1.52, 0.12, t + 0.18, trim, { x, y: 1.06, z, ry }));
+  }
+  // Ceiling slab + pitched solid roof seated directly on top of walls
+  P.push(box(w + 0.2, 0.18, d + 0.2, 0x4b423a, { y: H + 0.05 }));
+  P.push(prism(d / 2 + 0.45, 1.85, w + 0.65, roofC, { y: H + 0.12, vary: 0.07 }));
+  // Solid grounded interior furniture (every piece has an exact collider below!)
+  P.push(box(1.6, 0.82, 0.9, 0x5a4030, { x: 2.2, y: 0.48, z: -2.2 }));
+  P.push(box(2.0, 0.56, 1.2, 0x7a3030, { x: -2.5, y: 0.35, z: 1.5 }));
+  P.push(box(0.7, 1.9, 0.5, 0x4a3828, { x: 3.45, y: 1.02, z: 1.6 }));
   const walls = [
-    { x: 0, z: -d / 2, hx: w / 2, hz: t / 2 }, { x: -w / 2, z: 0, hx: t / 2, hz: d / 2 }, { x: w / 2, z: 0, hx: t / 2, hz: d / 2 },
-    { x: -1.6, z: d / 2, hx: 2.4, hz: t / 2 }, { x: 3.1, z: d / 2, hx: 0.9, hz: t / 2 },
-    { x: 2.2, z: -2.2, hx: 0.8, hz: 0.45 }, { x: -2.6, z: 1.6, hx: 1.0, hz: 0.6 },
+    { x: 0, z: -d / 2, hx: w / 2 + 0.05, hz: t / 2 + 0.05 },
+    { x: -w / 2, z: 0, hx: t / 2 + 0.05, hz: d / 2 + 0.05 },
+    { x: w / 2, z: 0, hx: t / 2 + 0.05, hz: d / 2 + 0.05 },
+    { x: -1.675, z: d / 2, hx: 2.45, hz: t / 2 + 0.05 },
+    { x: 3.175, z: d / 2, hx: 0.95, hz: t / 2 + 0.05 },
+    { x: 2.2, z: -2.2, hx: 0.82, hz: 0.48 },
+    { x: -2.5, z: 1.5, hx: 1.02, hz: 0.62 },
+    { x: 3.45, z: 1.6, hx: 0.38, hz: 0.28 },
   ];
-  return { parts: P, walls, crates: [[-2.6, -2.4, 'green']], floor: { hx: w / 2, hz: d / 2 }, sleepSpots: [[0.2, -1.2, 0.06]] };
+  return { parts: P, walls, crates: [[-2.6, -2.3, 'green']], floor: { hx: w / 2, hz: d / 2, y: 0.14 }, sleepSpots: [[0.2, -1.2, 0.14]] };
 }
+
 function stationLayout() {
   const P = [], walls = [];
-  P.push(box(8, 0.2, 6, 0x777270, { x: -6, y: 0.1, z: -4 }));
-  P.push(box(8, 3, 0.2, 0xe0dcd0, { x: -6, y: 1.5, z: -7 }));
-  P.push(box(0.2, 3, 6, 0xe0dcd0, { x: -10, y: 1.5, z: -4 }));
-  P.push(box(0.2, 3, 6, 0xe0dcd0, { x: -2, y: 1.5, z: -4 }));
-  P.push(box(5.6, 3, 0.2, 0xe0dcd0, { x: -7.2, y: 1.5, z: -1 }));
-  P.push(box(1.0, 3, 0.2, 0xe0dcd0, { x: -2.5, y: 1.5, z: -1 }));
-  P.push(box(1.4, 0.8, 0.2, 0xe0dcd0, { x: -3.7, y: 2.6, z: -1 }));
-  P.push(box(4, 1.2, 0.26, 0x18232a, { x: -7, y: 1.6, z: -1 }));
-  P.push(box(8.4, 0.3, 6.4, 0xb02020, { x: -6, y: 3.1, z: -4 }));
+  // Deep concrete apron under both shop & pump island so nothing floats on slopes
+  P.push(box(21, 3.4, 15, 0x6c6864, { x: -0.5, y: -1.7, z: -1 }));
+  P.push(box(8.2, 0.18, 6.2, 0x777270, { x: -6, y: 0.09, z: -4 }));
+  P.push(box(8, 3, 0.28, 0xe0dcd0, { x: -6, y: 1.5, z: -7 }));
+  P.push(box(0.28, 3, 6, 0xe0dcd0, { x: -10, y: 1.5, z: -4 }));
+  P.push(box(0.28, 3, 6, 0xe0dcd0, { x: -2, y: 1.5, z: -4 }));
+  P.push(box(5.6, 3, 0.28, 0xe0dcd0, { x: -7.2, y: 1.5, z: -1 }));
+  P.push(box(1.0, 3, 0.28, 0xe0dcd0, { x: -2.5, y: 1.5, z: -1 }));
+  P.push(box(1.4, 0.8, 0.28, 0xe0dcd0, { x: -3.7, y: 2.6, z: -1 }));
+  P.push(box(4, 1.2, 0.34, 0x18232a, { x: -7, y: 1.6, z: -1 }));
+  P.push(box(8.4, 0.34, 6.4, 0xb02020, { x: -6, y: 3.12, z: -4 }));
   P.push(box(10, 0.4, 7, 0xe8e4dc, { x: 4, y: 4.4, z: 1 }));
   P.push(box(10.1, 0.5, 7.1, 0xc02424, { x: 4, y: 4.0, z: 1 }));
-  for (const [x, z] of [[0, -2], [8, -2], [0, 4], [8, 4]]) P.push(box(0.35, 4, 0.35, 0xd0d0d0, { x, y: 2, z }));
+  for (const [x, z] of [[0, -2], [8, -2], [0, 4], [8, 4]]) P.push(box(0.38, 4, 0.38, 0xd0d0d0, { x, y: 2, z }));
   for (const x of [2.5, 5.5]) {
     P.push(box(1.6, 0.3, 1.0, 0x888888, { x, y: 0.15, z: 1 }));
     P.push(box(0.7, 1.6, 0.5, 0xc8c8c0, { x, y: 1.1, z: 1 }));
     P.push(box(0.72, 0.4, 0.52, 0xc02424, { x, y: 1.75, z: 1 }));
   }
-  walls.push({ x: -6, z: -7, hx: 4, hz: 0.1 }, { x: -10, z: -4, hx: 0.1, hz: 3 }, { x: -2, z: -4, hx: 0.1, hz: 3 },
-    { x: -7.2, z: -1, hx: 2.8, hz: 0.1 }, { x: -2.5, z: -1, hx: 0.5, hz: 0.1 },
-    { x: 2.5, z: 1, hx: 0.5, hz: 0.4 }, { x: 5.5, z: 1, hx: 0.5, hz: 0.4 });
-  for (const [x, z] of [[0, -2], [8, -2], [0, 4], [8, 4]]) walls.push({ x, z, hx: 0.25, hz: 0.25 });
-  return { parts: P, walls, crates: [[-8.5, -6, 'green'], [-3, -5.8, 'station']], floor: { hx: 4, hz: 3, x: -6, z: -4 }, sleepSpots: [[-6, -4.5, 0.2]] };
+  walls.push({ x: -6, z: -7, hx: 4.1, hz: 0.2 }, { x: -10, z: -4, hx: 0.2, hz: 3.1 }, { x: -2, z: -4, hx: 0.2, hz: 3.1 },
+    { x: -7.2, z: -1, hx: 2.85, hz: 0.2 }, { x: -2.5, z: -1, hx: 0.55, hz: 0.2 },
+    { x: 2.5, z: 1, hx: 0.8, hz: 0.5 }, { x: 5.5, z: 1, hx: 0.8, hz: 0.5 });
+  for (const [x, z] of [[0, -2], [8, -2], [0, 4], [8, 4]]) walls.push({ x, z, hx: 0.26, hz: 0.26 });
+  return { parts: P, walls, crates: [[-8.5, -6, 'green'], [-3, -5.8, 'station']], floor: { hx: 4, hz: 3, x: -6, z: -4, y: 0.18 }, sleepSpots: [[-6, -4.5, 0.2]] };
 }
+
 function campLayout() {
   const P = [], walls = [], S = 18, olive = 0x4b5320;
   for (let i = -S; i <= S; i += 3) {
@@ -186,79 +211,109 @@ function campLayout() {
   return { parts: P, walls, crates: [[-10, -6, 'green'], [10, -6, 'green'], [0, -14, 'red'], [-14, 8, 'green']], floor: null, sleepSpots: [[0, -8, 0.05]] };
 }
 
+// Solid grounded ruined concrete & brick building (NO floating slabs or walk-through ghost walls!)
 function ruinLayout(rng) {
-  const w = 8.4, d = 7.4, t = 0.25;
-  const conc = [0x8b867e, 0x7a756d, 0x938a7c][Math.floor(rng() * 3)];
+  const w = 8.6, d = 7.4, H = 3.1, t = 0.34;
+  const conc = [0x8b867e, 0x7d7870, 0x938a7c][Math.floor(rng() * 3)];
   const brick = [0x8a4d3a, 0x7b4534, 0x6e4a3d][Math.floor(rng() * 3)];
-  const scorch = 0x2d2a28, rebar = 0x4b3224;
+  const colC = 0x5d5a54, beamC = 0x3b3632;
   const P = [];
-  // cracked concrete slab foundation
-  P.push(box(w + 0.5, 2.4, d + 0.5, 0x73706a, { y: -1.2, vary: 0.12 }));
-  P.push(box(w, 0.1, d, 0x5d5a55, { y: 0.05, vary: 0.15 }));
-  // jagged back wall (partially collapsed on one side)
-  P.push(box(4.6, 3.1, t, conc, { x: -1.9, y: 1.55, z: -d / 2, vary: 0.15 }));
-  P.push(box(2.8, 1.3, t, conc, { x: 2.2, y: 0.65, z: -d / 2, vary: 0.2 }));
-  P.push(box(1.5, 0.9, t, brick, { x: 0.8, y: 1.65, z: -d / 2, rz: -0.25, vary: 0.15 }));
-  // left wall (standing with blown gap)
-  P.push(box(t, 3.0, 3.2, brick, { x: -w / 2, y: 1.5, z: -2.0, vary: 0.15 }));
-  P.push(box(t, 1.4, 2.6, brick, { x: -w / 2, y: 0.7, z: 2.0, vary: 0.18 }));
-  // right wall (mostly rubble)
-  P.push(box(t, 2.5, 2.4, conc, { x: w / 2, y: 1.25, z: 2.3, vary: 0.15 }));
-  P.push(box(t, 0.9, 3.0, conc, { x: w / 2, y: 0.45, z: -1.6, vary: 0.2 }));
-  // front broken pillar + doorway ruin
-  P.push(box(2.6, 2.6, t, conc, { x: -2.9, y: 1.3, z: d / 2, vary: 0.15 }));
-  P.push(box(2.1, 2.2, t, conc, { x: 3.1, y: 1.1, z: d / 2, vary: 0.15 }));
-  // collapsed tilted roof slab + exposed charred rafters
-  P.push(box(4.8, 0.18, 4.2, 0x4c4844, { x: -1.7, y: 2.2, z: -1.4, rz: -0.38, rx: 0.12, vary: 0.14 }));
-  for (let i = 0; i < 4; i++) {
-    P.push(box(0.14, 0.14, 4.6, scorch, { x: -3.2 + i * 1.1, y: 2.8 - i * 0.28, z: -1.2, rx: 0.15, rz: -0.35 }));
+  const walls = [];
+
+  // Deep concrete foundation plinth (3.6m deep -> never floats on hills!) + solid tiled slab
+  P.push(box(w + 0.6, 3.6, d + 0.6, 0x6a6761, { y: -1.8, vary: 0.08 }));
+  P.push(box(w, 0.16, d, 0x5d5a55, { y: 0.08, vary: 0.1 }));
+  // Solid entrance steps at front doorway
+  P.push(box(2.6, 0.14, 0.9, 0x76726b, { x: 0.2, y: 0.07, z: d / 2 + 0.45 }));
+
+  // 4 grounded reinforced corner pillars + 1 interior support column supporting the remaining roof!
+  for (const [px, pz, ph] of [
+    [-w / 2, -d / 2, H], [w / 2, -d / 2, 2.2], [-w / 2, d / 2, H], [w / 2, d / 2, 2.4], [0.2, -0.3, H],
+  ]) {
+    P.push(box(0.46, ph, 0.46, colC, { x: px, y: ph / 2, z: pz }));
   }
-  // exposed rusty rebar sticking up from broken wall tops
-  for (const [rx, ry, rz] of [[2.1, 1.4, -d / 2], [2.6, 1.35, -d / 2], [-w / 2, 1.5, 1.6], [w / 2, 1.0, -1.8]]) {
-    P.push(box(0.05, 0.75, 0.05, rebar, { x: rx, y: ry + 0.25, z: rz, rz: (rng() - 0.5) * 0.5 }));
+  walls.push({ x: 0.2, z: -0.3, hx: 0.28, hz: 0.28 });
+
+  // Back wall: solid left full-height section + sturdy damaged right half-wall (both solid colliders!)
+  P.push(box(4.8, H, t, conc, { x: -1.9, y: H / 2, z: -d / 2, vary: 0.1 }));
+  P.push(box(3.8, 1.55, t, brick, { x: 2.4, y: 0.775, z: -d / 2, vary: 0.12 }));
+  P.push(box(3.85, 0.14, t + 0.08, colC, { x: 2.4, y: 1.58, z: -d / 2 }));
+  walls.push({ x: 0, z: -d / 2, hx: w / 2 + 0.05, hz: t / 2 + 0.08 });
+
+  // Left wall: full height sturdy brick wall with framed recessed window
+  P.push(box(t, H, d, brick, { x: -w / 2, y: H / 2, vary: 0.1 }));
+  P.push(box(t + 0.1, 1.1, 1.8, 0x222528, { x: -w / 2, y: 1.7, z: 0.3 }));
+  P.push(box(t + 0.16, 0.14, 1.95, colC, { x: -w / 2, y: 1.12, z: 0.3 }));
+  walls.push({ x: -w / 2, z: 0, hx: t / 2 + 0.08, hz: d / 2 + 0.05 });
+
+  // Right wall: grounded lower masonry wall (1.35m) + taller front corner (2.4m), 100% solid collider!
+  P.push(box(t, 1.35, 4.6, conc, { x: w / 2, y: 0.675, z: -1.4, vary: 0.12 }));
+  P.push(box(t + 0.06, 0.14, 4.65, colC, { x: w / 2, y: 1.38, z: -1.4 }));
+  P.push(box(t, 2.4, 2.8, conc, { x: w / 2, y: 1.2, z: 2.3, vary: 0.1 }));
+  walls.push({ x: w / 2, z: 0, hx: t / 2 + 0.08, hz: d / 2 + 0.05 });
+
+  // Front wall with wide solid framed entrance (opening x in [-1.1..1.5])
+  P.push(box(3.2, H, t, conc, { x: -2.7, y: H / 2, z: d / 2, vary: 0.1 }));
+  P.push(box(2.8, 2.4, t, conc, { x: 2.9, y: 1.2, z: d / 2, vary: 0.1 }));
+  P.push(box(0.18, 2.5, t + 0.08, beamC, { x: -1.1, y: 1.25, z: d / 2 }));
+  P.push(box(0.18, 2.4, t + 0.08, beamC, { x: 1.5, y: 1.2, z: d / 2 }));
+  walls.push({ x: -2.7, z: d / 2, hx: 1.65, hz: t / 2 + 0.08 });
+  walls.push({ x: 2.9, z: d / 2, hx: 1.45, hz: t / 2 + 0.08 });
+
+  // Sturdy horizontal partial roof slab resting squarely ON the left wall, back wall, front-left wall & center column!
+  P.push(box(4.8, 0.22, d + 0.3, 0x524f4a, { x: -2.0, y: H + 0.11, vary: 0.08 }));
+  P.push(box(4.95, 0.14, 0.24, colC, { x: -2.0, y: H + 0.26, z: -d / 2 }));
+  P.push(box(4.95, 0.14, 0.24, colC, { x: -2.0, y: H + 0.26, z: d / 2 }));
+  // Horizontal ceiling joists visibly resting between left wall and center beam (ZERO floating tilted parts!)
+  for (const bz of [-2.4, -0.3, 1.8]) {
+    P.push(box(4.6, 0.18, 0.18, beamC, { x: -2.0, y: H - 0.09, z: bz }));
   }
-  // rubble piles inside and around the ruin
-  for (let i = 0; i < 14; i++) {
-    const rx = (rng() - 0.5) * (w + 1.5), rz = (rng() - 0.5) * (d + 1.5);
-    if (Math.hypot(rx - 0.5, rz - 0.8) < 1.8) continue; // keep entrance & crate clear
-    const s = 0.28 + rng() * 0.45;
-    P.push(part(new THREE.DodecahedronGeometry(s, 0), rng() < 0.5 ? conc : brick, {
-      x: rx, y: s * 0.45, z: rz, rx: rng() * 3, ry: rng() * 3, jit: 0.1, seed: 40 + i, vary: 0.2,
-    }));
-  }
-  const walls = [
-    { x: -1.9, z: -d / 2, hx: 2.3, hz: 0.2 }, { x: 2.2, z: -d / 2, hx: 1.4, hz: 0.2 },
-    { x: -w / 2, z: -2.0, hx: 0.2, hz: 1.6 }, { x: -w / 2, z: 2.0, hx: 0.2, hz: 1.3 },
-    { x: w / 2, z: 2.3, hx: 0.2, hz: 1.2 }, { x: -2.9, z: d / 2, hx: 1.3, hz: 0.2 },
-    { x: 3.1, z: d / 2, hx: 1.05, hz: 0.2 },
-  ];
-  return { parts: P, walls, crates: [[-2.0, -1.8, 'green'], [1.9, 1.6, 'car']], floor: { hx: w / 2, hz: d / 2 }, sleepSpots: [[0, -1.2, 0.1]] };
+
+  // Grounded interior stone counter + brick rubble block against back-right wall (with solid colliders!)
+  P.push(box(2.1, 0.92, 0.8, 0x6d6860, { x: 2.6, y: 0.54, z: -2.7 }));
+  walls.push({ x: 2.6, z: -2.7, hx: 1.08, hz: 0.44 });
+  P.push(box(1.1, 0.65, 1.0, brick, { x: 3.1, y: 0.4, z: -0.6, vary: 0.15 }));
+  walls.push({ x: 3.1, z: -0.6, hx: 0.58, hz: 0.52 });
+
+  return {
+    parts: P,
+    walls,
+    crates: [[-2.4, -2.0, 'green', 0.16], [2.4, 1.8, 'car', 0.16]],
+    floor: { hx: w / 2, hz: d / 2, y: 0.16 },
+    sleepSpots: [[-1.6, 0.6, 0.16]],
+  };
 }
 
 function warehouseLayout() {
-  const w = 14, d = 10, H = 4.4, t = 0.25;
-  const steel = 0x5a6368, rust = 0x6f432c, conc = 0x7b7872;
+  const w = 14, d = 10, H = 4.4, t = 0.3;
+  const steel = 0x5a6368, rust = 0x6f432c, conc = 0x7b7872, trim = 0x3b3d3e;
   const P = [];
-  P.push(box(w + 0.6, 2.5, d + 0.6, 0x6c6964, { y: -1.25 }));
-  P.push(box(w, 0.12, d, 0x5c5b58, { y: 0.06, vary: 0.1 }));
-  P.push(box(w, H, t, steel, { y: H / 2, z: -d / 2, vary: 0.12 }));
-  P.push(box(t, H, d, steel, { x: -w / 2, y: H / 2, vary: 0.12 }));
-  P.push(box(t, 2.2, 5.5, conc, { x: w / 2, y: 1.1, z: -2.0, vary: 0.15 }));
-  P.push(box(t, H, 3.2, rust, { x: w / 2, y: H / 2, z: 3.3, vary: 0.15 }));
-  P.push(box(4.5, H, t, steel, { x: -4.75, y: H / 2, z: d / 2, vary: 0.12 }));
-  P.push(box(4.5, H, t, rust, { x: 4.75, y: H / 2, z: d / 2, vary: 0.12 }));
-  P.push(box(7.5, 0.2, d + 0.6, rust, { x: -3.4, y: H + 0.1, vary: 0.15 }));
-  P.push(box(5.5, 0.2, 7.2, 0x50463f, { x: 3.2, y: 2.3, z: -0.8, rz: -0.46, vary: 0.15 }));
-  for (const [bx, bz] of [[-4, -2], [-4, 2], [4, -2]]) P.push(box(0.3, H, 0.3, 0x3b3d3e, { x: bx, y: H / 2, z: bz }));
-  P.push(box(2.4, 2.2, 1.2, 0x6e4b2e, { x: -5.2, y: 1.1, z: -3.2 }));
-  P.push(box(1.8, 1.4, 1.2, 0x3e523a, { x: -5.4, y: 0.7, z: 2.2 }));
+  // Deep concrete foundation so warehouse never floats on hills
+  P.push(box(w + 0.7, 3.6, d + 0.7, 0x65625d, { y: -1.8 }));
+  P.push(box(w, 0.16, d, 0x5c5b58, { y: 0.08, vary: 0.08 }));
+  P.push(box(w, H, t, steel, { y: H / 2, z: -d / 2, vary: 0.1 }));
+  P.push(box(t, H, d, steel, { x: -w / 2, y: H / 2, vary: 0.1 }));
+  P.push(box(t, 2.4, 5.5, conc, { x: w / 2, y: 1.2, z: -2.0, vary: 0.12 }));
+  P.push(box(t, H, 3.6, rust, { x: w / 2, y: H / 2, z: 3.2, vary: 0.12 }));
+  P.push(box(4.6, H, t, steel, { x: -4.7, y: H / 2, z: d / 2, vary: 0.1 }));
+  P.push(box(4.6, H, t, rust, { x: 4.7, y: H / 2, z: d / 2, vary: 0.1 }));
+  // Door header lintel across wide warehouse bay
+  P.push(box(5.0, 0.65, t + 0.1, trim, { x: 0, y: H - 0.32, z: d / 2 }));
+  // Supported flat corrugated roof resting solidly on steel I-beams & columns (no floating tilted slabs!)
+  P.push(box(9.2, 0.22, d + 0.6, rust, { x: -2.5, y: H + 0.11, vary: 0.12 }));
+  for (const bz of [-3.2, 0, 3.2]) P.push(box(w, 0.22, 0.24, trim, { y: H - 0.11, z: bz }));
+  const cols = [[-4, -2.5], [-4, 2.5], [2.2, -2.5], [2.2, 2.5]];
+  for (const [bx, bz] of cols) P.push(box(0.36, H, 0.36, trim, { x: bx, y: H / 2, z: bz }));
+  P.push(box(2.4, 2.2, 1.2, 0x6e4b2e, { x: -5.2, y: 1.18, z: -3.2 }));
+  P.push(box(1.8, 1.4, 1.2, 0x3e523a, { x: -5.4, y: 0.78, z: 2.2 }));
   const walls = [
-    { x: 0, z: -d / 2, hx: w / 2, hz: 0.2 }, { x: -w / 2, z: 0, hx: 0.2, hz: d / 2 },
-    { x: w / 2, z: -2.0, hx: 0.2, hz: 2.8 }, { x: w / 2, z: 3.3, hx: 0.2, hz: 1.6 },
-    { x: -4.75, z: d / 2, hx: 2.25, hz: 0.2 }, { x: 4.75, z: d / 2, hx: 2.25, hz: 0.2 },
-    { x: -5.2, z: -3.2, hx: 1.2, hz: 0.6 }, { x: -5.4, z: 2.2, hx: 0.9, hz: 0.6 },
+    { x: 0, z: -d / 2, hx: w / 2 + 0.05, hz: 0.22 }, { x: -w / 2, z: 0, hx: 0.22, hz: d / 2 + 0.05 },
+    { x: w / 2, z: -2.0, hx: 0.22, hz: 2.8 }, { x: w / 2, z: 3.2, hx: 0.22, hz: 1.85 },
+    { x: -4.7, z: d / 2, hx: 2.35, hz: 0.22 }, { x: 4.7, z: d / 2, hx: 2.35, hz: 0.22 },
+    { x: -5.2, z: -3.2, hx: 1.22, hz: 0.62 }, { x: -5.4, z: 2.2, hx: 0.92, hz: 0.62 },
+    ...cols.map(([x, z]) => ({ x, z, hx: 0.22, hz: 0.22 })),
   ];
-  return { parts: P, walls, crates: [[-2.4, -3.5, 'green'], [3.0, 3.2, 'green'], [-2.0, 2.8, 'car']], floor: { hx: w / 2, hz: d / 2 }, sleepSpots: [[1.0, -2.5, 0.12]] };
+  return { parts: P, walls, crates: [[-2.4, -3.5, 'green', 0.16], [3.6, 3.2, 'green', 0.16], [-1.8, 2.8, 'car', 0.16]], floor: { hx: w / 2, hz: d / 2, y: 0.16 }, sleepSpots: [[1.0, -2.5, 0.16]] };
 }
 
 // Huge 3-Story Multi-Floor Building (Ground 0m -> Floor 2 at 3.6m -> Top Roof Floor at 7.2m)
@@ -408,7 +463,7 @@ export class Props {
         transformed.z += cos(uWind*1.1 + ip.y*0.2) * sw * 0.025;`);
     };
     this.plainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
-    this.trees = []; this.rocks = []; this.bushes = []; this.crates = []; this.bags = [];
+    this.trees = []; this.rocks = []; this.bushes = []; this.crates = []; this.bags = []; this.corpses = [];
     this.sleepSpots = [];
     this.falling = [];
     this.cellMeshes = [];
@@ -529,6 +584,9 @@ export class Props {
       for (const id of save.looted) if (this.crates[id]) this._markLooted(this.crates[id]);
     }
     if (save && save.bushes) for (const [id, d] of save.bushes) if (this.bushes[id]) this._setBush(this.bushes[id], false, d);
+    if (save && save.corpses) {
+      for (const cp of save.corpses) this.spawnCorpse(cp.x, cp.y, cp.z, cp.yaw || 0, cp.items || {}, cp.mag || {});
+    }
   }
 
   _instance(list, geos, mat, shadow) {
@@ -718,6 +776,68 @@ export class Props {
     return b.items;
   }
 
+  // Player Corpse (when Keep Inventory on Death is OFF): lies at death location until recovered!
+  spawnCorpse(x, y, z, yaw, items, mag = {}) {
+    if (!this._corpseGeo) {
+      const skin = 0xd2a37e, jacket = 0x3b4f3a, pants = 0x2c343d, boots = 0x1d1b19, pack = 0x6b4e30;
+      // Articulated fallen survivor lying flat on ground with tactical backpack
+      this._corpseGeo = mergeGeometries([
+        box(0.46, 0.24, 0.62, jacket, { y: 0.14, z: 0.05 }), // torso
+        box(0.32, 0.16, 0.42, pack,   { y: 0.28, z: 0.08 }), // backpack on top
+        box(0.26, 0.24, 0.26, skin,   { y: 0.15, z: -0.42 }), // head
+        box(0.28, 0.12, 0.28, 0x2a241e, { y: 0.24, z: -0.44 }), // hair/cap
+        box(0.14, 0.14, 0.56, jacket, { x: -0.34, y: 0.1, z: 0.02, ry: 0.25 }), // left arm
+        box(0.14, 0.14, 0.56, jacket, { x: 0.34,  y: 0.1, z: -0.05, ry: -0.32 }), // right arm
+        box(0.18, 0.18, 0.68, pants,  { x: -0.14, y: 0.11, z: 0.68, ry: 0.08 }), // left leg
+        box(0.18, 0.18, 0.68, pants,  { x: 0.14,  y: 0.11, z: 0.68, ry: -0.12 }), // right leg
+        box(0.18, 0.16, 0.22, boots,  { x: -0.17, y: 0.1, z: 1.04 }),
+        box(0.18, 0.16, 0.22, boots,  { x: 0.18,  y: 0.1, z: 1.04 }),
+      ]);
+      this._corpseBeamMat = new THREE.MeshBasicMaterial({ color: 0xffd54f, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
+      this._corpseRingMat = new THREE.MeshBasicMaterial({ color: 0xffe082, transparent: true, opacity: 0.65, side: THREE.DoubleSide });
+    }
+    const gy = y !== undefined ? y : this.terrain.getHeight(x, z);
+    const group = new THREE.Group();
+    group.position.set(x, gy, z);
+    group.rotation.y = yaw || 0;
+
+    const body = new THREE.Mesh(this._corpseGeo, this.plainMat);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    group.add(body);
+
+    // Subtle golden vertical locator beam + ground halo so player can spot their corpse!
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.26, 7.5, 8, 1, true), this._corpseBeamMat);
+    beam.position.y = 3.75;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.78, 20), this._corpseRingMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.05;
+    group.add(beam, ring);
+    this.scene.add(group);
+
+    const cp = {
+      kind: 'corpse',
+      x, y: gy, z, yaw: yaw || 0,
+      items: { ...items },
+      mag: { ...mag },
+      mesh: group,
+      ring,
+      t: 0,
+    };
+    cp.col = this.grid.add({ kind: 'circle', x, z, r: 0.95, solid: false, ref: cp });
+    this.corpses.push(cp);
+    return cp;
+  }
+
+  lootCorpse(cp) {
+    const idx = this.corpses.indexOf(cp);
+    if (idx === -1) return null;
+    this.scene.remove(cp.mesh);
+    this.grid.remove(cp.col);
+    this.corpses.splice(idx, 1);
+    return { items: cp.items, mag: cp.mag };
+  }
+
   update(dt, cam) {
     this.wind.value += dt;
     const vd = (this.G.viewDist || this.G.quality.viewDist) + CELL * 0.65;
@@ -746,6 +866,11 @@ export class Props {
       b.mesh.rotation.y += dt;
       if (b.t > 300) this.takeBag(b);
     }
+    for (const cp of this.corpses) {
+      cp.t += dt;
+      const pulse = 1 + Math.sin(cp.t * 3.5) * 0.14;
+      cp.ring.scale.setScalar(pulse);
+    }
     // bushes regrow after 2 days
     this._bt = (this._bt || 0) + dt;
     if (this._bt > 5) {
@@ -772,6 +897,7 @@ export class Props {
       mined: this.rocks.filter(r => !r.alive).map(r => r.id),
       lootedT: this.crates.filter(c => c.looted).map(c => [c.id, Math.max(1, Math.round(c.respawnT))]),
       bushes: this.bushes.filter(b => b.harvested >= 0).map(b => [b.id, b.harvested]),
+      corpses: this.corpses.map(c => ({ x: c.x, y: c.y, z: c.z, yaw: c.yaw, items: c.items, mag: c.mag })),
     };
   }
 }

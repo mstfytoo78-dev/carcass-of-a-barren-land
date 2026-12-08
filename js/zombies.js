@@ -443,10 +443,12 @@ export class Zombies {
         }
       }
 
-      // Vision cone check (zombies cannot see behind walls or behind their backs unless very close)
+      // Vision cone check (crouching & prone dramatically reduce zombie sight detection!)
+      const stealthMult = p.vehicle ? 1.2 : p.stance === 'prone' ? 0.42 : p.stance === 'crouch' ? 0.65 : 1.0;
+      const effRange = detectRange * stealthMult;
       const fx = Math.sin(z.yaw), fz = Math.cos(z.yaw);
       const facingDot = dist > 0.01 ? (dx * fx + dz * fz) / dist : 1;
-      const inView = z.canSee && dist < detectRange && (facingDot > -0.15 || dist < 4.5 || z.alert);
+      const inView = z.canSee && dist < effRange && (facingDot > -0.15 || dist < 4.5 * stealthMult || z.alert);
       const bloodSense = blood && dist < 38;
 
       if (inView || bloodSense) {

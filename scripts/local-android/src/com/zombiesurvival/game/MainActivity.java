@@ -59,9 +59,9 @@ public class MainActivity extends Activity {
         public String getAppVersion() {
             try {
                 PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
-                return pi.versionName != null ? pi.versionName : "1.2.1";
+                return pi.versionName != null ? pi.versionName : "1.3.0";
             } catch (Throwable e) {
-                return "1.2.1";
+                return "1.3.0";
             }
         }
 

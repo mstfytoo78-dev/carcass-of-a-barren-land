@@ -10,69 +10,326 @@ const SPECS = {
 
 const box = (w, h, d, c, o = {}) => part(new THREE.BoxGeometry(w, h, d), c, o);
 
+let _dashTex = null;
+function getDashboardTexture() {
+  if (_dashTex) return _dashTex;
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 128;
+  const ctx = cv.getContext('2d');
+  // Dark matte cluster housing
+  ctx.fillStyle = '#0d1218';
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.strokeStyle = '#2c3a47';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(3, 3, 250, 122);
+
+  const drawDial = (cx, cy, r, ticks, redFrom, label) => {
+    ctx.fillStyle = '#080c10';
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#4f6478'; ctx.lineWidth = 2.5; ctx.stroke();
+    for (let i = 0; i <= ticks; i++) {
+      const a = Math.PI * 0.78 + (i / ticks) * Math.PI * 1.44;
+      const isMajor = i % 2 === 0;
+      const r0 = r - (isMajor ? 10 : 6);
+      ctx.strokeStyle = i >= redFrom ? '#ff4444' : isMajor ? '#eef6ff' : '#8095a8';
+      ctx.lineWidth = isMajor ? 2 : 1.2;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+      ctx.lineTo(cx + Math.cos(a) * (r - 2), cy + Math.sin(a) * (r - 2));
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#8ecae6';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, cx, cy + r * 0.56);
+  };
+  // Note: Canvas is mapped onto a plane facing -Z (rotated Y=PI), so left side of canvas (+U) is driver's left!
+  drawDial(72, 66, 46, 12, 10, 'KM/H');
+  drawDial(162, 68, 36, 8, 6, 'RPM');
+  drawDial(224, 72, 22, 4, 5, 'FUEL');
+
+  _dashTex = new THREE.CanvasTexture(cv);
+  _dashTex.needsUpdate = true;
+  return _dashTex;
+}
+
+let _glassMat = null;
+function getGlassMaterial() {
+  if (!_glassMat) {
+    _glassMat = new THREE.MeshStandardMaterial({
+      color: 0x8db6cc,
+      roughness: 0.12,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+  }
+  return _glassMat;
+}
+
 function buildVehicleMesh(type, colorOverride) {
   const sp = SPECS[type];
   const col = colorOverride || sp.color;
-  const dark = 0x202224, glass = 0x1e2c36, bumper = 0x2d2f30;
+  const dark = 0x202327, trim = 0x2f3338, bumper = 0x282b2e, seatC = 0x3b322b, dashC = 0x1a1d21;
   const P = [];
+  const G = []; // transparent glass panes
+
+  const driverX = 0.44; // Left-hand drive (+X is driver's left when facing +Z)
+  let eyeLocal, dashY, dashZ, wheelY, wheelZ, seatY, seatZ;
+
   if (type === 'pickup') {
-    // chassis & hood
-    P.push(box(2.0, 0.58, 4.7, col, { y: 0.72, vary: 0.08 }));
-    // cab
-    P.push(box(1.9, 0.85, 1.7, col, { y: 1.4, z: 0.25, vary: 0.08 }));
-    // windshield & side windows
-    P.push(box(1.72, 0.56, 1.76, glass, { y: 1.44, z: 0.25 }));
-    P.push(box(1.94, 0.5, 1.15, glass, { y: 1.44, z: 0.25 }));
-    // pickup bed walls
-    P.push(box(0.16, 0.48, 2.0, col, { x: -0.92, y: 1.24, z: -1.35 }));
-    P.push(box(0.16, 0.48, 2.0, col, { x: 0.92, y: 1.24, z: -1.35 }));
-    P.push(box(1.96, 0.48, 0.16, col, { y: 1.24, z: -2.28 }));
-    P.push(box(1.72, 0.08, 1.9, dark, { y: 1.02, z: -1.35 }));
-    // bumpers & grill
-    P.push(box(2.06, 0.24, 0.26, bumper, { y: 0.52, z: 2.4 }));
-    P.push(box(2.06, 0.24, 0.24, bumper, { y: 0.52, z: -2.4 }));
-    P.push(box(1.3, 0.34, 0.08, dark, { y: 0.82, z: 2.36 }));
+    // Lower undercarriage & hollow cabin floorboard
+    P.push(box(1.94, 0.16, 4.55, dark, { y: 0.46 }));
+    // Front engine hood (solid ONLY in front of firewall z = 0.96..2.32)
+    P.push(box(1.98, 0.56, 1.38, col, { y: 0.82, z: 1.65, vary: 0.06 }));
+    P.push(box(1.88, 0.08, 1.24, col, { y: 1.12, z: 1.62 })); // raised hood dome
+    P.push(box(1.42, 0.34, 0.08, dark, { y: 0.84, z: 2.35 })); // front radiator grille
+    for (let gi = -2; gi <= 2; gi++) P.push(box(1.32, 0.03, 0.1, 0x555b60, { y: 0.72 + (gi + 2) * 0.06, z: 2.36 }));
+    // Cabin lower doors (hollow between x = -0.88 and +0.88!)
+    P.push(box(0.11, 0.62, 1.56, col, { x: -0.94, y: 0.84, z: 0.18, vary: 0.06 }));
+    P.push(box(0.11, 0.62, 1.56, col, { x: 0.94, y: 0.84, z: 0.18, vary: 0.06 }));
+    // Door interior armrests & handles
+    P.push(box(0.06, 0.09, 0.65, trim, { x: -0.86, y: 0.94, z: 0.18 }));
+    P.push(box(0.06, 0.09, 0.65, trim, { x: 0.86, y: 0.94, z: 0.18 }));
+    // Rear cabin bulkhead (below rear glass)
+    P.push(box(1.96, 0.66, 0.12, col, { y: 0.86, z: -0.58 }));
+    // Slim A-pillars & B-pillars + Roof panel (leaving hollow open interior & window bays!)
+    P.push(box(0.1, 0.76, 0.1, col, { x: -0.9, y: 1.48, z: 0.86, rx: -0.26 }));
+    P.push(box(0.1, 0.76, 0.1, col, { x: 0.9, y: 1.48, z: 0.86, rx: -0.26 }));
+    P.push(box(0.11, 0.72, 0.12, col, { x: -0.9, y: 1.5, z: -0.56 }));
+    P.push(box(0.11, 0.72, 0.12, col, { x: 0.9, y: 1.5, z: -0.56 }));
+    P.push(box(1.92, 0.1, 1.46, col, { y: 1.86, z: 0.08, vary: 0.05 })); // roof
+    // Side wing mirrors & rearview mirror
+    P.push(box(0.24, 0.13, 0.08, dark, { x: -1.08, y: 1.18, z: 0.82 }));
+    P.push(box(0.24, 0.13, 0.08, dark, { x: 1.08, y: 1.18, z: 0.82 }));
+    P.push(box(0.24, 0.07, 0.05, dark, { x: 0, y: 1.72, z: 0.66 }));
+    // Hollow pickup cargo bed
+    P.push(box(1.96, 0.14, 1.76, dark, { y: 0.62, z: -1.48 }));
+    P.push(box(0.14, 0.62, 1.76, col, { x: -0.92, y: 0.96, z: -1.48, vary: 0.06 }));
+    P.push(box(0.14, 0.62, 1.76, col, { x: 0.92, y: 0.96, z: -1.48, vary: 0.06 }));
+    P.push(box(1.98, 0.62, 0.14, col, { y: 0.96, z: -2.32, vary: 0.06 }));
+    // Bumpers & fender flares
+    P.push(box(2.08, 0.24, 0.26, bumper, { y: 0.52, z: 2.4 }));
+    P.push(box(2.08, 0.24, 0.24, bumper, { y: 0.52, z: -2.42 }));
+    // Transparent glass panes (windshield, rear window, left & right windows)
+    G.push({ w: 1.72, h: 0.7, x: 0, y: 1.48, z: 0.86, rx: -0.26 });
+    G.push({ w: 1.7, h: 0.62, x: 0, y: 1.5, z: -0.56 });
+    G.push({ w: 1.24, h: 0.6, x: -0.92, y: 1.48, z: 0.12, ry: Math.PI / 2 });
+    G.push({ w: 1.24, h: 0.6, x: 0.92, y: 1.48, z: 0.12, ry: Math.PI / 2 });
+
+    seatY = 0.68; seatZ = -0.05;
+    dashY = 1.08; dashZ = 0.88;
+    wheelY = 1.15; wheelZ = 0.62;
+    eyeLocal = new THREE.Vector3(driverX, 1.56, 0.02);
   } else if (type === 'jeep') {
-    P.push(box(1.95, 0.62, 4.1, col, { y: 0.82, vary: 0.08 }));
-    // windshield frame + rollbar
-    P.push(box(1.82, 0.78, 0.14, col, { y: 1.5, z: 0.8, rx: -0.18 }));
-    P.push(box(1.62, 0.55, 0.18, glass, { y: 1.52, z: 0.8, rx: -0.18 }));
-    for (const [rx, rz] of [[-0.86, -1.6], [0.86, -1.6], [-0.86, -0.2], [0.86, -0.2]]) {
-      P.push(part(new THREE.CylinderGeometry(0.05, 0.05, 0.95, 6), dark, { x: rx, y: 1.58, z: rz }));
+    // Undercarriage + hollow cabin tub
+    P.push(box(1.9, 0.16, 4.05, dark, { y: 0.5 }));
+    // Front hood (z = 0.84..2.06)
+    P.push(box(1.88, 0.58, 1.24, col, { y: 0.88, z: 1.45, vary: 0.06 }));
+    P.push(box(1.38, 0.36, 0.08, dark, { y: 0.88, z: 2.08 })); // jeep vertical-slot grille
+    for (let gi = -3; gi <= 3; gi++) P.push(box(0.06, 0.3, 0.1, col, { x: gi * 0.18, y: 0.88, z: 2.09 }));
+    // Open-top hollow body sides + rear tub
+    P.push(box(0.12, 0.58, 2.86, col, { x: -0.91, y: 0.86, z: -0.6, vary: 0.06 }));
+    P.push(box(0.12, 0.58, 2.86, col, { x: 0.91, y: 0.86, z: -0.6, vary: 0.06 }));
+    P.push(box(1.92, 0.58, 0.14, col, { y: 0.86, z: -1.98, vary: 0.06 }));
+    // Windshield frame (hollow!) + rollbar cage
+    P.push(box(0.1, 0.72, 0.1, col, { x: -0.88, y: 1.5, z: 0.78, rx: -0.18 }));
+    P.push(box(0.1, 0.72, 0.1, col, { x: 0.88, y: 1.5, z: 0.78, rx: -0.18 }));
+    P.push(box(1.86, 0.1, 0.1, col, { y: 1.84, z: 0.72 }));
+    for (const [rx, rz] of [[-0.86, -1.6], [0.86, -1.6], [-0.86, -0.32], [0.86, -0.32]]) {
+      P.push(part(new THREE.CylinderGeometry(0.048, 0.048, 0.92, 6), dark, { x: rx, y: 1.56, z: rz }));
     }
-    P.push(box(1.78, 0.08, 0.08, dark, { y: 2.05, z: -1.6 }));
-    P.push(box(1.78, 0.08, 0.08, dark, { y: 2.05, z: -0.2 }));
-    P.push(box(0.08, 0.08, 2.5, dark, { x: -0.86, y: 2.05, z: -0.45 }));
-    P.push(box(0.08, 0.08, 2.5, dark, { x: 0.86, y: 2.05, z: -0.45 }));
-    // spare wheel on back
+    P.push(box(1.78, 0.07, 0.07, dark, { y: 2.0, z: -1.6 }));
+    P.push(box(1.78, 0.07, 0.07, dark, { y: 2.0, z: -0.32 }));
+    P.push(box(0.07, 0.07, 2.38, dark, { x: -0.86, y: 1.98, z: -0.45 }));
+    P.push(box(0.07, 0.07, 2.38, dark, { x: 0.86, y: 1.98, z: -0.45 }));
+    // Spare wheel + mirrors + bumpers
     P.push(part(new THREE.CylinderGeometry(0.38, 0.38, 0.24, 12), 0x1a1a1a, { y: 1.15, z: -2.14, rx: Math.PI / 2 }));
     P.push(box(2.04, 0.26, 0.28, bumper, { y: 0.58, z: 2.12 }));
+    P.push(box(0.22, 0.12, 0.07, dark, { x: -1.04, y: 1.24, z: 0.76 }));
+    P.push(box(0.22, 0.12, 0.07, dark, { x: 1.04, y: 1.24, z: 0.76 }));
+    G.push({ w: 1.66, h: 0.62, x: 0, y: 1.5, z: 0.78, rx: -0.18 });
+
+    seatY = 0.72; seatZ = -0.12;
+    dashY = 1.12; dashZ = 0.78;
+    wheelY = 1.18; wheelZ = 0.52;
+    eyeLocal = new THREE.Vector3(driverX, 1.62, -0.05);
   } else {
-    // sedan
-    P.push(box(1.92, 0.56, 4.45, col, { y: 0.66, vary: 0.08 }));
-    P.push(box(1.72, 0.66, 2.05, col, { y: 1.24, z: -0.15, vary: 0.08 }));
-    P.push(box(1.56, 0.48, 2.1, glass, { y: 1.26, z: -0.15 }));
-    P.push(box(1.76, 0.44, 1.55, glass, { y: 1.26, z: -0.15 }));
+    // Sedan — sleek hollow 4-door cabin
+    P.push(box(1.88, 0.14, 4.35, dark, { y: 0.42 }));
+    // Front hood (z = 0.9..2.22)
+    P.push(box(1.9, 0.48, 1.34, col, { y: 0.72, z: 1.56, vary: 0.06 }));
+    P.push(box(1.36, 0.26, 0.08, dark, { y: 0.72, z: 2.24 }));
+    // Rear trunk (z = -2.22..-1.05)
+    P.push(box(1.9, 0.52, 1.18, col, { y: 0.74, z: -1.64, vary: 0.06 }));
+    // Lower side doors (hollow cabin between z = -1.05..0.92!)
+    P.push(box(0.1, 0.54, 1.98, col, { x: -0.9, y: 0.75, z: -0.06, vary: 0.06 }));
+    P.push(box(0.1, 0.54, 1.98, col, { x: 0.9, y: 0.75, z: -0.06, vary: 0.06 }));
+    // A, B, C pillars & roof
+    P.push(box(0.09, 0.66, 0.09, col, { x: -0.84, y: 1.3, z: 0.76, rx: -0.42 }));
+    P.push(box(0.09, 0.66, 0.09, col, { x: 0.84, y: 1.3, z: 0.76, rx: -0.42 }));
+    P.push(box(0.09, 0.6, 0.09, col, { x: -0.84, y: 1.32, z: -0.15 }));
+    P.push(box(0.09, 0.6, 0.09, col, { x: 0.84, y: 1.32, z: -0.15 }));
+    P.push(box(0.09, 0.66, 0.09, col, { x: -0.84, y: 1.3, z: -0.98, rx: 0.38 }));
+    P.push(box(0.09, 0.66, 0.09, col, { x: 0.84, y: 1.3, z: -0.98, rx: 0.38 }));
+    P.push(box(1.74, 0.09, 1.46, col, { y: 1.62, z: -0.12, vary: 0.05 }));
+    P.push(box(0.2, 0.11, 0.07, dark, { x: -1.02, y: 1.06, z: 0.7 }));
+    P.push(box(0.2, 0.11, 0.07, dark, { x: 1.02, y: 1.06, z: 0.7 }));
+    P.push(box(0.22, 0.06, 0.04, dark, { x: 0, y: 1.5, z: 0.54 }));
+    // Rear bench seat
+    P.push(box(1.5, 0.22, 0.45, seatC, { y: 0.62, z: -0.78 }));
+    P.push(box(1.5, 0.48, 0.14, seatC, { y: 0.94, z: -0.96, rx: -0.15 }));
     P.push(box(1.96, 0.2, 0.22, bumper, { y: 0.46, z: 2.26 }));
     P.push(box(1.96, 0.2, 0.22, bumper, { y: 0.46, z: -2.26 }));
+    G.push({ w: 1.58, h: 0.62, x: 0, y: 1.3, z: 0.76, rx: -0.42 });
+    G.push({ w: 1.58, h: 0.62, x: 0, y: 1.3, z: -0.98, rx: 0.38 });
+    G.push({ w: 1.56, h: 0.54, x: -0.86, y: 1.3, z: -0.12, ry: Math.PI / 2 });
+    G.push({ w: 1.56, h: 0.54, x: 0.86, y: 1.3, z: -0.12, ry: Math.PI / 2 });
+
+    seatY = 0.62; seatZ = -0.06;
+    dashY = 0.98; dashZ = 0.82;
+    wheelY = 1.05; wheelZ = 0.56;
+    eyeLocal = new THREE.Vector3(driverX, 1.4, -0.02);
   }
 
-  // interior seats & steering wheel
-  P.push(box(0.55, 0.55, 0.45, 0x3b342d, { x: -0.45, y: 1.05, z: 0.0 }));
-  P.push(box(0.55, 0.55, 0.45, 0x3b342d, { x: 0.45, y: 1.05, z: 0.0 }));
+  // Detailed Interior: 2 Front Bucket Seats with Backrests & Headrests + Dashboard + Center Console + Gear Stick
+  for (const sx of [-driverX, driverX]) {
+    P.push(box(0.54, 0.16, 0.5, seatC, { x: sx, y: seatY, z: seatZ + 0.08 }));
+    P.push(box(0.52, 0.58, 0.13, seatC, { x: sx, y: seatY + 0.34, z: seatZ - 0.16, rx: -0.14 }));
+    P.push(box(0.28, 0.18, 0.11, trim, { x: sx, y: seatY + 0.68, z: seatZ - 0.2 }));
+  }
+  // Full Dashboard + Gauge Hood + Center Console + Gear Shifter
+  P.push(box(1.74, 0.32, 0.34, dashC, { y: dashY, z: dashZ }));
+  P.push(box(0.56, 0.16, 0.24, 0x13161a, { x: driverX, y: dashY + 0.14, z: dashZ - 0.04 })); // instrument binnacle
+  P.push(box(0.28, 0.26, 0.88, trim, { x: 0, y: seatY + 0.04, z: dashZ - 0.52 })); // center tunnel
+  P.push(part(new THREE.CylinderGeometry(0.018, 0.022, 0.26, 6), 0x777b80, { x: 0, y: seatY + 0.26, z: dashZ - 0.38, rx: 0.18 }));
+  P.push(part(new THREE.SphereGeometry(0.036, 8, 8), dark, { x: 0, y: seatY + 0.39, z: dashZ - 0.35 }));
+  // Steering column shaft
+  P.push(part(new THREE.CylinderGeometry(0.038, 0.045, 0.3, 8), dark, { x: driverX, y: wheelY - 0.04, z: wheelZ + 0.13, rx: Math.PI / 2 - 0.34 }));
 
-  const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25 });
+  const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.28 });
   const root = new THREE.Group();
   const body = new THREE.Mesh(mergeGeometries(P), bodyMat);
   body.castShadow = true;
   body.receiveShadow = true;
   root.add(body);
 
-  // headlights & taillights
+  // Add semi-transparent glass panes so cabin interior is clearly visible!
+  const gMat = getGlassMaterial();
+  for (const gp of G) {
+    const gm = new THREE.Mesh(new THREE.PlaneGeometry(gp.w, gp.h), gMat);
+    gm.position.set(gp.x, gp.y, gp.z);
+    if (gp.rx) gm.rotation.x = gp.rx;
+    if (gp.ry) gm.rotation.y = gp.ry;
+    root.add(gm);
+  }
+
+  // Live Dashboard Instrument Cluster (Backlit Texture + 3 Animated 3D Needles!)
+  const clusterW = 0.44, clusterH = 0.18;
+  const clusterPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(clusterW, clusterH),
+    new THREE.MeshBasicMaterial({ map: getDashboardTexture() })
+  );
+  // Facing -Z (toward driver eyes)
+  clusterPlane.position.set(driverX, dashY + 0.12, dashZ - 0.172);
+  clusterPlane.rotation.y = Math.PI;
+  clusterPlane.rotation.x = -0.18;
+  root.add(clusterPlane);
+
+  const needleMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
+  const makeNeedle = (xOff, yOff, len) => {
+    const piv = new THREE.Group();
+    piv.position.set(xOff, yOff, 0.008);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.007, len, 0.005), needleMat);
+    bar.position.y = len * 0.44;
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.008, 8), new THREE.MeshBasicMaterial({ color: 0xeeeeee }));
+    cap.rotation.x = Math.PI / 2;
+    piv.add(bar, cap);
+    clusterPlane.add(piv);
+    return piv;
+  };
+  // Positions in clusterPlane local space (plane width 0.44, height 0.18, x=-0.22..+0.22 left-to-right on canvas!)
+  const speedNeedle = makeNeedle(-0.096, -0.002, 0.056);
+  const rpmNeedle = makeNeedle(0.058, -0.004, 0.044);
+  const fuelNeedle = makeNeedle(0.165, -0.008, 0.028);
+
+  // Animated Steering Wheel + Driver's 2 Hands gripping the wheel!
+  const wheelMount = new THREE.Group();
+  wheelMount.position.set(driverX, wheelY, wheelZ);
+  wheelMount.rotation.x = -0.36; // tilted back toward driver
+  root.add(wheelMount);
+
+  const steeringWheel = new THREE.Group();
+  wheelMount.add(steeringWheel);
+
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0x1d2024, roughness: 0.72, metalness: 0.18 });
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.021, 8, 22), rimMat);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.062, 0.04, 12), rimMat);
+  hub.rotation.x = Math.PI / 2;
+  const spokeL = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.028, 0.022), rimMat); spokeL.position.x = 0.095;
+  const spokeR = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.028, 0.022), rimMat); spokeR.position.x = -0.095;
+  const spokeB = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.15, 0.022), rimMat); spokeB.position.y = -0.095;
+  // Bright top-center racing marker on wheel rim so turning is unmistakable!
+  const topMark = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.032, 0.048), new THREE.MeshBasicMaterial({ color: 0xe84a27 }));
+  topMark.position.set(0, 0.18, 0);
+  steeringWheel.add(rim, hub, spokeL, spokeR, spokeB, topMark);
+
+  // Driver's Left & Right 3D Hands locked onto the steering wheel (rotate with wheel!)
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xd2a37e, roughness: 0.75 });
+  const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x3b4f3a, roughness: 0.85 });
+  const makeHand = (side) => {
+    const g = new THREE.Group();
+    // side = +1 (driver's LEFT hand on +X rim), -1 (driver's RIGHT hand on -X rim)
+    g.position.set(side * 0.175, 0.025, -0.012);
+    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.075, 0.068), skinMat);
+    const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.024, 0.045), skinMat);
+    thumb.position.set(-side * 0.028, 0.03, -0.018);
+    g.add(palm, thumb);
+    return g;
+  };
+  const handL = makeHand(1);
+  const handR = makeHand(-1);
+  const driverHands = new THREE.Group();
+  driverHands.add(handL, handR);
+  driverHands.visible = false;
+  steeringWheel.add(driverHands);
+
+  // Animated Left & Right Driver Forearms (connect shoulders -> hands as the wheel rotates!)
+  const makeArm = () => {
+    const g = new THREE.Group();
+    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.088, 0.34), sleeveMat);
+    sleeve.position.z = 0.17;
+    const wrist = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.066, 0.14), skinMat);
+    wrist.position.z = 0.39;
+    g.add(sleeve, wrist);
+    g.visible = false;
+    root.add(g);
+    return g;
+  };
+  const armL = makeArm();
+  const armR = makeArm();
+  const shoulderL = new THREE.Vector3(driverX + 0.21, seatY + 0.44, seatZ + 0.04);
+  const shoulderR = new THREE.Vector3(driverX - 0.21, seatY + 0.44, seatZ + 0.04);
+
+  // Seated Driver Torso & Head (visible in 3rd-person view, hidden in 1st-person driver camera!)
+  const driverBody = new THREE.Group();
+  const dTorso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.5, 0.22), sleeveMat);
+  dTorso.position.set(driverX, seatY + 0.34, seatZ - 0.02);
+  const dHead = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.25, 0.24), skinMat);
+  dHead.position.set(driverX, seatY + 0.72, seatZ - 0.02);
+  const dHair = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.1, 0.26), new THREE.MeshStandardMaterial({ color: 0x26201a, roughness: 0.9 }));
+  dHair.position.set(driverX, seatY + 0.84, seatZ - 0.03);
+  driverBody.add(dTorso, dHead, dHair);
+  driverBody.visible = false;
+  root.add(driverBody);
+
+  // Headlights & Taillights
   const hlMat = new THREE.MeshBasicMaterial({ color: 0xffffdd });
   const tlMat = new THREE.MeshBasicMaterial({ color: 0xcc2222 });
   const zFront = type === 'jeep' ? 2.08 : type === 'pickup' ? 2.36 : 2.24;
-  const zBack = type === 'jeep' ? -2.06 : type === 'pickup' ? -2.36 : -2.24;
+  const zBack = type === 'jeep' ? -2.04 : type === 'pickup' ? -2.38 : -2.24;
   const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.08), hlMat);
   hlL.position.set(-0.68, 0.85, zFront);
   const hlR = hlL.clone(); hlR.position.x = 0.68;
@@ -81,7 +338,7 @@ function buildVehicleMesh(type, colorOverride) {
   const tlR = tlL.clone(); tlR.position.x = 0.7;
   root.add(hlL, hlR, tlL, tlR);
 
-  // headlight beam (SpotLight)
+  // Headlight beam (SpotLight)
   const beam = new THREE.SpotLight(0xfff4d6, 0, 55, Math.PI / 4.2, 0.55, 1.3);
   beam.position.set(0, 1.05, zFront + 0.1);
   const target = new THREE.Object3D();
@@ -89,12 +346,13 @@ function buildVehicleMesh(type, colorOverride) {
   root.add(beam, target);
   beam.target = target;
 
-  // 4 wheels
+  // 4 Detailed Wheels
   const wheelGeo = mergeGeometries([
     part(new THREE.CylinderGeometry(0.4, 0.4, 0.3, 14), 0x1b1b1c, { rz: Math.PI / 2 }),
-    part(new THREE.CylinderGeometry(0.22, 0.22, 0.32, 8), 0x8f9396, { rz: Math.PI / 2 }),
+    part(new THREE.CylinderGeometry(0.24, 0.24, 0.32, 8), 0x8f9396, { rz: Math.PI / 2 }),
+    part(new THREE.CylinderGeometry(0.09, 0.09, 0.34, 6), 0x2c3034, { rz: Math.PI / 2 }),
   ]);
-  const wMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.2 });
+  const wMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.22 });
   const wheelCoords = type === 'jeep'
     ? [[-0.98, 0.42, 1.35], [0.98, 0.42, 1.35], [-0.98, 0.42, -1.35], [0.98, 0.42, -1.35]]
     : [[-0.98, 0.4, 1.48], [0.98, 0.4, 1.48], [-0.98, 0.4, -1.45], [0.98, 0.4, -1.45]];
@@ -109,7 +367,11 @@ function buildVehicleMesh(type, colorOverride) {
     wheels.push({ pivot, mesh: wm, front: i < 2, lx: wheelCoords[i][0], lz: wheelCoords[i][2], baseY: wheelCoords[i][1] });
   }
 
-  return { root, wheels, beam, hlMat };
+  return {
+    root, wheels, beam, hlMat, eyeLocal,
+    steeringWheel, driverHands, handL, handR, armL, armR, shoulderL, shoulderR, driverBody,
+    speedNeedle, rpmNeedle, fuelNeedle,
+  };
 }
 
 export class Vehicles {
@@ -119,6 +381,8 @@ export class Vehicles {
     this.terrain = G.terrain;
     this.grid = G.grid;
     this.list = [];
+    this._tmpA = new THREE.Vector3();
+    this._tmpB = new THREE.Vector3();
   }
 
   build(seed, save) {
@@ -162,11 +426,11 @@ export class Vehicles {
 
   spawn(type, x, z, yaw = 0, fuel = 80, hp, color) {
     const sp = SPECS[type] || SPECS.pickup;
-    const { root, wheels, beam, hlMat } = buildVehicleMesh(type, color);
+    const built = buildVehicleMesh(type, color);
     const y = this.terrain.getHeight(x, z);
-    root.position.set(x, y, z);
-    root.rotation.y = yaw;
-    this.scene.add(root);
+    built.root.position.set(x, y, z);
+    built.root.rotation.y = yaw;
+    this.scene.add(built.root);
 
     const v = {
       kind: 'vehicle',
@@ -179,6 +443,7 @@ export class Vehicles {
       yaw,
       speed: 0,
       steer: 0,
+      wheelVisual: 0,
       fuel: clamp(fuel, 0, 100),
       hp: hp !== undefined ? hp : sp.hp,
       maxHp: sp.hp,
@@ -190,7 +455,7 @@ export class Vehicles {
       bodyPitch: 0,
       bodyRoll: 0,
       noiseCd: 0,
-      root, wheels, beam, hlMat,
+      ...built,
       pitch: 0, roll: 0,
       // v1.2.1: independent 4-corner suspension (FL, FR, RL, RR):
       // cE = body offset from ground, cEV = its velocity, cG/cGV = last ground height / vertical speed
@@ -491,10 +756,48 @@ export class Vehicles {
       const targetBodyRoll = clamp(-v.steer * clamp(v.speed / 12, -1, 1) * 0.16, -0.18, 0.18);
       v.bodyRoll = lerp(v.bodyRoll, targetBodyRoll, Math.min(1, dt * 8));
 
-      // Animate wheels
+      // Animate exterior wheels
       for (const w of v.wheels) {
         if (w.front) w.pivot.rotation.y = v.steer;
         w.mesh.rotation.x += (v.speed / 0.4) * dt;
+      }
+
+      // Live Dashboard Gauges (Speedometer, RPM, Fuel) — sweeps clockwise from driver POV!
+      const kmh = Math.abs(v.speed) * 3.6;
+      const spdNorm = clamp(kmh / 120, 0, 1.04);
+      const gearFrac = (kmh % 32) / 32;
+      const rpmNorm = v.driver && v.fuel > 0 && v.hp > 0
+        ? clamp(0.16 + gearFrac * 0.62 + Math.abs(throttle) * 0.22, 0.1, 1.0)
+        : 0;
+      v.speedNeedle.rotation.z = lerp(v.speedNeedle.rotation.z, 2.2 - spdNorm * 4.4, Math.min(1, dt * 10));
+      v.rpmNeedle.rotation.z = lerp(v.rpmNeedle.rotation.z, 2.2 - rpmNorm * 4.4, Math.min(1, dt * 12));
+      v.fuelNeedle.rotation.z = 1.2 - clamp(v.fuel / 100, 0, 1) * 2.4;
+
+      // Animated Steering Wheel & Driver's TWO Hands turning left/right smoothly!
+      // v.steer < 0 = turn RIGHT -> +rotation.z rotates wheel & hands clockwise to the RIGHT!
+      v.wheelVisual = lerp(v.wheelVisual, -v.steer * 2.65, Math.min(1, dt * 12));
+      v.steeringWheel.rotation.z = v.wheelVisual;
+
+      const hasDriver = !!v.driver;
+      v.driverHands.visible = hasDriver;
+      v.armL.visible = hasDriver;
+      v.armR.visible = hasDriver;
+      // Show seated driver torso/head in 3rd-person, hide in 1st-person driver camera!
+      v.driverBody.visible = hasDriver && (!G.player || G.player.viewMode === 'tp');
+      if (hasDriver) {
+        v.steeringWheel.parent.updateMatrix();
+        v.steeringWheel.updateMatrix();
+        const zAxis = this._zAxis || (this._zAxis = new THREE.Vector3(0, 0, 1));
+        const aimArm = (arm, shoulder, hand) => {
+          this._tmpA.copy(hand.position).applyMatrix4(v.steeringWheel.matrix).applyMatrix4(v.steeringWheel.parent.matrix);
+          this._tmpB.subVectors(this._tmpA, shoulder);
+          const dist = Math.max(0.15, this._tmpB.length());
+          arm.position.copy(shoulder);
+          arm.scale.set(1, 1, dist / 0.45);
+          arm.quaternion.setFromUnitVectors(zAxis, this._tmpB.divideScalar(dist));
+        };
+        aimArm(v.armL, v.shoulderL, v.handL);
+        aimArm(v.armR, v.shoulderR, v.handR);
       }
 
       this._align(v, dt, v.bodyPitch, v.bodyRoll);

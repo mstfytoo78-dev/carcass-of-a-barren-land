@@ -8,10 +8,12 @@ const DEFAULT_FOOT = {
   'joy-zone':   { x: 14, y: 74, s: 1.0, o: 0.9 },
   't-fire':     { x: 89, y: 77, s: 1.0, o: 0.92 },
   't-jump':     { x: 77, y: 82, s: 1.0, o: 0.9 },
+  't-crouch':   { x: 68, y: 84, s: 0.92, o: 0.9 },
+  't-prone':    { x: 59, y: 84, s: 0.92, o: 0.9 },
   't-reload':   { x: 88, y: 56, s: 1.0, o: 0.9 },
   't-scope':    { x: 77, y: 65, s: 1.0, o: 0.9 },
-  't-interact': { x: 64, y: 74, s: 1.0, o: 0.95 },
-  't-service':  { x: 52, y: 74, s: 1.0, o: 0.95 },
+  't-interact': { x: 64, y: 70, s: 1.0, o: 0.95 },
+  't-service':  { x: 52, y: 70, s: 1.0, o: 0.95 },
 };
 
 const DEFAULT_DRIVE = {
@@ -197,13 +199,26 @@ export class UI {
     }
   }
 
-  showDeath(source, days, kills) {
+  showDeath(source, days, kills, droppedCorpse = false) {
     $('death').classList.remove('hidden');
     $('death-reason').textContent = source ? `سبب الوفاة: ${source}` : 'لقيت حتفك في عالم الزومبي';
-    $('death-stats').textContent = `الأيام: ${days}  •  القتلى: ${kills}`;
+    $('death-stats').textContent = `الأيام: ${days}  •  القتلى: ${kills}` + (droppedCorpse ? '  •  سقطت معداتك في جثتك 💀' : '');
     if (document.pointerLockElement) document.exitPointerLock();
   }
   hideDeath() { $('death').classList.add('hidden'); }
+
+  syncViewBtn() {
+    const btn = $('btn-cam-view');
+    const tp = !!(this.G.player && this.G.player.viewMode === 'tp');
+    btn.textContent = tp ? '🎥' : '👁️';
+    btn.classList.toggle('active-view', tp);
+  }
+
+  syncStanceUI() {
+    const st = (this.G.player && this.G.player.stance) || 'stand';
+    $('t-crouch').classList.toggle('active-stance', st === 'crouch');
+    $('t-prone').classList.toggle('active-stance', st === 'prone');
+  }
 
   setScopeUI(active) {
     $('scope-overlay').classList.toggle('hidden', !active);
@@ -490,10 +505,11 @@ export class UI {
       const row = document.createElement('div');
       row.className = 'world-item';
       const dt = w.updatedAt ? new Date(w.updatedAt).toLocaleDateString('ar') : '';
+      const invTag = w.keepInventory === false ? '💀 جثة عند الموت' : '🎒 حفظ المعدات';
       row.innerHTML = `
         <div class="world-meta">
           <div class="world-name">🌍 ${w.name}</div>
-          <div class="world-sub">☀️ اليوم ${w.day || 1}  •  ☠️ ${w.kills || 0} قتيل  •  بذرة ${w.seed}${dt ? ` • ${dt}` : ''}</div>
+          <div class="world-sub">☀️ اليوم ${w.day || 1}  •  ☠️ ${w.kills || 0} قتيل  •  ${invTag}${dt ? ` • ${dt}` : ''}</div>
         </div>
         <div class="world-acts">
           <button class="btn-sm save-sm play-w" data-id="${w.id}">▶ دخول</button>
@@ -578,11 +594,20 @@ export class UI {
     $('btn-upd-download').onclick = () => { if (this.G.updater) this.G.updater.startDownload(); };
     $('btn-check-update').onclick = () => { if (this.G.updater) this.G.updater.check(false); };
 
-    // Worlds modal & Create New World modal
+    // Worlds modal & Create New World modal (including Keep Inventory on Death option!)
+    this._createKeepInv = true;
+    $('seg-keep-inv').querySelectorAll('button').forEach(b => {
+      b.onclick = () => {
+        this._createKeepInv = b.dataset.keep === '1';
+        $('seg-keep-inv').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+      };
+    });
     $('btn-worlds-close').onclick = () => $('worlds-modal').classList.add('hidden');
     $('btn-new-world-open').onclick = () => {
       $('inp-world-name').value = `عالم البقاء ${this.G.listWorlds().length + 1}`;
       $('inp-world-seed').value = '';
+      this._createKeepInv = true;
+      $('seg-keep-inv').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.keep === '1'));
       $('create-world-modal').classList.remove('hidden');
     };
     $('btn-create-world-cancel').onclick = () => $('create-world-modal').classList.add('hidden');
@@ -590,7 +615,7 @@ export class UI {
       const name = $('inp-world-name').value;
       const seed = $('inp-world-seed').value;
       $('create-world-modal').classList.add('hidden');
-      this.G.createWorld(name, seed);
+      this.G.createWorld(name, seed, this._createKeepInv);
     };
 
     // Modals & Pause
@@ -606,6 +631,7 @@ export class UI {
     $('btn-open-craft').onclick = () => { if (this.G.started) this.toggleCraft(); };
     $('btn-open-pause').onclick = () => { if (this.G.started) this.togglePause(); };
     $('btn-flash').onclick = () => { if (this.G.weapons) this.G.weapons.toggleFlashlight(); };
+    $('btn-cam-view').onclick = () => { if (this.G.player) this.G.player.toggleViewMode(); };
   }
 
   _bindSettings() {
@@ -756,6 +782,9 @@ export class UI {
       }
       else if (this.craftOpen || this.pauseOpen || this.settingsOpen || this.editorMode) return;
       else if (e.code === 'Space') G.player.jump();
+      else if (e.code === 'KeyC') G.player.toggleCrouch();
+      else if (e.code === 'KeyZ') G.player.toggleProne();
+      else if (e.code === 'KeyV') G.player.toggleViewMode();
       else if (e.code === 'KeyE') G.player.interact();
       else if (e.code === 'KeyR') G.weapons.startReload();
       else if (e.code === 'KeyF') {
@@ -884,6 +913,8 @@ export class UI {
 
     hold($('t-fire'), () => { G.weapons.triggerDown = true; G.weapons.fireOnce(); }, () => { G.weapons.triggerDown = false; });
     hold($('t-jump'), () => G.player.jump());
+    hold($('t-crouch'), () => G.player.toggleCrouch());
+    hold($('t-prone'), () => G.player.toggleProne());
     hold($('t-reload'), () => G.weapons.startReload());
     hold($('t-scope'), () => G.weapons.toggleScope());
     hold($('t-interact'), () => G.player.interact());
@@ -992,6 +1023,26 @@ export class UI {
       ctx.beginPath(); ctx.arc(mx, my, z.type === 'brute' ? 3.5 : 2.3, 0, Math.PI * 2); ctx.fill();
     }
 
+    // Player Corpses (clamped to radar edge when far so you can ALWAYS navigate back to your dropped gear!)
+    if (G.props && G.props.corpses && G.props.corpses.length) {
+      for (const cp of G.props.corpses) {
+        let [mx, my] = toMap(cp.x, cp.z);
+        const vx = mx - R, vy = my - R;
+        const vd = Math.hypot(vx, vy);
+        if (vd > R - 9) {
+          mx = R + (vx / vd) * (R - 9);
+          my = R + (vy / vd) * (R - 9);
+        }
+        ctx.fillStyle = '#ffd54f';
+        ctx.beginPath(); ctx.arc(mx, my, 5.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#111111';
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('✕', mx, my + 0.5);
+      }
+    }
+
     // Rotating North ("N") compass marker on radar rim (-Z is North -> snow biome)
     const nx = R + s * (R - 9);
     const ny = R - c * (R - 9);
@@ -1084,6 +1135,7 @@ export class UI {
         }
       } else if (t.kind === 'bush') pText = '🫐 قطف التوت والألياف';
       else if (t.kind === 'bag') pText = '🎒 جمع الغنائم';
+      else if (t.kind === 'corpse') pText = '💀 استعادة أغراضك من جثتك';
       else if (t.kind === 'vehicle') {
         pText = `🚗 قيادة ${t.name} (وقود ${Math.round(t.fuel)}%)`;
         canSrv = G.inv.has('fuel') || G.inv.has('repair_kit');

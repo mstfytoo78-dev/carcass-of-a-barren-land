@@ -46,16 +46,16 @@
     </button>
     <div class="menu-shell">
       <div class="menu-hero">
-        <div class="badge" id="menu-badge">جيفة القحل 3D • v1.2.1</div>
+        <div class="badge" id="menu-badge">جيفة القحل 3D • v1.3.0</div>
         <h1 class="game-title">جيفة القحل</h1>
-        <p class="subtitle">غابة • ثلج • صحراء • مبانٍ ضخمة • مركبات فيزيائية • قناص و M4 و M60</p>
+        <p class="subtitle">غابة • ثلج • صحراء • منظور أول وثالث • مركبات مجوفة • انحناء وانبطاح</p>
       </div>
       <div class="menu-stack">
         <button id="btn-play" class="mbtn mbtn-play">▶ العب</button>
         <button id="btn-menu-settings" class="mbtn mbtn-mid">⚙️ الإعدادات</button>
         <button id="btn-exit" class="mbtn mbtn-exit">🚪 الخروج من اللعبة</button>
       </div>
-      <div class="menu-foot">تطوير: <strong>مصطفى</strong> • الإصدار <span id="menu-ver">1.2.1</span></div>
+      <div class="menu-foot">تطوير: <strong>مصطفى</strong> • الإصدار <span id="menu-ver">1.3.0</span></div>
     </div>
   </div>
 
@@ -115,6 +115,13 @@
         <label class="flabel">بذرة العالم (Seed - اختياري):
           <input type="number" id="inp-world-seed" class="tinput" placeholder="عشوائي تلقائياً" />
         </label>
+        <div class="flabel">حفظ المعدات عند الموت:
+          <div class="seg" id="seg-keep-inv">
+            <button type="button" data-keep="1" class="active">تفعيل</button>
+            <button type="button" data-keep="0">إلغاء (سقوط الجثة 💀)</button>
+          </div>
+        </div>
+        <p class="hint" id="keep-inv-hint">✅ تفعيل: تحتفظ بأسلحتك ومعداتك عند الموت. ❌ إلغاء: تسقط أغراضك في جثتك مكان موتك وتستعيدها عند الوصول إليها.</p>
       </div>
       <div class="menu-btns">
         <button id="btn-create-world-go" class="btn primary">⚔️ إنشاء وحفظ تلقائي</button>
@@ -224,21 +231,18 @@
             <div class="about-box">
               <div class="about-row"><span>اسم اللعبة:</span><strong>جيفة القحل</strong></div>
               <div class="about-row"><span>المطور:</span><strong class="dev-name">مصطفى</strong></div>
-              <div class="about-row"><span>الإصدار:</span><strong id="about-ver">1.2.1</strong></div>
+              <div class="about-row"><span>الإصدار:</span><strong id="about-ver">1.3.0</strong></div>
               <div class="about-row"><span>التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm">🔄 التحقق من التحديثات</button></div>
             </div>
-            <h3 class="changelog-title">✨ الإضافات والإصلاحات في تحديث v1.2.1:</h3>
+            <h3 class="changelog-title">✨ الإضافات والإصلاحات في تحديث v1.3.0:</h3>
             <ul class="changelog">
-              <li>ربط اللعبة بـ GitHub للتحديث التلقائي داخل اللعبة (زر التحديث في الزاوية + عرض المعلومات + تنزيل وتثبيت مباشر).</li>
-              <li>إعادة تسمية اللعبة إلى <strong>جيفة القحل</strong> (الإصدار 1.2.1).</li>
-              <li>إصلاح التمرير (الرفع والنزول) في الحقيبة وقائمة الصناعة والإعدادات والعوالم وشريط الأدوات.</li>
-              <li>إصلاح ظهور قائمة الإعدادات خلف قائمة الإيقاف المؤقت — الآن تظهر أمامها دائماً.</li>
-              <li>تصحيح الخريطة المصغرة بالكامل (اتجاه الالتفاف الصحيح + طرق متصلة + بوصلة الشمال N).</li>
-              <li>فيزياء مركبات واقعية بـ 4 زوايا مستقلة ونظام تعليق حقيقي يصعد التلال والجبال وتنحني فيه كل زاوية وعجلة مع التضاريس.</li>
-              <li>تجدد الصناديق تلقائياً بعد 12 دقيقة من فتحها مع عدّاد زمني مباشر.</li>
-              <li>تحسين طاقة الجري بنسبة 40% وتسريع استرجاع الدم بنسبة 30% عند امتلاء الطعام والماء.</li>
-              <li>أصوات زومبي حقيقية ومرعبة (أنين، زمجرة هجوم، صراخ، ألم، وموت).</li>
-              <li>إضافة اختيار معدل الإطارات في الجرافيك (30 • 45 • 60 • 120 • 144 • 165 • MAX).</li>
+              <li>إصلاح المباني والمنازل المدمرة بالكامل: إزالة الأجزاء الوهمية والطائرة، أساسات عميقة، وجدران وأعمدة صلبة حقيقية.</li>
+              <li>مركبات مجوّفة بتفاصيل داخلية واقعية: زجاج شفاف، لوحة عدادات حية (عدّاد سرعة و RPM ووقود تتحرك إبرتها)، مقود قيادة ويدان تتحركان وتلتفان يميناً ويساراً!</li>
+              <li>إضافة منظور الشخص الثالث + زر تبديل المنظور (👁️) بجانب المصباح (يعمل سيراً على الأقدام وداخل السيارة!).</li>
+              <li>إضافة الانحناء (🦵) مع مشي متخفّي، والانبطاح (🛌) مع زحف واقعي وتقليل الارتداد.</li>
+              <li>حركات مسك السلاح باليدين لكل الأسلحة في الوقوف والانحناء والانبطاح (بالمنظور الأول والثالث).</li>
+              <li>خيار جديد عند إنشاء العالم: «حفظ المعدات عند الموت (تفعيل / إلغاء)» — عند الإلغاء تسقط أغراضك في جثتك 💀 وتستعيدها عند النقر عليها ثم تختفي الجثة.</li>
+              <li>نظام التحديث التلقائي عبر GitHub (`mstfytoo78-dev/carcass-of-a-barren-land`).</li>
             </ul>
           </div>
         </div>
@@ -278,6 +282,7 @@
         <button id="btn-open-pause" class="qbtn" title="إيقاف">⏸️</button>
         <button id="btn-open-craft" class="qbtn" title="الحقيبة والصناعة">🎒 صناعة</button>
         <button id="btn-flash" class="qbtn" title="الكشاف">🔦</button>
+        <button id="btn-cam-view" class="qbtn" title="تبديل المنظور (أول/ثالث)">👁️</button>
       </div>
       <div class="vitals">
         <div class="vbar"><span>❤️</span><div class="track"><div id="bar-hp" class="fill hp"></div></div></div>
@@ -321,6 +326,8 @@
         </div>
         <button id="t-fire" class="tbtn fire ctl-item" data-ctl="t-fire" data-group="foot" data-label="إطلاق / ضرب">🔥</button>
         <button id="t-jump" class="tbtn sm ctl-item" data-ctl="t-jump" data-group="foot" data-label="القفز">⬆️</button>
+        <button id="t-crouch" class="tbtn sm ctl-item" data-ctl="t-crouch" data-group="foot" data-label="الانحناء">🦵</button>
+        <button id="t-prone" class="tbtn sm ctl-item" data-ctl="t-prone" data-group="foot" data-label="الانبطاح">🛌</button>
         <button id="t-reload" class="tbtn sm ctl-item" data-ctl="t-reload" data-group="foot" data-label="التلقيم">🔄</button>
         <button id="t-scope" class="tbtn sm ctl-item hidden" data-ctl="t-scope" data-group="foot" data-label="المنظار">🔍</button>
         <button id="t-interact" class="tbtn act ctl-item hidden" data-ctl="t-interact" data-group="foot" data-label="تفاعل">✋ تفاعل</button>
