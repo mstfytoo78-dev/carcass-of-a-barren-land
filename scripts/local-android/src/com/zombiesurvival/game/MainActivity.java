@@ -2,9 +2,12 @@ package com.zombiesurvival.game;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.Display;
 import android.view.View;
 import android.view.WindowInsets;
@@ -18,15 +21,28 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import org.json.JSONObject;
+
+import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
 public class MainActivity extends Activity {
 
     private WebView webView;
+    private volatile boolean downloadCancelled = false;
+    private volatile boolean downloadActive = false;
+    private File pendingInstallApk = null;
 
     private class AndroidBridge {
         @JavascriptInterface
@@ -37,6 +53,229 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setTargetFps(final int fps) {
             runOnUiThread(() -> applyDisplayRefreshRate(fps));
+        }
+
+        @JavascriptInterface
+        public String getAppVersion() {
+            try {
+                PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+                return pi.versionName != null ? pi.versionName : "1.2.1";
+            } catch (Throwable e) {
+                return "1.2.1";
+            }
+        }
+
+        @JavascriptInterface
+        public void checkGithubUpdate(final String apiUrl) {
+            if (apiUrl == null || !apiUrl.startsWith("https://api.github.com/")) {
+                emitUpdateCheck(0, "invalid_url");
+                return;
+            }
+            new Thread(() -> {
+                HttpURLConnection conn = null;
+                try {
+                    URL url = new URL(apiUrl);
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setRequestMethod("GET");
+                    conn.setConnectTimeout(10000);
+                    conn.setReadTimeout(12000);
+                    conn.setRequestProperty("Accept", "application/vnd.github+json");
+                    conn.setRequestProperty("User-Agent", "JeefatAlQahl-Android/" + getAppVersion());
+                    int code = conn.getResponseCode();
+                    InputStream is = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+                    String body = readStreamUtf8(is);
+                    emitUpdateCheck(code, body);
+                } catch (Throwable e) {
+                    emitUpdateCheck(-1, e.getMessage() != null ? e.getMessage() : "network_error");
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            }, "github-update-check").start();
+        }
+
+        @JavascriptInterface
+        public void downloadAndInstallUpdate(final String apkUrl, final String versionName) {
+            if (downloadActive) return;
+            if (apkUrl == null || !(apkUrl.startsWith("https://github.com/")
+                    || apkUrl.startsWith("https://objects.githubusercontent.com/")
+                    || apkUrl.startsWith("https://release-assets.githubusercontent.com/"))) {
+                emitUpdateProgress(0, 0, 0, "error", "رابط التنزيل غير موثوق");
+                return;
+            }
+            downloadCancelled = false;
+            downloadActive = true;
+            new Thread(() -> runApkDownload(apkUrl, versionName), "github-apk-download").start();
+        }
+
+        @JavascriptInterface
+        public void cancelUpdateDownload() {
+            downloadCancelled = true;
+        }
+
+        @JavascriptInterface
+        public void openExternalUrl(final String url) {
+            if (url == null || !url.startsWith("https://")) return;
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (Throwable ignored) {}
+            });
+        }
+    }
+
+    private void emitUpdateCheck(final int status, final String payload) {
+        final String js = "if(window.__onUpdateCheckResult){window.__onUpdateCheckResult("
+                + status + "," + JSONObject.quote(payload != null ? payload : "") + ");}";
+        runOnUiThread(() -> {
+            if (webView != null) webView.evaluateJavascript(js, null);
+        });
+    }
+
+    private void emitUpdateProgress(final int pct, final long downloaded, final long total,
+                                    final String state, final String msg) {
+        final String js = "if(window.__onUpdateProgress){window.__onUpdateProgress("
+                + pct + "," + downloaded + "," + total + ","
+                + JSONObject.quote(state) + "," + JSONObject.quote(msg != null ? msg : "") + ");}";
+        runOnUiThread(() -> {
+            if (webView != null) webView.evaluateJavascript(js, null);
+        });
+    }
+
+    private static String readStreamUtf8(InputStream is) throws IOException {
+        if (is == null) return "";
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int n;
+        while ((n = is.read(buf)) != -1) out.write(buf, 0, n);
+        is.close();
+        return new String(out.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    private void cleanOldUpdates() {
+        try {
+            File dir = new File(getCacheDir(), "updates");
+            File[] files = dir.listFiles();
+            if (files != null) {
+                for (File f : files) {
+                    if (f.isFile() && f.getName().endsWith(".apk")) f.delete();
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void runApkDownload(String startUrl, String versionName) {
+        HttpURLConnection conn = null;
+        File outFile = null;
+        try {
+            emitUpdateProgress(0, 0, 0, "downloading", "جاري الاتصال بخادم GitHub...");
+            String curUrl = startUrl;
+            int redirects = 0;
+            int code;
+            while (true) {
+                URL u = new URL(curUrl);
+                conn = (HttpURLConnection) u.openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(20000);
+                conn.setRequestProperty("User-Agent", "JeefatAlQahl-Android");
+                code = conn.getResponseCode();
+                if ((code == 301 || code == 302 || code == 303 || code == 307 || code == 308) && redirects < 8) {
+                    String loc = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    if (loc == null || loc.isEmpty()) throw new IOException("Redirect without Location");
+                    curUrl = new URL(u, loc).toString();
+                    redirects++;
+                    continue;
+                }
+                break;
+            }
+            if (code < 200 || code >= 300) {
+                throw new IOException("HTTP " + code);
+            }
+
+            long total = conn.getContentLengthLong();
+            File dir = new File(getCacheDir(), "updates");
+            if (!dir.exists()) dir.mkdirs();
+            cleanOldUpdates();
+
+            String safeVer = (versionName != null ? versionName : "latest").replaceAll("[^0-9A-Za-z._-]", "");
+            if (safeVer.isEmpty()) safeVer = "latest";
+            outFile = new File(dir, "JeefatAlQahl-" + safeVer + ".apk");
+
+            InputStream in = new BufferedInputStream(conn.getInputStream(), 16384);
+            FileOutputStream fos = new FileOutputStream(outFile);
+            byte[] buf = new byte[16384];
+            long done = 0;
+            long lastEmit = 0;
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                if (downloadCancelled) {
+                    fos.close();
+                    in.close();
+                    outFile.delete();
+                    emitUpdateProgress(0, 0, total, "cancelled", "تم إلغاء التنزيل");
+                    return;
+                }
+                fos.write(buf, 0, n);
+                done += n;
+                long now = System.currentTimeMillis();
+                if (now - lastEmit >= 120) {
+                    lastEmit = now;
+                    int pct = (total > 0) ? (int) Math.min(99, (done * 100L) / total) : 50;
+                    emitUpdateProgress(pct, done, total, "downloading", "جاري التنزيل...");
+                }
+            }
+            fos.flush();
+            fos.close();
+            in.close();
+
+            // Verify APK ZIP magic header (PK\x03\x04)
+            byte[] magic = new byte[4];
+            try (FileInputStream fis = new FileInputStream(outFile)) {
+                if (fis.read(magic) != 4 || magic[0] != 0x50 || magic[1] != 0x4B || magic[2] != 0x03 || magic[3] != 0x04) {
+                    throw new IOException("ملف التحديث غير صالح");
+                }
+            }
+
+            emitUpdateProgress(100, done, total > 0 ? total : done, "installing", "اكتمل التنزيل! جاري فتح المثبّت...");
+            final File readyApk = outFile;
+            runOnUiThread(() -> requestInstallApk(readyApk));
+        } catch (Throwable e) {
+            if (outFile != null && outFile.exists()) outFile.delete();
+            emitUpdateProgress(0, 0, 0, "error", "فشل تنزيل التحديث: " + (e.getMessage() != null ? e.getMessage() : "خطأ في الاتصال"));
+        } finally {
+            if (conn != null) conn.disconnect();
+            downloadActive = false;
+        }
+    }
+
+    private void requestInstallApk(File apkFile) {
+        if (apkFile == null || !apkFile.isFile()) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
+            pendingInstallApk = apkFile;
+            emitUpdateProgress(100, apkFile.length(), apkFile.length(), "permission",
+                    "اسمح بتثبيت التطبيقات من «جيفة القحل» ثم اضغط رجوع لإكمال التثبيت تلقائياً");
+            try {
+                Intent permIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(permIntent);
+            } catch (Throwable e) {
+                emitUpdateProgress(100, apkFile.length(), apkFile.length(), "error", "يرجى تفعيل إذن تثبيت التطبيقات من الإعدادات");
+            }
+            return;
+        }
+        launchApkInstaller(apkFile);
+    }
+
+    private void launchApkInstaller(File apkFile) {
+        try {
+            Uri uri = UpdateFileProvider.uriFor(apkFile);
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, "application/vnd.android.package-archive");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Throwable e) {
+            emitUpdateProgress(0, 0, 0, "error", "تعذّر فتح مثبّت أندرويد: " + e.getMessage());
         }
     }
 
@@ -79,6 +318,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        cleanOldUpdates();
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -217,10 +457,20 @@ public class MainActivity extends Activity {
         super.onResume();
         if (webView != null) webView.onResume();
         hideSystemBars();
+        // If user just granted "Install unknown apps" permission, auto-resume APK installer!
+        if (pendingInstallApk != null && pendingInstallApk.isFile()) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || getPackageManager().canRequestPackageInstalls()) {
+                File apk = pendingInstallApk;
+                pendingInstallApk = null;
+                emitUpdateProgress(100, apk.length(), apk.length(), "installing", "جاري فتح مثبّت التحديث...");
+                launchApkInstaller(apk);
+            }
+        }
     }
 
     @Override
     protected void onDestroy() {
+        downloadCancelled = true;
         if (webView != null) webView.destroy();
         super.onDestroy();
     }

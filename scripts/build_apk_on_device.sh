@@ -83,7 +83,7 @@ aapt2 link \
 javac --release 11 \
   -cp "$ANDROID_JAR" \
   -d "$BUILD/classes" \
-  "$LOCAL/src/com/zombiesurvival/game/MainActivity.java" \
+  "$LOCAL"/src/com/zombiesurvival/game/*.java \
   "$BUILD/gen/com/zombiesurvival/game/R.java"
 
 # 6. Convert bytecode to DEX with d8

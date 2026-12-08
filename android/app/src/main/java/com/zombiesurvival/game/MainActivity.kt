@@ -1,8 +1,11 @@
 package com.zombiesurvival.game
 
 import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Display
 import android.view.View
 import android.view.WindowManager
@@ -19,10 +22,24 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.charset.StandardCharsets
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    @Volatile private var downloadCancelled = false
+    @Volatile private var downloadActive = false
+    private var pendingInstallApk: File? = null
 
     private inner class AndroidBridge {
         @JavascriptInterface
@@ -33,6 +50,215 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setTargetFps(fps: Int) {
             runOnUiThread { applyDisplayRefreshRate(fps) }
+        }
+
+        @JavascriptInterface
+        fun getAppVersion(): String {
+            return try {
+                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.2.1"
+            } catch (_: Throwable) {
+                "1.2.1"
+            }
+        }
+
+        @JavascriptInterface
+        fun checkGithubUpdate(apiUrl: String?) {
+            if (apiUrl == null || !apiUrl.startsWith("https://api.github.com/")) {
+                emitUpdateCheck(0, "invalid_url")
+                return
+            }
+            Thread({
+                var conn: HttpURLConnection? = null
+                try {
+                    conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 10000
+                        readTimeout = 12000
+                        setRequestProperty("Accept", "application/vnd.github+json")
+                        setRequestProperty("User-Agent", "JeefatAlQahl-Android/${getAppVersion()}")
+                    }
+                    val code = conn.responseCode
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    emitUpdateCheck(code, readStreamUtf8(stream))
+                } catch (e: Throwable) {
+                    emitUpdateCheck(-1, e.message ?: "network_error")
+                } finally {
+                    conn?.disconnect()
+                }
+            }, "github-update-check").start()
+        }
+
+        @JavascriptInterface
+        fun downloadAndInstallUpdate(apkUrl: String?, versionName: String?) {
+            if (downloadActive) return
+            if (apkUrl == null || !(apkUrl.startsWith("https://github.com/")
+                        || apkUrl.startsWith("https://objects.githubusercontent.com/")
+                        || apkUrl.startsWith("https://release-assets.githubusercontent.com/"))) {
+                emitUpdateProgress(0, 0, 0, "error", "رابط التنزيل غير موثوق")
+                return
+            }
+            downloadCancelled = false
+            downloadActive = true
+            Thread({ runApkDownload(apkUrl, versionName) }, "github-apk-download").start()
+        }
+
+        @JavascriptInterface
+        fun cancelUpdateDownload() {
+            downloadCancelled = true
+        }
+
+        @JavascriptInterface
+        fun openExternalUrl(url: String?) {
+            if (url == null || !url.startsWith("https://")) return
+            runOnUiThread {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (_: Throwable) {}
+            }
+        }
+    }
+
+    private fun emitUpdateCheck(status: Int, payload: String?) {
+        val js = "if(window.__onUpdateCheckResult){window.__onUpdateCheckResult(" +
+                "$status,${JSONObject.quote(payload ?: "")});}"
+        runOnUiThread { if (::webView.isInitialized) webView.evaluateJavascript(js, null) }
+    }
+
+    private fun emitUpdateProgress(pct: Int, downloaded: Long, total: Long, state: String, msg: String?) {
+        val js = "if(window.__onUpdateProgress){window.__onUpdateProgress(" +
+                "$pct,$downloaded,$total,${JSONObject.quote(state)},${JSONObject.quote(msg ?: "")});}"
+        runOnUiThread { if (::webView.isInitialized) webView.evaluateJavascript(js, null) }
+    }
+
+    private fun readStreamUtf8(isStream: InputStream?): String {
+        if (isStream == null) return ""
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(4096)
+        isStream.use { inp ->
+            while (true) {
+                val n = inp.read(buf)
+                if (n == -1) break
+                out.write(buf, 0, n)
+            }
+        }
+        return String(out.toByteArray(), StandardCharsets.UTF_8)
+    }
+
+    private fun cleanOldUpdates() {
+        try {
+            File(cacheDir, "updates").listFiles()?.forEach {
+                if (it.isFile && it.name.endsWith(".apk")) it.delete()
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun runApkDownload(startUrl: String, versionName: String?) {
+        var conn: HttpURLConnection? = null
+        var outFile: File? = null
+        try {
+            emitUpdateProgress(0, 0, 0, "downloading", "جاري الاتصال بخادم GitHub...")
+            var curUrl = startUrl
+            var redirects = 0
+            var code: Int
+            while (true) {
+                val u = URL(curUrl)
+                conn = (u.openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = 15000
+                    readTimeout = 20000
+                    setRequestProperty("User-Agent", "JeefatAlQahl-Android")
+                }
+                code = conn.responseCode
+                if (code in listOf(301, 302, 303, 307, 308) && redirects < 8) {
+                    val loc = conn.getHeaderField("Location")
+                    conn.disconnect()
+                    if (loc.isNullOrEmpty()) throw IOException("Redirect without Location")
+                    curUrl = URL(u, loc).toString()
+                    redirects++
+                    continue
+                }
+                break
+            }
+            if (code !in 200..299) throw IOException("HTTP $code")
+
+            val total = conn!!.contentLengthLong
+            val dir = File(cacheDir, "updates").apply { if (!exists()) mkdirs() }
+            cleanOldUpdates()
+            val safeVer = (versionName ?: "latest").replace(Regex("[^0-9A-Za-z._-]"), "").ifEmpty { "latest" }
+            outFile = File(dir, "JeefatAlQahl-$safeVer.apk")
+
+            var done = 0L
+            var lastEmit = 0L
+            BufferedInputStream(conn.inputStream, 16384).use { inp ->
+                FileOutputStream(outFile).use { fos ->
+                    val buf = ByteArray(16384)
+                    while (true) {
+                        val n = inp.read(buf)
+                        if (n == -1) break
+                        if (downloadCancelled) {
+                            outFile.delete()
+                            emitUpdateProgress(0, 0, total, "cancelled", "تم إلغاء التنزيل")
+                            return
+                        }
+                        fos.write(buf, 0, n)
+                        done += n
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmit >= 120) {
+                            lastEmit = now
+                            val pct = if (total > 0) ((done * 100L) / total).toInt().coerceAtMost(99) else 50
+                            emitUpdateProgress(pct, done, total, "downloading", "جاري التنزيل...")
+                        }
+                    }
+                    fos.flush()
+                }
+            }
+
+            val magic = ByteArray(4)
+            FileInputStream(outFile).use { fis ->
+                if (fis.read(magic) != 4 || magic[0] != 0x50.toByte() || magic[1] != 0x4B.toByte()
+                    || magic[2] != 0x03.toByte() || magic[3] != 0x04.toByte()) {
+                    throw IOException("ملف التحديث غير صالح")
+                }
+            }
+
+            emitUpdateProgress(100, done, if (total > 0) total else done, "installing", "اكتمل التنزيل! جاري فتح المثبّت...")
+            val ready = outFile
+            runOnUiThread { requestInstallApk(ready) }
+        } catch (e: Throwable) {
+            outFile?.delete()
+            emitUpdateProgress(0, 0, 0, "error", "فشل تنزيل التحديث: ${e.message ?: "خطأ في الاتصال"}")
+        } finally {
+            conn?.disconnect()
+            downloadActive = false
+        }
+    }
+
+    private fun requestInstallApk(apkFile: File) {
+        if (!apkFile.isFile) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            pendingInstallApk = apkFile
+            emitUpdateProgress(100, apkFile.length(), apkFile.length(), "permission",
+                "اسمح بتثبيت التطبيقات من «جيفة القحل» ثم اضغط رجوع لإكمال التثبيت تلقائياً")
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            } catch (_: Throwable) {
+                emitUpdateProgress(100, apkFile.length(), apkFile.length(), "error", "يرجى تفعيل إذن تثبيت التطبيقات من الإعدادات")
+            }
+            return
+        }
+        launchApkInstaller(apkFile)
+    }
+
+    private fun launchApkInstaller(apkFile: File) {
+        try {
+            val uri = UpdateFileProvider.uriFor(apkFile)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        } catch (e: Throwable) {
+            emitUpdateProgress(0, 0, 0, "error", "تعذّر فتح مثبّت أندرويد: ${e.message}")
         }
     }
 
@@ -67,6 +293,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        cleanOldUpdates()
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemBars()
@@ -145,9 +372,18 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         webView.onResume()
         hideSystemBars()
+        val pending = pendingInstallApk
+        if (pending != null && pending.isFile) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
+                pendingInstallApk = null
+                emitUpdateProgress(100, pending.length(), pending.length(), "installing", "جاري فتح مثبّت التحديث...")
+                launchApkInstaller(pending)
+            }
+        }
     }
 
     override fun onDestroy() {
+        downloadCancelled = true
         webView.destroy()
         super.onDestroy()
     }

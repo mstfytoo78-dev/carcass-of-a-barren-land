@@ -12,6 +12,7 @@ import { Weapons } from './weapons.js';
 import { Player } from './player.js';
 import { Inventory } from './items.js';
 import { Audio } from './audio.js';
+import { Updater } from './updater.js';
 import { UI } from './ui.js';
 
 export const QUALITY = {
@@ -54,6 +55,7 @@ class Game {
     this.grid = new ColliderGrid(8);
     this.inv = new Inventory();
     this.audio = new Audio();
+    this.updater = new Updater(this);
     this.ui = new UI(this);
 
     window.addEventListener('resize', () => {
@@ -66,6 +68,7 @@ class Game {
     this._previewScene();
     this.ui.hideLoading();
     this.ui.showMenu();
+    this.updater.check(true);
   }
 
   // ----- Minecraft-style Multi-World Storage -----

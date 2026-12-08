@@ -39,9 +39,14 @@
 
   <!-- Main Menu: Play -> Settings -> Exit -->
   <div id="menu" class="overlay menu-bg hidden">
+    <!-- Appears in top corner ONLY when a newer GitHub Release exists; hides once updated! -->
+    <button id="btn-corner-update" class="corner-update hidden" title="يتوفر تحديث جديد">
+      <span class="upd-dot"></span>
+      <span id="corner-update-txt">⬇️ تحديث جديد</span>
+    </button>
     <div class="menu-shell">
       <div class="menu-hero">
-        <div class="badge">جيفة القحل 3D • v1.2.1</div>
+        <div class="badge" id="menu-badge">جيفة القحل 3D • v1.2.1</div>
         <h1 class="game-title">جيفة القحل</h1>
         <p class="subtitle">غابة • ثلج • صحراء • مبانٍ ضخمة • مركبات فيزيائية • قناص و M4 و M60</p>
       </div>
@@ -50,7 +55,38 @@
         <button id="btn-menu-settings" class="mbtn mbtn-mid">⚙️ الإعدادات</button>
         <button id="btn-exit" class="mbtn mbtn-exit">🚪 الخروج من اللعبة</button>
       </div>
-      <div class="menu-foot">تطوير: <strong>مصطفى</strong> • الإصدار 1.2.1</div>
+      <div class="menu-foot">تطوير: <strong>مصطفى</strong> • الإصدار <span id="menu-ver">1.2.1</span></div>
+    </div>
+  </div>
+
+  <!-- In-Game GitHub Update Details & Downloader Modal -->
+  <div id="update-modal" class="overlay hidden">
+    <div class="card update-card">
+      <div class="modal-head">
+        <h2>🚀 يتوفر تحديث جديد</h2>
+        <button id="btn-upd-close" class="btn-sm">✕ إغلاق</button>
+      </div>
+      <div class="upd-vers">
+        <span class="upd-pill cur">الحالي: <strong id="upd-cur-ver">v1.2.1</strong></span>
+        <span class="upd-arrow">←</span>
+        <span class="upd-pill new">الجديد: <strong id="upd-new-ver">v1.2.2</strong></span>
+        <span class="upd-size" id="upd-size"></span>
+      </div>
+      <div class="upd-title" id="upd-title"></div>
+      <div class="scroll-list upd-notes-box">
+        <div id="upd-notes" class="upd-notes"></div>
+      </div>
+      <div id="upd-prog-wrap" class="upd-prog-wrap hidden">
+        <div class="upd-prog-top">
+          <span id="upd-status">جاري التنزيل...</span>
+          <strong id="upd-pct">0%</strong>
+        </div>
+        <div class="progress"><div id="upd-prog-fill"></div></div>
+      </div>
+      <div class="upd-actions">
+        <button id="btn-upd-download" class="btn primary">⬇️ تنزيل وتثبيت التحديث</button>
+        <button id="btn-upd-later" class="btn">لاحقاً</button>
+      </div>
     </div>
   </div>
 
@@ -188,10 +224,12 @@
             <div class="about-box">
               <div class="about-row"><span>اسم اللعبة:</span><strong>جيفة القحل</strong></div>
               <div class="about-row"><span>المطور:</span><strong class="dev-name">مصطفى</strong></div>
-              <div class="about-row"><span>الإصدار:</span><strong>1.2.1</strong></div>
+              <div class="about-row"><span>الإصدار:</span><strong id="about-ver">1.2.1</strong></div>
+              <div class="about-row"><span>التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm">🔄 التحقق من التحديثات</button></div>
             </div>
             <h3 class="changelog-title">✨ الإضافات والإصلاحات في تحديث v1.2.1:</h3>
             <ul class="changelog">
+              <li>ربط اللعبة بـ GitHub للتحديث التلقائي داخل اللعبة (زر التحديث في الزاوية + عرض المعلومات + تنزيل وتثبيت مباشر).</li>
               <li>إعادة تسمية اللعبة إلى <strong>جيفة القحل</strong> (الإصدار 1.2.1).</li>
               <li>إصلاح التمرير (الرفع والنزول) في الحقيبة وقائمة الصناعة والإعدادات والعوالم وشريط الأدوات.</li>
               <li>إصلاح ظهور قائمة الإعدادات خلف قائمة الإيقاف المؤقت — الآن تظهر أمامها دائماً.</li>

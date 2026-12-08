@@ -1,5 +1,6 @@
 import { ITEMS, RECIPES } from './items.js';
 import { clamp } from './utils.js';
+import { formatBytes, APP_VERSION } from './updater.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -45,6 +46,7 @@ export class UI {
     this._bindTouchControls();
     this._bindKeyboardMouse();
     this._enableDragScroll();
+    this.syncVersionLabels();
     this.applyTouchVisibility();
     this.applyTouchLayouts();
   }
@@ -107,7 +109,92 @@ export class UI {
     $('menu').classList.add('hidden');
     $('worlds-modal').classList.add('hidden');
     $('create-world-modal').classList.add('hidden');
+    $('update-modal').classList.add('hidden');
     $('hud').classList.remove('hidden');
+  }
+
+  // ----- In-Game GitHub Auto-Updater UI -----
+  syncVersionLabels() {
+    const v = (this.G.updater && this.G.updater.currentVersion) || APP_VERSION;
+    $('menu-badge').textContent = `جيفة القحل 3D • v${v}`;
+    $('menu-ver').textContent = v;
+    $('about-ver').textContent = v;
+  }
+
+  setUpdateAvailable(info) {
+    const btn = $('btn-corner-update');
+    if (!info) {
+      btn.classList.add('hidden');
+      return;
+    }
+    $('corner-update-txt').textContent = `⬇️ تحديث v${info.version}`;
+    btn.classList.remove('hidden');
+  }
+
+  openUpdateModal() {
+    const u = this.G.updater && this.G.updater.available;
+    if (!u) return;
+    const cur = this.G.updater.currentVersion || APP_VERSION;
+    $('upd-cur-ver').textContent = `v${cur}`;
+    $('upd-new-ver').textContent = `v${u.version}`;
+    const dt = u.publishedAt ? new Date(u.publishedAt).toLocaleDateString('ar') : '';
+    const sz = formatBytes(u.apkSize);
+    $('upd-size').textContent = [sz, dt].filter(Boolean).join(' • ');
+    $('upd-title').textContent = u.title || `الإصدار الجديد v${u.version}`;
+    $('upd-notes').textContent = u.notes || 'تحديث جديد للعبة جيفة القحل.';
+
+    const dlBtn = $('btn-upd-download');
+    dlBtn.disabled = !!this.G.updater.downloading;
+    dlBtn.textContent = u.apkUrl ? '⬇️ تنزيل وتثبيت التحديث' : '🌐 فتح صفحة التحديث';
+    if (!this.G.updater.downloading) {
+      $('upd-prog-wrap').classList.add('hidden');
+      $('upd-prog-fill').style.width = '0%';
+      $('upd-pct').textContent = '0%';
+    }
+    $('update-modal').classList.remove('hidden');
+  }
+
+  closeUpdateModal() {
+    if (this.G.updater && this.G.updater.downloading) {
+      this.G.updater.cancelDownload();
+    }
+    $('update-modal').classList.add('hidden');
+  }
+
+  setUpdateProgress(pct, downloaded, total, state, msg) {
+    const wrap = $('upd-prog-wrap');
+    const fill = $('upd-prog-fill');
+    const pctEl = $('upd-pct');
+    const stEl = $('upd-status');
+    const dlBtn = $('btn-upd-download');
+
+    wrap.classList.remove('hidden');
+    const p = clamp(Math.round(pct || 0), 0, 100);
+    fill.style.width = `${p}%`;
+    pctEl.textContent = `${p}%`;
+
+    let line = msg || '';
+    if (state === 'downloading' && downloaded > 0) {
+      const doneStr = formatBytes(downloaded);
+      const totStr = total > 0 ? ` / ${formatBytes(total)}` : '';
+      line = `جاري التنزيل... (${doneStr}${totStr})`;
+    }
+    stEl.textContent = line;
+
+    if (state === 'downloading') {
+      dlBtn.disabled = true;
+      dlBtn.textContent = '⏳ جاري التنزيل...';
+    } else if (state === 'installing') {
+      dlBtn.disabled = false;
+      dlBtn.textContent = '✅ إعادة فتح المثبّت';
+    } else if (state === 'permission') {
+      dlBtn.disabled = false;
+      dlBtn.textContent = '🔓 إكمال التثبيت بعد الإذن';
+    } else if (state === 'error' || state === 'cancelled') {
+      dlBtn.disabled = false;
+      dlBtn.textContent = '🔄 إعادة المحاولة';
+      if (state === 'error' && msg) this.toast(msg);
+    }
   }
 
   showDeath(source, days, kills) {
@@ -483,6 +570,13 @@ export class UI {
     $('btn-play').onclick = () => this.openWorlds();
     $('btn-menu-settings').onclick = () => this.openSettings('basic');
     $('btn-exit').onclick = () => this.G.exitGame();
+
+    // In-game GitHub Auto-Updater buttons
+    $('btn-corner-update').onclick = () => this.openUpdateModal();
+    $('btn-upd-close').onclick = () => this.closeUpdateModal();
+    $('btn-upd-later').onclick = () => this.closeUpdateModal();
+    $('btn-upd-download').onclick = () => { if (this.G.updater) this.G.updater.startDownload(); };
+    $('btn-check-update').onclick = () => { if (this.G.updater) this.G.updater.check(false); };
 
     // Worlds modal & Create New World modal
     $('btn-worlds-close').onclick = () => $('worlds-modal').classList.add('hidden');
