@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0b1015" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>البقاء الأخير — Zombie Survival 3D</title>
+  <title>جيفة القحل — 3D</title>
   <link rel="stylesheet" href="./css/style.css" />
   <script type="importmap">
   {
@@ -31,7 +31,7 @@
   <!-- Loading screen -->
   <div id="loading" class="overlay">
     <div class="card load-card">
-      <h1>🧟 البقاء الأخير 3D</h1>
+      <h1>🧟 جيفة القحل</h1>
       <p id="load-text">جاري تحميل العالم...</p>
       <div class="progress"><div id="load-fill"></div></div>
     </div>
@@ -41,8 +41,8 @@
   <div id="menu" class="overlay menu-bg hidden">
     <div class="menu-shell">
       <div class="menu-hero">
-        <div class="badge">ZOMBIE SURVIVAL 3D • v1.2.0</div>
-        <h1 class="game-title">البقاء الأخير</h1>
+        <div class="badge">جيفة القحل 3D • v1.2.1</div>
+        <h1 class="game-title">جيفة القحل</h1>
         <p class="subtitle">غابة • ثلج • صحراء • مبانٍ ضخمة • مركبات فيزيائية • قناص و M4 و M60</p>
       </div>
       <div class="menu-stack">
@@ -50,7 +50,7 @@
         <button id="btn-menu-settings" class="mbtn mbtn-mid">⚙️ الإعدادات</button>
         <button id="btn-exit" class="mbtn mbtn-exit">🚪 الخروج من اللعبة</button>
       </div>
-      <div class="menu-foot">تطوير: <strong>مصطفى</strong> • الإصدار 1.2.0</div>
+      <div class="menu-foot">تطوير: <strong>مصطفى</strong> • الإصدار 1.2.1</div>
     </div>
   </div>
 
@@ -145,6 +145,18 @@
           <!-- Tab 2: Graphics Settings -->
           <div id="tab-graphics" class="spanel hidden">
             <div class="srow col-row">
+              <div class="slabel">معدل الإطارات (FPS)</div>
+              <div class="seg" id="seg-fps">
+                <button data-fps="30">30</button>
+                <button data-fps="45">45</button>
+                <button data-fps="60">60</button>
+                <button data-fps="120">120</button>
+                <button data-fps="144">144</button>
+                <button data-fps="165">165</button>
+                <button data-fps="0" class="active">MAX</button>
+              </div>
+            </div>
+            <div class="srow col-row">
               <div class="slabel">مسافة الرؤية</div>
               <div class="seg" id="seg-view">
                 <button data-view="50">50</button>
@@ -168,26 +180,27 @@
                 <button data-shad="1" class="active">تشغيل</button>
               </div>
             </div>
-            <p class="hint">💡 لثبات أعلى للإطارات (FPS) على الهواتف، اختر جودة "منخفض" أو "متوسط" أو أوقف الظلال.</p>
+            <p class="hint">💡 اختر معدل الإطارات المناسب لشاشة هاتفك (حتى 165 أو MAX)، ولثبات أعلى خفّض الجودة أو أوقف الظلال.</p>
           </div>
 
           <!-- Tab 3: About Game -->
           <div id="tab-about" class="spanel hidden">
             <div class="about-box">
-              <div class="about-row"><span>اسم اللعبة:</span><strong>البقاء الأخير 3D</strong></div>
+              <div class="about-row"><span>اسم اللعبة:</span><strong>جيفة القحل</strong></div>
               <div class="about-row"><span>المطور:</span><strong class="dev-name">مصطفى</strong></div>
-              <div class="about-row"><span>الإصدار:</span><strong>1.2.0</strong></div>
+              <div class="about-row"><span>الإصدار:</span><strong>1.2.1</strong></div>
             </div>
-            <h3 class="changelog-title">✨ الإضافات في تحديث v1.2.0:</h3>
+            <h3 class="changelog-title">✨ الإضافات والإصلاحات في تحديث v1.2.1:</h3>
             <ul class="changelog">
-              <li>نظام عوالم متعددة وحفظ تلقائي لكل عالم مثل ماين كرافت داخل زر "العب".</li>
-              <li>فيزياء حقيقية للمركبات (جاذبية، انزلاق ودريفت، نظام تعليق، منع تسلق الجبال العمودية).</li>
-              <li>إصلاح ظهور اليد/السلاح عند ركوب المركبات.</li>
-              <li>العودة في موقع عشوائي جديد على الخريطة عند الموت.</li>
-              <li>إضافة المنطقة الثلجية (أشجار ثلجية وتساقط ثلج) والمنطقة الصحراوية (رمال وصبار).</li>
-              <li>مبانٍ ضخمة من 3 طوابق بسلالم: صناديق خضراء (معدات متوسطة) وصندوق أحمر في أعلى طابق (لوت أسطوري).</li>
-              <li>أسلحة جديدة: القناص (مع منظار تقريب 🎯)، بندقية M4، والرشاش الثقيل M60.</li>
-              <li>زومبي نائمون نادرون داخل المباني يستيقظون ويهجمون عند سماع الصوت.</li>
+              <li>إعادة تسمية اللعبة إلى <strong>جيفة القحل</strong> (الإصدار 1.2.1).</li>
+              <li>إصلاح التمرير (الرفع والنزول) في الحقيبة وقائمة الصناعة والإعدادات والعوالم وشريط الأدوات.</li>
+              <li>إصلاح ظهور قائمة الإعدادات خلف قائمة الإيقاف المؤقت — الآن تظهر أمامها دائماً.</li>
+              <li>تصحيح الخريطة المصغرة بالكامل (اتجاه الالتفاف الصحيح + طرق متصلة + بوصلة الشمال N).</li>
+              <li>فيزياء مركبات واقعية بـ 4 زوايا مستقلة ونظام تعليق حقيقي يصعد التلال والجبال وتنحني فيه كل زاوية وعجلة مع التضاريس.</li>
+              <li>تجدد الصناديق تلقائياً بعد 12 دقيقة من فتحها مع عدّاد زمني مباشر.</li>
+              <li>تحسين طاقة الجري بنسبة 40% وتسريع استرجاع الدم بنسبة 30% عند امتلاء الطعام والماء.</li>
+              <li>أصوات زومبي حقيقية ومرعبة (أنين، زمجرة هجوم، صراخ، ألم، وموت).</li>
+              <li>إضافة اختيار معدل الإطارات في الجرافيك (30 • 45 • 60 • 120 • 144 • 165 • MAX).</li>
             </ul>
           </div>
         </div>

@@ -6,6 +6,8 @@ import { rollLoot } from './items.js';
 const CELL = 125;
 const NC = Math.ceil((HALF * 2) / CELL);
 const cellOf = (x, z) => Math.min(NC - 1, Math.max(0, Math.floor((x + HALF) / CELL))) * NC + Math.min(NC - 1, Math.max(0, Math.floor((z + HALF) / CELL)));
+// Looted crates refill after 12 minutes (in seconds)
+export const CRATE_RESPAWN = 12 * 60;
 
 // ---------- geometry builders ----------
 function prism(hw, h, L, color, opts = {}) {
@@ -521,7 +523,11 @@ export class Props {
       if (t.getHeight(x, z) < WATER + 0.5) continue;
       this._addCrate(x, z, brng() * 6.28, 'car');
     }
-    if (save && save.looted) for (const id of save.looted) if (this.crates[id]) this._markLooted(this.crates[id]);
+    if (save && save.lootedT) {
+      for (const [id, rem] of save.lootedT) if (this.crates[id]) this._markLooted(this.crates[id], rem);
+    } else if (save && save.looted) {
+      for (const id of save.looted) if (this.crates[id]) this._markLooted(this.crates[id]);
+    }
     if (save && save.bushes) for (const [id, d] of save.bushes) if (this.bushes[id]) this._setBush(this.bushes[id], false, d);
   }
 
@@ -613,7 +619,16 @@ export class Props {
     this.crates.push(c);
     return c;
   }
-  _markLooted(c) { c.looted = true; c.mesh.material = this._lootedMat; }
+  _markLooted(c, remaining = CRATE_RESPAWN) {
+    c.looted = true;
+    c.respawnT = remaining;
+    c.mesh.material = this._lootedMat;
+  }
+  _refillCrate(c) {
+    c.looted = false;
+    c.respawnT = 0;
+    c.mesh.material = this.plainMat;
+  }
   lootCrate(c) {
     if (c.looted) return null;
     this._markLooted(c);
@@ -738,13 +753,24 @@ export class Props {
       const day = this.G.sky.day;
       for (const b of this.bushes) if (b.harvested >= 0 && day - b.harvested >= 2) this._setBush(b, true);
     }
+    // v1.2.1: looted crates refill automatically after 12 minutes
+    this._ct = (this._ct || 0) + dt;
+    if (this._ct >= 1) {
+      const step = this._ct;
+      this._ct = 0;
+      for (const c of this.crates) {
+        if (!c.looted) continue;
+        c.respawnT -= step;
+        if (c.respawnT <= 0) this._refillCrate(c);
+      }
+    }
   }
 
   toJSON() {
     return {
       chopped: this.trees.filter(t => !t.alive).map(t => t.id),
       mined: this.rocks.filter(r => !r.alive).map(r => r.id),
-      looted: this.crates.filter(c => c.looted).map(c => c.id),
+      lootedT: this.crates.filter(c => c.looted).map(c => [c.id, Math.max(1, Math.round(c.respawnT))]),
       bushes: this.bushes.filter(b => b.harvested >= 0).map(b => [b.id, b.harvested]),
     };
   }

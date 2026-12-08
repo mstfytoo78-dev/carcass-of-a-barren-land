@@ -243,6 +243,29 @@ h3 { font-size: 14px; color: #9db0c0; margin-bottom: 8px; }
   touch-action: pan-y;
 }
 
+/* v1.2.1 Scroll fix: the global `* { touch-action: none }` was inherited by every row/card/button
+   inside scrollable lists, which blocked finger panning on Android. Allow vertical panning on all
+   descendants of any scroll container (taps on buttons still work normally). */
+.scroll-list,
+.scroll-list *,
+.settings-content,
+.settings-content *,
+.settings-tabs,
+.settings-tabs * {
+  touch-action: pan-y;
+}
+.scroll-list,
+.settings-content {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+/* v1.2.1 Layering fix: Settings must always appear in FRONT of the Pause menu / Worlds screens */
+#settings-modal { z-index: 70; }
+#create-world-modal { z-index: 60; }
+#worlds-modal { z-index: 55; }
+#death { z-index: 65; }
+
 .spanel {
   display: flex;
   flex-direction: column;
@@ -305,6 +328,11 @@ input[type="range"] {
   border-color: #ff9f5a;
   color: #fff;
 }
+#seg-fps button {
+  min-width: 44px;
+  padding: 7px 6px;
+  font-size: 12px;
+}
 
 .hint {
   font-size: 12px;
@@ -350,7 +378,7 @@ input[type="range"] {
 #hud-editor {
   position: fixed;
   inset: 0;
-  z-index: 45;
+  z-index: 75;
   pointer-events: none;
   background:
     linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px) 0 0 / 32px 32px,
@@ -399,7 +427,7 @@ input[type="range"] {
 }
 
 body.editing-hud #touch-layer {
-  z-index: 50 !important;
+  z-index: 80 !important;
 }
 body.editing-hud #look-pad {
   pointer-events: none !important;
@@ -798,14 +826,20 @@ body.editing-hud .ctl-item.ed-selected {
 }
 .scroll-list {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   gap: 7px;
   padding-inline-end: 4px;
   touch-action: pan-y;
 }
+#hotbar, #hotbar * {
+  touch-action: pan-x;
+}
 .inv-row {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -816,6 +850,7 @@ body.editing-hud .ctl-item.ed-selected {
   font-size: 13px;
 }
 .rec-card {
+  flex-shrink: 0;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 10px;
@@ -854,7 +889,7 @@ body.editing-hud .ctl-item.ed-selected {
 
 @media (max-width: 680px) {
   .settings-layout { grid-template-columns: 145px 1fr; }
-  .modal-body { grid-template-columns: 1fr; }
+  .modal-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
   #minimap { width: 76px; height: 76px; }
   .vitals { width: 122px; }
 }

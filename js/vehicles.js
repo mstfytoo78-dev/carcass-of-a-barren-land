@@ -3,9 +3,9 @@ import { part, mergeGeometries, clamp, lerp, resolveCollisions, mulberry32 } fro
 import { WATER, LIMIT } from './terrain.js';
 
 const SPECS = {
-  pickup: { name: 'شاحنة بيك أب', maxSpeed: 28, accel: 17, brake: 24, turn: 2.1, hp: 260, fuelBurn: 0.45, color: 0x8c2c24 },
-  jeep:   { name: 'جيب عسكري',   maxSpeed: 26, accel: 20, brake: 26, turn: 2.4, hp: 320, fuelBurn: 0.50, color: 0x4b572a },
-  sedan:  { name: 'سيارة سيدان', maxSpeed: 33, accel: 19, brake: 25, turn: 2.2, hp: 200, fuelBurn: 0.38, color: 0x3b5875 },
+  pickup: { name: 'شاحنة بيك أب', maxSpeed: 29, accel: 20, brake: 26, turn: 2.15, hp: 260, fuelBurn: 0.45, color: 0x8c2c24, climb: 1.12, suspTravel: 0.36 },
+  jeep:   { name: 'جيب عسكري',   maxSpeed: 27, accel: 23, brake: 28, turn: 2.45, hp: 320, fuelBurn: 0.50, color: 0x4b572a, climb: 1.28, suspTravel: 0.42 },
+  sedan:  { name: 'سيارة سيدان', maxSpeed: 34, accel: 20, brake: 25, turn: 2.25, hp: 200, fuelBurn: 0.38, color: 0x3b5875, climb: 0.92, suspTravel: 0.28 },
 };
 
 const box = (w, h, d, c, o = {}) => part(new THREE.BoxGeometry(w, h, d), c, o);
@@ -106,7 +106,7 @@ function buildVehicleMesh(type, colorOverride) {
     wm.castShadow = true;
     pivot.add(wm);
     root.add(pivot);
-    wheels.push({ pivot, mesh: wm, front: i < 2 });
+    wheels.push({ pivot, mesh: wm, front: i < 2, lx: wheelCoords[i][0], lz: wheelCoords[i][2], baseY: wheelCoords[i][1] });
   }
 
   return { root, wheels, beam, hlMat };
@@ -192,9 +192,15 @@ export class Vehicles {
       noiseCd: 0,
       root, wheels, beam, hlMat,
       pitch: 0, roll: 0,
+      // v1.2.1: independent 4-corner suspension (FL, FR, RL, RR):
+      // cE = body offset from ground, cEV = its velocity, cG/cGV = last ground height / vertical speed
+      cE: [0, 0, 0, 0],
+      cEV: [0, 0, 0, 0],
+      cG: [y, y, y, y],
+      cGV: [0, 0, 0, 0],
     };
     v.col = this.grid.add({ kind: 'circle', x, z, r: 1.75, ref: v });
-    this._align(v, 1, 0, 0);
+    this._align(v, 1, 0, 0, true);
     this.list.push(v);
     return v;
   }
@@ -225,19 +231,71 @@ export class Vehicles {
     return true;
   }
 
-  _align(v, rate, dynPitch = 0, dynRoll = 0) {
+  // v1.2.1: Realistic 4-corner independent suspension.
+  // Each wheel samples its own patch of terrain. Per-corner spring-dampers work in coordinates
+  // RELATIVE to the ground (driven by the ground's vertical acceleration), so a bump lifts one
+  // corner first, a dip drops that corner, and steady slopes never make the car float.
+  _align(v, dt, dynPitch = 0, dynRoll = 0, snap = false) {
     const t = this.terrain;
+    const h = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
     const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
     const rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw);
-    const hf = t.getHeight(v.pos.x + fx * 1.6, v.pos.z + fz * 1.6);
-    const hb = t.getHeight(v.pos.x - fx * 1.6, v.pos.z - fz * 1.6);
-    const hl = t.getHeight(v.pos.x + rx * 1.0, v.pos.z + rz * 1.0);
-    const hr = t.getHeight(v.pos.x - rx * 1.0, v.pos.z - rz * 1.0);
-    const targetPitch = v.grounded ? clamp(-Math.atan2(hf - hb, 3.2), -0.58, 0.58) : clamp(-v.vel.y * 0.04, -0.45, 0.45);
-    const targetRoll = v.grounded ? clamp(Math.atan2(hr - hl, 2.0), -0.48, 0.48) : 0;
+    const W = v.wheels;
+    const G4 = this._g4 || (this._g4 = [0, 0, 0, 0]);
+    const B4 = this._b4 || (this._b4 = [0, 0, 0, 0]);
+
+    for (let i = 0; i < 4; i++) {
+      const w = W[i];
+      const g = t.getHeight(v.pos.x + rx * w.lx + fx * w.lz, v.pos.z + rz * w.lx + fz * w.lz);
+      G4[i] = g;
+      if (snap || !v.grounded) {
+        if (snap) { v.cE[i] = 0; v.cEV[i] = 0; }
+        v.cG[i] = g; v.cGV[i] = 0;
+      } else {
+        const gv = (g - v.cG[i]) / h;
+        const ga = clamp((gv - v.cGV[i]) / h, -90, 90);
+        v.cG[i] = g; v.cGV[i] = gv;
+        // e'' = -k·e - c·e' - ground''   (expressive real off-road suspension)
+        const lim = v.spec.suspTravel || 0.35;
+        v.cEV[i] += (-135 * v.cE[i] - 15.5 * v.cEV[i] - ga) * h;
+        v.cE[i] += v.cEV[i] * h;
+        // suspension travel limits (bump stops)
+        if (v.cE[i] > lim) { v.cE[i] = lim; if (v.cEV[i] > 0) v.cEV[i] = 0; }
+        if (v.cE[i] < -lim * 0.85) { v.cE[i] = -lim * 0.85; if (v.cEV[i] < 0) v.cEV[i] = 0; }
+      }
+      B4[i] = g + v.cE[i];
+    }
+
+    const L = W[0].lz - W[2].lz;           // wheelbase
+    const T = W[1].lx - W[0].lx;           // track width (+x side minus -x side)
+    let targetPitch, targetRoll, centerY;
+    if (v.grounded) {
+      const front = (B4[0] + B4[1]) * 0.5, rear = (B4[2] + B4[3]) * 0.5;
+      const plusX = (B4[1] + B4[3]) * 0.5, minusX = (B4[0] + B4[2]) * 0.5;
+      const kz = (front - rear) / L, kx = (plusX - minusX) / T;
+      const midZ = (W[0].lz + W[2].lz) * 0.5;
+      centerY = (B4[0] + B4[1] + B4[2] + B4[3]) * 0.25 - midZ * kz;
+      // +rotation.x lowers the nose; +rotation.z raises the +x side
+      targetPitch = clamp(-Math.atan(kz), -0.88, 0.88);
+      targetRoll = clamp(Math.atan(kx), -0.72, 0.72);
+      // Wheels articulate independently to stay planted on their own ground
+      const wLim = (v.spec.suspTravel || 0.35) + 0.08;
+      for (let i = 0; i < 4; i++) {
+        const w = W[i];
+        const planeH = centerY + w.lz * kz + w.lx * kx;
+        w.pivot.position.y = w.baseY + clamp(G4[i] - planeH, -wLim, wLim);
+      }
+    } else {
+      centerY = v.pos.y;
+      targetPitch = clamp(v.pitch - v.vel.y * 0.006, -0.7, 0.7);
+      targetRoll = v.roll * 0.97;
+      for (const w of W) w.pivot.position.y = lerp(w.pivot.position.y, w.baseY - 0.18, Math.min(1, h * 9));
+    }
+
+    const rate = snap ? 1 : Math.min(1, h * 18);
     v.pitch = lerp(v.pitch, targetPitch + dynPitch, rate);
     v.roll = lerp(v.roll, targetRoll + dynRoll, rate);
-    v.root.position.set(v.pos.x, v.pos.y + v.suspY, v.pos.z);
+    v.root.position.set(v.pos.x, centerY + v.suspY, v.pos.z);
     v.root.rotation.order = 'YXZ';
     v.root.rotation.set(v.pitch, v.yaw, v.roll);
   }
@@ -258,56 +316,64 @@ export class Vehicles {
       const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
       const rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw);
 
-      // Compute terrain surface slope gradient under vehicle
+      // Compute terrain surface slope gradient & normal force under vehicle
       const e = 1.4;
       const gx = (t.getHeight(v.pos.x + e, v.pos.z) - t.getHeight(v.pos.x - e, v.pos.z)) / (2 * e);
       const gz = (t.getHeight(v.pos.x, v.pos.z + e) - t.getHeight(v.pos.x, v.pos.z - e)) / (2 * e);
       const slopeMag = Math.hypot(gx, gz);
+      const cosSlope = 1 / Math.sqrt(1 + slopeMag * slopeMag);
       const onRoad = t.roadDist(v.pos.x, v.pos.z) < 6;
       const biome = t.biomeAt(v.pos.x, v.pos.z);
       const inWater = v.pos.y < WATER + 0.25;
-      const maxSpd = sp.maxSpeed * (inWater ? 0.35 : onRoad ? 1.05 : 0.84);
+      const maxSpd = sp.maxSpeed * (inWater ? 0.38 : onRoad ? 1.05 : 0.88);
 
       // Decompose horizontal velocity into forward & lateral components
       let fwd = v.vel.x * fx + v.vel.z * fz;
       let lat = v.vel.x * rx + v.vel.z * rz;
 
-      // Engine & braking forces (only when grounded!)
+      // Engine & braking forces (4x4 off-road hill & mountain climbing!)
       let accelPitch = 0;
       if (v.grounded) {
-        // Steep cliffs kill traction so cars cannot climb vertical mountains!
-        const traction = clamp(1 - Math.max(0, slopeMag - 0.32) * 2.1, 0.06, 1.0);
+        // Real tire normal-force traction: 4x4 vehicles climb hills & mountains smoothly,
+        // losing traction only on extreme sheer cliff walls (> ~53°)
+        const climbGrip = sp.climb || 1.0;
+        const cliffFade = slopeMag > 1.25 ? clamp(1 - (slopeMag - 1.25) * 2.2, 0.12, 1.0) : 1.0;
+        const traction = clamp(cosSlope * climbGrip * cliffFade, 0.14, 1.2);
+        // Low-gear torque boost at low speeds so cars can start climbing from a standstill on mountains
+        const lowGear = Math.abs(fwd) < 9 ? 1.38 : 1.0;
+
         if (throttle > 0.05) {
-          if (fwd < -0.5) { fwd += sp.brake * traction * dt; accelPitch = 0.07; }
-          else { fwd += sp.accel * throttle * traction * dt; accelPitch = -0.055 * throttle; }
+          if (fwd < -0.5) { fwd += sp.brake * Math.min(1, traction) * dt; accelPitch = 0.075; }
+          else { fwd += sp.accel * lowGear * throttle * traction * dt; accelPitch = -0.06 * throttle; }
         } else if (throttle < -0.05) {
-          if (fwd > 0.5) { fwd -= sp.brake * traction * dt; accelPitch = 0.08; }
-          else { fwd += sp.accel * 0.55 * throttle * traction * dt; accelPitch = 0.04; }
+          if (fwd > 0.5) { fwd -= sp.brake * Math.min(1, traction) * dt; accelPitch = 0.085; }
+          else { fwd += sp.accel * lowGear * 0.62 * throttle * traction * dt; accelPitch = 0.045; }
         } else {
-          // Natural rolling resistance (parked cars brake harder unless on a steep slope)
-          const drag = (v.driver ? 2.4 : (slopeMag > 0.42 ? 1.2 : 9.0)) * dt;
+          // Natural rolling resistance (parked cars engage parking brake on moderate hills)
+          const drag = (v.driver ? 2.2 : (slopeMag > 0.72 ? 1.6 : 11.0)) * dt;
           if (Math.abs(fwd) <= drag) fwd = 0;
           else fwd -= Math.sign(fwd) * drag;
         }
         if (handbrake) {
-          const b = sp.brake * 1.45 * dt;
+          const b = sp.brake * 1.55 * dt;
           if (Math.abs(fwd) <= b) fwd = 0;
           else fwd -= Math.sign(fwd) * b;
-          accelPitch = Math.sign(fwd) * 0.09;
+          accelPitch = Math.sign(fwd) * 0.095;
         }
 
-        // Lateral tire grip (lower grip on snow/sand/handbrake creates realistic drifting!)
-        const grip = handbrake ? 2.2 : (onRoad ? 9.5 : (biome === 'snow' ? 3.8 : biome === 'desert' ? 5.2 : 6.4));
+        // Lateral tire grip (drifting on snow/sand/handbrake, strong control on hills)
+        const grip = handbrake ? 2.2 : (onRoad ? 9.5 : (biome === 'snow' ? 4.2 : biome === 'desert' ? 5.6 : 6.8));
         lat *= Math.max(0, 1 - grip * dt);
       }
 
-      fwd = clamp(fwd, -maxSpd * 0.42, maxSpd);
+      fwd = clamp(fwd, -maxSpd * 0.45, maxSpd);
       v.vel.x = fx * fwd + rx * lat;
       v.vel.z = fz * fwd + rz * lat;
 
-      // Real downhill gravity pull on slopes & cliffs!
-      if (v.grounded && slopeMag > 0.08) {
-        const gravScale = slopeMag > 0.5 ? 24.0 : 12.0;
+      // Real downhill gravity projection along the slope (g * sin(theta) * cos(theta))
+      // Parked cars on moderate slopes hold still; driving/coasting feels genuine weight on mountains!
+      if (v.grounded && slopeMag > 0.06 && (v.driver || slopeMag > 0.72) && !handbrake) {
+        const gravScale = (slopeMag > 1.2 ? 22.0 : 13.5) / (1 + slopeMag * slopeMag);
         v.vel.x -= gx * gravScale * dt;
         v.vel.z -= gz * gravScale * dt;
       }
@@ -323,8 +389,8 @@ export class Vehicles {
       // Steering (smooth speed-sensitive turn rate)
       v.steer = lerp(v.steer, steerIn * 0.58, Math.min(1, dt * 8));
       v.speed = v.vel.x * fx + v.vel.z * fz;
-      const speedFactor = clamp(Math.abs(v.speed) / 4.5, 0, 1);
-      if (v.grounded && Math.abs(v.speed) > 0.18) {
+      const speedFactor = clamp(Math.abs(v.speed) / 4.2, 0, 1);
+      if (v.grounded && Math.abs(v.speed) > 0.16) {
         v.yaw += v.steer * sp.turn * speedFactor * Math.sign(v.speed) * (handbrake ? 1.35 : 1.0) * dt;
       }
 
@@ -338,7 +404,7 @@ export class Vehicles {
         }
       }
 
-      // Integrate 3D position + real gravity / hill-crest jumping + spring suspension!
+      // Integrate 3D position + real gravity / hill-crest jumping + 4-corner landing compression!
       const prevX = v.pos.x, prevZ = v.pos.z;
       const prevGroundY = t.getHeight(prevX, prevZ);
       v.pos.x = clamp(v.pos.x + v.vel.x * dt, -LIMIT, LIMIT);
@@ -348,9 +414,9 @@ export class Vehicles {
       if (v.grounded) {
         // Launch airborne if driving fast off a crest!
         const dropRate = (groundY - prevGroundY) / (dt || 0.016);
-        if (dropRate < -4.2 && hSpd > 8) {
+        if (dropRate < -4.8 && hSpd > 9) {
           v.grounded = false;
-          v.vel.y = Math.max(-2.5, (groundY - prevGroundY) * 0.45 / (dt || 0.016));
+          v.vel.y = Math.max(-2.2, (groundY - prevGroundY) * 0.42 / (dt || 0.016));
           v.pos.y = prevGroundY + v.vel.y * dt;
         } else {
           v.pos.y = groundY;
@@ -364,8 +430,9 @@ export class Vehicles {
           v.pos.y = groundY;
           v.vel.y = 0;
           v.grounded = true;
-          // Suspension landing bounce!
+          // Suspension landing bounce across body & all 4 independent corners!
           v.suspVel -= Math.min(impactY, 14) * 0.14;
+          for (let ci = 0; ci < 4; ci++) v.cEV[ci] -= Math.min(impactY, 12) * 0.25;
           if (impactY > 5.5) {
             G.audio.carHit();
             G.particles.dust(v.pos.x, v.pos.y + 0.25, v.pos.z);
@@ -373,8 +440,8 @@ export class Vehicles {
         }
       }
 
-      // Spring-damper suspension physics
-      v.suspVel += (-72 * v.suspY - 10.5 * v.suspVel) * dt;
+      // Chassis secondary spring-damper suspension
+      v.suspVel += (-68 * v.suspY - 10.0 * v.suspVel) * dt;
       v.suspY = clamp(v.suspY + v.suspVel * dt, -0.35, 0.35);
 
       // Collisions with trees/buildings/rocks
@@ -430,7 +497,7 @@ export class Vehicles {
         w.mesh.rotation.x += (v.speed / 0.4) * dt;
       }
 
-      this._align(v, Math.min(1, dt * 10), v.bodyPitch, v.bodyRoll);
+      this._align(v, dt, v.bodyPitch, v.bodyRoll);
     }
   }
 

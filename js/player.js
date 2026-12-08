@@ -140,6 +140,8 @@ export class Player {
         G.audio.pickup();
         if (t.table === 'red') G.ui.toast('🔥 فتحت صندوقاً أحمر نادراً!');
         for (const [id, n] of Object.entries(loot)) { G.inv.add(id, n); G.ui.gainToast(id, n); }
+      } else {
+        G.ui.toast(`⏳ الصندوق فارغ — يتجدد بعد ${G.ui.fmtTime(t.respawnT)}`);
       }
     } else if (t.kind === 'bush') {
       const loot = G.props.harvestBush(t);
@@ -177,7 +179,7 @@ export class Player {
     for (const c of cols) {
       if (c.disabled || !c.ref) continue;
       const r = c.ref;
-      if (r.kind === 'crate' && r.looted) continue;
+      // Looted crates remain targetable so the HUD can show their 12-minute refill countdown
       if (r.kind === 'bush' && r.harvested >= 0) continue;
       if (!['crate', 'bush', 'bag', 'vehicle'].includes(r.kind)) continue;
       if (r.y !== undefined && Math.abs(r.y - this.pos.y) > 2.2) continue;
@@ -204,7 +206,8 @@ export class Player {
     if (this.food <= 0) this.damage(dt * 2.2, 'الجوع');
     if (this.water <= 0) this.damage(dt * 3.0, 'العطش');
     if (this.food > 70 && this.water > 70 && this.hp < 100) {
-      this.hp = Math.min(100, this.hp + dt * 0.55);
+      // v1.2.1: +30% faster healing when well fed & hydrated (0.55 -> 0.715 HP/s)
+      this.hp = Math.min(100, this.hp + dt * 0.715);
     }
 
     if (this.vehicle) {
@@ -224,15 +227,21 @@ export class Player {
       this.pos.copy(v.pos);
       G.audio.setEngine(v.fuel > 0 && v.hp > 0, v.speed);
 
-      // Third-person chase camera smoothly behind vehicle
+      // Third-person chase camera smoothly behind vehicle (tracks mountain pitch & avoids terrain clip)
       const camD = G.settings.vehCam || 7.8;
       const camH = 2.2 + camD * 0.16;
       const backX = v.pos.x - Math.sin(v.yaw) * camD;
       const backZ = v.pos.z - Math.cos(v.yaw) * camD;
       const gh = G.terrain.getHeight(backX, backZ);
-      const targetCam = new THREE.Vector3(backX, Math.max(v.pos.y + camH, gh + 1.4), backZ);
-      this._camPos.lerp(targetCam, Math.min(1, dt * 7));
-      this._camLook.set(v.pos.x + Math.sin(v.yaw) * 3, v.pos.y + 1.35, v.pos.z + Math.cos(v.yaw) * 3);
+      const midGh = G.terrain.getHeight((v.pos.x + backX) * 0.5, (v.pos.z + backZ) * 0.5);
+      if (!this._camTarget) this._camTarget = new THREE.Vector3();
+      this._camTarget.set(backX, Math.max(v.pos.y + camH + Math.sin(v.pitch) * 1.4, gh + 1.5, midGh + 1.1), backZ);
+      this._camPos.lerp(this._camTarget, Math.min(1, dt * 7.5));
+      this._camLook.set(
+        v.pos.x + Math.sin(v.yaw) * 3.2,
+        v.pos.y + 1.35 - Math.sin(v.pitch) * 2.2,
+        v.pos.z + Math.cos(v.yaw) * 3.2
+      );
       G.camera.position.copy(this._camPos);
       G.camera.lookAt(this._camLook);
       this.interactTarget = null;
@@ -252,8 +261,9 @@ export class Player {
     const sprinting = moving && wantSprint && this.stamina > 2 && this.pos.y > WATER;
     this.sprinting = sprinting;
 
-    if (sprinting) this.stamina = Math.max(0, this.stamina - dt * 16);
-    else this.stamina = Math.min(100, this.stamina + dt * (moving ? 9 : 17));
+    // v1.2.1: Stamina improved by 40% — sprint drains 40% slower and recovers 40% faster
+    if (sprinting) this.stamina = Math.max(0, this.stamina - dt * 9.6);
+    else this.stamina = Math.min(100, this.stamina + dt * (moving ? 12.6 : 23.8));
 
     const inWater = this.pos.y < WATER - 0.1;
     const speed = (sprinting ? 8.0 : 4.7) * (inWater ? 0.55 : 1);

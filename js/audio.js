@@ -27,6 +27,13 @@ export class Audio {
     this.engGain = this.ctx.createGain(); this.engGain.gain.value = 0;
     this.engOsc.connect(ef); this.engOsc2.connect(ef); ef.connect(this.engGain); this.engGain.connect(this.master);
     this.engOsc.start(); this.engOsc2.start();
+    // Soft-clipping vocal-cord rasp waveshaper for organic zombie voice synthesis
+    this._raspCurve = new Float32Array(256);
+    for (let i = 0; i < 256; i++) {
+      const x = (i / 127.5) - 1;
+      this._raspCurve[i] = Math.tanh(x * 3.4);
+    }
+    this._lastVoiceT = 0;
   }
   get t() { return this.ctx.currentTime; }
   _noise(dur, freq, type = 'lowpass', vol = 0.5, q = 1, delay = 0) {
@@ -74,22 +81,125 @@ export class Audio {
   step(water) { this._noise(0.07, water ? 900 : 350 + Math.random() * 200, 'lowpass', water ? 0.15 : 0.12); }
   splat() { this._noise(0.2, 700, 'lowpass', 0.5); }
   carHit() { this._noise(0.4, 600, 'lowpass', 0.9); this._tone(80, 0.3, 'square', 0.3, -40); }
-  groan(vol, pitch = 1) {
-    if (!this.ctx || vol < 0.02) return;
-    const o = this.ctx.createOscillator(); o.type = 'sawtooth';
-    const base = (70 + Math.random() * 50) * pitch;
-    const t = this.t, dur = 0.8 + Math.random() * 0.8;
-    o.frequency.setValueAtTime(base, t);
-    o.frequency.linearRampToValueAtTime(base * (0.7 + Math.random() * 0.5), t + dur);
-    const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 500 + Math.random() * 400; f.Q.value = 3;
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol * 0.5, t + 0.15);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(f); f.connect(g); g.connect(this.master);
-    o.start(t); o.stop(t + dur + 0.05);
+
+  // Realistic human-monster vocal tract synthesis (glottal pulse + vocal fry + throat rattle + vowel formants + wet breath)
+  _zombieVoice(vol, pitch = 1, mode = 'idle') {
+    if (!this.ctx || !this.enabled || vol < 0.025) return;
+    const t = this.t;
+    if (mode === 'idle' && t - this._lastVoiceT < 0.32) return;
+    if (mode !== 'scream' && t - this._lastVoiceT < 0.09) return;
+    this._lastVoiceT = t;
+
+    const p = Math.max(0.45, Math.min(1.65, pitch)) * (0.92 + Math.random() * 0.16);
+    const cfg = {
+      idle:   { f0: 84,  endF: 0.72, dur: 0.95 + Math.random() * 0.65, atk: 0.14, f1: [440, 290], f2: [1020, 720], f3: 2250, breath: 0.52, rattle: 24, jitter: 12, gain: 0.78 },
+      aggro:  { f0: 108, endF: 0.62, dur: 0.85 + Math.random() * 0.35, atk: 0.05, f1: [640, 340], f2: [1320, 820], f3: 2550, breath: 0.78, rattle: 31, jitter: 22, gain: 0.95 },
+      attack: { f0: 122, endF: 0.58, dur: 0.42 + Math.random() * 0.16, atk: 0.03, f1: [720, 380], f2: [1480, 900], f3: 2700, breath: 0.92, rattle: 36, jitter: 26, gain: 0.92 },
+      hurt:   { f0: 132, endF: 0.68, dur: 0.28 + Math.random() * 0.12, atk: 0.02, f1: [580, 330], f2: [1180, 780], f3: 2150, breath: 0.68, rattle: 28, jitter: 18, gain: 0.72 },
+      death:  { f0: 96,  endF: 0.42, dur: 1.15 + Math.random() * 0.35, atk: 0.06, f1: [500, 220], f2: [1040, 560], f3: 1850, breath: 0.85, rattle: 19, jitter: 15, gain: 0.85 },
+      scream: { f0: 210, endF: 0.64, dur: 1.05 + Math.random() * 0.25, atk: 0.05, f1: [820, 520], f2: [1850, 1150], f3: 3100, breath: 0.95, rattle: 42, jitter: 38, gain: 1.0 },
+    }[mode] || { f0: 84, endF: 0.72, dur: 1.0, atk: 0.12, f1: [440, 290], f2: [1020, 720], f3: 2250, breath: 0.55, rattle: 24, jitter: 12, gain: 0.8 };
+
+    const dur = cfg.dur;
+    const f0 = cfg.f0 * p;
+
+    // 1. Vocal cords (primary glottal sawtooth + subharmonic vocal fry)
+    const glot = this.ctx.createOscillator();
+    glot.type = 'sawtooth';
+    glot.frequency.setValueAtTime(f0 * (mode === 'aggro' || mode === 'scream' ? 1.15 : 1.0), t);
+    glot.frequency.linearRampToValueAtTime(f0 * 1.06, t + dur * 0.22);
+    glot.frequency.exponentialRampToValueAtTime(Math.max(26, f0 * cfg.endF), t + dur);
+
+    const fry = this.ctx.createOscillator();
+    fry.type = 'sawtooth';
+    fry.frequency.setValueAtTime(Math.max(22, f0 * 0.505), t);
+    fry.frequency.exponentialRampToValueAtTime(Math.max(18, f0 * 0.505 * cfg.endF), t + dur);
+    const fryG = this.ctx.createGain();
+    fryG.gain.value = 0.65;
+
+    // Rough vocal-cord pitch jitter LFO (creates authentic shredded zombie growl)
+    const lfo = this.ctx.createOscillator();
+    lfo.type = 'triangle';
+    lfo.frequency.setValueAtTime(cfg.rattle + Math.random() * 9, t);
+    const lfoDepth = this.ctx.createGain();
+    lfoDepth.gain.value = cfg.jitter * p;
+    lfo.connect(lfoDepth);
+    lfoDepth.connect(glot.frequency);
+    lfoDepth.connect(fry.frequency);
+
+    // 2. Breathy / phlegmy throat air noise
+    const breath = this.ctx.createBufferSource();
+    breath.buffer = this.noise;
+    breath.loop = true;
+    const breathF = this.ctx.createBiquadFilter();
+    breathF.type = 'bandpass';
+    breathF.frequency.value = mode === 'scream' ? 1900 : 1050;
+    breathF.Q.value = 0.9;
+    const breathG = this.ctx.createGain();
+    breathG.gain.value = cfg.breath;
+
+    // Mix excitation through soft-clipping rasp shaper
+    const throatBus = this.ctx.createGain();
+    throatBus.gain.value = 1.0;
+    const shaper = this.ctx.createWaveShaper();
+    shaper.curve = this._raspCurve;
+
+    glot.connect(throatBus);
+    fry.connect(fryG); fryG.connect(throatBus);
+    breath.connect(breathF); breathF.connect(breathG); breathG.connect(throatBus);
+    throatBus.connect(shaper);
+
+    // 3. Parallel Human Vowel Formant Bank (F1 throat + F2 mouth + F3 nasal rasp)
+    const out = this.ctx.createGain();
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.linearRampToValueAtTime(vol * cfg.gain, t + cfg.atk);
+    out.gain.setValueAtTime(vol * cfg.gain * 0.88, t + dur * 0.45);
+    out.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+    // Subtle chest rattle AM modulation
+    const amOsc = this.ctx.createOscillator();
+    amOsc.type = 'sine';
+    amOsc.frequency.value = cfg.rattle * 0.72;
+    const amDepth = this.ctx.createGain();
+    amDepth.gain.value = vol * cfg.gain * 0.24;
+    amOsc.connect(amDepth);
+    amDepth.connect(out.gain);
+
+    const formants = [
+      { start: cfg.f1[0] * Math.sqrt(p), end: cfg.f1[1] * Math.sqrt(p), q: 4.2, g: 1.05 },
+      { start: cfg.f2[0] * Math.sqrt(p), end: cfg.f2[1] * Math.sqrt(p), q: 5.5, g: 0.72 },
+      { start: cfg.f3,                   end: cfg.f3 * 0.78,            q: 5.0, g: 0.34 },
+    ];
+    for (const fm of formants) {
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = fm.q;
+      bp.frequency.setValueAtTime(Math.min(5500, fm.start), t);
+      bp.frequency.exponentialRampToValueAtTime(Math.max(120, fm.end), t + dur);
+      const fg = this.ctx.createGain();
+      fg.gain.value = fm.g;
+      shaper.connect(bp);
+      bp.connect(fg);
+      fg.connect(out);
+    }
+
+    out.connect(this.master);
+
+    glot.start(t); fry.start(t); lfo.start(t); amOsc.start(t);
+    breath.start(t, Math.random() * 1.2);
+    const stopAt = t + dur + 0.06;
+    glot.stop(stopAt); fry.stop(stopAt); lfo.stop(stopAt); amOsc.stop(stopAt); breath.stop(stopAt);
   }
-  scream(vol) { this._tone(500, 0.6, 'sawtooth', vol * 0.3, -250); }
-  spit() { this._noise(0.3, 1200, 'bandpass', 0.3, 2); }
+
+  groan(vol, pitch = 1, mode = 'idle') { this._zombieVoice(vol, pitch, mode); }
+  zombieAttack(vol, pitch = 1) { this._zombieVoice(vol, pitch, 'attack'); }
+  zombieHurt(vol, pitch = 1) { this._zombieVoice(vol, pitch, 'hurt'); }
+  zombieDeath(vol, pitch = 1) { this._zombieVoice(vol, pitch, 'death'); }
+  scream(vol) { this._zombieVoice(Math.min(1, vol * 1.1), 1.1, 'scream'); }
+  spit() {
+    this._zombieVoice(0.38, 1.15, 'hurt');
+    this._noise(0.32, 1350, 'bandpass', 0.38, 2.2, 0.06);
+  }
   cricket() { for (let i = 0; i < 3; i++) this._tone(4200 + Math.random() * 300, 0.04, 'sine', 0.025, 0, i * 0.07); }
   bird() { const f = 2000 + Math.random() * 1500; this._tone(f, 0.12, 'sine', 0.04, 600); this._tone(f * 1.2, 0.1, 'sine', 0.035, -400, 0.15); }
   setEngine(on, speed = 0) {

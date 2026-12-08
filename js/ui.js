@@ -44,8 +44,54 @@ export class UI {
     this._bindEditor();
     this._bindTouchControls();
     this._bindKeyboardMouse();
+    this._enableDragScroll();
     this.applyTouchVisibility();
     this.applyTouchLayouts();
+  }
+
+  // v1.2.1: Finger drag-to-scroll fallback for every scrollable panel (inventory, crafting,
+  // settings, worlds). If the WebView scrolls natively it fires `pointercancel` and we step aside.
+  _enableDragScroll() {
+    const els = document.querySelectorAll('.scroll-list, .settings-content');
+    els.forEach(el => {
+      let pid = null, lastY = 0, moved = 0, vel = 0, lastT = 0, raf = 0;
+      el.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse') return;
+        if (e.target && e.target.closest && e.target.closest('input[type="range"]')) return;
+        cancelAnimationFrame(raf);
+        pid = e.pointerId; lastY = e.clientY; moved = 0; vel = 0; lastT = performance.now();
+      });
+      el.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== pid) return;
+        const dy = e.clientY - lastY;
+        lastY = e.clientY;
+        moved += Math.abs(dy);
+        const now = performance.now();
+        vel = dy / Math.max(1, now - lastT);
+        lastT = now;
+        if (moved > 4) el.scrollTop -= dy;
+      });
+      const end = (e) => {
+        if (e.pointerId !== pid) return;
+        pid = null;
+        if (e.type === 'pointercancel') return; // native scrolling took over
+        // Gentle inertial fling
+        let v = vel * 16;
+        const step = () => {
+          if (Math.abs(v) < 0.4) return;
+          el.scrollTop -= v;
+          v *= 0.92;
+          raf = requestAnimationFrame(step);
+        };
+        if (moved > 8) raf = requestAnimationFrame(step);
+      };
+      el.addEventListener('pointerup', end);
+      el.addEventListener('pointercancel', end);
+      // Swallow the click that ends a drag so it doesn't press a button by accident
+      el.addEventListener('click', (e) => {
+        if (moved > 10) { e.stopPropagation(); e.preventDefault(); moved = 0; }
+      }, true);
+    });
   }
 
   setLoading(pct, text) {
@@ -114,6 +160,12 @@ export class UI {
   applyTouchLayouts() {
     this._applyGroupLayout('foot', this._layoutFor('foot'));
     this._applyGroupLayout('drive', this._layoutFor('drive'));
+  }
+
+  fmtTime(sec) {
+    const s = Math.max(0, Math.ceil(sec || 0));
+    const m = Math.floor(s / 60);
+    return `${m}:${String(s % 60).padStart(2, '0')}`;
   }
 
   toast(msg) {
@@ -251,6 +303,7 @@ export class UI {
     $('val-vehcam').textContent = `${vc}م`;
 
     $('seg-touch').querySelectorAll('button').forEach(b => b.classList.toggle('active', (b.dataset.touch === '1') === !!s.touch));
+    $('seg-fps').querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.fps) === Number(s.fpsLimit || 0)));
     $('seg-view').querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.view) === Number(s.viewDist)));
     $('seg-qual').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.qual === s.quality));
     $('seg-shad').querySelectorAll('button').forEach(b => b.classList.toggle('active', (b.dataset.shad === '1') === !!s.shadows));
@@ -499,6 +552,14 @@ export class UI {
     });
 
     // Graphics settings
+    $('seg-fps').querySelectorAll('button').forEach(b => {
+      b.onclick = () => {
+        G.settings.fpsLimit = Number(b.dataset.fps) || 0;
+        G.applySettings();
+        this._syncSettingsUI();
+        this.toast(`معدل الإطارات: ${G.settings.fpsLimit ? G.settings.fpsLimit + ' FPS' : 'MAX'}`);
+      };
+    });
     $('seg-view').querySelectorAll('button').forEach(b => {
       b.onclick = () => {
         G.settings.viewDist = Number(b.dataset.view);
@@ -760,41 +821,67 @@ export class UI {
     ctx.clearRect(0, 0, W, H);
     ctx.save();
     ctx.beginPath(); ctx.arc(R, R, R - 2, 0, Math.PI * 2); ctx.clip();
-    ctx.fillStyle = G.sky.bloodMoon ? 'rgba(35,8,10,0.82)' : 'rgba(12,18,22,0.8)';
+
+    // Biome-tinted radar background
+    const biome = G.terrain.biomeAt(px, pz);
+    ctx.fillStyle = G.sky.bloodMoon ? 'rgba(38,8,10,0.86)'
+      : biome === 'snow' ? 'rgba(18,30,42,0.84)'
+      : biome === 'desert' ? 'rgba(34,27,16,0.84)'
+      : 'rgba(12,22,18,0.84)';
     ctx.fillRect(0, 0, W, H);
 
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    // Radar distance rings & faint crosshairs
+    ctx.strokeStyle = 'rgba(255,255,255,0.09)';
     ctx.lineWidth = 1;
     for (const r of [R * 0.35, R * 0.7]) { ctx.beginPath(); ctx.arc(R, R, r, 0, Math.PI * 2); ctx.stroke(); }
 
-    const c = Math.cos(-yaw), s = Math.sin(-yaw);
+    // Heading-up minimap: project world offsets onto player's right (cos y, -sin y)
+    // and forward (-sin y, -cos y) so forward is always UP and turning rotates accurately.
+    const c = Math.cos(yaw), s = Math.sin(yaw);
     const toMap = (x, z) => {
       const dx = (x - px) * scale, dz = (z - pz) * scale;
       return [R + dx * c - dz * s, R + dx * s + dz * c];
     };
 
-    ctx.fillStyle = 'rgba(170,165,150,0.5)';
-    for (let i = 0; i < G.terrain.roadPoints.length; i += 3) {
-      const rp = G.terrain.roadPoints[i];
-      if (Math.abs(rp.x - px) > 140 || Math.abs(rp.z - pz) > 140) continue;
+    // Continuous smooth roads (connect consecutive nearby road samples instead of scattered dots)
+    const rps = G.terrain.roadPoints;
+    ctx.strokeStyle = 'rgba(195,190,175,0.68)';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    let prevIn = false, prevX = 0, prevZ = 0;
+    for (let i = 0; i < rps.length; i++) {
+      const rp = rps[i];
+      if (Math.abs(rp.x - px) > 155 || Math.abs(rp.z - pz) > 155) { prevIn = false; continue; }
       const [mx, my] = toMap(rp.x, rp.z);
-      ctx.fillRect(mx - 1.5, my - 1.5, 3, 3);
+      if (prevIn && Math.hypot(rp.x - prevX, rp.z - prevZ) < 16) ctx.lineTo(mx, my);
+      else ctx.moveTo(mx, my);
+      prevIn = true; prevX = rp.x; prevZ = rp.z;
     }
+    ctx.stroke();
 
+    // Buildings & landmarks
     for (const st of G.terrain.sites) {
-      if (Math.abs(st.x - px) > 140 || Math.abs(st.z - pz) > 140) continue;
+      if (Math.abs(st.x - px) > 150 || Math.abs(st.z - pz) > 150) continue;
       const [mx, my] = toMap(st.x, st.z);
-      ctx.fillStyle = st.type === 'mega' ? '#ff6644' : st.type === 'camp' ? '#88cc44' : st.type === 'station' ? '#e05050' : '#b8b0a0';
       const sz = st.type === 'mega' ? 9 : st.type === 'camp' ? 8 : 5;
+      ctx.fillStyle = st.type === 'mega' ? '#ff5533' : st.type === 'camp' ? '#70cc44' : st.type === 'station' ? '#e5a93c' : '#c2bab0';
       ctx.fillRect(mx - sz / 2, my - sz / 2, sz, sz);
+      if (st.type === 'mega') {
+        ctx.fillStyle = '#ffd54f';
+        ctx.fillRect(mx - 2, my - 2, 4, 4);
+      }
     }
 
-    ctx.fillStyle = '#38e8ff';
+    // Vehicles (bright cyan markers)
     for (const v of G.vehicles.list) {
+      if (Math.abs(v.pos.x - px) > 150 || Math.abs(v.pos.z - pz) > 150) continue;
       const [mx, my] = toMap(v.pos.x, v.pos.z);
+      ctx.fillStyle = '#38e8ff';
       ctx.fillRect(mx - 3, my - 3, 6, 6);
     }
 
+    // Campfires
     ctx.fillStyle = '#ff9922';
     for (const st of G.structures.list) {
       if (st.type !== 'campfire') continue;
@@ -802,17 +889,30 @@ export class UI {
       ctx.beginPath(); ctx.arc(mx, my, 3.5, 0, Math.PI * 2); ctx.fill();
     }
 
+    // Active zombies
     for (const z of G.zombies.list) {
       if (!z.alive || z.sleeping) continue;
-      if (Math.abs(z.pos.x - px) > 105 || Math.abs(z.pos.z - pz) > 105) continue;
+      if (Math.abs(z.pos.x - px) > 115 || Math.abs(z.pos.z - pz) > 115) continue;
       const [mx, my] = toMap(z.pos.x, z.pos.z);
       ctx.fillStyle = z.type === 'brute' ? '#ffaa00' : z.type === 'spitter' ? '#44ff44' : '#ff3333';
       ctx.beginPath(); ctx.arc(mx, my, z.type === 'brute' ? 3.5 : 2.3, 0, Math.PI * 2); ctx.fill();
     }
 
+    // Rotating North ("N") compass marker on radar rim (-Z is North -> snow biome)
+    const nx = R + s * (R - 9);
+    const ny = R - c * (R - 9);
+    ctx.fillStyle = 'rgba(220,45,45,0.92)';
+    ctx.beginPath(); ctx.arc(nx, ny, 6.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 8.5px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('N', nx, ny + 0.5);
+
+    // Player heading arrow (always pointing UP = current view direction)
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.moveTo(R, R - 6); ctx.lineTo(R - 4.5, R + 5); ctx.lineTo(R + 4.5, R + 5); ctx.closePath();
+    ctx.moveTo(R, R - 6.5); ctx.lineTo(R - 4.5, R + 5); ctx.lineTo(R, R + 2.5); ctx.lineTo(R + 4.5, R + 5); ctx.closePath();
     ctx.fill();
     ctx.restore();
   }
@@ -881,9 +981,13 @@ export class UI {
     let pText = '', canSrv = false;
     if (t && !p.vehicle) {
       if (t.kind === 'crate') {
-        pText = t.table === 'red' ? '🟥 فتح الصندوق الأحمر (لوت نادر وقوي!)'
-          : t.table === 'green' ? '🟩 فتح الصندوق الأخضر (معدات متوسطة)'
-          : '📦 فتح الصندوق';
+        if (t.looted) {
+          pText = `⏳ صندوق فارغ — يتجدد بعد ${this.fmtTime(t.respawnT)}`;
+        } else {
+          pText = t.table === 'red' ? '🟥 فتح الصندوق الأحمر (لوت نادر وقوي!)'
+            : t.table === 'green' ? '🟩 فتح الصندوق الأخضر (معدات متوسطة)'
+            : '📦 فتح الصندوق';
+        }
       } else if (t.kind === 'bush') pText = '🫐 قطف التوت والألياف';
       else if (t.kind === 'bag') pText = '🎒 جمع الغنائم';
       else if (t.kind === 'vehicle') {
@@ -904,6 +1008,6 @@ export class UI {
 
     this.updateAmmo();
     this._mapTick = (this._mapTick || 0) + dt;
-    if (this._mapTick > 0.15) { this._mapTick = 0; this._drawMinimap(); }
+    if (this._mapTick > 0.05) { this._mapTick = 0; this._drawMinimap(); }
   }
 }

@@ -224,6 +224,10 @@ export class Zombies {
     }
   }
 
+  _voicePitch(z) {
+    return z.type === 'brute' ? 0.68 : z.type === 'runner' ? 1.22 : z.type === 'spitter' ? 1.1 : 0.96;
+  }
+
   wakeUp(zmb, x, z, announce = true) {
     if (!zmb.sleeping || !zmb.alive) return;
     zmb.sleeping = false;
@@ -231,7 +235,7 @@ export class Zombies {
     zmb.alert = true;
     zmb.lostT = 0;
     zmb.alertPos.set(x, zmb.pos.y, z);
-    this.G.audio.groan(0.55, 0.85);
+    this.G.audio.groan(0.68, this._voicePitch(zmb), 'aggro');
     if (announce) this.G.ui.toast('😱 أيقظت زومبي نائم بالصوت!');
   }
 
@@ -316,17 +320,23 @@ export class Zombies {
     const p = hitPoint || new THREE.Vector3(z.pos.x, z.pos.y + (head ? 1.5 : 1.0) * z.spec.scale, z.pos.z);
     this.G.particles.blood(p.x, p.y, p.z, head);
 
+    const d = Math.hypot(z.pos.x - this.G.player.pos.x, z.pos.z - this.G.player.pos.z);
+    const vVol = clamp((1 - d / 42) * 0.65, 0.08, 0.65);
+
     if (z.hp <= 0) {
       z.alive = false;
       z.deathT = 0;
       this.kills++;
       if (head) this.headshots++;
+      this.G.audio.zombieDeath(vVol, this._voicePitch(z));
       this.G.ui.onKill(z.spec.name, head);
       // drop loot bag occasionally (guaranteed for brutes/screamers)
       if (z.type === 'brute' || z.type === 'screamer' || Math.random() < 0.35) {
         const loot = rollLoot('zombie', z.type === 'brute' ? 3 : 2);
         this.G.props.dropBag(z.pos.x, z.pos.z, loot);
       }
+    } else {
+      this.G.audio.zombieHurt(vVol * 0.8, this._voicePitch(z));
     }
   }
 
@@ -449,8 +459,10 @@ export class Zombies {
           if (z.spec.leader && z.screamCd <= 0) {
             z.screamCd = 18;
             this.alertNoise(z.pos.x, z.pos.z, 65);
-            G.audio.scream(clamp(1 - dist / 60, 0.1, 0.9));
+            G.audio.scream(clamp(1 - dist / 60, 0.15, 0.95));
             G.ui.toast('⚠️ قائد الزومبي صرخ واستدعى الفرقة!');
+          } else if (dist < 30) {
+            G.audio.groan(clamp((1 - dist / 30) * 0.65, 0.12, 0.65), this._voicePitch(z), 'aggro');
           }
         }
       } else if (z.alert) {
@@ -462,11 +474,11 @@ export class Zombies {
       if (z.atkCd > 0) z.atkCd -= dt;
       if (z.spitCd > 0) z.spitCd -= dt;
 
-      // groan ambience
+      // groan ambience (eerie low groan when wandering, ragged growl when chasing)
       z.groanCd -= dt;
-      if (z.groanCd <= 0 && dist < 32) {
-        z.groanCd = 5 + Math.random() * 10;
-        G.audio.groan(clamp((1 - dist / 32) * 0.45, 0, 0.45), z.type === 'brute' ? 0.65 : z.type === 'runner' ? 1.25 : 1);
+      if (z.groanCd <= 0 && dist < 36) {
+        z.groanCd = z.alert ? (3.5 + Math.random() * 5.5) : (5.5 + Math.random() * 9.5);
+        G.audio.groan(clamp((1 - dist / 36) * 0.58, 0.04, 0.58), this._voicePitch(z), z.alert ? 'aggro' : 'idle');
       }
 
       // target movement
@@ -567,6 +579,7 @@ export class Zombies {
       const reach = (p.vehicle ? 2.6 : 1.75) * (z.type === 'brute' ? 1.25 : 1);
       if (dist < reach && dy < 2.2 && z.atkCd <= 0 && p.hp > 0 && z.canSee) {
         z.atkCd = z.type === 'runner' ? 0.8 : 1.15;
+        G.audio.zombieAttack(0.68, this._voicePitch(z));
         if (p.vehicle) {
           p.vehicle.hp = Math.max(0, p.vehicle.hp - z.spec.dmg * 0.7);
           G.audio.carHit();

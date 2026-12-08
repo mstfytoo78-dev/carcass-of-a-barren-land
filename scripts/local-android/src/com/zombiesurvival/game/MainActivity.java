@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.Display;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -31,6 +32,46 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void exitApp() {
             runOnUiThread(() -> finishAffinity());
+        }
+
+        @JavascriptInterface
+        public void setTargetFps(final int fps) {
+            runOnUiThread(() -> applyDisplayRefreshRate(fps));
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyDisplayRefreshRate(int fps) {
+        try {
+            Display display = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                    ? getDisplay()
+                    : getWindowManager().getDefaultDisplay();
+            if (display == null) return;
+            Display.Mode current = display.getMode();
+            Display.Mode[] modes = display.getSupportedModes();
+            if (modes == null || modes.length == 0) return;
+
+            Display.Mode best = current;
+            float bestRate = current.getRefreshRate();
+            for (Display.Mode m : modes) {
+                if (m.getPhysicalWidth() != current.getPhysicalWidth()
+                        || m.getPhysicalHeight() != current.getPhysicalHeight()) continue;
+                float r = m.getRefreshRate();
+                if (fps <= 0) {
+                    if (r > bestRate) { best = m; bestRate = r; }
+                } else {
+                    if (r >= fps - 1f && (bestRate < fps - 1f || r < bestRate)) {
+                        best = m; bestRate = r;
+                    } else if (bestRate < fps - 1f && r > bestRate) {
+                        best = m; bestRate = r;
+                    }
+                }
+            }
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.preferredDisplayModeId = best.getModeId();
+            lp.preferredRefreshRate = best.getRefreshRate();
+            getWindow().setAttributes(lp);
+        } catch (Throwable ignored) {
         }
     }
 

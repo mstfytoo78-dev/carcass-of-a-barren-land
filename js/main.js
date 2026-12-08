@@ -62,6 +62,7 @@ class Game {
       this.renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
+    this._syncNativeRefreshRate();
     this._previewScene();
     this.ui.hideLoading();
     this.ui.showMenu();
@@ -139,6 +140,7 @@ class Game {
       quality: isTouchDevice() ? 'medium' : 'high',
       viewDist: 75,
       shadows: true,
+      fpsLimit: 0, // 0 = MAX (30, 45, 60, 120, 144, 165, 0)
       sens: 0.0024,
       fov: 72,
       vehCam: 7.8,
@@ -152,6 +154,7 @@ class Game {
         ...def,
         ...s,
         viewDist: [50, 75, 100].includes(Number(s.viewDist)) ? Number(s.viewDist) : def.viewDist,
+        fpsLimit: [0, 30, 45, 60, 120, 144, 165].includes(Number(s.fpsLimit)) ? Number(s.fpsLimit) : def.fpsLimit,
         shadows: s.shadows !== undefined ? !!s.shadows : def.shadows,
         layoutFoot: s.layoutFoot || {},
         layoutDrive: s.layoutDrive || {},
@@ -172,8 +175,15 @@ class Game {
     return { ...base, shadows: !!this.settings.shadows, viewDist: vd, grassR: gR };
   }
 
+  _syncNativeRefreshRate() {
+    if (window.AndroidBridge && typeof window.AndroidBridge.setTargetFps === 'function') {
+      try { window.AndroidBridge.setTargetFps(Number(this.settings.fpsLimit) || 0); } catch {}
+    }
+  }
+
   applySettings() {
     this.saveSettings();
+    this._syncNativeRefreshRate();
     this.quality = this._resolvedQuality();
     this.viewDist = this.quality.viewDist;
 
@@ -380,9 +390,14 @@ class Game {
     } catch {}
   }
 
-  _loop() {
-    requestAnimationFrame(() => this._loop());
-    const now = performance.now();
+  _loop(now) {
+    requestAnimationFrame((t) => this._loop(t));
+    if (!now) now = performance.now();
+    const cap = Number(this.settings.fpsLimit) || 0;
+    if (cap > 0) {
+      const minMs = 1000 / cap;
+      if (now - this.lastTime < minMs - 0.8) return;
+    }
     const dt = Math.min((now - this.lastTime) / 1000, 0.05);
     this.lastTime = now;
 

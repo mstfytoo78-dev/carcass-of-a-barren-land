@@ -1,7 +1,9 @@
 package com.zombiesurvival.game
 
 import android.annotation.SuppressLint
+import android.os.Build
 import android.os.Bundle
+import android.view.Display
 import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
@@ -27,6 +29,39 @@ class MainActivity : AppCompatActivity() {
         fun exitApp() {
             runOnUiThread { finishAffinity() }
         }
+
+        @JavascriptInterface
+        fun setTargetFps(fps: Int) {
+            runOnUiThread { applyDisplayRefreshRate(fps) }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyDisplayRefreshRate(fps: Int) {
+        try {
+            val disp: Display = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay) ?: return
+            val cur = disp.mode
+            val modes = disp.supportedModes
+            var best = cur
+            var bestRate = cur.refreshRate
+            for (m in modes) {
+                if (m.physicalWidth != cur.physicalWidth || m.physicalHeight != cur.physicalHeight) continue
+                val r = m.refreshRate
+                if (fps <= 0) {
+                    if (r > bestRate) { best = m; bestRate = r }
+                } else {
+                    if (r >= fps - 1f && (bestRate < fps - 1f || r < bestRate)) {
+                        best = m; bestRate = r
+                    } else if (bestRate < fps - 1f && r > bestRate) {
+                        best = m; bestRate = r
+                    }
+                }
+            }
+            val lp = window.attributes
+            lp.preferredDisplayModeId = best.modeId
+            lp.preferredRefreshRate = best.refreshRate
+            window.attributes = lp
+        } catch (_: Throwable) {}
     }
 
     @SuppressLint("SetJavaScriptEnabled")
