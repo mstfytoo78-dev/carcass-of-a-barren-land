@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, lerp, resolveCollisions, rayCollider2D } from './utils.js';
+import { clamp, lerp, resolveCollisions, rayCollider2D, pointInCollider, hasLineOfSight } from './utils.js';
 import { WATER, LIMIT } from './terrain.js';
 import { ITEMS } from './items.js';
 import { buildWeaponMesh } from './weapons.js';
@@ -32,6 +32,10 @@ export class Player {
     this.animT = 0;
     this.driverLookYaw = 0;
     this.driverLookPitch = 0;
+    this._fpVehPitch = 0;
+    this._fpVehRoll = 0;
+    this._fpVehY = 0;
+    this._fpVehInit = false;
 
     // Unified inputs (updated by keyboard/mouse AND Android touch controls)
     this.keys = {};
@@ -212,9 +216,16 @@ export class Player {
   look(dx, dy) {
     const zoomScale = (this.G.weapons && this.G.weapons.scoped) ? (this.G.weapons.def.scope ? 0.32 : 0.65) : 1;
     const sens = (this.G.settings.sens || 0.0024) * zoomScale;
-    if (this.vehicle && this.viewMode === 'fp') {
-      this.driverLookYaw = clamp(this.driverLookYaw - dx * sens, -1.05, 1.05);
-      this.driverLookPitch = clamp(this.driverLookPitch - dy * sens, -0.35, 0.35);
+    if (this.vehicle) {
+      if (this.viewMode === 'fp') {
+        // Free-look inside hollow cabin (±140° left/right, up/down) — stays where you aim!
+        this.driverLookYaw = clamp(this.driverLookYaw - dx * sens, -2.45, 2.45);
+        this.driverLookPitch = clamp(this.driverLookPitch - dy * sens, -0.65, 0.72);
+      } else {
+        // Full 360° orbit camera around vehicle in 3rd-person driving!
+        this.driverLookYaw -= dx * sens;
+        this.driverLookPitch = clamp(this.driverLookPitch - dy * sens, -0.45, 0.75);
+      }
       return;
     }
     this.yaw -= dx * sens;
@@ -226,7 +237,8 @@ export class Player {
     if (this.stance === 'prone') { this.setStance('crouch'); return; }
     if (this.stance === 'crouch') { this.setStance('stand'); return; }
     if (this.onGround && this.stamina > 8) {
-      this.vel.y = 7.2;
+      // Peaks at ~1.60m -> easily vaults over fences (1.18-1.38m), rocks, and onto car hoods/beds/roofs!
+      this.vel.y = 8.0;
       this.onGround = false;
       this.stamina = Math.max(0, this.stamina - 8);
     }
@@ -265,6 +277,7 @@ export class Player {
     this.sprinting = false;
     this.driverLookYaw = 0;
     this.driverLookPitch = 0;
+    this._fpVehInit = false;
     v.driver = true;
     this.bodyRoot.visible = false;
     // Immediately hide first-person hand/weapon & scope & placement ghost while driving!
@@ -278,7 +291,7 @@ export class Player {
     this.G.audio.setEngine(true, 0);
     this.G.ui.setDriveUI(true);
     if (this.G.ui.syncStanceUI) this.G.ui.syncStanceUI();
-    this.G.ui.toast(`ركبت ${v.name} — اضغط 👁️ لتبديل المنظور الداخلي/الخارجي`);
+    this.G.ui.toast(`ركبت ${v.name} — اسحب الشاشة لتحريك الكاميرا و👁️ لتبديل المنظور`);
   }
 
   exitVehicle() {
@@ -286,6 +299,7 @@ export class Player {
     if (!v) return;
     v.driver = false;
     this.vehicle = null;
+    this._fpVehInit = false;
     const lx = Math.cos(v.yaw) * 2.5, lz = -Math.sin(v.yaw) * 2.5;
     this.pos.set(v.pos.x + lx, this.G.terrain.getHeight(v.pos.x + lx, v.pos.z + lz), v.pos.z + lz);
     this.yaw = v.yaw + Math.PI;
@@ -331,6 +345,9 @@ export class Player {
         for (const [gid, m] of Object.entries(data.mag || {})) {
           G.inv.mag[gid] = Math.max(G.inv.mag[gid] || 0, m);
         }
+        for (const [tid, dv] of Object.entries(data.dur || {})) {
+          if (dv > 0) G.inv.dur[tid] = dv;
+        }
         G.ui.updateHotbar();
         G.save();
         G.ui.toast('💀 استعدت جميع أغراضك من جثتك!');
@@ -342,12 +359,13 @@ export class Player {
 
   _floorHeight(x, z) {
     let h = this.G.terrain.getHeight(x, z);
-    const cols = this.G.grid.query(x, z, 1.5);
-    const maxStep = this.pos.y + 1.15;
-    for (const c of cols) {
-      if (c.top !== undefined && c.top <= maxStep && x >= c.x - c.hx && x <= c.x + c.hx && z >= c.z - c.hz && z <= c.z + c.hz) {
-        if (c.top > h) h = c.top;
-      }
+    const cols = this.G.grid.query(x, z, 2.2);
+    const maxStep = this.pos.y + 0.62;
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      if (c.disabled || c.top === undefined || c.top > maxStep) continue;
+      const pad = c.solid ? 0.24 : 0.0;
+      if (pointInCollider(x, z, c, pad) && c.top > h) h = c.top;
     }
     return h;
   }
@@ -355,19 +373,28 @@ export class Player {
   _findInteractable() {
     if (this.vehicle) return null;
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
-    const cols = this.G.grid.query(this.pos.x + fx * 1.4, this.pos.z + fz * 1.4, 3.8);
+    const eyeY = this.pos.y + this.eyeH;
+    const cols = this.G.grid.query(this.pos.x + fx * 1.4, this.pos.z + fz * 1.4, 4.2);
     let best = null, bestScore = Infinity;
+    const seen = new Set();
     for (const c of cols) {
       if (c.disabled || !c.ref) continue;
       const r = c.ref;
+      if (seen.has(r)) continue;
+      seen.add(r);
       if (r.kind === 'bush' && r.harvested >= 0) continue;
       if (!['crate', 'bush', 'bag', 'corpse', 'vehicle'].includes(r.kind)) continue;
-      if (r.y !== undefined && Math.abs(r.y - this.pos.y) > 2.2) continue;
-      const d = Math.hypot(c.x - this.pos.x, c.z - this.pos.z);
-      const maxD = r.kind === 'vehicle' ? 3.8 : r.kind === 'corpse' ? 3.4 : 2.9;
+      const tx = r.kind === 'vehicle' ? r.pos.x : (r.x !== undefined ? r.x : c.x);
+      const tz = r.kind === 'vehicle' ? r.pos.z : (r.z !== undefined ? r.z : c.z);
+      const ty = r.kind === 'vehicle' ? r.pos.y : (r.y !== undefined ? r.y : this.pos.y);
+      if (Math.abs(ty - this.pos.y) > 2.2) continue;
+      const d = Math.hypot(tx - this.pos.x, tz - this.pos.z);
+      const maxD = r.kind === 'vehicle' ? 4.2 : r.kind === 'corpse' ? 3.4 : 2.9;
       if (d > maxD) continue;
-      const dot = ((c.x - this.pos.x) * fx + (c.z - this.pos.z) * fz) / (d || 1);
+      const dot = ((tx - this.pos.x) * fx + (tz - this.pos.z) * fz) / (d || 1);
       if (dot < 0.05 && d > 1.7) continue;
+      // Strict Line-of-Sight check: NEVER allow opening crates/bags/vehicles through solid house walls!
+      if (!hasLineOfSight(this.G.grid, this.pos.x, this.pos.z, tx, tz, eyeY, ty + 0.55, r)) continue;
       const score = d - dot * 0.8 - (r.kind === 'corpse' ? 0.5 : 0);
       if (score < bestScore) { bestScore = score; best = r; }
     }
@@ -591,36 +618,43 @@ export class Player {
       G.audio.setEngine(v.fuel > 0 && v.hp > 0, v.speed);
 
       if (this.viewMode === 'fp') {
-        // FIRST-PERSON INTERIOR DRIVER VIEW: inside hollow cabin seeing steering wheel, BOTH moving hands & live speedometer!
-        v.root.updateMatrixWorld(true);
-        this._camPos.copy(v.eyeLocal).applyMatrix4(v.root.matrixWorld);
-        // Gentle auto-center of head look when driving forward
-        if (Math.abs(v.speed) > 1.5) {
-          this.driverLookYaw = lerp(this.driverLookYaw, 0, Math.min(1, dt * 1.8));
-          this.driverLookPitch = lerp(this.driverLookPitch, 0, Math.min(1, dt * 1.8));
+        // STABILIZED FIRST-PERSON INTERIOR DRIVER VIEW:
+        // Dampens rapid suspension jitter/roll so the camera stays rock-steady while allowing full free-look!
+        if (!this._fpVehInit) {
+          this._fpVehY = v.pos.y;
+          this._fpVehPitch = v.pitch * 0.45;
+          this._fpVehRoll = v.roll * 0.14;
+          this._fpVehInit = true;
+        } else {
+          this._fpVehY = lerp(this._fpVehY, v.pos.y, Math.min(1, dt * 11));
+          this._fpVehPitch = lerp(this._fpVehPitch, v.pitch * 0.45, Math.min(1, dt * 6));
+          this._fpVehRoll = lerp(this._fpVehRoll, v.roll * 0.14, Math.min(1, dt * 6));
         }
-        const ly = this.driverLookYaw, lp = this.driverLookPitch;
-        this._vehFwd.set(
-          Math.sin(ly) * Math.cos(lp),
-          Math.sin(lp) - 0.1,
-          Math.cos(ly) * Math.cos(lp)
-        ).multiplyScalar(10).add(v.eyeLocal).applyMatrix4(v.root.matrixWorld);
-        G.camera.position.copy(this._camPos);
-        G.camera.lookAt(this._vehFwd);
+        const cosY = Math.cos(v.yaw), sinY = Math.sin(v.yaw);
+        const ex = v.pos.x + v.eyeLocal.x * cosY + v.eyeLocal.z * sinY;
+        const ez = v.pos.z - v.eyeLocal.x * sinY + v.eyeLocal.z * cosY;
+        const ey = this._fpVehY + v.eyeLocal.y - v.eyeLocal.z * Math.sin(this._fpVehPitch) + v.eyeLocal.x * Math.sin(this._fpVehRoll);
+        G.camera.position.set(ex, ey, ez);
+        G.camera.rotation.order = 'YXZ';
+        G.camera.rotation.y = v.yaw + Math.PI + this.driverLookYaw;
+        G.camera.rotation.x = clamp(-this._fpVehPitch - 0.08 + this.driverLookPitch, -0.85, 0.85);
+        G.camera.rotation.z = -this._fpVehRoll;
       } else {
-        // THIRD-PERSON CHASE CAMERA (tracks mountain pitch & avoids terrain clip)
+        // THIRD-PERSON CHASE CAMERA WITH FULL 360° FREE-LOOK ORBIT!
         const camD = G.settings.vehCam || 7.8;
-        const camH = 2.2 + camD * 0.16;
-        const backX = v.pos.x - Math.sin(v.yaw) * camD;
-        const backZ = v.pos.z - Math.cos(v.yaw) * camD;
+        const orbitYaw = v.yaw + this.driverLookYaw;
+        const camH = clamp(2.2 + camD * 0.16 - this.driverLookPitch * 3.8, 1.3, 6.8);
+        const backX = v.pos.x - Math.sin(orbitYaw) * camD;
+        const backZ = v.pos.z - Math.cos(orbitYaw) * camD;
         const gh = G.terrain.getHeight(backX, backZ);
         const midGh = G.terrain.getHeight((v.pos.x + backX) * 0.5, (v.pos.z + backZ) * 0.5);
-        this._camTarget.set(backX, Math.max(v.pos.y + camH + Math.sin(v.pitch) * 1.4, gh + 1.5, midGh + 1.1), backZ);
-        this._camPos.lerp(this._camTarget, Math.min(1, dt * 7.5));
+        this._camTarget.set(backX, Math.max(v.pos.y + camH + Math.sin(v.pitch) * 1.1, gh + 1.4, midGh + 1.0), backZ);
+        this._camPos.lerp(this._camTarget, Math.min(1, dt * 9));
+        const lead = Math.abs(this.driverLookYaw) < 0.25 ? 2.4 : 0.4;
         this._camLook.set(
-          v.pos.x + Math.sin(v.yaw) * 3.2,
-          v.pos.y + 1.35 - Math.sin(v.pitch) * 2.2,
-          v.pos.z + Math.cos(v.yaw) * 3.2
+          v.pos.x + Math.sin(orbitYaw) * lead,
+          v.pos.y + 1.38 - Math.sin(v.pitch) * 1.4,
+          v.pos.z + Math.cos(orbitYaw) * lead
         );
         G.camera.position.copy(this._camPos);
         G.camera.lookAt(this._camLook);
@@ -662,7 +696,8 @@ export class Player {
     const stepZ = (fz * mz + rz * mx) * speed * dt;
     this.pos.x = clamp(this.pos.x + stepX, -LIMIT, LIMIT);
     this.pos.z = clamp(this.pos.z + stepZ, -LIMIT, LIMIT);
-    resolveCollisions(G.grid, this.pos, 0.44);
+    // 3D height-aware collision (lets player jump over fences & onto rocks/cars with ZERO invisible ceiling barrier!)
+    resolveCollisions(G.grid, this.pos, 0.44, null, null, this.pos.y);
 
     // Gravity & floor
     const floor = this._floorHeight(this.pos.x, this.pos.z);
@@ -716,7 +751,10 @@ export class Player {
         if (!c.solid || c.disabled) continue;
         const t2 = rayCollider2D(this.pos.x, this.pos.z, bdx / hLen, bdz / hLen, c);
         const t3 = t2 / hLen;
-        if (t3 > 0.25 && t3 - 0.35 < camDist) camDist = Math.max(0.65, t3 - 0.35);
+        if (t3 > 0.25 && t3 - 0.35 < camDist) {
+          if (c.top !== undefined && pivotY + 0.22 + bdy * t3 > c.top + 0.25) continue;
+          camDist = Math.max(0.65, t3 - 0.35);
+        }
       }
       const shOff = 0.36;
       const cx = this.pos.x + rx * shOff + bdx * camDist;

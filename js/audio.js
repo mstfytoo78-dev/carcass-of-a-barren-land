@@ -210,4 +210,26 @@ export class Audio {
     this.engOsc2.frequency.setTargetAtTime(19 + Math.abs(speed) * 2.2, t, 0.1);
   }
   setWind(v) { if (this.ctx) this.windGain.gain.setTargetAtTime(v, this.t, 0.5); }
+  toolBreak() {
+    this._noise(0.18, 950, 'bandpass', 0.45, 1.4);
+    this._tone(210, 0.14, 'sawtooth', 0.25, -150);
+    this._tone(120, 0.22, 'triangle', 0.28, -70, 0.06);
+  }
+  heatWarn() {
+    this._tone(880, 0.09, 'sine', 0.16, 140);
+    this._noise(0.16, 3200, 'highpass', 0.18, 1.2, 0.03);
+  }
+  overheatHiss() {
+    this._tone(320, 0.08, 'square', 0.2, -160);
+    this._noise(0.68, 2800, 'highpass', 0.36, 1.0, 0.04);
+    this._noise(0.55, 1600, 'bandpass', 0.25, 2.0, 0.08);
+  }
+  overheatClick() {
+    this._tone(260, 0.05, 'square', 0.18, -80);
+    this._noise(0.14, 3400, 'highpass', 0.15, 1.0, 0.02);
+  }
+  cactusSmash() {
+    this._noise(0.22, 650, 'bandpass', 0.36, 1.3);
+    this._tone(180, 0.12, 'triangle', 0.2, -100);
+  }
 }

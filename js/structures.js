@@ -19,12 +19,12 @@ function campfireGeo() {
 function wallGeo() {
   const P = [];
   for (let i = -3; i <= 3; i++) {
-    const h = 2.3 + ((i * 7) % 3) * 0.08;
-    P.push(part(new THREE.CylinderGeometry(0.16, 0.18, h, 6), 0x6f4c2f, { x: i * 0.35, y: h / 2, vary: 0.15 }));
-    P.push(part(new THREE.ConeGeometry(0.16, 0.35, 6), 0x7c5737, { x: i * 0.35, y: h + 0.17 }));
+    const h = 1.22 + ((i * 7) % 3) * 0.06;
+    P.push(part(new THREE.CylinderGeometry(0.15, 0.17, h, 6), 0x6f4c2f, { x: i * 0.35, y: h / 2, vary: 0.15 }));
+    P.push(part(new THREE.ConeGeometry(0.15, 0.24, 6), 0x7c5737, { x: i * 0.35, y: h + 0.12 }));
   }
-  P.push(part(new THREE.BoxGeometry(2.6, 0.18, 0.12), 0x5a3b22, { y: 0.7, z: 0.16 }));
-  P.push(part(new THREE.BoxGeometry(2.6, 0.18, 0.12), 0x5a3b22, { y: 1.75, z: 0.16 }));
+  P.push(part(new THREE.BoxGeometry(2.6, 0.16, 0.12), 0x5a3b22, { y: 0.45, z: 0.16 }));
+  P.push(part(new THREE.BoxGeometry(2.6, 0.16, 0.12), 0x5a3b22, { y: 1.0, z: 0.16 }));
   return mergeGeometries(P);
 }
 
@@ -105,10 +105,9 @@ export class Structures {
     }
 
     if (type === 'wall') {
-      const odd = Math.abs(Math.sin(rot)) > 0.7;
-      s.col = this.grid.add({ kind: 'box', x, z, hx: odd ? 0.3 : 1.35, hz: odd ? 1.35 : 0.3, ref: s });
+      s.col = this.grid.add({ kind: 'obb', x, z, hx: 1.35, hz: 0.28, cos: Math.cos(rot), sin: Math.sin(rot), top: y + 1.36, ref: s });
     } else if (type === 'campfire') {
-      s.col = this.grid.add({ kind: 'circle', x, z, r: 0.65, ref: s });
+      s.col = this.grid.add({ kind: 'circle', x, z, r: 0.65, top: y + 0.45, ref: s });
     } else if (type === 'torch_post') {
       s.col = this.grid.add({ kind: 'circle', x, z, r: 0.22, ref: s });
     } else if (type === 'spikes') {

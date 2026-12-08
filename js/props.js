@@ -185,17 +185,18 @@ function stationLayout() {
 
 function campLayout() {
   const P = [], walls = [], S = 18, olive = 0x4b5320;
+  // Jumpable military perimeter fence (1.18m tall so player can vault/jump over it cleanly!)
   for (let i = -S; i <= S; i += 3) {
     for (const [x, z] of [[i, -S], [i, S], [-S, i], [S, i]]) {
       if (z === S && Math.abs(x) < 4) continue;
-      P.push(box(0.15, 2.2, 0.15, 0x6a6a60, { x, y: 1.1, z }));
+      P.push(box(0.15, 1.18, 0.15, 0x6a6a60, { x, y: 0.59, z }));
     }
   }
-  const rail = (x, z, w, d) => { for (const y of [0.7, 1.4, 2.0]) P.push(box(w, 0.06, d, 0x8a8a80, { x, y, z })); };
+  const rail = (x, z, w, d) => { for (const y of [0.48, 1.06]) P.push(box(w, 0.07, d, 0x8a8a80, { x, y, z })); };
   rail(0, -S, 2 * S, 0.06); rail(-S, 0, 0.06, 2 * S); rail(S, 0, 0.06, 2 * S);
   rail(-(S + 4) / 2 - 0.5, S, S - 4, 0.06); rail((S + 4) / 2 + 0.5, S, S - 4, 0.06);
-  walls.push({ x: 0, z: -S, hx: S, hz: 0.2 }, { x: -S, z: 0, hx: 0.2, hz: S }, { x: S, z: 0, hx: 0.2, hz: S },
-    { x: -(S + 4) / 2, z: S, hx: (S - 4) / 2, hz: 0.2 }, { x: (S + 4) / 2, z: S, hx: (S - 4) / 2, hz: 0.2 });
+  walls.push({ x: 0, z: -S, hx: S, hz: 0.2, h: 1.18 }, { x: -S, z: 0, hx: 0.2, hz: S, h: 1.18 }, { x: S, z: 0, hx: 0.2, hz: S, h: 1.18 },
+    { x: -(S + 4) / 2, z: S, hx: (S - 4) / 2, hz: 0.2, h: 1.18 }, { x: (S + 4) / 2, z: S, hx: (S - 4) / 2, hz: 0.2, h: 1.18 });
   for (const [x, z, ry] of [[-10, -10, 0], [-10, -2, 0], [10, -10, 0], [10, -2, 0]]) {
     P.push(prism(1.8, 2.2, 4.2, olive, { x, z, ry, vary: 0.1 }));
     walls.push({ x, z, hx: 2.1, hz: 1.8 });
@@ -206,7 +207,7 @@ function campLayout() {
   walls.push({ x: 12.5, z: 12.5, hx: 1.8, hz: 1.8 });
   for (const [x, z, w, d] of [[-6, 14, 5, 1], [6, 14, 5, 1], [0, 4, 6, 1]]) {
     P.push(box(w, 1.0, d, 0x9a8a62, { x, y: 0.5, z, vary: 0.15 }));
-    walls.push({ x, z, hx: w / 2, hz: d / 2 });
+    walls.push({ x, z, hx: w / 2, hz: d / 2, h: 1.0 });
   }
   return { parts: P, walls, crates: [[-10, -6, 'green'], [10, -6, 'green'], [0, -14, 'red'], [-14, 8, 'green']], floor: null, sleepSpots: [[0, -8, 0.05]] };
 }
@@ -238,7 +239,8 @@ function ruinLayout(rng) {
   P.push(box(4.8, H, t, conc, { x: -1.9, y: H / 2, z: -d / 2, vary: 0.1 }));
   P.push(box(3.8, 1.55, t, brick, { x: 2.4, y: 0.775, z: -d / 2, vary: 0.12 }));
   P.push(box(3.85, 0.14, t + 0.08, colC, { x: 2.4, y: 1.58, z: -d / 2 }));
-  walls.push({ x: 0, z: -d / 2, hx: w / 2 + 0.05, hz: t / 2 + 0.08 });
+  walls.push({ x: -1.9, z: -d / 2, hx: 2.45, hz: t / 2 + 0.08 });
+  walls.push({ x: 2.4, z: -d / 2, hx: 1.95, hz: t / 2 + 0.08, h: 1.62 });
 
   // Left wall: full height sturdy brick wall with framed recessed window
   P.push(box(t, H, d, brick, { x: -w / 2, y: H / 2, vary: 0.1 }));
@@ -246,11 +248,12 @@ function ruinLayout(rng) {
   P.push(box(t + 0.16, 0.14, 1.95, colC, { x: -w / 2, y: 1.12, z: 0.3 }));
   walls.push({ x: -w / 2, z: 0, hx: t / 2 + 0.08, hz: d / 2 + 0.05 });
 
-  // Right wall: grounded lower masonry wall (1.35m) + taller front corner (2.4m), 100% solid collider!
-  P.push(box(t, 1.35, 4.6, conc, { x: w / 2, y: 0.675, z: -1.4, vary: 0.12 }));
-  P.push(box(t + 0.06, 0.14, 4.65, colC, { x: w / 2, y: 1.38, z: -1.4 }));
+  // Right wall: grounded lower masonry wall (1.30m — jumpable!) + taller front corner (2.4m), 100% solid collider!
+  P.push(box(t, 1.30, 4.6, conc, { x: w / 2, y: 0.65, z: -1.4, vary: 0.12 }));
+  P.push(box(t + 0.06, 0.14, 4.65, colC, { x: w / 2, y: 1.33, z: -1.4 }));
   P.push(box(t, 2.4, 2.8, conc, { x: w / 2, y: 1.2, z: 2.3, vary: 0.1 }));
-  walls.push({ x: w / 2, z: 0, hx: t / 2 + 0.08, hz: d / 2 + 0.05 });
+  walls.push({ x: w / 2, z: -1.4, hx: t / 2 + 0.08, hz: 2.35, h: 1.38 });
+  walls.push({ x: w / 2, z: 2.3, hx: t / 2 + 0.08, hz: 1.45 });
 
   // Front wall with wide solid framed entrance (opening x in [-1.1..1.5])
   P.push(box(3.2, H, t, conc, { x: -2.7, y: H / 2, z: d / 2, vary: 0.1 }));
@@ -532,7 +535,7 @@ export class Props {
     this._instance(this.rocks, this.rockGeos, this.plainMat, true);
     this._instance(this.bushes.map(b => (b.type = 0, b)), [this.bushGeo], this.mat, false);
     for (const tr of this.trees) if (tr.alive) tr.col = this.grid.add({ kind: 'circle', x: tr.x, z: tr.z, r: 0.32 * tr.s + 0.05, ref: tr });
-    for (const r of this.rocks) if (r.alive) r.col = this.grid.add({ kind: 'circle', x: r.x, z: r.z, r: 0.95 * r.s, ref: r });
+    for (const r of this.rocks) if (r.alive) r.col = this.grid.add({ kind: 'circle', x: r.x, z: r.z, r: 0.92 * r.s, top: r.y + 0.92 * r.s, ref: r });
     for (const b of this.bushes) b.col = this.grid.add({ kind: 'circle', x: b.x, z: b.z, r: 0.7, solid: false, ref: b });
 
     // stumps
@@ -564,11 +567,12 @@ export class Props {
         const h = t.getHeight(x, z);
         if (h > WATER + 0.8 && Math.hypot(x - spawn.x, z - spawn.z) > 15) {
           const m = new THREE.Mesh(wGeos[wi++ % wGeos.length], this.plainMat);
+          const wyaw = rp.yaw + (brng() - 0.5) * 0.9;
           m.position.set(x, h - 0.05, z);
-          m.rotation.y = rp.yaw + (brng() - 0.5) * 0.9;
+          m.rotation.y = wyaw;
           m.castShadow = true; m.receiveShadow = true;
           this.scene.add(m);
-          this.grid.add({ kind: 'circle', x, z, r: 1.9, ref: { kind: 'wreck' } });
+          this.grid.add({ kind: 'obb', x, z, hx: 0.96, hz: 2.1, cos: Math.cos(wyaw), sin: Math.sin(wyaw), top: h + 1.32, ref: { kind: 'wreck' } });
           if (brng() < 0.7) this._addCrate(x + rp.nx * side * 2.4, z + rp.nz * side * 2.4, brng() * 6.28, 'car');
           continue;
         }
@@ -585,7 +589,7 @@ export class Props {
     }
     if (save && save.bushes) for (const [id, d] of save.bushes) if (this.bushes[id]) this._setBush(this.bushes[id], false, d);
     if (save && save.corpses) {
-      for (const cp of save.corpses) this.spawnCorpse(cp.x, cp.y, cp.z, cp.yaw || 0, cp.items || {}, cp.mag || {});
+      for (const cp of save.corpses) this.spawnCorpse(cp.x, cp.y, cp.z, cp.yaw || 0, cp.items || {}, cp.mag || {}, cp.dur || {});
     }
   }
 
@@ -632,7 +636,9 @@ export class Props {
     this.scene.add(mesh);
     for (const w of lay.walls) {
       const [x, z] = rot(w.x, w.z);
-      this.grid.add({ kind: 'box', x: s.x + x, z: s.z + z, hx: odd ? w.hz : w.hx, hz: odd ? w.hx : w.hz, ref: { kind: 'building' } });
+      const col = { kind: 'box', x: s.x + x, z: s.z + z, hx: odd ? w.hz : w.hx, hz: odd ? w.hx : w.hz, ref: { kind: 'building' } };
+      if (w.h !== undefined) col.top = s.h + w.h;
+      this.grid.add(col);
     }
     const floors = lay.floors || (lay.floor ? [{ ...lay.floor, y: 0.06 }] : []);
     for (const fl of floors) {
@@ -759,25 +765,93 @@ export class Props {
     return { gained, destroyed: false };
   }
 
-  dropBag(x, z, items) {
+  // Vehicle rammed a tree or desert cactus: knock it down & spawn collectible fallen wood logs or cactus interior loot!
+  knockDownByVehicle(tr, fromX, fromZ) {
+    if (!tr || !tr.alive) return null;
+    tr.alive = false;
+    tr.mesh.setMatrixAt(tr.idx, this._zero);
+    tr.mesh.instanceMatrix.needsUpdate = true;
+    this.grid.remove(tr.col);
+
+    const ang = Math.atan2(tr.x - fromX, tr.z - fromZ);
+    const fx = Math.sin(ang), fz = Math.cos(ang);
+
+    if (tr.type === 5) {
+      // Desert Cactus smashed! Drops water & juicy fruit inside the cactus + fiber!
+      if (this.G.particles) {
+        this.G.particles.burst(tr.x, tr.y + 1.0, tr.z, 0x3b7a38, 16, 4.8, 12, 1.15, 0.65);
+        this.G.particles.burst(tr.x, tr.y + 1.1, tr.z, 0x66ccff, 8, 3.6, 10, 0.75, 0.45);
+      }
+      const dropX = tr.x + fx * 1.6, dropZ = tr.z + fz * 1.6;
+      const items = { water_bottle: 1, berries: 2 + Math.floor(Math.random() * 2), fiber: 2, wood: 1 };
+      this.dropCactusLoot(dropX, dropZ, items);
+      return { kind: 'cactus', items };
+    }
+
+    // Tree knocked down! Add stump, topple tree visually, and spawn collectible stacked wood logs!
+    this._addStump(tr);
+    if (this.G.particles) {
+      this.G.particles.wood(tr.x, tr.y + 1.2, tr.z);
+      this.G.particles.burst(tr.x, tr.y + 2.8, tr.z, tr.type === 4 ? 0xecf4ff : 0x3c6b32, 12, 4.2, 8, 1.2, 0.7);
+    }
+    if (this.G.audio) this.G.audio.treeFall();
+    const fm = new THREE.Mesh(this.treeGeos[tr.type], this.mat);
+    fm.castShadow = true;
+    const pivot = new THREE.Group();
+    pivot.position.set(tr.x, tr.y, tr.z);
+    fm.rotation.y = tr.rot; fm.scale.setScalar(tr.s);
+    pivot.add(fm);
+    pivot.rotation.y = ang;
+    this.scene.add(pivot);
+    this.falling.push({ pivot, t: 0 });
+
+    const dropX = tr.x + fx * 2.4, dropZ = tr.z + fz * 2.4;
+    const items = { wood: 4 + Math.floor(tr.s * 3), fiber: 1 + Math.floor(Math.random() * 2) };
+    this.dropWoodLogs(dropX, dropZ, items);
+    return { kind: 'tree', items };
+  }
+
+  dropBag(x, z, items, label = '🎒 جمع الغنائم', style = 'bag') {
     if (!this._bagGeo) this._bagGeo = part(new THREE.IcosahedronGeometry(0.3, 1), 0x6a5236, { sy: 0.7, y: 0.18, jit: 0.06, seed: 3 });
-    const mesh = new THREE.Mesh(this._bagGeo, this.plainMat);
-    mesh.position.set(x, this.terrain.getHeight(x, z), z);
+    if (!this._logsGeo) {
+      this._logsGeo = mergeGeometries([
+        part(new THREE.CylinderGeometry(0.11, 0.12, 0.95, 7), 0x704a2b, { x: -0.11, y: 0.12, rx: Math.PI / 2, vary: 0.15 }),
+        part(new THREE.CylinderGeometry(0.11, 0.12, 0.95, 7), 0x5c3b20, { x: 0.11, y: 0.12, rx: Math.PI / 2, vary: 0.15 }),
+        part(new THREE.CylinderGeometry(0.1, 0.11, 0.92, 7), 0x7c5433, { x: 0, y: 0.28, rx: Math.PI / 2, vary: 0.15 }),
+      ]);
+    }
+    if (!this._cactusDropGeo) {
+      this._cactusDropGeo = mergeGeometries([
+        part(new THREE.CylinderGeometry(0.16, 0.17, 0.7, 7), 0x3a7a38, { y: 0.17, rz: Math.PI / 2 - 0.15, vary: 0.12 }),
+        part(new THREE.CylinderGeometry(0.12, 0.13, 0.45, 6), 0x4b9446, { x: 0.18, y: 0.14, z: 0.22, rx: 1.2, ry: 0.5 }),
+        part(new THREE.SphereGeometry(0.1, 6, 5), 0xe64a6f, { x: -0.1, y: 0.28, z: -0.08 }),
+        part(new THREE.SphereGeometry(0.08, 6, 5), 0x4cc9ff, { x: 0.12, y: 0.26, z: 0.05 }),
+      ]);
+    }
+    const geo = style === 'logs' ? this._logsGeo : style === 'cactus' ? this._cactusDropGeo : this._bagGeo;
+    const mesh = new THREE.Mesh(geo, this.plainMat);
+    const y = this.terrain.getHeight(x, z);
+    mesh.position.set(x, y, z);
     mesh.castShadow = true;
     this.scene.add(mesh);
-    const b = { kind: 'bag', items, mesh, t: 0 };
-    b.col = this.grid.add({ kind: 'circle', x, z, r: 0.6, solid: false, ref: b });
+    const b = { kind: 'bag', style, label, items, mesh, x, y, z, t: 0 };
+    b.col = this.grid.add({ kind: 'circle', x, z, r: 0.72, solid: false, ref: b });
     this.bags.push(b);
+    return b;
   }
+  dropWoodLogs(x, z, items) { return this.dropBag(x, z, items, '🪵 جمع الحطب الساقط', 'logs'); }
+  dropCactusLoot(x, z, items) { return this.dropBag(x, z, items, '🌵 جمع الصبار وما بداخله', 'cactus'); }
   takeBag(b) {
+    const idx = this.bags.indexOf(b);
+    if (idx < 0) return {};
     this.scene.remove(b.mesh);
     this.grid.remove(b.col);
-    this.bags.splice(this.bags.indexOf(b), 1);
+    this.bags.splice(idx, 1);
     return b.items;
   }
 
   // Player Corpse (when Keep Inventory on Death is OFF): lies at death location until recovered!
-  spawnCorpse(x, y, z, yaw, items, mag = {}) {
+  spawnCorpse(x, y, z, yaw, items, mag = {}, dur = {}) {
     if (!this._corpseGeo) {
       const skin = 0xd2a37e, jacket = 0x3b4f3a, pants = 0x2c343d, boots = 0x1d1b19, pack = 0x6b4e30;
       // Articulated fallen survivor lying flat on ground with tactical backpack
@@ -820,6 +894,7 @@ export class Props {
       x, y: gy, z, yaw: yaw || 0,
       items: { ...items },
       mag: { ...mag },
+      dur: { ...dur },
       mesh: group,
       ring,
       t: 0,
@@ -835,7 +910,7 @@ export class Props {
     this.scene.remove(cp.mesh);
     this.grid.remove(cp.col);
     this.corpses.splice(idx, 1);
-    return { items: cp.items, mag: cp.mag };
+    return { items: cp.items, mag: cp.mag, dur: cp.dur || {} };
   }
 
   update(dt, cam) {
@@ -863,8 +938,8 @@ export class Props {
     for (let i = this.bags.length - 1; i >= 0; i--) {
       const b = this.bags[i];
       b.t += dt;
-      b.mesh.rotation.y += dt;
-      if (b.t > 300) this.takeBag(b);
+      if (b.style === 'bag') b.mesh.rotation.y += dt;
+      if (b.t > 360) this.takeBag(b);
     }
     for (const cp of this.corpses) {
       cp.t += dt;
@@ -897,7 +972,7 @@ export class Props {
       mined: this.rocks.filter(r => !r.alive).map(r => r.id),
       lootedT: this.crates.filter(c => c.looted).map(c => [c.id, Math.max(1, Math.round(c.respawnT))]),
       bushes: this.bushes.filter(b => b.harvested >= 0).map(b => [b.id, b.harvested]),
-      corpses: this.corpses.map(c => ({ x: c.x, y: c.y, z: c.z, yaw: c.yaw, items: c.items, mag: c.mag })),
+      corpses: this.corpses.map(c => ({ x: c.x, y: c.y, z: c.z, yaw: c.yaw, items: c.items, mag: c.mag, dur: c.dur || {} })),
     };
   }
 }

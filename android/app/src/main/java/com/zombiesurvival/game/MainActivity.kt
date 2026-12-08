@@ -1,7 +1,12 @@
 package com.zombiesurvival.game
 
 import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -36,6 +41,7 @@ import java.nio.charset.StandardCharsets
 
 class MainActivity : AppCompatActivity() {
 
+    private val updateChannelId = "jeefat_updates"
     private lateinit var webView: WebView
     @Volatile private var downloadCancelled = false
     @Volatile private var downloadActive = false
@@ -55,10 +61,20 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getAppVersion(): String {
             return try {
-                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.3.0"
+                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.4.0"
             } catch (_: Throwable) {
-                "1.3.0"
+                "1.4.0"
             }
+        }
+
+        @JavascriptInterface
+        fun requestNotificationPermission() {
+            runOnUiThread { ensureNotificationPermission() }
+        }
+
+        @JavascriptInterface
+        fun showUpdateNotification(version: String?, title: String?, body: String?) {
+            runOnUiThread { postUpdateNotification(version, title, body) }
         }
 
         @JavascriptInterface
@@ -116,6 +132,50 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Throwable) {}
             }
         }
+    }
+
+    private fun ensureNotificationPermission() {
+        try {
+            if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 901)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun postUpdateNotification(version: String?, title: String?, body: String?) {
+        try {
+            if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 901)
+                return
+            }
+            val nm = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val ch = NotificationChannel(updateChannelId, "تحديثات جيفة القحل", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "إشعارات عند توفر إصدار جديد للعبة جيفة القحل"
+                }
+                nm.createNotificationChannel(ch)
+            }
+            val openIntent = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val pFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val pi = PendingIntent.getActivity(this, 701, openIntent, pFlags)
+            val nb = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(this, updateChannelId)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(this)
+            }
+            nb.setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(if (!title.isNullOrEmpty()) title else "تحديث جديد v${version ?: ""}")
+                .setContentText(if (!body.isNullOrEmpty()) body else "اضغط لفتح اللعبة وتنزيل التحديث")
+                .setStyle(Notification.BigTextStyle().bigText(body ?: ""))
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+            nm.notify(1400, nb.build())
+        } catch (_: Throwable) {}
     }
 
     private fun emitUpdateCheck(status: Int, payload: String?) {

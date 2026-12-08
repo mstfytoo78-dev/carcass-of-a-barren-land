@@ -23,20 +23,20 @@ export const ITEMS = {
   ammo_762: { name: 'رصاص 7.62', icon: '🟡', type: 'ammo' },
   ammo_sniper: { name: 'رصاص قناص .308', icon: '🟣', type: 'ammo' },
   arrow: { name: 'سهام', icon: '➶', type: 'ammo' },
-  // weapons & tools
-  hands: { name: 'اليدين', icon: '✊', type: 'melee', dmg: 9, rate: 0.5, reach: 2.0, wood: 1, stone: 0.5 },
-  axe: { name: 'فأس', icon: '🪓', type: 'melee', dmg: 24, rate: 0.65, reach: 2.4, wood: 3, stone: 1 },
-  pickaxe: { name: 'معول', icon: '⛏️', type: 'melee', dmg: 20, rate: 0.75, reach: 2.4, wood: 1, stone: 3 },
-  spear: { name: 'رمح', icon: '🔱', type: 'melee', dmg: 32, rate: 0.7, reach: 3.2, wood: 1, stone: 0.5 },
-  bat: { name: 'مضرب بيسبول', icon: '🏏', type: 'melee', dmg: 34, rate: 0.6, reach: 2.5, wood: 1, stone: 0.5 },
-  machete: { name: 'ساطور', icon: '🔪', type: 'melee', dmg: 48, rate: 0.5, reach: 2.4, wood: 2, stone: 0.5 },
+  // weapons & tools (melee tools have durability & break; firearms except sniper build heat!)
+  hands: { name: 'اليدين', icon: '✊', type: 'melee', dmg: 9, rate: 0.5, reach: 2.0, wood: 1, stone: 0.6 },
+  axe: { name: 'فأس', icon: '🪓', type: 'melee', dmg: 24, rate: 0.65, reach: 2.4, wood: 3, stone: 1, maxDur: 45 },
+  pickaxe: { name: 'معول', icon: '⛏️', type: 'melee', dmg: 20, rate: 0.75, reach: 2.4, wood: 1, stone: 3, maxDur: 55 },
+  spear: { name: 'رمح', icon: '🔱', type: 'melee', dmg: 32, rate: 0.7, reach: 3.2, wood: 1, stone: 0.5, maxDur: 40 },
+  bat: { name: 'مضرب بيسبول', icon: '🏏', type: 'melee', dmg: 34, rate: 0.6, reach: 2.5, wood: 1, stone: 0.5, maxDur: 45 },
+  machete: { name: 'ساطور', icon: '🔪', type: 'melee', dmg: 48, rate: 0.5, reach: 2.4, wood: 2, stone: 0.5, maxDur: 60 },
   bow: { name: 'قوس', icon: '🏹', type: 'bow', dmg: 55, rate: 0.9, ammo: 'arrow', mag: 1, reload: 0.6 },
-  pistol: { name: 'مسدس', icon: '🔫', type: 'gun', dmg: 34, rate: 0.22, mag: 12, reload: 1.4, spread: 0.012, pellets: 1, ammo: 'ammo_9mm', auto: false, range: 120, loud: 60 },
-  shotgun: { name: 'بندقية خرطوش', icon: '💥', type: 'gun', dmg: 18, rate: 0.85, mag: 6, reload: 2.4, spread: 0.07, pellets: 9, ammo: 'ammo_shell', auto: false, range: 45, loud: 90 },
-  rifle: { name: 'رشاش AK', icon: '🔫', type: 'gun', dmg: 40, rate: 0.1, mag: 30, reload: 2.2, spread: 0.02, pellets: 1, ammo: 'ammo_762', auto: true, range: 200, loud: 95 },
-  m4: { name: 'بندقية M4', icon: '🪖', type: 'gun', dmg: 38, rate: 0.085, mag: 30, reload: 1.9, spread: 0.011, pellets: 1, ammo: 'ammo_556', auto: true, range: 220, loud: 90, zoomFov: 50 },
-  m60: { name: 'رشاش ثقيل M60', icon: '🔥', type: 'gun', dmg: 46, rate: 0.095, mag: 100, reload: 3.4, spread: 0.024, pellets: 1, ammo: 'ammo_762', auto: true, range: 230, loud: 115, zoomFov: 54 },
-  sniper: { name: 'قناص', icon: '🎯', type: 'gun', dmg: 120, rate: 1.25, mag: 5, reload: 2.5, spread: 0.0015, pellets: 1, ammo: 'ammo_sniper', auto: false, range: 320, loud: 115, scope: true, zoomFov: 20 },
+  pistol: { name: 'مسدس', icon: '🔫', type: 'gun', dmg: 34, rate: 0.22, mag: 12, reload: 1.4, spread: 0.012, pellets: 1, ammo: 'ammo_9mm', auto: false, range: 120, loud: 60, heatPerShot: 11 },
+  shotgun: { name: 'بندقية خرطوش', icon: '💥', type: 'gun', dmg: 18, rate: 0.85, mag: 6, reload: 2.4, spread: 0.07, pellets: 9, ammo: 'ammo_shell', auto: false, range: 45, loud: 90, heatPerShot: 22 },
+  rifle: { name: 'رشاش AK', icon: '🔫', type: 'gun', dmg: 40, rate: 0.1, mag: 30, reload: 2.2, spread: 0.02, pellets: 1, ammo: 'ammo_762', auto: true, range: 200, loud: 95, heatPerShot: 10 },
+  m4: { name: 'بندقية M4', icon: '🪖', type: 'gun', dmg: 38, rate: 0.085, mag: 30, reload: 1.9, spread: 0.011, pellets: 1, ammo: 'ammo_556', auto: true, range: 220, loud: 90, zoomFov: 50, heatPerShot: 8.5 },
+  m60: { name: 'رشاش ثقيل M60', icon: '🔥', type: 'gun', dmg: 46, rate: 0.095, mag: 100, reload: 3.4, spread: 0.024, pellets: 1, ammo: 'ammo_762', auto: true, range: 230, loud: 115, zoomFov: 54, heatPerShot: 6.5 },
+  sniper: { name: 'قناص', icon: '🎯', type: 'gun', dmg: 120, rate: 1.25, mag: 5, reload: 2.5, spread: 0.0015, pellets: 1, ammo: 'ammo_sniper', auto: false, range: 320, loud: 115, scope: true, zoomFov: 20, heatPerShot: 0 },
   // placeables
   campfire: { name: 'نار مخيم', icon: '🔥', type: 'place' },
   wall: { name: 'حاجز خشبي', icon: '🧱', type: 'place' },
@@ -128,22 +128,56 @@ export class Inventory {
   constructor() {
     this.items = { hands: 1 };
     this.mag = {};
+    this.dur = {};
     this.listeners = [];
   }
   count(id) { return this.items[id] || 0; }
   has(id, n = 1) { return this.count(id) >= n; }
+  durability(id) {
+    const def = ITEMS[id];
+    if (!def || !def.maxDur) return null;
+    if (!this.has(id)) return 0;
+    if (this.dur[id] === undefined) this.dur[id] = def.maxDur;
+    return this.dur[id];
+  }
+  damageTool(id, amt = 1) {
+    const def = ITEMS[id];
+    if (!def || !def.maxDur || !this.has(id)) return { broken: false, left: null, max: null };
+    const cur = this.dur[id] !== undefined ? this.dur[id] : def.maxDur;
+    const next = cur - amt;
+    if (next <= 0) {
+      this.items[id] = Math.max(0, (this.items[id] || 1) - 1);
+      if (this.items[id] <= 0) {
+        delete this.items[id];
+        delete this.dur[id];
+      } else {
+        this.dur[id] = def.maxDur;
+      }
+      this._emit();
+      return { broken: true, left: this.dur[id] || 0, max: def.maxDur };
+    }
+    this.dur[id] = next;
+    this._emit();
+    return { broken: false, left: next, max: def.maxDur };
+  }
   add(id, n = 1) {
     this.items[id] = this.count(id) + n;
     const def = ITEMS[id];
     if (def && (def.type === 'gun' || def.type === 'bow') && this.mag[id] === undefined) {
       this.mag[id] = def.type === 'gun' ? Math.max(1, Math.floor(def.mag / 2)) : 0;
     }
+    if (def && def.maxDur && (this.dur[id] === undefined || this.dur[id] <= 0)) {
+      this.dur[id] = def.maxDur;
+    }
     this._emit();
   }
   remove(id, n = 1) {
     if (!this.has(id, n)) return false;
     this.items[id] -= n;
-    if (this.items[id] <= 0) delete this.items[id];
+    if (this.items[id] <= 0) {
+      delete this.items[id];
+      delete this.dur[id];
+    }
     this._emit();
     return true;
   }
@@ -157,6 +191,17 @@ export class Inventory {
   hotbar() { return HOTBAR_ORDER.filter(id => this.has(id)); }
   onChange(fn) { this.listeners.push(fn); }
   _emit() { for (const f of this.listeners) f(); }
-  toJSON() { return { items: this.items, mag: this.mag }; }
-  load(d) { this.items = d.items || { hands: 1 }; this.mag = d.mag || {}; this.items.hands = 1; this._emit(); }
+  toJSON() { return { items: this.items, mag: this.mag, dur: this.dur }; }
+  load(d) {
+    this.items = (d && d.items) || { hands: 1 };
+    this.mag = (d && d.mag) || {};
+    this.dur = (d && d.dur) ? { ...d.dur } : {};
+    this.items.hands = 1;
+    for (const id of Object.keys(this.items)) {
+      if (ITEMS[id] && ITEMS[id].maxDur && this.dur[id] === undefined) {
+        this.dur[id] = ITEMS[id].maxDur;
+      }
+    }
+    this._emit();
+  }
 }

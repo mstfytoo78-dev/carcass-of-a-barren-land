@@ -68,6 +68,7 @@ class Game {
     this._previewScene();
     this.ui.hideLoading();
     this.ui.showMenu();
+    if (this.settings.updateNotify !== false) this.updater.requestNotificationPermission();
     this.updater.check(true);
   }
 
@@ -152,6 +153,7 @@ class Game {
       fov: 72,
       vehCam: 7.8,
       touch: isTouchDevice(),
+      updateNotify: true,
       layoutFoot: {},
       layoutDrive: {},
     };
@@ -163,6 +165,7 @@ class Game {
         viewDist: [50, 75, 100].includes(Number(s.viewDist)) ? Number(s.viewDist) : def.viewDist,
         fpsLimit: [0, 30, 45, 60, 120, 144, 165].includes(Number(s.fpsLimit)) ? Number(s.fpsLimit) : def.fpsLimit,
         shadows: s.shadows !== undefined ? !!s.shadows : def.shadows,
+        updateNotify: s.updateNotify !== undefined ? !!s.updateNotify : def.updateNotify,
         layoutFoot: s.layoutFoot || {},
         layoutDrive: s.layoutDrive || {},
       };
@@ -286,13 +289,8 @@ class Game {
         this.player.load(save.player);
         this.weapons.equip(this.inv.hotbar()[0] || 'hands');
       } else {
+        // Pure survival start: ONLY the Axe (with durability!) + bare hands
         this.inv.add('axe', 1);
-        this.inv.add('pistol', 1);
-        this.inv.mag.pistol = 12;
-        this.inv.add('ammo_9mm', 24);
-        this.inv.add('bandage', 2);
-        this.inv.add('water_bottle', 1);
-        this.inv.add('canned', 1);
         this.weapons.equip('axe');
         // Calm daytime start: 1 small patrol at safe distance (~72m)
         for (let k = 0; k < 16; k++) {
@@ -313,7 +311,7 @@ class Game {
       this.ui.setLoading(1.0, 'جاهز للبقاء!');
       await nextFrame();
       this.ui.hideLoading();
-      this.ui.toast('🏢 اصعد أعلى المباني الضخمة للصناديق الحمراء النادرة (قناص • M4 • M60)!');
+      this.ui.toast('🪓 بدأت بفأس فقط! اجمع الموارد وابحث عن الصناديق للبقاء');
 
       this.started = true;
       this.lastTime = performance.now();
@@ -337,8 +335,9 @@ class Game {
       }
       if (Object.keys(droppedItems).length > 0) {
         const droppedMag = { ...this.inv.mag };
-        this.props.spawnCorpse(this.player.pos.x, this.player.pos.y, this.player.pos.z, this.player.yaw, droppedItems, droppedMag);
-        this.inv.load({ items: { hands: 1 }, mag: {} });
+        const droppedDur = { ...this.inv.dur };
+        this.props.spawnCorpse(this.player.pos.x, this.player.pos.y, this.player.pos.z, this.player.yaw, droppedItems, droppedMag, droppedDur);
+        this.inv.load({ items: { hands: 1 }, mag: {}, dur: {} });
         if (this.weapons) this.weapons.equip('hands');
         droppedCorpse = true;
       }

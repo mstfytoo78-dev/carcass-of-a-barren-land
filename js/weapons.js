@@ -208,6 +208,12 @@ export class Weapons {
     this.bobT = 0;
     this.triggerDown = false;
     this.scoped = false;
+    // Firearm Overheat & Cooling state (applies to all firearms EXCEPT sniper!)
+    this.heat = {};
+    this.overheated = {};
+    this._heatWarned = {};
+    this._lastShotT = {};
+    this._steamCd = 0;
     this.equip('hands');
   }
 
@@ -244,6 +250,23 @@ export class Weapons {
   }
 
   get def() { return ITEMS[this.current] || ITEMS.hands; }
+
+  getHeat(id = this.current) { return this.heat[id] || 0; }
+  isOverheated(id = this.current) { return !!this.overheated[id]; }
+
+  _wearCurrentTool() {
+    const d = this.def;
+    if (!d || !d.maxDur) return;
+    const res = this.G.inv.damageTool(this.current, 1);
+    if (res.broken) {
+      this.G.audio.toolBreak();
+      this.G.ui.toast(`💥 انكسر ${d.name}! اصنع غيره من قائمة الصناعة`);
+      if (!this.G.inv.has(this.current)) this.equip('hands');
+    } else if (res.left === 5) {
+      this.G.ui.toast(`⚠️ ${d.name} على وشك الانكسار (${res.left} استخدامات متبقية)`);
+    }
+    this.G.ui.updateAmmo();
+  }
 
   startReload() {
     const d = this.def;
@@ -304,6 +327,11 @@ export class Weapons {
     const dir = new THREE.Vector3();
     this.camera.getWorldPosition(origin);
     this.camera.getWorldDirection(dir);
+    if (G.player.viewMode === 'tp') {
+      const aimPt = origin.clone().addScaledVector(dir, 12);
+      origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.1, G.player.pos.z);
+      dir.subVectors(aimPt, origin).normalize();
+    }
 
     // 1. Check zombies in reach
     const zhit = G.zombies.raycast(origin, dir, d.reach + 0.45);
@@ -311,6 +339,7 @@ export class Weapons {
       G.zombies.damage(zhit.zombie, d.dmg, zhit.head, dir.x * 4, dir.z * 4, zhit.point);
       G.audio.hit();
       G.ui.hitMarker(zhit.head);
+      this._wearCurrentTool();
       return;
     }
     // fallback wide cone check for zombies right in front
@@ -324,6 +353,7 @@ export class Weapons {
           G.zombies.damage(z, d.dmg, false, dir.x * 4, dir.z * 4);
           G.audio.hit();
           G.ui.hitMarker(false);
+          this._wearCurrentTool();
           return;
         }
       }
@@ -351,6 +381,7 @@ export class Weapons {
             G.inv.add(id, n);
             G.ui.gainToast(id, n);
           }
+          this._wearCurrentTool();
         }
       } else if (best.kind === 'rock') {
         const res = G.props.hitRock(best, d);
@@ -361,6 +392,7 @@ export class Weapons {
             G.inv.add(id, n);
             G.ui.gainToast(id, n);
           }
+          this._wearCurrentTool();
         }
       }
     }
@@ -386,22 +418,68 @@ export class Weapons {
     G.ui.updateAmmo();
   }
 
+  _emitSteam(count = 6) {
+    const G = this.G;
+    if (!G.particles || !G.player) return;
+    const dir = new THREE.Vector3();
+    const origin = new THREE.Vector3();
+    this.camera.getWorldDirection(dir);
+    if (G.player.viewMode === 'tp') {
+      origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.15, G.player.pos.z).addScaledVector(dir, 0.75);
+    } else {
+      this.camera.getWorldPosition(origin);
+      origin.addScaledVector(dir, 0.75);
+      origin.y -= 0.12;
+    }
+    G.particles.burst(origin.x, origin.y, origin.z, 0xd8e2ea, count, 1.3, -1.8, 1.25, 0.55);
+  }
+
   _shootGun(d) {
     const G = this.G;
-    const loaded = G.inv.mag[this.current] || 0;
+    const id = this.current;
+    // Block firing if firearm is overheated until it completely cools down!
+    if (this.overheated[id]) {
+      this.cd = 0.35;
+      this.triggerDown = false;
+      G.audio.overheatClick();
+      this._emitSteam(4);
+      G.ui.toast('🔥 السلاح محترق! انتظر حتى يبرد تماماً قبل الإطلاق');
+      return;
+    }
+    const loaded = G.inv.mag[id] || 0;
     if (loaded <= 0) {
       this.startReload();
       return;
     }
-    G.inv.mag[this.current] = loaded - 1;
+    G.inv.mag[id] = loaded - 1;
     this.cd = d.rate;
-    this.recoil = this.current === 'sniper' ? 0.55 : this.current === 'shotgun' ? 0.5 : this.current === 'm60' ? 0.22 : this.current === 'm4' ? 0.16 : 0.26;
+    this.recoil = id === 'sniper' ? 0.55 : id === 'shotgun' ? 0.5 : id === 'm60' ? 0.22 : id === 'm4' ? 0.16 : 0.26;
     this.muzzleT = 0.055;
     this.muzzle.intensity = 10;
-    const kick = this.current === 'sniper' ? 0.055 : this.current === 'shotgun' ? 0.06 : this.current === 'm4' ? 0.012 : 0.018;
+    const kick = id === 'sniper' ? 0.055 : id === 'shotgun' ? 0.06 : id === 'm4' ? 0.012 : 0.018;
     G.player.pitch = Math.min(1.42, G.player.pitch + kick);
-    G.audio.shot(this.current);
+    G.audio.shot(id);
     G.zombies.alertNoise(G.player.pos.x, G.player.pos.z, d.loud || 60);
+
+    // Weapon Overheating (all firearms EXCEPT sniper!)
+    const hGain = d.heatPerShot || 0;
+    if (hGain > 0) {
+      this._lastShotT[id] = 0.28; // brief delay before cooling begins
+      const nh = Math.min(100, (this.heat[id] || 0) + hGain);
+      this.heat[id] = nh;
+      if (nh >= 100) {
+        this.overheated[id] = true;
+        this.triggerDown = false;
+        G.audio.overheatHiss();
+        this._emitSteam(12);
+        G.ui.toast('🔥 السلاح ساخن جداً وتوقف تلقائياً! اصبر حتى يبرد');
+      } else if (nh >= 70 && !this._heatWarned[id]) {
+        this._heatWarned[id] = true;
+        G.audio.heatWarn();
+        this._emitSteam(4);
+        G.ui.toast('⚠️ السلاح يسخن! توقف قليلاً ليبرد وإلا سيتوقف تلقائياً');
+      }
+    }
 
     const origin = new THREE.Vector3();
     const baseDir = new THREE.Vector3();
@@ -438,7 +516,10 @@ export class Weapons {
         if (!c.solid || c.disabled) continue;
         const t2 = rayCollider2D(origin.x, origin.z, hdx, hdz, c);
         const t3 = t2 / hLen;
-        if (t3 > 0.3 && t3 < maxD) maxD = t3;
+        if (t3 > 0.3 && t3 < maxD) {
+          if (c.top !== undefined && origin.y + dir.y * t3 > c.top + 0.15) continue;
+          maxD = t3;
+        }
       }
 
       const zhit = G.zombies.raycast(origin, dir, maxD);
@@ -460,7 +541,7 @@ export class Weapons {
       G.ui.hitMarker(anyHead);
     }
     G.ui.updateAmmo();
-    if (G.inv.mag[this.current] === 0 && G.inv.has(d.ammo, 1)) this.startReload();
+    if (G.inv.mag[id] === 0 && G.inv.has(d.ammo, 1)) this.startReload();
   }
 
   update(dt, moving, sprinting) {
@@ -476,7 +557,37 @@ export class Weapons {
       this.reloadT -= dt;
       if (this.reloadT <= 0) { this.reloadT = 0; this._finishReload(); }
     }
-    if (this.triggerDown && this.def.auto && this.cd <= 0 && this.reloadT <= 0) {
+
+    // Smooth cooling of ALL heated firearms every frame
+    for (const id of Object.keys(this.heat)) {
+      const curH = this.heat[id] || 0;
+      if (curH <= 0) continue;
+      if (!this.overheated[id] && (this._lastShotT[id] || 0) > 0) {
+        this._lastShotT[id] = Math.max(0, this._lastShotT[id] - dt);
+        continue;
+      }
+      const coolRate = this.overheated[id] ? 24 : 21; // ~4.1s full cooldown when overheated
+      const nh = Math.max(0, curH - coolRate * dt);
+      this.heat[id] = nh;
+      if (nh < 45 && !this.overheated[id]) this._heatWarned[id] = false;
+      if (nh <= 0 && this.overheated[id]) {
+        this.overheated[id] = false;
+        this._heatWarned[id] = false;
+        if (id === this.current) {
+          G.audio.reload();
+          G.ui.toast('❄️ برد السلاح — يمكنك الإطلاق بشكل طبيعي الآن!');
+        }
+      }
+    }
+    if (this.overheated[this.current] && !G.player.vehicle) {
+      this._steamCd -= dt;
+      if (this._steamCd <= 0) {
+        this._steamCd = 0.25;
+        this._emitSteam(2);
+      }
+    }
+
+    if (this.triggerDown && this.def.auto && this.cd <= 0 && this.reloadT <= 0 && !this.overheated[this.current]) {
       this.fireOnce();
     }
 

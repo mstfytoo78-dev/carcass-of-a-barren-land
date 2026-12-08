@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, angleLerp, resolveCollisions, raySphere, rayCollider2D } from './utils.js';
+import { clamp, angleLerp, resolveCollisions, raySphere, pointInCollider, hasLineOfSight } from './utils.js';
 import { WATER, LIMIT } from './terrain.js';
 import { rollLoot } from './items.js';
 
@@ -143,23 +143,9 @@ export class Zombies {
     return spawned;
   }
 
-  // Returns false if a solid opaque wall/building/rock/wreck blocks line of sight between (zx,zz) and (px,pz)
-  hasLOS(zx, zz, px, pz) {
-    const dx = px - zx, dz = pz - zz;
-    const dist = Math.hypot(dx, dz);
-    if (dist < 0.5) return true;
-    const ux = dx / dist, uz = dz / dist;
-    const mx = (zx + px) * 0.5, mz = (zz + pz) * 0.5;
-    const cols = this.grid.query(mx, mz, dist * 0.5 + 2.5);
-    for (let i = 0; i < cols.length; i++) {
-      const c = cols[i];
-      if (!c.solid || c.disabled || !c.ref) continue;
-      const k = c.ref.kind;
-      if (k !== 'building' && k !== 'rock' && k !== 'wreck' && !(k === 'structure' && c.ref.type === 'wall')) continue;
-      const t = rayCollider2D(zx, zz, ux, uz, c);
-      if (t > 0.05 && t < dist - 0.35) return false;
-    }
-    return true;
+  // Returns false if ANY solid wall/building/barricade/rock/wreck blocks line of sight
+  hasLOS(zx, zz, px, pz, zy = null, py = null) {
+    return hasLineOfSight(this.grid, zx, zz, px, pz, zy, py);
   }
 
   spawnOne(type, x, z, squadId = 0, squadName = '', opts = {}) {
@@ -437,7 +423,7 @@ export class Zombies {
       if (z.losCd <= 0) {
         z.losCd = dist < 12 ? 0.14 : 0.28;
         if (dist <= detectRange + 14) {
-          z.canSee = this.hasLOS(z.pos.x, z.pos.z, p.pos.x, p.pos.z);
+          z.canSee = this.hasLOS(z.pos.x, z.pos.z, p.pos.x, p.pos.z, z.pos.y + 1.35, p.pos.y + (p.eyeH || 1.4));
         } else {
           z.canSee = false;
         }
@@ -495,9 +481,9 @@ export class Zombies {
 
         const nightBoost = blood ? 1.25 : night ? 1.12 : 1.0;
         if (z.spec.ranged && z.canSee && dist < 17 && dist > 6) {
-          // spitter only spits with clear line of sight
+          // spitter only spits with live unobstructed line of sight
           moveSpd = z.spec.speed * 0.35;
-          if (z.spitCd <= 0 && p.hp > 0) {
+          if (z.spitCd <= 0 && p.hp > 0 && this.hasLOS(z.pos.x, z.pos.z, p.pos.x, p.pos.z, z.pos.y + 1.45, p.pos.y + 1.15)) {
             z.spitCd = 3.2 + Math.random() * 1.4;
             const origin = new THREE.Vector3(z.pos.x, z.pos.y + 1.45, z.pos.z);
             const aim = new THREE.Vector3(p.pos.x, p.pos.y + 1.15, p.pos.z).sub(origin);
@@ -547,7 +533,7 @@ export class Zombies {
       }
 
       // collisions with walls/props
-      const hitCol = resolveCollisions(this.grid, z.pos, 0.42 * z.spec.scale);
+      const hitCol = resolveCollisions(this.grid, z.pos, 0.42 * z.spec.scale, null, null, z.pos.y);
       if (hitCol && hitCol.ref && hitCol.ref.kind === 'structure' && hitCol.ref.type === 'wall' && z.atkCd <= 0) {
         z.atkCd = 1.1;
         G.structures.damage(hitCol.ref, z.spec.dmg);
@@ -568,18 +554,19 @@ export class Zombies {
       z.pos.z = clamp(z.pos.z, -LIMIT, LIMIT);
       // Support building floors (so upper-floor zombies stay on their floor!)
       let zh = this.terrain.getHeight(z.pos.x, z.pos.z);
-      const fCols = this.grid.query(z.pos.x, z.pos.z, 1.0);
+      const fCols = this.grid.query(z.pos.x, z.pos.z, 1.2);
       for (let fi = 0; fi < fCols.length; fi++) {
         const fc = fCols[fi];
-        if (fc.top !== undefined && fc.top <= z.pos.y + 1.0 && z.pos.x >= fc.x - fc.hx && z.pos.x <= fc.x + fc.hx && z.pos.z >= fc.z - fc.hz && z.pos.z <= fc.z + fc.hz) {
+        if (!fc.disabled && fc.top !== undefined && fc.top <= z.pos.y + 0.7 && pointInCollider(z.pos.x, z.pos.z, fc, 0)) {
           if (fc.top > zh) zh = fc.top;
         }
       }
       z.pos.y = zh;
 
-      // melee attack player (only with clear line of sight and same floor elevation!)
+      // melee attack player (IMMEDIATE wall-tight LOS check so zombies can NEVER hit through walls!)
       const reach = (p.vehicle ? 2.6 : 1.75) * (z.type === 'brute' ? 1.25 : 1);
-      if (dist < reach && dy < 2.2 && z.atkCd <= 0 && p.hp > 0 && z.canSee) {
+      if (dist < reach && dy < 1.75 && z.atkCd <= 0 && p.hp > 0
+          && this.hasLOS(z.pos.x, z.pos.z, p.pos.x, p.pos.z, z.pos.y + 1.0, p.pos.y + 1.0)) {
         z.atkCd = z.type === 'runner' ? 0.8 : 1.15;
         G.audio.zombieAttack(0.68, this._voicePitch(z));
         if (p.vehicle) {

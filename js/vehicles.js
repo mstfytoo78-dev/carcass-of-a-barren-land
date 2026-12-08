@@ -338,12 +338,14 @@ function buildVehicleMesh(type, colorOverride) {
   const tlR = tlL.clone(); tlR.position.x = 0.7;
   root.add(hlL, hlR, tlL, tlR);
 
-  // Headlight beam (SpotLight)
-  const beam = new THREE.SpotLight(0xfff4d6, 0, 55, Math.PI / 4.2, 0.55, 1.3);
-  beam.position.set(0, 1.05, zFront + 0.1);
+  // Headlight beams (+60% brighter & longer reach + near-hood fill glow!)
+  const beam = new THREE.SpotLight(0xfff6dd, 0, 88, Math.PI / 3.4, 0.45, 1.15);
+  beam.position.set(0, 1.08, zFront + 0.12);
   const target = new THREE.Object3D();
-  target.position.set(0, -1.2, zFront + 18);
-  root.add(beam, target);
+  target.position.set(0, -1.1, zFront + 24);
+  const nearGlow = new THREE.PointLight(0xfff2cc, 0, 16, 1.4);
+  nearGlow.position.set(0, 1.0, zFront + 1.4);
+  root.add(beam, target, nearGlow);
   beam.target = target;
 
   // 4 Detailed Wheels
@@ -368,7 +370,7 @@ function buildVehicleMesh(type, colorOverride) {
   }
 
   return {
-    root, wheels, beam, hlMat, eyeLocal,
+    root, wheels, beam, nearGlow, hlMat, eyeLocal,
     steeringWheel, driverHands, handL, handR, armL, armR, shoulderL, shoulderR, driverBody,
     speedNeedle, rpmNeedle, fuelNeedle,
   };
@@ -464,16 +466,58 @@ export class Vehicles {
       cG: [y, y, y, y],
       cGV: [0, 0, 0, 0],
     };
-    v.col = this.grid.add({ kind: 'circle', x, z, r: 1.75, ref: v });
+    // Exact oriented 3D bounding-box parts matching the real chassis (solid corners/walls + walkable hood/bed/roof, ZERO invisible barrier above!)
+    const partsDef = type === 'pickup'
+      ? [
+          { lx: 0,     lz:  1.68, hx: 1.00, hz: 0.84, h: 1.16 }, // solid front hood (walkable!)
+          { lx: 0,     lz:  0.16, hx: 0.99, hz: 0.78, h: 1.92 }, // solid cab & roof (walkable!)
+          { lx: 0,     lz: -1.52, hx: 0.96, hz: 0.90, h: 0.72 }, // pickup cargo bed floor (walkable!)
+          { lx: -0.94, lz: -1.52, hx: 0.14, hz: 0.94, h: 1.27 }, // bed left side wall (solid!)
+          { lx:  0.94, lz: -1.52, hx: 0.14, hz: 0.94, h: 1.27 }, // bed right side wall (solid!)
+          { lx: 0,     lz: -2.36, hx: 1.02, hz: 0.15, h: 1.27 }, // bed rear tailgate (solid!)
+        ]
+      : type === 'jeep'
+      ? [
+          { lx: 0, lz:  1.50, hx: 0.99, hz: 0.74, h: 1.17 }, // solid jeep hood
+          { lx: 0, lz: -0.62, hx: 0.99, hz: 1.44, h: 1.96 }, // solid jeep body & rollcage
+        ]
+      : [
+          { lx: 0, lz:  1.60, hx: 0.97, hz: 0.76, h: 0.97 }, // solid sedan hood
+          { lx: 0, lz: -0.10, hx: 0.94, hz: 0.96, h: 1.67 }, // solid sedan cabin roof
+          { lx: 0, lz: -1.68, hx: 0.97, hz: 0.68, h: 1.00 }, // solid sedan trunk
+        ];
+    v.colDefs = partsDef;
+    v.cols = partsDef.map(pd => this.grid.add({
+      kind: 'obb', x, z, hx: pd.hx, hz: pd.hz, cos: Math.cos(yaw), sin: Math.sin(yaw), top: y + pd.h, ref: v,
+    }));
+    v.col = v.cols[0];
+    this._syncColliders(v);
     this._align(v, 1, 0, 0, true);
     this.list.push(v);
     return v;
   }
 
+  _syncColliders(v) {
+    const cos = Math.cos(v.yaw), sin = Math.sin(v.yaw);
+    const by = v.pos.y + (v.suspY || 0);
+    for (let i = 0; i < v.cols.length; i++) {
+      const pd = v.colDefs[i];
+      const c = v.cols[i];
+      c.x = v.pos.x + pd.lx * cos + pd.lz * sin;
+      c.z = v.pos.z - pd.lx * sin + pd.lz * cos;
+      c.cos = cos;
+      c.sin = sin;
+      c.top = by + pd.h;
+      this.grid.move(c);
+    }
+  }
+
   toggleLights(v) {
     v.lights = !v.lights;
-    v.beam.intensity = v.lights ? 18 : 0;
-    v.hlMat.color.set(v.lights ? 0xfffff0 : 0x666655);
+    // +60% brighter headlights (18 -> 29 SpotLight + near-hood PointLight glow!)
+    v.beam.intensity = v.lights ? 29 : 0;
+    if (v.nearGlow) v.nearGlow.intensity = v.lights ? 5.5 : 0;
+    v.hlMat.color.set(v.lights ? 0xffffff : 0x666655);
   }
 
   refuel(v) {
@@ -709,9 +753,40 @@ export class Vehicles {
       v.suspVel += (-68 * v.suspY - 10.0 * v.suspVel) * dt;
       v.suspY = clamp(v.suspY + v.suspVel * dt, -0.35, 0.35);
 
-      // Collisions with trees/buildings/rocks
+      // Collisions with trees (ram to knock down!), cacti (smash & drop interior loot!), buildings & rocks
       if (Math.hypot(v.pos.x - prevX, v.pos.z - prevZ) > 0.005) {
-        const hit = resolveCollisions(this.grid, v.pos, 1.7, v, c => c.ref !== v && (!c.ref || c.ref.kind !== 'bush'));
+        if (hSpd > 2.8 && G.props && G.props.knockDownByVehicle) {
+          const cosY = Math.cos(v.yaw), sinY = Math.sin(v.yaw);
+          const halfW = 1.15, halfL = v.type === 'jeep' ? 2.25 : 2.55;
+          const near = this.grid.query(v.pos.x, v.pos.z, 3.4);
+          for (let ni = 0; ni < near.length; ni++) {
+            const nc = near[ni];
+            if (!nc.ref || nc.ref.kind !== 'tree' || !nc.ref.alive) continue;
+            const tr = nc.ref;
+            const dtx = tr.x - v.pos.x, dtz = tr.z - v.pos.z;
+            const lx = dtx * cosY - dtz * sinY;
+            const lz = dtx * sinY + dtz * cosY;
+            const cr = (nc.r || 0.35) + 0.15;
+            if (Math.abs(lx) <= halfW + cr && Math.abs(lz) <= halfL + cr) {
+              const isCactus = tr.type === 5;
+              G.props.knockDownByVehicle(tr, v.pos.x, v.pos.z);
+              if (isCactus) {
+                v.vel.x *= 0.92; v.vel.z *= 0.92;
+                v.suspVel -= 0.08;
+                G.audio.cactusSmash();
+                if (v.driver) G.ui.toast('🌵 أسقطت الصبار! انزل لجمع ما بداخله');
+              } else {
+                v.vel.x *= 0.72; v.vel.z *= 0.72;
+                v.hp = Math.max(5, v.hp - 2.5);
+                v.suspVel -= 0.24;
+                G.audio.carHit();
+                if (v.driver) G.ui.toast('🌲 أسقطت الشجرة! يمكنك جمع الحطب الساقط');
+              }
+            }
+          }
+        }
+
+        const hit = resolveCollisions(this.grid, v.pos, 1.7, v, c => c.ref !== v && (!c.ref || (c.ref.kind !== 'bush' && c.ref.kind !== 'bag' && c.ref.kind !== 'corpse')));
         if (hit) {
           const impact = Math.hypot(v.vel.x, v.vel.z);
           if (impact > 6.5) {
@@ -741,8 +816,7 @@ export class Vehicles {
           }
         }
 
-        v.col.x = v.pos.x; v.col.z = v.pos.z;
-        this.grid.move(v.col);
+        this._syncColliders(v);
 
         // Tire dust / snow spray while drifting or driving off-road
         if (v.grounded && (!onRoad || Math.abs(lat) > 2.2) && hSpd > 5.5 && Math.random() < dt * 14) {

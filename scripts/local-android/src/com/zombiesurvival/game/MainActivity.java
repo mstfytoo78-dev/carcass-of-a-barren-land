@@ -2,8 +2,13 @@ package com.zombiesurvival.game;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -39,6 +44,7 @@ import java.util.Map;
 
 public class MainActivity extends Activity {
 
+    private static final String UPDATE_CHANNEL_ID = "jeefat_updates";
     private WebView webView;
     private volatile boolean downloadCancelled = false;
     private volatile boolean downloadActive = false;
@@ -59,10 +65,20 @@ public class MainActivity extends Activity {
         public String getAppVersion() {
             try {
                 PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
-                return pi.versionName != null ? pi.versionName : "1.3.0";
+                return pi.versionName != null ? pi.versionName : "1.4.0";
             } catch (Throwable e) {
-                return "1.3.0";
+                return "1.4.0";
             }
+        }
+
+        @JavascriptInterface
+        public void requestNotificationPermission() {
+            runOnUiThread(() -> ensureNotificationPermission());
+        }
+
+        @JavascriptInterface
+        public void showUpdateNotification(final String version, final String title, final String body) {
+            runOnUiThread(() -> postUpdateNotification(version, title, body));
         }
 
         @JavascriptInterface
@@ -121,6 +137,51 @@ public class MainActivity extends Activity {
                 } catch (Throwable ignored) {}
             });
         }
+    }
+
+    private void ensureNotificationPermission() {
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 901);
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void postUpdateNotification(final String version, final String title, final String body) {
+        try {
+            if (Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 901);
+                return;
+            }
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel ch = new NotificationChannel(
+                        UPDATE_CHANNEL_ID, "تحديثات جيفة القحل", NotificationManager.IMPORTANCE_HIGH);
+                ch.setDescription("إشعارات عند توفر إصدار جديد للعبة جيفة القحل");
+                nm.createNotificationChannel(ch);
+            }
+            Intent openIntent = new Intent(this, MainActivity.class);
+            openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            int pFlags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                    ? (PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
+                    : PendingIntent.FLAG_UPDATE_CURRENT;
+            PendingIntent pi = PendingIntent.getActivity(this, 701, openIntent, pFlags);
+
+            Notification.Builder nb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? new Notification.Builder(this, UPDATE_CHANNEL_ID)
+                    : new Notification.Builder(this);
+            nb.setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle(title != null && !title.isEmpty() ? title : ("تحديث جديد v" + version))
+                    .setContentText(body != null && !body.isEmpty() ? body : "اضغط لفتح اللعبة وتنزيل التحديث")
+                    .setStyle(new Notification.BigTextStyle().bigText(body != null ? body : ""))
+                    .setAutoCancel(true)
+                    .setContentIntent(pi);
+            nm.notify(1400, nb.build());
+        } catch (Throwable ignored) {}
     }
 
     private void emitUpdateCheck(final int status, final String payload) {

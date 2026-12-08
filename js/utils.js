@@ -129,13 +129,19 @@ export function part(geo, color, { x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, 
 }
 
 // ---------- spatial collider grid ----------
-// collider: {kind:'circle', x, z, r} | {kind:'box', x, z, hx, hz}
-// optional: solid (default true), top (floor height), ref (owner object)
+// collider: {kind:'circle', x, z, r} | {kind:'box', x, z, hx, hz} | {kind:'obb', x, z, hx, hz, cos, sin}
+// optional: solid (default true), top (walkable top Y), minY (bottom Y), ref (owner object)
 export class ColliderGrid {
   constructor(cell = 8) { this.cell = cell; this.map = new Map(); this.stamp = 0; }
   _key(ix, iz) { return (ix + 4096) * 8192 + (iz + 4096); }
   _bounds(c) {
     if (c.kind === 'circle') return [c.x - c.r, c.z - c.r, c.x + c.r, c.z + c.r];
+    if (c.kind === 'obb') {
+      const ac = Math.abs(c.cos), as = Math.abs(c.sin);
+      const ex = c.hx * ac + c.hz * as;
+      const ez = c.hx * as + c.hz * ac;
+      return [c.x - ex, c.z - ez, c.x + ex, c.z + ez];
+    }
     return [c.x - c.hx, c.z - c.hz, c.x + c.hx, c.z + c.hz];
   }
   add(c) {
@@ -184,15 +190,35 @@ export class ColliderGrid {
   }
 }
 
+// 2D point-in-collider check (supports circle, box, and rotated OBB with optional foot padding)
+export function pointInCollider(x, z, c, pad = 0) {
+  if (c.kind === 'circle') {
+    const dx = x - c.x, dz = z - c.z, rr = c.r + pad;
+    return dx * dx + dz * dz <= rr * rr;
+  }
+  if (c.kind === 'obb') {
+    const dx = x - c.x, dz = z - c.z;
+    const lx = dx * c.cos - dz * c.sin;
+    const lz = dx * c.sin + dz * c.cos;
+    return Math.abs(lx) <= c.hx + pad && Math.abs(lz) <= c.hz + pad;
+  }
+  return x >= c.x - c.hx - pad && x <= c.x + c.hx + pad && z >= c.z - c.hz - pad && z <= c.z + c.hz + pad;
+}
+
 const _q = [];
-// Push a circle (pos.x,pos.z,r) out of solid colliders. Returns strongest collider hit (or null).
-export function resolveCollisions(grid, pos, r, ignore = null, filter = null) {
-  const list = grid.query(pos.x, pos.z, r + 3, _q);
+// Push a circle (pos.x,pos.z,r) out of solid colliders. Supports 3D height awareness via optional footY
+// so players can jump onto/over vehicles, rocks, and fences without invisible barriers above them!
+export function resolveCollisions(grid, pos, r, ignore = null, filter = null, footY = null) {
+  const list = grid.query(pos.x, pos.z, r + 3.5, _q);
   let hit = null, best = 0;
   for (let i = 0; i < list.length; i++) {
     const c = list[i];
     if (!c.solid || c.disabled || c === ignore || (ignore && c.ref && c.ref === ignore)) continue;
     if (filter && !filter(c)) continue;
+    if (footY !== null) {
+      if (c.top !== undefined && footY >= c.top - 0.45) continue;
+      if (c.minY !== undefined && footY + 1.65 < c.minY) continue;
+    }
     if (c.kind === 'circle') {
       const dx = pos.x - c.x, dz = pos.z - c.z;
       const min = r + c.r, d2 = dx * dx + dz * dz;
@@ -200,6 +226,32 @@ export function resolveCollisions(grid, pos, r, ignore = null, filter = null) {
         const d = Math.sqrt(d2) || 0.0001;
         const pen = min - d;
         pos.x += (dx / d) * pen; pos.z += (dz / d) * pen;
+        if (pen > best) { best = pen; hit = c; }
+      }
+    } else if (c.kind === 'obb') {
+      // Transform pos into OBB local space (basis: right=(cos,-sin), fwd=(sin,cos))
+      const rx = pos.x - c.x, rz = pos.z - c.z;
+      const lx = rx * c.cos - rz * c.sin;
+      const lz = rx * c.sin + rz * c.cos;
+      const cx = clamp(lx, -c.hx, c.hx);
+      const cz = clamp(lz, -c.hz, c.hz);
+      const dx = lx - cx, dz = lz - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < r * r) {
+        let plx = 0, plz = 0, pen = 0;
+        if (d2 > 1e-8) {
+          const d = Math.sqrt(d2);
+          pen = r - d;
+          plx = (dx / d) * pen;
+          plz = (dz / d) * pen;
+        } else {
+          const px = c.hx - Math.abs(lx) + r;
+          const pz = c.hz - Math.abs(lz) + r;
+          if (px < pz) { plx = Math.sign(lx || 1) * px; pen = px; }
+          else { plz = Math.sign(lz || 1) * pz; pen = pz; }
+        }
+        pos.x += plx * c.cos + plz * c.sin;
+        pos.z += -plx * c.sin + plz * c.cos;
         if (pen > best) { best = pen; hit = c; }
       }
     } else {
@@ -213,7 +265,6 @@ export function resolveCollisions(grid, pos, r, ignore = null, filter = null) {
           pos.x += (dx / d) * pen; pos.z += (dz / d) * pen;
           if (pen > best) { best = pen; hit = c; }
         } else {
-          // centre inside box: push along smallest axis
           const px = c.hx - Math.abs(pos.x - c.x) + r;
           const pz = c.hz - Math.abs(pos.z - c.z) + r;
           if (px < pz) pos.x += Math.sign(pos.x - c.x || 1) * px;
@@ -226,7 +277,7 @@ export function resolveCollisions(grid, pos, r, ignore = null, filter = null) {
   return hit;
 }
 
-// 2D ray vs collider (xz plane). Returns distance along ray or Infinity.
+// 2D ray vs collider (xz plane). Supports circle, AABB box, and rotated OBB. Returns t or Infinity.
 export function rayCollider2D(ox, oz, dx, dz, c) {
   if (c.kind === 'circle') {
     const fx = ox - c.x, fz = oz - c.z;
@@ -240,22 +291,68 @@ export function rayCollider2D(ox, oz, dx, dz, c) {
     const t = (-b - Math.sqrt(disc)) / (2 * a);
     return t >= 0 ? t : Infinity;
   }
-  // slab method
+  let rox, roz, rdx, rdz, minx, maxx, minz, maxz;
+  if (c.kind === 'obb') {
+    const rx = ox - c.x, rz = oz - c.z;
+    rox = rx * c.cos - rz * c.sin;
+    roz = rx * c.sin + rz * c.cos;
+    rdx = dx * c.cos - dz * c.sin;
+    rdz = dx * c.sin + dz * c.cos;
+    minx = -c.hx; maxx = c.hx; minz = -c.hz; maxz = c.hz;
+  } else {
+    rox = ox; roz = oz; rdx = dx; rdz = dz;
+    minx = c.x - c.hx; maxx = c.x + c.hx; minz = c.z - c.hz; maxz = c.z + c.hz;
+  }
   let tmin = -Infinity, tmax = Infinity;
-  const mins = [c.x - c.hx, c.z - c.hz], maxs = [c.x + c.hx, c.z + c.hz];
-  const o = [ox, oz], d = [dx, dz];
-  for (let k = 0; k < 2; k++) {
-    if (Math.abs(d[k]) < 1e-9) {
-      if (o[k] < mins[k] || o[k] > maxs[k]) return Infinity;
-    } else {
-      let t1 = (mins[k] - o[k]) / d[k], t2 = (maxs[k] - o[k]) / d[k];
-      if (t1 > t2) { const t = t1; t1 = t2; t2 = t; }
-      tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
-      if (tmin > tmax) return Infinity;
-    }
+  if (Math.abs(rdx) < 1e-9) {
+    if (rox < minx || rox > maxx) return Infinity;
+  } else {
+    let t1 = (minx - rox) / rdx, t2 = (maxx - rox) / rdx;
+    if (t1 > t2) { const t = t1; t1 = t2; t2 = t; }
+    tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+    if (tmin > tmax) return Infinity;
+  }
+  if (Math.abs(rdz) < 1e-9) {
+    if (roz < minz || roz > maxz) return Infinity;
+  } else {
+    let t1 = (minz - roz) / rdz, t2 = (maxz - roz) / rdz;
+    if (t1 > t2) { const t = t1; t1 = t2; t2 = t; }
+    tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+    if (tmin > tmax) return Infinity;
   }
   if (tmax < 0) return Infinity;
   return Math.max(tmin, 0);
+}
+
+const _losQ = [];
+// Strict wall-tight Line-of-Sight check between A(ax,ay,az) and B(bx,by,bz).
+// Blocks interactions & zombie attacks through solid walls/buildings/barricades/rocks/wrecks!
+export function hasLineOfSight(grid, ax, az, bx, bz, ay = null, by = null, ignoreRef = null, includeVehicles = false) {
+  const dx = bx - ax, dz = bz - az;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 0.08) return true;
+  const ux = dx / dist, uz = dz / dist;
+  const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5;
+  const cols = grid.query(mx, mz, dist * 0.5 + 2.5, _losQ);
+  for (let i = 0; i < cols.length; i++) {
+    const c = cols[i];
+    if (!c.solid || c.disabled || !c.ref) continue;
+    if (ignoreRef && c.ref === ignoreRef) continue;
+    const k = c.ref.kind;
+    const isWall = k === 'building' || k === 'rock' || k === 'wreck' || (k === 'structure' && c.ref.type === 'wall') || (includeVehicles && k === 'vehicle');
+    if (!isWall) continue;
+    const t = rayCollider2D(ax, az, ux, uz, c);
+    if (t >= 0 && t <= dist) {
+      // Check height at intersection point if 3D heights supplied
+      if (ay !== null && by !== null && c.top !== undefined) {
+        const frac = clamp(t / dist, 0, 1);
+        const rayY = ay + (by - ay) * frac;
+        if (rayY > c.top + 0.15) continue;
+      }
+      return false;
+    }
+  }
+  return true;
 }
 
 // Ray vs sphere in 3D. Returns t or Infinity.

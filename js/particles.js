@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hasLineOfSight } from './utils.js';
 
 const MAX_P = 320;
 
@@ -146,6 +147,16 @@ export class Particles {
         if (pr.kind === 'acid') {
           this.burst(pr.pos.x, gh + 0.1, pr.pos.z, 0x55ff33, 12, 4, 9, 1.2, 0.5);
           G.audio.splat();
+        }
+      }
+      // Solid building/rock/fence wall check — spitter acid & arrows NEVER pass through walls!
+      if (!dead && !hasLineOfSight(G.grid, prev.x, prev.z, pr.pos.x, pr.pos.z, prev.y, pr.pos.y, null, true)) {
+        dead = true;
+        if (pr.kind === 'acid') {
+          this.burst(prev.x, prev.y, prev.z, 0x55ff33, 12, 4, 9, 1.1, 0.45);
+          G.audio.splat();
+        } else {
+          this.stone(prev.x, prev.y, prev.z);
         }
       }
       if (!dead && pr.kind === 'arrow') {

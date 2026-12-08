@@ -307,7 +307,14 @@ export class UI {
       const slot = document.createElement('button');
       slot.className = 'slot' + (id === cur ? ' active' : '');
       const cnt = def.type === 'place' ? this.G.inv.count(id) : '';
-      slot.innerHTML = `<span class="slot-k">${i + 1}</span><span class="slot-i">${def.icon}</span><span class="slot-n">${def.name}</span>${cnt ? `<span class="slot-c">${cnt}</span>` : ''}`;
+      let durBar = '';
+      if (def.maxDur) {
+        const left = this.G.inv.durability(id);
+        const pct = Math.max(0, Math.min(100, Math.round((left / def.maxDur) * 100)));
+        const col = pct > 50 ? '#4cd964' : pct > 22 ? '#f7b538' : '#ff3b30';
+        durBar = `<div class="slot-dur"><div class="slot-dur-fill" style="width:${pct}%;background:${col}"></div></div>`;
+      }
+      slot.innerHTML = `<span class="slot-k">${i + 1}</span><span class="slot-i">${def.icon}</span><span class="slot-n">${def.name}</span>${cnt ? `<span class="slot-c">${cnt}</span>` : ''}${durBar}`;
       slot.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
         this.G.weapons.equip(id);
@@ -320,15 +327,22 @@ export class UI {
   updateAmmo() {
     if (!this.G.weapons) return;
     const box = $('ammo-box');
+    const heatBox = $('heat-box');
     const w = this.G.weapons;
     const d = w.def;
+    const driving = !!(this.G.player && this.G.player.vehicle);
     let txt = '';
-    if (d.type === 'gun') {
-      const loaded = this.G.inv.mag[w.current] || 0;
-      const res = this.G.inv.count(d.ammo);
-      txt = w.reloadT > 0 ? 'جاري التلقيم...' : `${d.icon} ${loaded} / ${res}`;
-    } else if (d.type === 'bow') {
-      txt = `${d.icon} ${this.G.inv.count(d.ammo)} سهم`;
+    if (!driving) {
+      if (d.type === 'gun') {
+        const loaded = this.G.inv.mag[w.current] || 0;
+        const res = this.G.inv.count(d.ammo);
+        txt = w.reloadT > 0 ? 'جاري التلقيم...' : `${d.icon} ${loaded} / ${res}`;
+      } else if (d.type === 'bow') {
+        txt = `${d.icon} ${this.G.inv.count(d.ammo)} سهم`;
+      } else if (d.maxDur) {
+        const left = this.G.inv.durability(w.current);
+        txt = `${d.icon} ${left} / ${d.maxDur}`;
+      }
     }
     if (txt !== this._cache.ammo) {
       this._cache.ammo = txt;
@@ -337,6 +351,25 @@ export class UI {
         box.classList.remove('hidden');
       } else {
         box.classList.add('hidden');
+      }
+    }
+    // Live firearm heat gauge (all firearms except sniper)
+    const heat = (!driving && d.type === 'gun' && d.heatPerShot > 0) ? Math.round(w.getHeat(w.current)) : 0;
+    const over = !driving && w.isOverheated(w.current);
+    const showHeat = over || heat > 0;
+    if (showHeat !== this._cache.showHeat) {
+      this._cache.showHeat = showHeat;
+      heatBox.classList.toggle('hidden', !showHeat);
+    }
+    if (showHeat) {
+      const hKey = `${heat}:${over ? 1 : 0}`;
+      if (hKey !== this._cache.hKey) {
+        this._cache.hKey = hKey;
+        $('heat-fill').style.width = `${heat}%`;
+        $('heat-pct').textContent = `${heat}%`;
+        $('heat-label').textContent = over ? '🔥 محترق — انتظر ليبرد!' : heat >= 70 ? '⚠️ يسخن! توقف للتبريد' : '🔥 حرارة السلاح';
+        heatBox.classList.toggle('overheated', over);
+        heatBox.classList.toggle('hot', !over && heat >= 70);
       }
     }
   }
@@ -405,6 +438,7 @@ export class UI {
     $('val-vehcam').textContent = `${vc}م`;
 
     $('seg-touch').querySelectorAll('button').forEach(b => b.classList.toggle('active', (b.dataset.touch === '1') === !!s.touch));
+    $('seg-notify').querySelectorAll('button').forEach(b => b.classList.toggle('active', (b.dataset.notify === '1') === (s.updateNotify !== false)));
     $('seg-fps').querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.fps) === Number(s.fpsLimit || 0)));
     $('seg-view').querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.view) === Number(s.viewDist)));
     $('seg-qual').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.qual === s.quality));
@@ -668,6 +702,15 @@ export class UI {
         G.settings.touch = b.dataset.touch === '1';
         G.applySettings();
         this._syncSettingsUI();
+      };
+    });
+    $('seg-notify').querySelectorAll('button').forEach(b => {
+      b.onclick = () => {
+        G.settings.updateNotify = b.dataset.notify === '1';
+        G.saveSettings();
+        this._syncSettingsUI();
+        if (G.settings.updateNotify && G.updater) G.updater.requestNotificationPermission();
+        this.toast(G.settings.updateNotify ? '🔔 تم تفعيل إشعارات التحديثات الجديدة' : '🔕 تم إيقاف إشعارات التحديثات');
       };
     });
 
@@ -1134,7 +1177,7 @@ export class UI {
             : '📦 فتح الصندوق';
         }
       } else if (t.kind === 'bush') pText = '🫐 قطف التوت والألياف';
-      else if (t.kind === 'bag') pText = '🎒 جمع الغنائم';
+      else if (t.kind === 'bag') pText = t.label || '🎒 جمع الغنائم';
       else if (t.kind === 'corpse') pText = '💀 استعادة أغراضك من جثتك';
       else if (t.kind === 'vehicle') {
         pText = `🚗 قيادة ${t.name} (وقود ${Math.round(t.fuel)}%)`;

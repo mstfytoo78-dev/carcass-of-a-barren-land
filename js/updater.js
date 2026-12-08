@@ -2,7 +2,7 @@
 // Checks https://api.github.com/repos/mstfytoo78-dev/carcass-of-a-barren-land/releases/latest
 // Shows corner update badge ONLY when a newer version is published, downloads & installs APK in-app.
 
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.4.0';
 export const GITHUB_OWNER = 'mstfytoo78-dev';
 export const GITHUB_REPO = 'carcass-of-a-barren-land';
 export const RELEASES_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
@@ -43,6 +43,38 @@ export class Updater {
     // Native AndroidBridge callbacks
     window.__onUpdateCheckResult = (status, payload) => this._handleCheckResponse(status, payload);
     window.__onUpdateProgress = (pct, downloaded, total, state, msg) => this._handleDownloadProgress(pct, downloaded, total, state, msg);
+  }
+
+  requestNotificationPermission() {
+    try {
+      if (window.AndroidBridge && typeof window.AndroidBridge.requestNotificationPermission === 'function') {
+        window.AndroidBridge.requestNotificationPermission();
+        return;
+      }
+      if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+        Notification.requestPermission?.();
+      }
+    } catch {}
+  }
+
+  _notifyUpdate(u, force = false) {
+    if (!u || !this.G.settings || this.G.settings.updateNotify === false) return;
+    try {
+      const prev = localStorage.getItem('zs_notified_ver');
+      if (!force && prev === u.version) return;
+      localStorage.setItem('zs_notified_ver', u.version);
+    } catch {}
+    const title = `🆕 تحديث جديد: جيفة القحل v${u.version}`;
+    const body = (u.notes || 'يتوفر إصدار جديد جاهز للتنزيل داخل اللعبة!').replace(/[#*_`]/g, '').slice(0, 140);
+    try {
+      if (window.AndroidBridge && typeof window.AndroidBridge.showUpdateNotification === 'function') {
+        window.AndroidBridge.showUpdateNotification(u.version, title, body);
+        return;
+      }
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        new Notification(title, { body });
+      }
+    } catch {}
   }
 
   _detectInstalledVersion() {
@@ -130,6 +162,7 @@ export class Updater {
     };
 
     this.G.ui?.setUpdateAvailable(this.available);
+    this._notifyUpdate(this.available, !silent);
     if (!silent) this.G.ui?.openUpdateModal();
   }
 
