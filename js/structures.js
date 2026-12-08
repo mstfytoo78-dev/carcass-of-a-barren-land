@@ -310,10 +310,12 @@ export class Structures {
 
     const cos = Math.cos(rot), sin = Math.sin(rot);
     const toW = (lx, lz) => [x + lx * cos + lz * sin, z - lx * sin + lz * cos];
-    const addOBB = (lx, lz, hx, hz, top, solid = true, rExtra = 0) => {
+    const addOBB = (lx, lz, hx, hz, top, solid = true, rExtra = 0, minY = undefined) => {
       const [wx, wz] = toW(lx, lz);
       const c2 = Math.cos(rot + rExtra), s2 = Math.sin(rot + rExtra);
-      const col = this.grid.add({ kind: 'obb', x: wx, z: wz, hx, hz, cos: c2, sin: s2, solid, top, ref: s });
+      const colObj = { kind: 'obb', x: wx, z: wz, hx, hz, cos: c2, sin: s2, solid, top, ref: s };
+      if (minY !== undefined) colObj.minY = minY;
+      const col = this.grid.add(colObj);
       s.cols.push(col);
       return col;
     };
@@ -324,15 +326,15 @@ export class Structures {
     } else if (piece === 'roof') {
       addOBB(0, 0, GRID / 2 + 0.08, GRID / 2 + 0.08, y + 0.22, false);
     } else if (piece === 'wall_full' || piece === 'wall_win') {
-      addOBB(0, edgeZ, GRID / 2, 0.16, y + WALL_H, true);
+      addOBB(0, edgeZ, GRID / 2, 0.18, y + WALL_H, true, 0, y - 0.15);
     } else if (piece === 'wall_door') {
       // Left & right solid wall sections leaving a real 1.16m open doorway in the middle!
-      addOBB(-1.04, edgeZ, 0.46, 0.16, y + WALL_H, true);
-      addOBB( 1.04, edgeZ, 0.46, 0.16, y + WALL_H, true);
+      addOBB(-1.04, edgeZ, 0.46, 0.18, y + WALL_H, true, 0, y - 0.15);
+      addOBB( 1.04, edgeZ, 0.46, 0.18, y + WALL_H, true, 0, y - 0.15);
     } else if (piece === 'corner') {
       // Solid 90° L-corner (two perpendicular solid wall arms!)
-      addOBB(0, edgeZ, GRID / 2, 0.16, y + WALL_H, true);
-      addOBB(edgeZ, 0, 0.16, GRID / 2, y + WALL_H, true);
+      addOBB(0, edgeZ, GRID / 2, 0.18, y + WALL_H, true, 0, y - 0.15);
+      addOBB(edgeZ, 0, 0.18, GRID / 2, y + WALL_H, true, 0, y - 0.15);
     } else if (piece === 'stairs') {
       // 6 walkable step colliders climbing from z=+1.5 (y) up to z=-1.5 (y+WALL_H)
       const steps = 6;
@@ -423,8 +425,16 @@ export class Structures {
     const gx = Math.round(rawX / GRID) * GRID;
     const gz = Math.round(rawZ / GRID) * GRID;
 
-    // Align height cleanly with any existing foundation/roof at or adjacent to this cell!
-    let baseY = this.G.terrain.getHeight(gx, gz);
+    // Sample all 4 corners of the 3x3 tile so foundation floors NEVER let terrain grass poke through!
+    const t = this.G.terrain;
+    const baseY = t.getHeight(gx, gz);
+    const maxCornerY = Math.max(
+      baseY,
+      t.getHeight(gx - 1.45, gz - 1.45),
+      t.getHeight(gx + 1.45, gz - 1.45),
+      t.getHeight(gx - 1.45, gz + 1.45),
+      t.getHeight(gx + 1.45, gz + 1.45)
+    );
     let snapFloorY = null;
     let bestD = 3.6;
     for (let i = 0; i < this.list.length; i++) {
@@ -441,17 +451,16 @@ export class Structures {
       }
     }
 
-    let y = baseY;
+    let y = maxCornerY;
     if (piece === 'foundation') {
-      y = snapFloorY !== null ? snapFloorY : baseY;
+      y = snapFloorY !== null ? Math.max(snapFloorY, maxCornerY - 0.15) : maxCornerY;
     } else if (piece === 'roof') {
       // Roof always snaps cleanly to ceiling level (+WALL_H) above foundation/floor!
-      const floorSurf = snapFloorY !== null ? (snapFloorY + FOUND_H) : Math.max(baseY, player.pos.y);
+      const floorSurf = snapFloorY !== null ? (snapFloorY + FOUND_H) : Math.max(maxCornerY, player.pos.y);
       y = floorSurf + WALL_H;
     } else {
       // Walls, doors, windows, corners, stairs sit flush on top of the foundation (or ground)
       if (snapFloorY !== null) {
-        // Support 2nd floor if player climbed onto roof!
         const firstFloor = snapFloorY + FOUND_H;
         y = player.pos.y > firstFloor + 2.1 ? firstFloor + WALL_H : firstFloor;
       } else {

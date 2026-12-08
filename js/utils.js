@@ -208,71 +208,80 @@ export function pointInCollider(x, z, c, pad = 0) {
 const _q = [];
 // Push a circle (pos.x,pos.z,r) out of solid colliders. Supports 3D height awareness via optional footY
 // so players can jump onto/over vehicles, rocks, and fences without invisible barriers above them!
+// Runs 2 passes so 90° wall corners NEVER allow squeezing through an adjacent solid wall!
 export function resolveCollisions(grid, pos, r, ignore = null, filter = null, footY = null) {
-  const list = grid.query(pos.x, pos.z, r + 3.5, _q);
   let hit = null, best = 0;
-  for (let i = 0; i < list.length; i++) {
-    const c = list[i];
-    if (!c.solid || c.disabled || c === ignore || (ignore && c.ref && c.ref === ignore)) continue;
-    if (filter && !filter(c)) continue;
-    if (footY !== null) {
-      if (c.top !== undefined && footY >= c.top - 0.45) continue;
-      if (c.minY !== undefined && footY + 1.65 < c.minY) continue;
-    }
-    if (c.kind === 'circle') {
-      const dx = pos.x - c.x, dz = pos.z - c.z;
-      const min = r + c.r, d2 = dx * dx + dz * dz;
-      if (d2 < min * min) {
-        const d = Math.sqrt(d2) || 0.0001;
-        const pen = min - d;
-        pos.x += (dx / d) * pen; pos.z += (dz / d) * pen;
-        if (pen > best) { best = pen; hit = c; }
+  for (let pass = 0; pass < 2; pass++) {
+    const list = grid.query(pos.x, pos.z, r + 3.5, _q);
+    let moved = false;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (!c.solid || c.disabled || c === ignore || (ignore && c.ref && c.ref === ignore)) continue;
+      if (filter && !filter(c)) continue;
+      if (footY !== null) {
+        if (c.top !== undefined && footY >= c.top - 0.45) continue;
+        if (c.minY !== undefined && footY + 1.65 < c.minY) continue;
       }
-    } else if (c.kind === 'obb') {
-      // Transform pos into OBB local space (basis: right=(cos,-sin), fwd=(sin,cos))
-      const rx = pos.x - c.x, rz = pos.z - c.z;
-      const lx = rx * c.cos - rz * c.sin;
-      const lz = rx * c.sin + rz * c.cos;
-      const cx = clamp(lx, -c.hx, c.hx);
-      const cz = clamp(lz, -c.hz, c.hz);
-      const dx = lx - cx, dz = lz - cz;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < r * r) {
-        let plx = 0, plz = 0, pen = 0;
-        if (d2 > 1e-8) {
-          const d = Math.sqrt(d2);
-          pen = r - d;
-          plx = (dx / d) * pen;
-          plz = (dz / d) * pen;
-        } else {
-          const px = c.hx - Math.abs(lx) + r;
-          const pz = c.hz - Math.abs(lz) + r;
-          if (px < pz) { plx = Math.sign(lx || 1) * px; pen = px; }
-          else { plz = Math.sign(lz || 1) * pz; pen = pz; }
-        }
-        pos.x += plx * c.cos + plz * c.sin;
-        pos.z += -plx * c.sin + plz * c.cos;
-        if (pen > best) { best = pen; hit = c; }
-      }
-    } else {
-      const cx = clamp(pos.x, c.x - c.hx, c.x + c.hx);
-      const cz = clamp(pos.z, c.z - c.hz, c.z + c.hz);
-      const dx = pos.x - cx, dz = pos.z - cz;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < r * r) {
-        if (d2 > 1e-8) {
-          const d = Math.sqrt(d2), pen = r - d;
+      if (c.kind === 'circle') {
+        const dx = pos.x - c.x, dz = pos.z - c.z;
+        const min = r + c.r, d2 = dx * dx + dz * dz;
+        if (d2 < min * min) {
+          const d = Math.sqrt(d2) || 0.0001;
+          const pen = min - d;
           pos.x += (dx / d) * pen; pos.z += (dz / d) * pen;
+          moved = true;
           if (pen > best) { best = pen; hit = c; }
-        } else {
-          const px = c.hx - Math.abs(pos.x - c.x) + r;
-          const pz = c.hz - Math.abs(pos.z - c.z) + r;
-          if (px < pz) pos.x += Math.sign(pos.x - c.x || 1) * px;
-          else pos.z += Math.sign(pos.z - c.z || 1) * pz;
-          best = Math.max(px, pz); hit = c;
+        }
+      } else if (c.kind === 'obb') {
+        // Transform pos into OBB local space (basis: right=(cos,-sin), fwd=(sin,cos))
+        const rx = pos.x - c.x, rz = pos.z - c.z;
+        const lx = rx * c.cos - rz * c.sin;
+        const lz = rx * c.sin + rz * c.cos;
+        const cx = clamp(lx, -c.hx, c.hx);
+        const cz = clamp(lz, -c.hz, c.hz);
+        const dx = lx - cx, dz = lz - cz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < r * r) {
+          let plx = 0, plz = 0, pen = 0;
+          if (d2 > 1e-8) {
+            const d = Math.sqrt(d2);
+            pen = r - d;
+            plx = (dx / d) * pen;
+            plz = (dz / d) * pen;
+          } else {
+            const px = c.hx - Math.abs(lx) + r;
+            const pz = c.hz - Math.abs(lz) + r;
+            if (px < pz) { plx = Math.sign(lx || 1) * px; pen = px; }
+            else { plz = Math.sign(lz || 1) * pz; pen = pz; }
+          }
+          pos.x += plx * c.cos + plz * c.sin;
+          pos.z += -plx * c.sin + plz * c.cos;
+          moved = true;
+          if (pen > best) { best = pen; hit = c; }
+        }
+      } else {
+        const cx = clamp(pos.x, c.x - c.hx, c.x + c.hx);
+        const cz = clamp(pos.z, c.z - c.hz, c.z + c.hz);
+        const dx = pos.x - cx, dz = pos.z - cz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < r * r) {
+          if (d2 > 1e-8) {
+            const d = Math.sqrt(d2), pen = r - d;
+            pos.x += (dx / d) * pen; pos.z += (dz / d) * pen;
+            moved = true;
+            if (pen > best) { best = pen; hit = c; }
+          } else {
+            const px = c.hx - Math.abs(pos.x - c.x) + r;
+            const pz = c.hz - Math.abs(pos.z - c.z) + r;
+            if (px < pz) pos.x += Math.sign(pos.x - c.x || 1) * px;
+            else pos.z += Math.sign(pos.z - c.z || 1) * pz;
+            moved = true;
+            best = Math.max(px, pz); hit = c;
+          }
         }
       }
     }
+    if (!moved) break;
   }
   return hit;
 }
@@ -326,7 +335,7 @@ export function rayCollider2D(ox, oz, dx, dz, c) {
 
 const _losQ = [];
 // Strict wall-tight Line-of-Sight check between A(ax,ay,az) and B(bx,by,bz).
-// Blocks interactions & zombie attacks through solid walls/buildings/barricades/rocks/wrecks!
+// Blocks interactions & enemy attacks through solid walls/buildings/caves/freebuild/rocks/wrecks!
 export function hasLineOfSight(grid, ax, az, bx, bz, ay = null, by = null, ignoreRef = null, includeVehicles = false) {
   const dx = bx - ax, dz = bz - az;
   const dist = Math.hypot(dx, dz);
@@ -339,15 +348,17 @@ export function hasLineOfSight(grid, ax, az, bx, bz, ay = null, by = null, ignor
     if (!c.solid || c.disabled || !c.ref) continue;
     if (ignoreRef && c.ref === ignoreRef) continue;
     const k = c.ref.kind;
-    const isWall = k === 'building' || k === 'rock' || k === 'wreck' || (k === 'structure' && c.ref.type === 'wall') || (includeVehicles && k === 'vehicle');
+    const isWall = k === 'building' || k === 'cave' || k === 'rock' || k === 'wreck'
+      || (k === 'structure' && (c.ref.type === 'wall' || c.ref.type === 'freebuild'))
+      || (includeVehicles && k === 'vehicle');
     if (!isWall) continue;
     const t = rayCollider2D(ax, az, ux, uz, c);
     if (t >= 0 && t <= dist) {
-      // Check height at intersection point if 3D heights supplied
-      if (ay !== null && by !== null && c.top !== undefined) {
+      if (ay !== null && by !== null) {
         const frac = clamp(t / dist, 0, 1);
         const rayY = ay + (by - ay) * frac;
-        if (rayY > c.top + 0.15) continue;
+        if (c.top !== undefined && rayY > c.top + 0.15) continue;
+        if (c.minY !== undefined && rayY < c.minY - 0.1) continue;
       }
       return false;
     }

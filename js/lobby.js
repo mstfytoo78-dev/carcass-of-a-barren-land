@@ -15,9 +15,11 @@ export const AVATARS = ['🪖', '💀', '🐺', '🦅', '🔥', '🎯', '⚔️'
 
 const PROFILE_KEY = 'zs_profile_v1';
 
+export const DEFAULT_PLAYER_NAME = 'أسم لاعب';
+
 export function loadProfile() {
   const def = {
-    name: 'مصطفى',
+    name: DEFAULT_PLAYER_NAME,
     avatar: '🪖',
     photo: '', // optional data URL uploaded from device
     outfit: 'ranger',
@@ -26,7 +28,13 @@ export function loadProfile() {
   try {
     const p = JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}');
     const merged = { ...def, ...p };
-    if (!p.id) localStorage.setItem(PROFILE_KEY, JSON.stringify(merged));
+    let dirty = !p.id;
+    // Migrate legacy default name to 'أسم لاعب'
+    if (!merged.name || !merged.name.trim() || merged.name.trim() === 'مصطفى') {
+      merged.name = DEFAULT_PLAYER_NAME;
+      dirty = true;
+    }
+    if (dirty) localStorage.setItem(PROFILE_KEY, JSON.stringify(merged));
     return merged;
   } catch {
     return def;
@@ -47,18 +55,18 @@ export class LobbyStage {
     this.active = false;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x0c131b);
-    this.scene.fog = new THREE.FogExp2(0x0c131b, 0.055);
+    this.scene.fog = new THREE.FogExp2(0x0c131b, 0.052);
 
     this.camera = new THREE.PerspectiveCamera(42, (window.innerWidth || 840) / (window.innerHeight || 390), 0.1, 80);
-    this.camera.position.set(0, 1.48, 3.85);
-    this.camera.lookAt(0, 1.08, 0);
+    this.camera.position.set(0, 1.44, 3.65);
+    this.camera.lookAt(0, 1.05, 0);
 
     // Moody PUBG/COD Mobile style 3-point lighting + warm campfire rim light
-    this.scene.add(new THREE.HemisphereLight(0x88b4e6, 0x2a1f16, 0.72));
-    const key = new THREE.DirectionalLight(0xfff1dc, 1.45);
+    this.scene.add(new THREE.HemisphereLight(0x8db8eb, 0x2a1f16, 0.78));
+    const key = new THREE.DirectionalLight(0xfff1dc, 1.5);
     key.position.set(3.5, 6.0, 4.5);
     this.scene.add(key);
-    const rim = new THREE.DirectionalLight(0x4895ef, 1.15);
+    const rim = new THREE.DirectionalLight(0x4895ef, 1.25);
     rim.position.set(-4.0, 3.5, -3.5);
     this.scene.add(rim);
     this.fireLight = new THREE.PointLight(0xff7b29, 4.2, 11, 1.6);
@@ -87,7 +95,7 @@ export class LobbyStage {
     pedRing.position.y = 0.18;
     this.scene.add(pedRing);
 
-    // Background tactical crates, fence silhouettes, and flickering campfire
+    // Background tactical crates & flickering campfire
     const crateMat = new THREE.MeshStandardMaterial({ color: 0x3d5438, roughness: 0.85 });
     const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.65, 0.65), crateMat);
     c1.position.set(-1.65, 0.32, -0.8); c1.rotation.y = 0.42;
@@ -131,10 +139,14 @@ export class LobbyStage {
       this.embers.push(m);
     }
 
-    // Hero 3D Character on Pedestal
-    this.charYaw = 0.22;
-    this.targetYaw = 0.22;
+    // Hero 3D Spec-Ops Operator on Pedestal + 10-second Warzone Idle Weapon Inspection
+    this.charYaw = 0.20;
+    this.targetYaw = 0.20;
     this.t = 0;
+    this.idleT = 0;
+    this.inspectT = 0;
+    this.inspectDur = 3.2;
+    this.inspectStyle = 0;
     this._buildCharacter();
     this.applyOutfit(G.profile ? G.profile.outfit : 'ranger');
   }
@@ -142,14 +154,17 @@ export class LobbyStage {
   _buildCharacter() {
     this.mats = {
       skin:   new THREE.MeshStandardMaterial({ color: 0xd2a37e, roughness: 0.72 }),
-      jacket: new THREE.MeshStandardMaterial({ color: 0x3b4f3a, roughness: 0.85 }),
-      vest:   new THREE.MeshStandardMaterial({ color: 0x262c28, roughness: 0.8 }),
-      pants:  new THREE.MeshStandardMaterial({ color: 0x2c343d, roughness: 0.88 }),
-      boots:  new THREE.MeshStandardMaterial({ color: 0x1d1b19, roughness: 0.9 }),
-      pack:   new THREE.MeshStandardMaterial({ color: 0x6b4e30, roughness: 0.85 }),
-      hair:   new THREE.MeshStandardMaterial({ color: 0x26201a, roughness: 0.9 }),
+      jacket: new THREE.MeshStandardMaterial({ color: 0x3b4f3a, roughness: 0.82 }),
+      vest:   new THREE.MeshStandardMaterial({ color: 0x262c28, roughness: 0.76, metalness: 0.08 }),
+      pants:  new THREE.MeshStandardMaterial({ color: 0x2c343d, roughness: 0.86 }),
+      boots:  new THREE.MeshStandardMaterial({ color: 0x1d1b19, roughness: 0.88 }),
+      pack:   new THREE.MeshStandardMaterial({ color: 0x6b4e30, roughness: 0.84 }),
+      hair:   new THREE.MeshStandardMaterial({ color: 0x26201a, roughness: 0.88 }),
       eye:    new THREE.MeshBasicMaterial({ color: 0x16191d }),
     };
+    const gearDark = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.65, metalness: 0.28 });
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0x6c7782, roughness: 0.36, metalness: 0.72 });
+    const visorGlass = new THREE.MeshStandardMaterial({ color: 0x142b3c, roughness: 0.14, metalness: 0.85 });
 
     const root = new THREE.Group();
     root.position.set(0, 0.18, 0);
@@ -157,72 +172,237 @@ export class LobbyStage {
     const body = new THREE.Group();
     root.add(body);
 
-    // Legs
-    for (const side of [-1, 1]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.76, 0.18), this.mats.pants);
-      leg.position.set(side * 0.125, 0.44, 0);
-      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.26), this.mats.boots);
-      boot.position.set(side * 0.125, 0.08, 0.04);
-      body.add(leg, boot);
+    // Articulated Heroic Bladed Combat Stance Legs (facing +Z toward camera!)
+    const mkLeg = (side, hipRX, hipRZ, shinRX, footY) => {
+      const hip = new THREE.Group();
+      hip.position.set(side * 0.135, 0.86, side > 0 ? 0.04 : -0.04);
+      hip.rotation.set(hipRX, side * 0.14, hipRZ);
+      const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.172, 0.44, 0.182), this.mats.pants);
+      thigh.position.y = -0.22;
+      const cargo = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.17, 0.135), side < 0 ? gearDark : this.mats.vest);
+      cargo.position.set(side * 0.095, -0.19, 0);
+      const legStrap = new THREE.Mesh(new THREE.BoxGeometry(0.186, 0.042, 0.194), gearDark);
+      legStrap.position.y = -0.19;
+      hip.add(thigh, cargo, legStrap);
+
+      const shin = new THREE.Group();
+      shin.position.y = -0.43;
+      shin.rotation.x = shinRX;
+      const kneePad = new THREE.Mesh(new THREE.BoxGeometry(0.148, 0.105, 0.065), gearDark);
+      kneePad.position.set(0, -0.02, 0.08);
+      const calf = new THREE.Mesh(new THREE.BoxGeometry(0.154, 0.37, 0.164), this.mats.pants);
+      calf.position.y = -0.185;
+      const bootShaft = new THREE.Mesh(new THREE.BoxGeometry(0.168, 0.135, 0.185), this.mats.boots);
+      bootShaft.position.set(0, -0.32, 0.01);
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.176, 0.115, 0.265), this.mats.boots);
+      boot.position.set(0, footY, 0.05);
+      shin.add(kneePad, calf, bootShaft, boot);
+      hip.add(shin);
+      body.add(hip);
+    };
+    // Left leg (+X in +Z facing view) planted slightly forward; right leg (-X) braced back!
+    mkLeg( 1, -0.16,  0.06, 0.18, -0.40);
+    mkLeg(-1,  0.14, -0.05, 0.10, -0.40);
+
+    // Tactical Utility Belt & Buckle at waist
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.09, 0.28), gearDark);
+    belt.position.y = 0.86;
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.072, 0.045), metalMat);
+    buckle.position.set(0, 0.86, 0.15);
+    const hipPouch = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.13, 0.125), this.mats.pack);
+    hipPouch.position.set(0.255, 0.85, -0.02);
+    body.add(belt, buckle, hipPouch);
+
+    // Torso, Spec-Ops Plate Carrier, 3D Ammo Pouches, Shoulder Radio & Assault Pack
+    const torso = new THREE.Group();
+    torso.position.y = 0.86;
+    torso.rotation.y = -0.18; // heroic bladed tactical stance
+    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.58, 0.25), this.mats.jacket);
+    chest.position.y = 0.29;
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.105, 8), gearDark);
+    collar.position.y = 0.59;
+    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.42, 0.29), this.mats.vest);
+    vest.position.y = 0.31;
+    const plateFront = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.31, 0.048), this.mats.vest);
+    plateFront.position.set(0, 0.33, 0.155);
+    const strapL = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.19, 0.28), gearDark);
+    strapL.position.set(0.15, 0.50, 0);
+    const strapR = strapL.clone(); strapR.position.x = -0.15;
+    torso.add(chest, collar, vest, plateFront, strapL, strapR);
+
+    for (const mx of [-0.11, 0, 0.11]) {
+      const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.145, 0.068), gearDark);
+      pouch.position.set(mx, 0.23, 0.18);
+      torso.add(pouch);
     }
 
-    // Torso, tactical vest & backpack
-    const torso = new THREE.Group();
-    torso.position.y = 0.84;
-    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.58, 0.25), this.mats.jacket);
-    chest.position.y = 0.29;
-    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.49, 0.44, 0.28), this.mats.vest);
-    vest.position.y = 0.29;
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.46, 0.17), this.mats.pack);
-    pack.position.set(0, 0.31, -0.2);
-    torso.add(chest, vest, pack);
+    const radio = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.135, 0.058), gearDark);
+    radio.position.set(0.185, 0.46, 0.16);
+    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.008, 0.30, 5), metalMat);
+    antenna.position.set(0.195, 0.66, 0.16);
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.45, 0.18), this.mats.pack);
+    pack.position.set(0, 0.31, -0.21);
+    const packRoll = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.36, 8), gearDark);
+    packRoll.rotation.z = Math.PI / 2;
+    packRoll.position.set(0, 0.55, -0.21);
+    const packPouch = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.19, 0.06), this.mats.vest);
+    packPouch.position.set(0, 0.23, -0.31);
+    torso.add(radio, antenna, pack, packRoll, packPouch);
     body.add(torso);
 
-    // Head facing +Z (toward camera!)
+    // Spec-Ops Head facing +Z: FAST Combat Helmet + NVG Mount + Reflective Tactical Visor + Face Mask + Headset
     const head = new THREE.Group();
     head.position.y = 0.62;
-    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.30, 0.28), this.mats.skin);
-    skull.position.y = 0.14;
-    const hair = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.11, 0.30), this.mats.hair);
-    hair.position.set(0, 0.27, -0.01);
-    const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.032, 0.02), this.mats.eye);
-    eyeL.position.set(-0.065, 0.16, 0.145);
-    const eyeR = eyeL.clone(); eyeR.position.x = 0.065;
-    head.add(skull, hair, eyeL, eyeR);
+    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.265, 0.275, 0.265), this.mats.skin);
+    skull.position.y = 0.135;
+    const gaiter = new THREE.Mesh(new THREE.BoxGeometry(0.278, 0.12, 0.278), gearDark);
+    gaiter.position.set(0, 0.065, 0.005);
+    const helmetDome = new THREE.Mesh(new THREE.BoxGeometry(0.305, 0.16, 0.315), this.mats.vest);
+    helmetDome.position.set(0, 0.245, -0.005);
+    const helmetCrown = new THREE.Mesh(new THREE.BoxGeometry(0.265, 0.052, 0.275), this.mats.vest);
+    helmetCrown.position.set(0, 0.325, -0.005);
+    const helmetRim = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.036, 0.33), gearDark);
+    helmetRim.position.set(0, 0.182, -0.005);
+    const nvgMount = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.068, 0.06), metalMat);
+    nvgMount.position.set(0, 0.25, 0.175);
+    const visorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.265, 0.075, 0.052), gearDark);
+    visorFrame.position.set(0, 0.16, 0.132);
+    const visorLens = new THREE.Mesh(new THREE.BoxGeometry(0.228, 0.054, 0.028), visorGlass);
+    visorLens.position.set(0, 0.16, 0.152);
+    const earCupL = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.10, 0.09), gearDark);
+    earCupL.position.set(0.162, 0.145, -0.01);
+    const earCupR = earCupL.clone(); earCupR.position.x = -0.162;
+    const backHair = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.085, 0.055), this.mats.hair);
+    backHair.position.set(0, 0.135, -0.122);
+    const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.028, 0.02), this.mats.eye);
+    eyeL.position.set(-0.06, 0.155, 0.135);
+    const eyeR = eyeL.clone(); eyeR.position.x = 0.06;
+    head.add(skull, gaiter, helmetDome, helmetCrown, helmetRim, nvgMount, visorFrame, visorLens, earCupL, earCupR, backHair, eyeL, eyeR);
     torso.add(head);
 
-    // Arms holding tactical M4 rifle heroically across chest!
-    const armL = new THREE.Group();
-    armL.position.set(0.3, 0.52, 0);
-    const uL = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.46, 0.15), this.mats.jacket);
-    uL.position.y = -0.2;
-    const hL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.11), this.mats.skin);
-    hL.position.y = -0.46;
-    armL.add(uL, hL);
-    armL.rotation.set(-0.78, -0.35, -0.18);
-    torso.add(armL);
+    // Articulated Arms with Armored Pauldrons, Elbow Pads & Combat Gloves holding M4 Rifle professionally!
+    const mkArm = (side) => {
+      const shoulder = new THREE.Group();
+      shoulder.position.set(side * 0.31, 0.51, 0);
+      const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.172, 0.135, 0.185), this.mats.vest);
+      pauldron.position.set(side * 0.01, -0.04, 0);
+      const upper = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.28, 0.14), this.mats.jacket);
+      upper.position.y = -0.14;
+      shoulder.add(pauldron, upper);
 
-    const armR = new THREE.Group();
-    armR.position.set(-0.3, 0.52, 0);
-    const uR = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.46, 0.15), this.mats.jacket);
-    uR.position.y = -0.2;
-    const hR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.11), this.mats.skin);
-    hR.position.y = -0.46;
-    armR.add(uR, hR);
-    armR.rotation.set(-0.92, 0.32, 0.16);
-    torso.add(armR);
+      const forearm = new THREE.Group();
+      forearm.position.y = -0.26;
+      const elbow = new THREE.Mesh(new THREE.BoxGeometry(0.136, 0.075, 0.142), gearDark);
+      elbow.position.set(0, -0.02, -0.01);
+      const lower = new THREE.Mesh(new THREE.BoxGeometry(0.122, 0.24, 0.122), this.mats.jacket);
+      lower.position.y = -0.12;
+      const glove = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.108, 0.105), gearDark);
+      glove.position.y = -0.265;
+      forearm.add(elbow, lower, glove);
+      shoulder.add(forearm);
+      torso.add(shoulder);
+      return { shoulder, forearm };
+    };
+    const leftArm = mkArm(1);   // Support hand (+X) gripping M4 handguard
+    const rightArm = mkArm(-1); // Firing hand (-X) gripping M4 pistol grip
 
-    // Tactical M4 Rifle held across the chest!
+    // Pro Tactical M4 Rifle Group held across chest in crisp Warzone Low-Ready!
+    const riflePivot = new THREE.Group();
+    riflePivot.position.set(-0.02, 0.25, 0.27);
     const rifle = buildWeaponMesh('m4', false);
-    rifle.position.set(-0.02, 0.24, 0.26);
-    rifle.rotation.set(0.12, -1.25, 0.18);
+    rifle.rotation.set(0.10, -1.28, 0.20);
     rifle.scale.setScalar(1.08);
-    torso.add(rifle);
+    riflePivot.add(rifle);
+    torso.add(riflePivot);
 
     this.scene.add(root);
     this.charRoot = root;
     this.charTorso = torso;
     this.charHead = head;
+    this.armL = leftArm.shoulder;
+    this.forearmL = leftArm.forearm;
+    this.armR = rightArm.shoulder;
+    this.forearmR = rightArm.forearm;
+    this.riflePivot = riflePivot;
+    this._applyPose(0);
+  }
+
+  _applyPose(dt) {
+    // Base Warzone Low-Ready Tactical Carry
+    let aLRX = -0.58, aLRY = -0.28, aLRZ = -0.16, fLRX = -0.56;
+    let aRRX = -0.68, aRRY =  0.26, aRRZ =  0.14, fRRX = -0.52;
+    let rPX = -0.02, rPY = 0.25, rPZ = 0.27;
+    let rRX = 0, rRY = 0, rRZ = 0;
+    let headRX = 0.02, headRY = 0.18 + Math.sin(this.t * 0.7) * 0.10;
+    let torsoRY = -0.18;
+
+    // 10-Second Warzone Idle Weapon Inspection Animations in the Lobby!
+    if (this.inspectT > 0) {
+      const u = Math.min(1, this.inspectT / this.inspectDur);
+      const env = Math.sin(u * Math.PI);
+      if (this.inspectStyle === 0) {
+        // Style 0: Raise M4 & tilt receiver left/right to inspect optic & rail
+        const tilt = Math.sin(u * Math.PI * 2);
+        rPY += 0.13 * env;
+        rPZ += 0.09 * env;
+        rRX += 0.28 * env + tilt * 0.34 * env;
+        rRY += 0.42 * env;
+        rRZ += -0.26 * tilt * env;
+        aRRX -= 0.42 * env; fRRX -= 0.25 * env;
+        aLRX -= 0.38 * env; fLRX -= 0.20 * env;
+        headRX = 0.22 * env;
+        headRY = 0.06 + tilt * 0.18 * env;
+      } else if (this.inspectStyle === 1) {
+        // Style 1: Magazine Tap & Bolt / Chamber Rack Check!
+        const tap = Math.pow(Math.max(0, Math.sin(u * Math.PI * 3)), 4);
+        rPX += 0.05 * env;
+        rPY += 0.15 * env - tap * 0.04;
+        rPZ += 0.08 * env;
+        rRX += 0.44 * env - tap * 0.16;
+        rRY += 0.24 * env;
+        rRZ += 0.42 * env;
+        aRRX -= 0.48 * env; fRRX -= 0.32 * env;
+        aLRX -= 0.55 * env + tap * 0.22; fLRX -= 0.45 * env - tap * 0.25;
+        headRX = 0.26 * env;
+        headRY = 0.02 * env;
+      } else {
+        // Style 2: High-Ready Shoulder Check & Heroic Barrel Sweep
+        const sweep = Math.sin(u * Math.PI * 2);
+        rPY += 0.16 * env;
+        rPZ += 0.06 * env;
+        rRX += -0.22 * env;
+        rRY += 0.65 * env + sweep * 0.25 * env;
+        rRZ += -0.28 * env;
+        aRRX -= 0.52 * env; aRRY += 0.15 * env; fRRX -= 0.22 * env;
+        aLRX -= 0.44 * env; fLRX -= 0.24 * env;
+        torsoRY = -0.18 - 0.12 * env;
+        headRX = 0.10 * env;
+        headRY = 0.26 + sweep * 0.16 * env;
+      }
+    }
+
+    const k = dt > 0 ? Math.min(1, dt * 10) : 1;
+    const mix = (a, b) => a + (b - a) * k;
+    this.armL.rotation.x = mix(this.armL.rotation.x, aLRX);
+    this.armL.rotation.y = mix(this.armL.rotation.y, aLRY);
+    this.armL.rotation.z = mix(this.armL.rotation.z, aLRZ);
+    this.forearmL.rotation.x = mix(this.forearmL.rotation.x, fLRX);
+
+    this.armR.rotation.x = mix(this.armR.rotation.x, aRRX);
+    this.armR.rotation.y = mix(this.armR.rotation.y, aRRY);
+    this.armR.rotation.z = mix(this.armR.rotation.z, aRRZ);
+    this.forearmR.rotation.x = mix(this.forearmR.rotation.x, fRRX);
+
+    this.riflePivot.position.x = mix(this.riflePivot.position.x, rPX);
+    this.riflePivot.position.y = mix(this.riflePivot.position.y, rPY);
+    this.riflePivot.position.z = mix(this.riflePivot.position.z, rPZ);
+    this.riflePivot.rotation.x = mix(this.riflePivot.rotation.x, rRX);
+    this.riflePivot.rotation.y = mix(this.riflePivot.rotation.y, rRY);
+    this.riflePivot.rotation.z = mix(this.riflePivot.rotation.z, rRZ);
+
+    this.charTorso.rotation.y = mix(this.charTorso.rotation.y, torsoRY);
+    this.charHead.rotation.x = mix(this.charHead.rotation.x, headRX);
+    this.charHead.rotation.y = mix(this.charHead.rotation.y, headRY);
   }
 
   applyOutfit(outfitId) {
@@ -239,6 +419,10 @@ export class LobbyStage {
 
   rotateBy(deltaRad) {
     this.targetYaw += deltaRad;
+    if (Math.abs(deltaRad) > 0.005) {
+      this.idleT = 0;
+      this.inspectT = 0;
+    }
   }
 
   resize(w, h) {
@@ -251,9 +435,27 @@ export class LobbyStage {
     this.t += dt;
     this.charYaw += (this.targetYaw - this.charYaw) * Math.min(1, dt * 10);
     this.charRoot.rotation.y = this.charYaw;
-    // Gentle heroic breathing & head glance
-    this.charTorso.position.y = 0.84 + Math.sin(this.t * 2.1) * 0.012;
-    this.charHead.rotation.y = Math.sin(this.t * 0.7) * 0.12;
+
+    // 10-second Warzone Idle Weapon Inspection timer in Lobby
+    if (this.inspectT > 0) {
+      this.inspectT += dt;
+      if (this.inspectT >= this.inspectDur) {
+        this.inspectT = 0;
+        this.idleT = 0;
+      }
+    } else {
+      this.idleT += dt;
+      if (this.idleT >= 10.0) {
+        this.idleT = 0;
+        this.inspectT = 0.001;
+        this.inspectStyle = (this.inspectStyle + 1) % 3;
+      }
+    }
+
+    // Gentle heroic breathing + smooth Warzone inspect pose
+    this.charTorso.position.y = 0.86 + Math.sin(this.t * 2.1) * 0.011;
+    this._applyPose(dt);
+
     // Campfire flicker
     this.fireLight.intensity = 3.8 + Math.sin(this.t * 14) * 0.55 + Math.cos(this.t * 23) * 0.3;
     this.flame.scale.set(1 + Math.sin(this.t * 11) * 0.12, 1 + Math.cos(this.t * 15) * 0.18, 1);

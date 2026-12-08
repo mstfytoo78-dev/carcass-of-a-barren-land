@@ -224,7 +224,19 @@ export class Weapons {
     this._heatWarned = {};
     this._lastShotT = {};
     this._steamCd = 0;
+    // Warzone-style 10-second idle tactical weapon inspection state (4 rotating styles!)
+    this.idleT = 0;
+    this.inspectT = 0;
+    this.inspectDur = 3.2;
+    this.inspectStyle = 0;
+    this._inspectClick1 = false;
+    this._inspectClick2 = false;
     this.equip('hands');
+  }
+
+  cancelInspect() {
+    this.idleT = 0;
+    this.inspectT = 0;
   }
 
   toggleFlashlight() {
@@ -238,6 +250,7 @@ export class Weapons {
     const canZoom = d.type === 'gun' && (d.scope || d.zoomFov);
     const next = force !== undefined ? (force && canZoom) : (!this.scoped && canZoom);
     if (this.scoped === next) return;
+    if (next) this.cancelInspect();
     this.scoped = next;
     const baseFov = this.G.settings.fov || 72;
     this.camera.fov = next ? (d.zoomFov || 48) : baseFov;
@@ -247,6 +260,7 @@ export class Weapons {
 
   equip(id) {
     if (!ITEMS[id]) return;
+    this.cancelInspect();
     if (this.scoped) this.toggleScope(false);
     if (this.mesh) this.rig.remove(this.mesh);
     if (!this.models[id]) this.models[id] = buildWeaponMesh(id, true);
@@ -297,6 +311,7 @@ export class Weapons {
       return;
     }
     if (this.scoped) this.toggleScope(false);
+    this.cancelInspect();
     this.reloadT = d.reload;
     this.reloadTotal = d.reload;
     this.G.audio.reload();
@@ -318,6 +333,7 @@ export class Weapons {
   fireOnce() {
     const G = this.G;
     if (G.player.vehicle || G.player.hp <= 0) return;
+    this.cancelInspect();
     const d = this.def;
     if (d.type === 'place') {
       if (G.structures.tryPlaceCurrent() && !G.inv.has(this.current)) this.equip('hands');
@@ -566,7 +582,9 @@ export class Weapons {
         const t2 = rayCollider2D(origin.x, origin.z, hdx, hdz, c);
         const t3 = t2 / hLen;
         if (t3 > 0.3 && t3 < maxD) {
-          if (c.top !== undefined && origin.y + dir.y * t3 > c.top + 0.15) continue;
+          const hitY = origin.y + dir.y * t3;
+          if (c.top !== undefined && hitY > c.top + 0.15) continue;
+          if (c.minY !== undefined && hitY < c.minY - 0.15) continue;
           maxD = t3;
         }
       }
@@ -655,12 +673,98 @@ export class Weapons {
       G.structures.updateGhost(null, G.player);
     }
 
-    // animate 1st-person hands + weapon viewmodel with distinct Stand / Crouch / Prone poses!
+    // animate 1st-person hands + weapon viewmodel with Stand / Crouch / Prone + Warzone 10s Idle Weapon Inspect!
     if (this.swingT > 0) this.swingT = Math.max(0, this.swingT - dt);
     this.recoil = Math.max(0, this.recoil - dt * 3.2);
     const st = G.player.stance || 'stand';
     const bobRate = st === 'prone' ? 4.8 : st === 'crouch' ? 6.2 : (sprinting ? 12 : 8);
     if (moving) this.bobT += dt * bobRate;
+
+    // Warzone-style Idle Weapon Inspection: triggers automatically every 10s of standing still on the same screen!
+    const busy = moving || this.triggerDown || this.swingT > 0 || this.reloadT > 0 || this.scoped || !!G.player.vehicle || G.player.hp <= 0;
+    if (busy) {
+      this.idleT = 0;
+      this.inspectT = 0;
+    } else if (this.inspectT > 0) {
+      this.inspectT += dt;
+      if (this.inspectT >= this.inspectDur) {
+        this.inspectT = 0;
+        this.idleT = 0;
+      }
+    } else {
+      this.idleT += dt;
+      if (this.idleT >= 10.0) {
+        this.idleT = 0;
+        this.inspectT = 0.001;
+        this.inspectStyle = (this.inspectStyle + 1) % 4;
+        this._inspectClick1 = false;
+        this._inspectClick2 = false;
+      }
+    }
+
+    // Compute smooth Warzone inspect pose offsets for ANY equipped weapon (guns, melee, bow, hammer, hands!)
+    let ix = 0, iy = 0, iz = 0, irx = 0, iry = 0, irz = 0;
+    if (this.inspectT > 0) {
+      const u = Math.min(1, this.inspectT / this.inspectDur); // 0..1
+      const env = Math.sin(u * Math.PI); // smooth ease-in & ease-out envelope
+      const isGun = this.def.type === 'gun';
+      const isMelee = this.def.type === 'melee' || this.def.type === 'hammer';
+      if (u > 0.28 && !this._inspectClick1) {
+        this._inspectClick1 = true;
+        if (G.audio && G.audio.inspectClick) G.audio.inspectClick(isGun || this.current === 'machete' || this.current === 'hammer');
+      }
+      if (u > 0.68 && !this._inspectClick2) {
+        this._inspectClick2 = true;
+        if (G.audio && G.audio.inspectClick) G.audio.inspectClick(isGun);
+      }
+
+      if (this.inspectStyle === 0) {
+        // Style 0: Warzone Classic Left/Right Tactical Receiver & Optic Check
+        const flip = Math.sin(u * Math.PI * 2);
+        ix = -0.14 * env;
+        iy = 0.08 * env;
+        iz = 0.07 * env;
+        irx = 0.24 * env;
+        iry = 0.78 * env + flip * 0.28;
+        irz = -0.52 * flip * env;
+      } else if (this.inspectStyle === 1) {
+        // Style 1: Magazine Seating & Bolt / Chamber Rack Check
+        const tap = Math.pow(Math.max(0, Math.sin(u * Math.PI * 3)), 4);
+        ix = -0.11 * env;
+        iy = 0.11 * env - tap * 0.045;
+        iz = 0.04 * env + tap * 0.035;
+        irx = 0.56 * env - tap * 0.18;
+        iry = 0.44 * env;
+        irz = 0.34 * env + tap * 0.12;
+      } else if (this.inspectStyle === 2) {
+        // Style 2: Pro Flourish Spin (Melee/Pistol/Hands) or Sweeping Panoramic Barrel Inspect (Rifles!)
+        ix = -0.13 * env;
+        iy = 0.09 * env + Math.sin(u * Math.PI * 2) * 0.03;
+        iz = 0.06 * env;
+        if (isMelee || this.current === 'pistol') {
+          irx = u * Math.PI * 2 * (u > 0.15 && u < 0.85 ? 1 : 0) + 0.35 * env;
+          if (u >= 0.15 && u <= 0.85) irx = ((u - 0.15) / 0.7) * Math.PI * 2;
+          else irx = 0.25 * env;
+          iry = 0.55 * env;
+          irz = -0.32 * env;
+        } else {
+          const sweep = Math.cos(u * Math.PI);
+          irx = 0.32 * env + Math.sin(u * Math.PI * 2) * 0.22;
+          iry = 0.92 * env * sweep;
+          irz = 0.48 * env;
+        }
+      } else {
+        // Style 3: Tactical Cant, Ready-Up Slap & Firm Grip Reseat
+        const slap = Math.sin(Math.min(1, Math.max(0, (u - 0.42) / 0.18)) * Math.PI);
+        ix = -0.09 * env;
+        iy = 0.06 * env - slap * 0.04;
+        iz = 0.05 * env - slap * 0.04;
+        irx = 0.18 * env + slap * 0.26;
+        iry = 0.36 * env - slap * 0.14;
+        irz = 0.54 * env - slap * 0.24;
+      }
+    }
+
     const bx = moving ? Math.cos(this.bobT) * (st === 'prone' ? 0.032 : st === 'crouch' ? 0.011 : 0.015) : 0;
     const by = moving
       ? Math.abs(Math.sin(this.bobT)) * (st === 'prone' ? 0.012 : st === 'crouch' ? 0.012 : 0.018)
@@ -675,14 +779,14 @@ export class Weapons {
     const poseRoll = st === 'prone' ? (moving ? Math.sin(this.bobT) * 0.14 : 0.06) : st === 'crouch' ? 0.12 : 0;
 
     this.rig.position.set(
-      poseX + bx - swingPhase * 0.14,
-      poseY - by - reloadDip,
-      poseZ + this.recoil * 0.14 - swingPhase * 0.12
+      poseX + bx - swingPhase * 0.14 + ix,
+      poseY - by - reloadDip + iy,
+      poseZ + this.recoil * 0.14 - swingPhase * 0.12 + iz
     );
     this.rig.rotation.set(
-      this.recoil * 0.45 - swingPhase * 1.15 - reloadDip * 1.2,
-      swingPhase * 0.4,
-      swingPhase * 0.35 + poseRoll
+      this.recoil * 0.45 - swingPhase * 1.15 - reloadDip * 1.2 + irx,
+      swingPhase * 0.4 + iry,
+      swingPhase * 0.35 + poseRoll + irz
     );
   }
 }

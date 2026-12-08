@@ -481,7 +481,7 @@ class Game {
       return;
     }
 
-    const caveDark = this.caves ? this.caves.darknessAt(this.player.pos.x, this.player.pos.z) : 0;
+    const caveDark = this.caves ? this.caves.darknessAt(this.player.pos.x, this.player.pos.z, this.player.pos.y) : 0;
     this.sky.update(dt, this.player.pos, caveDark);
     this.terrain.update(dt);
     this.player.update(dt);

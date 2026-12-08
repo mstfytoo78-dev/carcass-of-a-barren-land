@@ -1313,8 +1313,6 @@ body.editing-hud .ctl-item.ed-selected {
   gap: 2px;
 }
 .lobby-crest .badge { margin-bottom: 0; font-size: 11.5px; padding: 3px 12px; }
-.lobby-dev { font-size: 10.5px; color: #9eb4c6; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8); }
-.lobby-dev strong { color: #ffbe8a; }
 
 /* RIGHT SIDE DOCK: Settings / Wardrobe / Friends / Exit */
 .lobby-dock {
@@ -1365,10 +1363,10 @@ body.editing-hud .ctl-item.ed-selected {
   background: rgba(88, 20, 24, 0.78);
 }
 
-/* BOTTOM-CENTER: Directly Under 3D Character — Quick Wardrobe Strip */
+/* BOTTOM-CENTER: Subtle Rotate Hint Beneath 3D Character */
 .lobby-bottom-center {
   position: fixed;
-  bottom: max(12px, env(safe-area-inset-bottom));
+  bottom: max(14px, env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   z-index: 46;
@@ -1376,50 +1374,14 @@ body.editing-hud .ctl-item.ed-selected {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
-  max-width: min(500px, 60vw);
 }
 .lobby-rotate-hint {
   font-size: 11px;
   color: rgba(220, 234, 246, 0.78);
   background: rgba(10, 16, 24, 0.62);
-  padding: 2px 10px;
+  padding: 3px 12px;
   border-radius: 99px;
   border: 1px solid rgba(255, 255, 255, 0.12);
-}
-.wardrobe-bar {
-  pointer-events: auto;
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  max-width: 100%;
-  padding: 5px 8px;
-  border-radius: 14px;
-  background: rgba(12, 19, 28, 0.82);
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  touch-action: pan-x;
-}
-.wardrobe-bar * { touch-action: pan-x; }
-.outfit-chip {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  border: 1.5px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
-  color: #dce7f0;
-  font-size: 12px;
-  font-weight: 800;
-  cursor: pointer;
-}
-.outfit-chip.active {
-  border-color: #ff9a42;
-  background: linear-gradient(135deg, rgba(225, 85, 28, 0.45), rgba(247, 165, 56, 0.3));
-  color: #fff;
-  box-shadow: 0 0 12px rgba(245, 130, 35, 0.45);
 }
 
 /* BOTTOM-LEFT: Iconic PUBG/COD PLAY Button */

@@ -19,6 +19,7 @@ export class Terrain {
     this.heights = new Float32Array((this.N + 1) * (this.N + 1));
     this.clearZones = [];
     this.sites = [];
+    this.caveSites = [];
     this._pickSites();
   }
 
@@ -52,6 +53,23 @@ export class Terrain {
       const dx = x - s.x, dz = z - s.z;
       const d = Math.sqrt(dx * dx + dz * dz);
       if (d < s.r + 10) h = lerp(s.h, h, smoothstep(s.r, s.r + 10, d));
+    }
+    // Raise natural rocky hill/mountain over each deep underground cave so cavern floor (-12m) stays dry above WATER!
+    for (const cs of this.caveSites) {
+      const rx = x - cs.x, rz = z - cs.z;
+      const lx = rx * cs.cos - rz * cs.sin;
+      const lz = rx * cs.sin + rz * cs.cos;
+      // Entrance plaza & ramp collar (flat at cs.h)
+      const dMouth = Math.hypot(lx, lz - 13);
+      if (dMouth < 26) {
+        h = lerp(cs.h, h, smoothstep(10, 26, dMouth));
+      }
+      // Mountain dome covering the huge underground cavern (lz around -28)
+      const dDome = Math.hypot(lx * 0.85, (lz + 26) * 0.72);
+      if (dDome < 36) {
+        const domeH = cs.h + 4.2 * (1 - smoothstep(10, 32, dDome));
+        h = lerp(Math.max(h, domeH), h, smoothstep(16, 36, dDome));
+      }
     }
     return h;
   }
@@ -140,6 +158,52 @@ export class Terrain {
       const kind = rng() < 0.55 ? 'ruin' : 'house';
       tryAdd(px, pz, snap(Math.atan2(-nx, -nz)), kind, 6.5);
     }
+
+    // Deep Underground Cave Sites (elevated mountain sites so -12m underground stays dry above WATER!)
+    const caveTargets = [
+      [78, this.fA(78) - 52, 0],           // Near spawn forest cave (easily discoverable!)
+      [-175, -245, 0],                     // Deep Snow mountain cave
+      [220, 210, Math.PI],                 // Deep Desert cavern
+      [-235, 135, Math.PI / 2],            // West highland cave
+      [185, -165, -Math.PI / 2],           // East ridge cave
+    ];
+    for (const [tx, tz, rawRot] of caveTargets) {
+      const rot = snap(rawRot);
+      const cos = Math.cos(rot), sin = Math.sin(rot);
+      let cx = tx, cz = tz, placed = false;
+      for (let tr = 0; tr < 32; tr++) {
+        const mx = cx + 13 * sin, mz = cz + 13 * cos; // entrance mouth world pos
+        const okBound = Math.abs(cx) < 385 && Math.abs(cz) < 385 && Math.abs(mx) < 395 && Math.abs(mz) < 395;
+        const okRoad = this.roadDist(cx, cz) > 28 && this.roadDist(mx, mz) > 22;
+        const okSites = this.sites.every(s => Math.hypot(s.x - cx, s.z - cz) > s.r + 30 && Math.hypot(s.x - mx, s.z - mz) > s.r + 20);
+        const okCaves = this.caveSites.every(c => Math.hypot(c.x - cx, c.z - cz) > 90);
+        if (okBound && okRoad && okSites && okCaves) {
+          const { raw } = this._components(cx, cz);
+          const surfY = Math.max(16.5, clamp(raw, 16.5, 36));
+          this.caveSites.push({ x: cx, z: cz, rot, cos, sin, h: surfY });
+          // Keep trees/rocks/grass completely clear of the cave entrance mouth & approach!
+          this.clearZones.push({ x: mx, z: mz, r: 16 });
+          this.clearZones.push({ x: cx, z: cz, r: 14 });
+          placed = true;
+          break;
+        }
+        cx = clamp(tx + (rng() - 0.5) * 90, -370, 370);
+        cz = clamp(tz + (rng() - 0.5) * 90, -370, 370);
+      }
+      if (!placed) continue;
+    }
+  }
+
+  // Returns true if world point (x,z) lies inside a cave's carved underground entrance cutout
+  isCaveMouthHole(x, z) {
+    for (let i = 0; i < this.caveSites.length; i++) {
+      const cs = this.caveSites[i];
+      const rx = x - cs.x, rz = z - cs.z;
+      const lx = rx * cs.cos - rz * cs.sin;
+      const lz = rx * cs.sin + rz * cs.cos;
+      if (Math.abs(lx) < 3.9 && lz > -1.0 && lz < 12.2) return true;
+    }
+    return false;
   }
 
   // ----- build meshes -----
@@ -193,21 +257,29 @@ export class Terrain {
         const rockCol = snow > 0.5 ? cIceRock : desert > 0.5 ? cDesRock : cRock;
         tmp.lerp(rockCol, smoothstep(0.5, 0.85, slope));
         tmp.lerp(rockCol, smoothstep(38, 50, h) * 0.75);
+        // Tint rocky hillside around cave entrances into natural cliff stone
+        for (const cs of this.caveSites) {
+          const cd = Math.hypot(x - cs.x, z - cs.z);
+          if (cd < 32) tmp.lerp(rockCol, (1 - smoothstep(12, 32, cd)) * 0.65);
+        }
         tmp.lerp(cSnow, smoothstep(58, 70, h));
         tmp.lerp(cSand, (1 - smoothstep(WATER + 0.8, WATER + 2.0, h)) * (1 - snow * 0.5));
         tmp.lerp(cMud, 1 - smoothstep(WATER - 2, WATER, h));
         col[k * 3] = tmp.r; col[k * 3 + 1] = tmp.g; col[k * 3 + 2] = tmp.b;
       }
     }
-    const idx = new Uint32Array(N * N * 6);
-    let o = 0;
+    const idxArr = [];
     for (let j = 0; j < N; j++) {
       for (let i = 0; i < N; i++) {
+        // Physically carve out terrain quads over each deep underground cave entrance mouth!
+        const qx = -HALF + (i + 0.5) * cell;
+        const qz = -HALF + (j + 0.5) * cell;
+        if (this.isCaveMouthHole(qx, qz)) continue;
         const a = j * (N + 1) + i, b = a + 1, c = a + (N + 1), d = c + 1;
-        idx[o++] = a; idx[o++] = c; idx[o++] = b;
-        idx[o++] = b; idx[o++] = c; idx[o++] = d;
+        idxArr.push(a, c, b, b, c, d);
       }
     }
+    const idx = new Uint32Array(idxArr);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));

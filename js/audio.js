@@ -227,6 +227,14 @@ export class Audio {
     else { this._noise(0.22, 2200, 'lowpass', 0.75, 1, 0, 'weapons'); this._tone(150, 0.1, 'square', 0.25, -90, 0, 'weapons'); }
   }
   empty() { this._tone(1200, 0.04, 'square', 0.15, 0, 0, 'weapons'); }
+  inspectClick(metallic = true) {
+    if (metallic) {
+      this._tone(1350, 0.035, 'triangle', 0.11, -300, 0, 'weapons');
+      this._noise(0.045, 2400, 'bandpass', 0.14, 3.0, 0.02, 'weapons');
+    } else {
+      this._noise(0.08, 900, 'bandpass', 0.12, 1.4, 0, 'weapons');
+    }
+  }
   reload() {
     this._tone(600, 0.05, 'square', 0.15, 0, 0, 'weapons');
     this._tone(400, 0.06, 'square', 0.15, 0, 0.25, 'weapons');

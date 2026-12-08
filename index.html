@@ -50,7 +50,7 @@
       </div>
       <div class="lp-meta">
         <div class="lp-name-row">
-          <span id="lobby-player-name">مصطفى</span>
+          <span id="lobby-player-name">أسم لاعب</span>
           <span class="lp-edit">✏️</span>
         </div>
         <div class="lp-id" id="lobby-player-id">ID: JQ-100001</div>
@@ -60,7 +60,6 @@
     <!-- TOP-CENTER: Compact Game Title & Version Crest -->
     <div class="lobby-crest">
       <div class="badge" id="menu-badge">جيفة القحل 3D • v1.5.0</div>
-      <div class="lobby-dev"><span data-i18n="dev_label">المطور:</span> <strong>مصطفى</strong> • v<span id="menu-ver">1.5.0</span></div>
     </div>
 
     <!-- TOP-RIGHT: Update Info / Available Update Badge -->
@@ -80,10 +79,9 @@
       <button id="btn-exit" class="dock-btn dock-exit" data-i18n="exit">🚪 خروج</button>
     </div>
 
-    <!-- BOTTOM-CENTER (Directly beneath the 3D Character): Quick Wardrobe Strip -->
+    <!-- BOTTOM-CENTER: Subtle Rotate Hint Only (Wardrobe is in Right Side Dock) -->
     <div class="lobby-bottom-center">
       <div class="lobby-rotate-hint" data-i18n="drag_rotate">↔ اسحب لتدوير الشخصية</div>
-      <div id="lobby-wardrobe-bar" class="wardrobe-bar"></div>
     </div>
 
     <!-- BOTTOM-LEFT: Prominent PUBG/COD Style PLAY Button -->
@@ -367,18 +365,17 @@
           <div id="tab-about" class="spanel hidden">
             <div class="about-box">
               <div class="about-row"><span data-i18n="game_label">اسم اللعبة:</span><strong data-i18n="game_title">جيفة القحل</strong></div>
-              <div class="about-row"><span data-i18n="dev_label">المطور:</span><strong class="dev-name">مصطفى</strong></div>
               <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.5.0</strong></div>
               <div class="about-row"><span>التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm" data-i18n="check_updates">🔄 التحقق من التحديثات</button></div>
             </div>
             <h3 class="changelog-title">✨ أضخم الإضافات في تحديث v1.5.0:</h3>
             <ul class="changelog">
-              <li>لوبي ثلاثي الأبعاد تفاعلي مثل PUBG و COD Mobile مع شخصية ثلاثية الأبعاد قابلة للتدوير، شريط تغيير الملابس أسفل الشخصية، ملف شخصي قابل للتخصيص بالاسم والصورة في الزاوية اليسرى، قائمة أصدقاء (الأونلاين قريباً)، وموسيقى خلفية حصرية للوبي تتوقف تلقائياً داخل اللعب!</li>
-              <li>نظام «🧰 طاولة التصنيع»: لا يمكنك صناعة الأسلحة والذخيرة والأدوات المتقدمة إلا بعد صنع طاولة التصنيع ووضعها على الأرض والوقوف بجانبها!</li>
-              <li>«🔨 مطرقة البناء الحر» (تُصنع باليد مباشرة!): ابنِ منزلك بالكامل بحرية من الخشب 🪵 أو الحجر 🪨 أو الحديد 🔩 (أرضيات، جدران، أبواب حقيقية، نوافذ، زوايا 90°، أسقف، ودرج) مع دليل بناء مدمج داخل المطرقة!</li>
-              <li>كهوف مظلمة قابلة للاستكشاف 🕳️ يسكنها عفاريت الكهوف ذوو البشرة الخضراء والأذنين الطويلتين، يحملون الرمح والشعلة النارية المضيئة ويتحدثون بلغة غريبة غير مفهومة مع صناديق كنوز حمراء بالداخل!</li>
-              <li>خانة اللغات 🌐 داخل الإعدادات بأعلام الدول (🇮🇶 العربية، 🇺🇸 English، 🇹🇷 Türkçe، 🇫🇷 Français، 🇪🇸 Español، 🇩🇪 Deutsch، 🇷🇺 Русский، 🇮🇷 فارسی).</li>
-              <li>خانة الصوت 🔊 الشاملة للتحكم المستقل في كل الأصوات (العام، موسيقى اللوبي، الأسلحة، الخطوات، الأكل والصناعة، المخلوقات، والمركبات).</li>
+              <li>لوبي ثلاثي الأبعاد تفاعلي مثل PUBG و COD Mobile مع شخصية عمليات خاصة محترفة قابلة للتدوير، ملابس متعددة في القائمة الجانبية، ملف شخصي قابل للتخصيص بالاسم والصورة في الزاوية اليسرى، قائمة أصدقاء (الأونلاين قريباً)، وموسيقى خلفية حصرية للوبي تتوقف تلقائياً داخل اللعب!</li>
+              <li>تحسين وقفة الشخصية ومسك السلاح باحترافية مع حركات تفقد وفحص تكتيكية لكل سلاح (مثل وارزون) كل 10 ثواني عند الثبات في اللوبي وداخل اللعب!</li>
+              <li>كهوف عميقة وضخمة تحت الأرض (-12م) مليئة بالهياكل العظمية الميتة وصناديق الكنوز الحمراء، يسكنها عفاريت الكهوف ذوو البشرة الخضراء والأذنين الطويلتين يحملون الرمح والشعلة النارية ويتحدثون بلغة غريبة غير مفهومة!</li>
+              <li>تصحيح كامل للجدران والأرضيات لتكون صلبة 100% داخل الكهوف والمنازل والبناء الحر دون أي جدران أو أرضيات وهمية!</li>
+              <li>نظام «🧰 طاولة التصنيع» لصناعة الأسلحة والذخيرة، و«🔨 مطرقة البناء الحر» (تُصنع باليد!) لبناء منزلك من الخشب 🪵 أو الحجر 🪨 أو الحديد 🔩 مع دليل بناء مدمج.</li>
+              <li>خانة اللغات 🌐 داخل الإعدادات بأعلام الدول وخانة الصوت 🔊 للتحكم المستقل في جميع الأصوات.</li>
             </ul>
           </div>
         </div>

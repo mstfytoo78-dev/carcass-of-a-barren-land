@@ -1,18 +1,18 @@
 import { ITEMS, RECIPES, BUILD_MATS, BUILD_PIECES } from './items.js';
 import { clamp } from './utils.js';
 import { formatBytes, APP_VERSION } from './updater.js';
-import { OUTFITS, AVATARS } from './lobby.js';
+import { OUTFITS, AVATARS, DEFAULT_PLAYER_NAME } from './lobby.js';
 import { LANGUAGES, applyLanguage } from './i18n.js';
 import { DEFAULT_AUDIO } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 
 const CURRENT_RELEASE_NOTES = [
-  '• لوبي 3D تفاعلي مثل PUBG و COD Mobile مع شخصية قابلة للتدوير، تغيير الملابس، ملف شخصي قابل للتخصيص، قائمة أصدقاء (الأونلاين قريباً)، وموسيقى خلفية حصرية للوبي.',
-  '• طاولة التصنيع (🧰): مطلوبة لصناعة الأسلحة والذخيرة والأدوات المتقدمة.',
-  '• مطرقة البناء الحر (🔨): تُصنع باليد لبناء منزلك من الخشب أو الحجر أو الحديد (أرضية، جدار، باب، نافذة، زاوية 90°، سقف، درج) مع دليل بناء مدمج.',
-  '• كهوف مظلمة (🕳️) يسكنها عفاريت الكهوف الخضر ذوو الأذنين الطويلتين مع رمح وشعلة نارية وأصوات لغة غريبة.',
-  '• خانة اللغات 🌐 بأعلام الدول وخانة الصوت 🔊 للتحكم بكل الأصوات داخل الإعدادات.',
+  '• لوبي 3D تفاعلي مثل PUBG و COD Mobile مع شخصية عمليات خاصة محترفة قابلة للتدوير، تغيير الملابس، ملف شخصي قابل للتخصيص، قائمة أصدقاء (الأونلاين قريباً)، وموسيقى خلفية حصرية للوبي.',
+  '• حركات فحص وتفقد احترافية لكل سلاح (مثل وارزون) كل 10 ثواني عند الثبات في اللوبي وداخل اللعب (المنظور الأول والثالث) مع تحسين وقفة الشخصية ومسك السلاح!',
+  '• كهوف عميقة وضخمة تحت الأرض (-12م) مليئة بالهياكل العظمية الميتة وصناديق الكنوز الحمراء ويسكنها عفاريت الكهوف الخضر ذوو الأذنين الطويلتين مع رمح وشعلة نارية ولغة غريبة.',
+  '• جدران وأرضيات صلبة 100% في الكهوف والمنازل والبناء الحر دون أي جدران أو أرضيات وهمية!',
+  '• طاولة التصنيع (🧰) لصناعة الأسلحة والذخيرة، ومطرقة البناء الحر (🔨) لبناء منزلك من الخشب أو الحجر أو الحديد، وخانتي اللغات 🌐 والصوت 🔊 داخل الإعدادات.',
 ].join('\n');
 
 const DEFAULT_FOOT = {
@@ -197,7 +197,7 @@ export class UI {
     if ($('btn-profile-save')) {
       $('btn-profile-save').onclick = () => {
         const nm = ($('inp-profile-name').value || '').trim();
-        this.G.profile.name = nm || 'مصطفى';
+        this.G.profile.name = nm || DEFAULT_PLAYER_NAME;
         if (this._draftAvatar) this.G.profile.avatar = this._draftAvatar;
         if (this._draftPhoto !== undefined) this.G.profile.photo = this._draftPhoto;
         this.G.saveProfile();
@@ -211,7 +211,7 @@ export class UI {
   syncProfileUI() {
     const p = this.G.profile;
     if (!p) return;
-    if ($('lobby-player-name')) $('lobby-player-name').textContent = p.name || 'مصطفى';
+    if ($('lobby-player-name')) $('lobby-player-name').textContent = p.name || DEFAULT_PLAYER_NAME;
     if ($('lobby-player-id')) $('lobby-player-id').textContent = `ID: ${p.id || 'JQ-100001'}`;
     if ($('friends-my-id')) $('friends-my-id').textContent = p.id || 'JQ-100001';
     const imgEl = $('lobby-avatar-img');
@@ -233,7 +233,7 @@ export class UI {
     const p = this.G.profile;
     this._draftAvatar = p.avatar || '🪖';
     this._draftPhoto = p.photo || '';
-    $('inp-profile-name').value = p.name || 'مصطفى';
+    $('inp-profile-name').value = p.name || DEFAULT_PLAYER_NAME;
     if ($('btn-profile-clear-photo')) $('btn-profile-clear-photo').classList.toggle('hidden', !p.photo);
     const grid = $('avatar-grid');
     grid.innerHTML = '';
@@ -268,17 +268,6 @@ export class UI {
 
   renderLobbyWardrobe() {
     const cur = (this.G.profile && this.G.profile.outfit) || 'ranger';
-    const bar = $('lobby-wardrobe-bar');
-    if (bar) {
-      bar.innerHTML = '';
-      for (const o of OUTFITS) {
-        const btn = document.createElement('button');
-        btn.className = 'outfit-chip' + (o.id === cur ? ' active' : '');
-        btn.textContent = `${o.icon} ${o.name}`;
-        btn.onclick = () => this.selectOutfit(o.id);
-        bar.appendChild(btn);
-      }
-    }
     const grid = $('wardrobe-grid');
     if (grid) {
       grid.innerHTML = '';
@@ -357,12 +346,11 @@ export class UI {
   // ----- In-Game GitHub Auto-Updater UI -----
   syncVersionLabels() {
     const v = (this.G.updater && this.G.updater.currentVersion) || APP_VERSION;
-    $('menu-badge').textContent = `جيفة القحل 3D • v${v}`;
-    $('menu-ver').textContent = v;
-    $('about-ver').textContent = v;
+    if ($('menu-badge')) $('menu-badge').textContent = `جيفة القحل 3D • v${v}`;
+    if ($('about-ver')) $('about-ver').textContent = v;
     if (!this.G.updater || !this.G.updater.available) {
-      $('corner-update-txt').textContent = `ℹ️ معلومات التحديث • v${v}`;
-      $('btn-corner-update').classList.remove('has-update');
+      if ($('corner-update-txt')) $('corner-update-txt').textContent = `ℹ️ معلومات التحديث • v${v}`;
+      if ($('btn-corner-update')) $('btn-corner-update').classList.remove('has-update');
     }
   }
 
@@ -1376,11 +1364,13 @@ export class UI {
       ctx.fillRect(mx - 3, my - 3, 6, 6);
     }
 
-    // Dark Caves (purple diamond markers with glowing crystal center)
+    // Deep Underground Caves (purple diamond markers at carved cave mouth with glowing crystal center)
     if (G.caves && G.caves.caves) {
       for (const cv of G.caves.caves) {
-        if (Math.abs(cv.x - px) > 165 || Math.abs(cv.z - pz) > 165) continue;
-        const [mx, my] = toMap(cv.x, cv.z);
+        const cx = cv.mouthX !== undefined ? cv.mouthX : cv.x;
+        const cz = cv.mouthZ !== undefined ? cv.mouthZ : cv.z;
+        if (Math.abs(cx - px) > 165 || Math.abs(cz - pz) > 165) continue;
+        const [mx, my] = toMap(cx, cz);
         ctx.fillStyle = '#a855f7';
         ctx.beginPath();
         ctx.moveTo(mx, my - 5); ctx.lineTo(mx + 5, my); ctx.lineTo(mx, my + 5); ctx.lineTo(mx - 5, my); ctx.closePath();

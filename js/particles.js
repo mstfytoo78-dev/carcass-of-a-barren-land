@@ -141,8 +141,9 @@ export class Particles {
       else if (Math.random() < 0.5) this.burst(pr.pos.x, pr.pos.y, pr.pos.z, 0x66ff33, 1, 1.2, 2, 0.7, 0.25);
 
       let dead = pr.t >= pr.life;
-      const gh = G.terrain.getHeight(pr.pos.x, pr.pos.z);
-      if (pr.pos.y <= gh) {
+      const cInfo = G.caves ? G.caves.floorInfoAt(pr.pos.x, pr.pos.z, pr.pos.y) : null;
+      const gh = cInfo ? cInfo.floorY : G.terrain.getHeight(pr.pos.x, pr.pos.z);
+      if (pr.pos.y <= gh || (cInfo && pr.pos.y >= cInfo.ceilY)) {
         dead = true;
         if (pr.kind === 'acid') {
           this.burst(pr.pos.x, gh + 0.1, pr.pos.z, 0x55ff33, 12, 4, 9, 1.2, 0.5);

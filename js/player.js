@@ -56,15 +56,18 @@ export class Player {
     this.applyOutfit(G.profile ? G.profile.outfit : 'ranger');
   }
 
-  // Full articulated 3D survivor character for Third-Person perspective (Stand, Crouch, Prone + Weapon Grips!)
+  // Full articulated 3D Spec-Ops Tactical Operator for Third-Person perspective (Stand, Crouch, Prone + Weapon Grips + Warzone Inspect!)
   _buildBody() {
     const skin = new THREE.MeshStandardMaterial({ color: 0xd2a37e, roughness: 0.72 });
-    const jacket = new THREE.MeshStandardMaterial({ color: 0x3b4f3a, roughness: 0.85 });
-    const vest = new THREE.MeshStandardMaterial({ color: 0x262c28, roughness: 0.8 });
-    const pants = new THREE.MeshStandardMaterial({ color: 0x2c343d, roughness: 0.88 });
-    const boots = new THREE.MeshStandardMaterial({ color: 0x1d1b19, roughness: 0.9 });
-    const pack = new THREE.MeshStandardMaterial({ color: 0x6b4e30, roughness: 0.85 });
-    const hair = new THREE.MeshStandardMaterial({ color: 0x26201a, roughness: 0.9 });
+    const jacket = new THREE.MeshStandardMaterial({ color: 0x3b4f3a, roughness: 0.82 });
+    const vest = new THREE.MeshStandardMaterial({ color: 0x262c28, roughness: 0.76, metalness: 0.08 });
+    const pants = new THREE.MeshStandardMaterial({ color: 0x2c343d, roughness: 0.86 });
+    const boots = new THREE.MeshStandardMaterial({ color: 0x1d1b19, roughness: 0.88 });
+    const pack = new THREE.MeshStandardMaterial({ color: 0x6b4e30, roughness: 0.84 });
+    const hair = new THREE.MeshStandardMaterial({ color: 0x26201a, roughness: 0.88 });
+    const gearDark = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.65, metalness: 0.28 });
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0x646e78, roughness: 0.4, metalness: 0.65 });
+    const visorGlass = new THREE.MeshStandardMaterial({ color: 0x142b3c, roughness: 0.14, metalness: 0.82 });
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0x16191d });
     this.bodyMats = { skin, jacket, vest, pants, boots, pack, hair };
 
@@ -75,45 +78,104 @@ export class Player {
     pelvis.position.y = 0.88;
     root.add(pelvis);
 
+    // Tactical Utility Belt with metallic buckle & side gear pouches
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.085, 0.27), gearDark);
+    belt.position.y = 0.03;
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.07, 0.04), metalMat);
+    buckle.position.set(0, 0.03, -0.145);
+    const hipPouchL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 0.12), pack);
+    hipPouchL.position.set(-0.24, 0.02, 0.02);
+    pelvis.add(belt, buckle, hipPouchL);
+
     const torso = new THREE.Group();
     pelvis.add(torso);
-    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.56, 0.24), jacket);
-    chest.position.y = 0.28; chest.castShadow = true;
-    const armor = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 0.27), vest);
-    armor.position.y = 0.32;
-    const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.4, 0.16), pack);
-    backpack.position.set(0, 0.3, 0.19); backpack.castShadow = true;
-    torso.add(chest, armor, backpack);
 
-    // Head
+    // Broad athletic combat jacket + armored neck collar
+    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.56, 0.24), jacket);
+    chest.position.y = 0.28; chest.castShadow = true;
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.125, 0.10, 8), gearDark);
+    collar.position.y = 0.57;
+
+    // Layered Tactical Plate Carrier Vest + Shoulder Webbing + 3D Rifle Mag Pouches
+    const armor = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.40, 0.28), vest);
+    armor.position.y = 0.31; armor.castShadow = true;
+    const plateFront = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.30, 0.045), vest);
+    plateFront.position.set(0, 0.33, -0.15);
+    const strapL = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.18, 0.27), gearDark);
+    strapL.position.set(-0.145, 0.49, 0);
+    const strapR = strapL.clone(); strapR.position.x = 0.145;
+    torso.add(chest, collar, armor, plateFront, strapL, strapR);
+
+    for (const mx of [-0.105, 0, 0.105]) {
+      const magPouch = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.14, 0.065), gearDark);
+      magPouch.position.set(mx, 0.23, -0.175);
+      torso.add(magPouch);
+    }
+
+    // Tactical Shoulder Radio + Whip Antenna + Assault Pack with Bedroll
+    const radio = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.13, 0.055), gearDark);
+    radio.position.set(-0.18, 0.45, -0.155);
+    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.008, 0.28, 5), metalMat);
+    antenna.position.set(-0.19, 0.64, -0.155);
+    const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.42, 0.17), pack);
+    backpack.position.set(0, 0.30, 0.20); backpack.castShadow = true;
+    const packTop = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.34, 8), gearDark);
+    packTop.rotation.z = Math.PI / 2;
+    packTop.position.set(0, 0.53, 0.20);
+    const packPocket = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.06), vest);
+    packPocket.position.set(0, 0.22, 0.30);
+    torso.add(radio, antenna, backpack, packTop, packPocket);
+
+    // Spec-Ops Head: Sculpted Skull + Tactical Half-Mask + Reflective Goggles + FAST Combat Helmet + NVG Mount + Headset!
     const head = new THREE.Group();
-    head.position.set(0, 0.6, 0);
-    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.27, 0.26), skin);
+    head.position.set(0, 0.60, 0);
+    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.26, 0.25), skin);
     skull.position.y = 0.13; skull.castShadow = true;
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.11, 0.29), hair);
-    cap.position.set(0, 0.25, 0.01);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.04, 0.1), hair);
-    visor.position.set(0, 0.21, -0.17);
-    const eL = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.03, 0.02), eyeMat); eL.position.set(-0.06, 0.15, -0.13);
-    const eR = eL.clone(); eR.position.x = 0.06;
-    head.add(skull, cap, visor, eL, eR);
+    const gaiter = new THREE.Mesh(new THREE.BoxGeometry(0.262, 0.115, 0.262), gearDark);
+    gaiter.position.set(0, 0.06, -0.005);
+    const helmetDome = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.15, 0.30), vest);
+    helmetDome.position.set(0, 0.235, 0.005); helmetDome.castShadow = true;
+    const helmetCrown = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.05, 0.26), vest);
+    helmetCrown.position.set(0, 0.31, 0.005);
+    const helmetRim = new THREE.Mesh(new THREE.BoxGeometry(0.305, 0.035, 0.315), gearDark);
+    helmetRim.position.set(0, 0.175, 0.005);
+    const nvgMount = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.065, 0.055), metalMat);
+    nvgMount.position.set(0, 0.24, -0.165);
+    const visorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.072, 0.05), gearDark);
+    visorFrame.position.set(0, 0.155, -0.125);
+    const visorLens = new THREE.Mesh(new THREE.BoxGeometry(0.215, 0.052, 0.025), visorGlass);
+    visorLens.position.set(0, 0.155, -0.145);
+    const earCupL = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.095, 0.085), gearDark);
+    earCupL.position.set(-0.155, 0.14, 0.01);
+    const earCupR = earCupL.clone(); earCupR.position.x = 0.155;
+    const backHair = new THREE.Mesh(new THREE.BoxGeometry(0.255, 0.08, 0.05), hair);
+    backHair.position.set(0, 0.13, 0.115);
+    const eL = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.025, 0.02), eyeMat); eL.position.set(-0.055, 0.15, -0.125);
+    const eR = eL.clone(); eR.position.x = 0.055;
+    head.add(skull, gaiter, helmetDome, helmetCrown, helmetRim, nvgMount, visorFrame, visorLens, earCupL, earCupR, backHair, eL, eR);
     torso.add(head);
 
-    // Articulated Arms (Shoulder -> Upper Arm -> Elbow/Forearm -> Hand)
+    // Articulated Arms (Shoulder Pad -> Upper Arm -> Elbow Pad -> Forearm -> Tactical Combat Glove)
     const makeArm = (side) => {
       const shoulder = new THREE.Group();
-      shoulder.position.set(side * 0.29, 0.49, 0);
-      const upper = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.28, 0.13), jacket);
+      shoulder.position.set(side * 0.295, 0.49, 0);
+      const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.13, 0.175), vest);
+      pauldron.position.set(side * 0.01, -0.04, 0); pauldron.castShadow = true;
+      const upper = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.28, 0.135), jacket);
       upper.position.y = -0.14; upper.castShadow = true;
-      shoulder.add(upper);
+      shoulder.add(pauldron, upper);
 
       const forearm = new THREE.Group();
       forearm.position.y = -0.26;
-      const lower = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.24, 0.115), jacket);
+      const elbowPad = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.075, 0.135), gearDark);
+      elbowPad.position.set(0, -0.02, 0.01);
+      const lower = new THREE.Mesh(new THREE.BoxGeometry(0.118, 0.24, 0.118), jacket);
       lower.position.y = -0.12; lower.castShadow = true;
-      const hand = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.095, 0.095), skin);
-      hand.position.y = -0.26;
-      forearm.add(lower, hand);
+      const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.122, 0.05, 0.122), gearDark);
+      cuff.position.y = -0.21;
+      const hand = new THREE.Mesh(new THREE.BoxGeometry(0.098, 0.10, 0.10), gearDark);
+      hand.position.y = -0.265;
+      forearm.add(elbowPad, lower, cuff, hand);
       shoulder.add(forearm);
       torso.add(shoulder);
       return { shoulder, forearm };
@@ -127,21 +189,29 @@ export class Player {
     weaponMount.rotation.x = -Math.PI / 2;
     rightArm.forearm.add(weaponMount);
 
-    // Articulated Legs (Hip -> Thigh -> Knee/Shin -> Boot)
+    // Articulated Legs (Hip -> Thigh + Cargo/Holster -> Tactical Knee Pad -> Shin -> Heavy Combat Boot)
     const makeLeg = (side) => {
       const hip = new THREE.Group();
-      hip.position.set(side * 0.125, 0, 0);
-      const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.44, 0.17), pants);
+      hip.position.set(side * 0.128, 0, 0);
+      const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.44, 0.175), pants);
       thigh.position.y = -0.22; thigh.castShadow = true;
-      hip.add(thigh);
+      const cargo = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.16, 0.13), side > 0 ? gearDark : vest);
+      cargo.position.set(side * 0.09, -0.19, 0);
+      const legStrap = new THREE.Mesh(new THREE.BoxGeometry(0.178, 0.04, 0.186), gearDark);
+      legStrap.position.y = -0.19;
+      hip.add(thigh, cargo, legStrap);
 
       const shin = new THREE.Group();
       shin.position.y = -0.43;
-      const calf = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.38, 0.155), pants);
-      calf.position.y = -0.19; calf.castShadow = true;
-      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.13, 0.24), boots);
-      boot.position.set(0, -0.39, -0.04); boot.castShadow = true;
-      shin.add(calf, boot);
+      const kneePad = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.10, 0.06), gearDark);
+      kneePad.position.set(0, -0.02, -0.075);
+      const calf = new THREE.Mesh(new THREE.BoxGeometry(0.148, 0.37, 0.158), pants);
+      calf.position.y = -0.185; calf.castShadow = true;
+      const bootShaft = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.13, 0.18), boots);
+      bootShaft.position.set(0, -0.32, -0.01);
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.168, 0.11, 0.255), boots);
+      boot.position.set(0, -0.40, -0.045); boot.castShadow = true;
+      shin.add(kneePad, calf, bootShaft, boot);
       hip.add(shin);
       pelvis.add(hip);
       return { hip, shin };
@@ -245,6 +315,9 @@ export class Player {
     }
     this.yaw -= dx * sens;
     this.pitch = clamp(this.pitch - dy * sens, -1.35, 1.35);
+    if (Math.hypot(dx, dy) > 14 && this.G.weapons && this.G.weapons.cancelInspect) {
+      this.G.weapons.cancelInspect();
+    }
   }
 
   jump() {
@@ -375,12 +448,15 @@ export class Player {
   }
 
   _floorHeight(x, z) {
-    let h = this.G.terrain.getHeight(x, z);
+    const cInfo = this.G.caves ? this.G.caves.floorInfoAt(x, z, this.pos.y) : null;
+    let h = cInfo ? cInfo.floorY : this.G.terrain.getHeight(x, z);
     const cols = this.G.grid.query(x, z, 2.2);
     const maxStep = this.pos.y + 0.62;
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
       if (c.disabled || c.top === undefined || c.top > maxStep) continue;
+      if (cInfo && c.top > cInfo.ceilY + 0.5) continue; // ignore surface objects on mountain top when underground!
+      if (c.minY !== undefined && this.pos.y < c.minY - 0.5) continue;
       const pad = c.solid ? 0.24 : 0.0;
       if (pointInCollider(x, z, c, pad) && c.top > h) h = c.top;
     }
@@ -411,7 +487,7 @@ export class Player {
       if (d > maxD) continue;
       const dot = ((tx - this.pos.x) * fx + (tz - this.pos.z) * fz) / (d || 1);
       if (dot < 0.05 && d > 1.7) continue;
-      // Strict Line-of-Sight check: NEVER allow opening crates/bags/vehicles through solid house walls!
+      // Strict Line-of-Sight check: NEVER allow opening crates/bags/vehicles through solid walls!
       if (!hasLineOfSight(this.G.grid, this.pos.x, this.pos.z, tx, tz, eyeY, ty + 0.55, r)) continue;
       const score = d - dot * 0.8 - (r.kind === 'corpse' ? 0.5 : 0);
       if (score < bestScore) { bestScore = score; best = r; }
@@ -419,7 +495,7 @@ export class Player {
     return best;
   }
 
-  // Animate full articulated 3rd-person survivor for Stand, Crouch, Prone + EVERY weapon grip!
+  // Animate full articulated 3rd-person Spec-Ops operator for Stand, Crouch, Prone + Pro Weapon Holds + Warzone Idle Inspect!
   _animateBody(dt, moving, sprinting, speed) {
     const G = this.G;
     const showBody = !this.vehicle && this.hp > 0 && this.viewMode === 'tp' && !(G.weapons && G.weapons.scoped && G.weapons.def.scope);
@@ -430,54 +506,73 @@ export class Player {
     const st = this.stance;
     const w = G.weapons;
     const wid = w ? w.current : 'hands';
-    const wDef = w ? w.def : ITEMS.hands;
     const swing = w && w.swingT > 0 ? Math.sin((w.swingT / 0.34) * Math.PI) : 0;
     const rec = w ? w.recoil : 0;
     const rate = Math.min(1, dt * 14);
+    const isTwoHandGun = ['shotgun', 'rifle', 'm4', 'm60', 'sniper'].includes(wid);
+    const isProne = st === 'prone';
 
     if (moving) {
-      const animRate = st === 'prone' ? 5.2 : st === 'crouch' ? 7.0 : (sprinting ? 12.5 : 8.5);
+      const animRate = isProne ? 5.2 : st === 'crouch' ? 7.0 : (sprinting ? 12.5 : 8.5);
       this.animT += dt * animRate;
     }
     const sw = moving ? Math.sin(this.animT) : 0;
     const cw = moving ? Math.cos(this.animT) : 0;
+    const breathe = Math.sin(performance.now() * 0.0024);
 
     // Default target joint angles
     let pelY = 0.88, pelRX = 0, pelRZ = 0;
     let torsoRX = 0, torsoRY = 0;
     let headRX = clamp(this.pitch * 0.55, -0.5, 0.5);
+    let headRY = 0;
     let legLRX = 0, legRRX = 0, legLRZ = 0, legRRZ = 0, shinLRX = 0, shinRRX = 0;
     let armRRX = 0, armRRY = 0, armRRZ = 0, foreRRX = 0.15;
     let armLRX = 0, armLRY = 0, armLRZ = 0, foreLRX = 0.15;
+    let mountRX = isProne ? -Math.PI / 2 - 0.15 : -Math.PI / 2;
+    let mountRY = 0, mountRZ = 0;
 
-    // 1. Stance & Locomotion (Focus on realistic Crouch Walk & Prone Belly Crawl!)
+    // 1. Stance & Locomotion (Pro Tactical Bladed Combat Stance, Crouch Walk & Prone Belly Crawl!)
     if (st === 'stand') {
-      pelY = 0.88 + (moving ? Math.abs(cw) * 0.04 : Math.sin(performance.now() * 0.0025) * 0.01);
-      torsoRX = sprinting ? -0.18 : (moving ? -0.05 : 0);
       if (!this.onGround) {
-        legLRX = 0.45; shinLRX = -0.6;
+        pelY = 0.88;
+        torsoRX = -0.08;
+        legLRX = 0.45; shinLRX = -0.60;
         legRRX = -0.25; shinRRX = -0.45;
       } else if (moving) {
+        pelY = 0.88 + Math.abs(cw) * 0.04;
+        torsoRX = sprinting ? -0.18 : -0.06;
         const amp = sprinting ? 0.85 : 0.58;
         legLRX = sw * amp;
         legRRX = -sw * amp;
         shinLRX = Math.min(0, -Math.max(0, -sw) * amp * 1.15 - 0.08);
         shinRRX = Math.min(0, -Math.max(0, sw) * amp * 1.15 - 0.08);
-        torsoRY = sw * 0.08;
+        torsoRY = sw * 0.08 + (isTwoHandGun && !sprinting ? 0.14 : 0);
+        headRY = -torsoRY * 0.7;
+      } else {
+        // Pro Athletic Bladed Combat Stance (realistic Call of Duty / Spec-Ops planted idle!)
+        pelY = 0.865 + breathe * 0.008;
+        torsoRX = -0.05;
+        torsoRY = (isTwoHandGun || wid === 'pistol' || wid === 'bow') ? 0.24 : 0.14;
+        headRY = -torsoRY * 0.85;
+        legLRX = 0.14; shinLRX = -0.18; legLRZ = -0.045;
+        legRRX = -0.14; shinRRX = -0.14; legRRZ = 0.045;
       }
     } else if (st === 'crouch') {
       // Deep stealth crouch + smooth crouched stride
-      pelY = 0.54 + (moving ? Math.abs(cw) * 0.03 : 0);
-      torsoRX = -0.36;
-      headRX = 0.34 + clamp(this.pitch * 0.55, -0.45, 0.45);
+      pelY = 0.54 + (moving ? Math.abs(cw) * 0.03 : breathe * 0.006);
+      torsoRX = -0.34;
+      headRX = 0.32 + clamp(this.pitch * 0.55, -0.45, 0.45);
       if (moving) {
         legLRX = 0.92 + sw * 0.48;
         legRRX = 0.92 - sw * 0.48;
         shinLRX = -1.32 - Math.max(0, -sw) * 0.35;
         shinRRX = -1.32 - Math.max(0, sw) * 0.35;
         pelRZ = sw * 0.05;
-        torsoRY = sw * 0.1;
+        torsoRY = sw * 0.1 + 0.14;
+        headRY = -torsoRY * 0.6;
       } else {
+        torsoRY = 0.20;
+        headRY = -0.16;
         legLRX = 0.88; legRRX = 0.72;
         shinLRX = -1.35; shinRRX = -1.25;
       }
@@ -488,7 +583,6 @@ export class Player {
       torsoRX = 0.16; // slight upper-chest lift off the ground
       headRX = 1.24 + clamp(this.pitch * 0.4, -0.35, 0.35);
       if (moving) {
-        // Authentic alternating army crawl: hips rock, opposite leg bends out & pushes, elbows pull!
         pelRZ = sw * 0.15;
         torsoRY = -sw * 0.18;
         legLRZ = -0.18 - Math.max(0, sw) * 0.38;
@@ -503,13 +597,10 @@ export class Player {
       }
     }
 
-    // 2. Weapon-Holding Poses for EVERY weapon across Standing, Crouching, AND Prone!
+    // 2. Pro Tactical Weapon-Holding Poses across Standing, Crouching, AND Prone!
     const aimP = clamp(this.pitch, -0.85, 0.85);
-    const isProne = st === 'prone';
-    const isTwoHandGun = ['shotgun', 'rifle', 'm4', 'm60', 'sniper'].includes(wid);
 
     if (isProne) {
-      // Prone Weapon Holding & Crawl Arm Poses
       const crawlL = moving ? sw * 0.42 : 0;
       const crawlR = moving ? -sw * 0.32 : 0;
       if (wid === 'hands') {
@@ -517,51 +608,95 @@ export class Player {
         armRRX = 2.45 + crawlR; armRRZ = 0.38; foreRRX = 0.75 - crawlR * 0.5;
         if (swing > 0) { armRRX += swing * 0.45; foreRRX -= swing * 0.4; }
       } else if (isTwoHandGun || wid === 'pistol' || wid === 'bow') {
-        // Propped on elbows aiming rifle/sniper/M4/M60/pistol straight ahead along ground!
         armRRX = 2.45 + aimP * 0.45 - rec * 0.25 + crawlR * 0.35;
-        armRRY = 0.2; armRRZ = 0.22; foreRRX = 0.52 + rec * 0.2;
+        armRRY = 0.22; armRRZ = 0.22; foreRRX = 0.54 + rec * 0.2;
         armLRX = 2.52 + aimP * 0.45 - rec * 0.2 + crawlL * 0.85;
-        armLRY = -0.45; armLRZ = -0.18; foreLRX = 0.48;
+        armLRY = -0.48; armLRZ = -0.18; foreLRX = 0.50;
       } else {
-        // Prone melee tool/weapon hold (axe, pickaxe, bat, spear, machete)
         armRRX = 2.38 + crawlR * 0.4 - swing * 0.9;
         armRRZ = 0.32; foreRRX = 0.55 + swing * 0.5;
         armLRX = 2.48 + crawlL; armLRZ = -0.38; foreLRX = 0.72;
       }
     } else {
-      // Standing & Crouching Weapon Holding Poses
       const crouchComp = st === 'crouch' ? 0.32 : 0;
       if (wid === 'hands') {
-        const amp = sprinting ? 0.85 : (moving ? 0.48 : 0.04);
-        armLRX = -sw * amp + crouchComp * 0.5; foreLRX = 0.22 + (sprinting ? 0.65 : 0.12);
-        armRRX = sw * amp + crouchComp * 0.5; foreRRX = 0.22 + (sprinting ? 0.65 : 0.12);
-        if (swing > 0) { armRRX = 1.45 + swing * 0.55; foreRRX = 0.5 - swing * 0.4; }
+        if (moving) {
+          const amp = sprinting ? 0.85 : 0.48;
+          armLRX = -sw * amp + crouchComp * 0.5; foreLRX = 0.24 + (sprinting ? 0.65 : 0.14);
+          armRRX = sw * amp + crouchComp * 0.5; foreRRX = 0.24 + (sprinting ? 0.65 : 0.14);
+        } else {
+          // Athletic ready combat guard instead of stiff arms!
+          armRRX = 0.32 + crouchComp * 0.4 + breathe * 0.02; armRRY = 0.14; armRRZ = 0.08; foreRRX = 0.62;
+          armLRX = 0.38 + crouchComp * 0.4 - breathe * 0.02; armLRY = -0.18; armLRZ = -0.08; foreLRX = 0.68;
+        }
+        if (swing > 0) { armRRX = 1.48 + swing * 0.55; foreRRX = 0.5 - swing * 0.4; }
       } else if (wid === 'pistol') {
-        // Two-handed Weaver pistol stance
-        armRRX = 1.48 + aimP + crouchComp + rec * 0.4;
-        armRRY = 0.22; foreRRX = 0.12;
-        armLRX = 1.46 + aimP + crouchComp + rec * 0.35;
-        armLRY = -0.34; foreLRX = 0.18;
+        // Pro Modern Isosceles / Weaver Two-Handed Pistol Grip
+        armRRX = 1.44 + aimP + crouchComp + rec * 0.4;
+        armRRY = 0.26; armRRZ = 0.05; foreRRX = 0.22;
+        armLRX = 1.42 + aimP + crouchComp + rec * 0.35;
+        armLRY = -0.40; armLRZ = -0.05; foreLRX = 0.28;
       } else if (isTwoHandGun) {
-        // Two-handed military rifle/shotgun/M4/M60/sniper stance
-        const heavyDrop = wid === 'm60' ? -0.22 : 0;
-        armRRX = 1.28 + aimP + crouchComp + heavyDrop + rec * 0.32;
-        armRRY = 0.18; armRRZ = 0.08; foreRRX = 0.36;
-        armLRX = 1.38 + aimP + crouchComp + heavyDrop + rec * 0.28;
-        armLRY = -0.52; armLRZ = -0.06; foreLRX = 0.34;
+        // Pro Spec-Ops Shouldered Rifle / M4 / Sniper / Shotgun / M60 Grip!
+        const heavyDrop = wid === 'm60' ? -0.24 : 0;
+        const sprintTuck = sprinting ? -0.38 : 0;
+        armRRX = 1.14 + aimP + crouchComp + heavyDrop + sprintTuck + rec * 0.32;
+        armRRY = 0.24; armRRZ = 0.12; foreRRX = 0.56;
+        armLRX = 1.24 + aimP + crouchComp + heavyDrop + sprintTuck * 0.7 + rec * 0.28;
+        armLRY = -0.64; armLRZ = -0.08; foreLRX = 0.52;
+        mountRY = -0.10;
       } else if (wid === 'bow') {
-        armLRX = 1.52 + aimP + crouchComp; armLRY = -0.12; foreLRX = 0.08;
-        armRRX = 1.4 + aimP + crouchComp; armRRY = 0.38; foreRRX = 1.15 - swing * 0.6;
+        armLRX = 1.50 + aimP + crouchComp; armLRY = -0.16; foreLRX = 0.10;
+        armRRX = 1.38 + aimP + crouchComp; armRRY = 0.42; foreRRX = 1.18 - swing * 0.6;
       } else if (wid === 'spear') {
-        armRRX = 1.05 + crouchComp + swing * 0.95; armRRY = 0.12; foreRRX = 0.45 - swing * 0.4;
-        armLRX = 1.25 + crouchComp + swing * 0.5; armLRY = -0.42; foreLRX = 0.38;
+        armRRX = 1.02 + crouchComp + swing * 0.95; armRRY = 0.16; armRRZ = 0.08; foreRRX = 0.52 - swing * 0.4;
+        armLRX = 1.22 + crouchComp + swing * 0.5; armLRY = -0.46; foreLRX = 0.44;
       } else {
-        // Melee tools (axe, pickaxe, bat, machete) — ready grip + overhead chop swing!
-        armRRX = 0.88 + crouchComp + swing * 1.25;
-        armRRY = 0.08 - swing * 0.25; armRRZ = 0.1;
-        foreRRX = 0.58 - swing * 0.45;
-        armLRX = (-sw * (moving ? 0.38 : 0)) + 0.35 + crouchComp * 0.5;
-        foreLRX = 0.32;
+        // Pro Melee / Hammer Combat Ready Hold + Overhead Chop Swing
+        armRRX = 0.82 + crouchComp + swing * 1.25;
+        armRRY = 0.12 - swing * 0.25; armRRZ = 0.12;
+        foreRRX = 0.66 - swing * 0.45;
+        armLRX = (-sw * (moving ? 0.38 : 0)) + 0.44 + crouchComp * 0.4;
+        armLRY = -0.22; foreLRX = 0.46;
+      }
+
+      // 3. 3rd-Person Warzone 10-Second Idle Weapon Inspection (Synced with Weapons.inspectT!)
+      if (w && w.inspectT > 0 && !moving) {
+        const u = clamp(w.inspectT / (w.inspectDur || 3.2), 0, 1);
+        const env = Math.sin(u * Math.PI);
+        const style = w.inspectStyle || 0;
+        if (style === 0) {
+          // Left/Right Tactical Receiver & Optic Check
+          const flip = Math.sin(u * Math.PI * 2);
+          armRRX += 0.26 * env; armRRY += 0.28 * env; foreRRX += 0.34 * env;
+          armLRX += 0.22 * env; armLRY -= 0.16 * env; foreLRX += 0.28 * env;
+          mountRY += 0.62 * env + flip * 0.36 * env;
+          mountRZ += -0.42 * flip * env;
+          headRX += 0.24 * env; headRY += flip * 0.18 * env;
+        } else if (style === 1) {
+          // Magazine Seating & Bolt / Chamber Tap Check
+          const tap = Math.pow(Math.max(0, Math.sin(u * Math.PI * 3)), 4);
+          armRRX += 0.34 * env; foreRRX += 0.42 * env;
+          armLRX += 0.44 * env - tap * 0.22; armLRY -= 0.24 * env; foreLRX += 0.48 * env + tap * 0.26;
+          mountRX += 0.35 * env; mountRY += 0.44 * env; mountRZ += 0.38 * env;
+          headRX += 0.28 * env; headRY += 0.10 * env;
+        } else if (style === 2) {
+          // Pro Flourish / Panoramic Barrel Sweep
+          const sweep = Math.sin(u * Math.PI * 2);
+          armRRX += 0.30 * env; armRRZ += 0.16 * env; foreRRX += 0.28 * env;
+          armLRX += 0.18 * env; foreLRX += 0.22 * env;
+          mountRX += sweep * 0.45 * env;
+          mountRY += 0.72 * env * Math.cos(u * Math.PI);
+          mountRZ += 0.44 * env;
+          headRX += 0.18 * env; headRY += -sweep * 0.22 * env;
+        } else {
+          // Tactical Cant & Firm Grip Reseat Slap
+          const slap = Math.sin(clamp((u - 0.42) / 0.18, 0, 1) * Math.PI);
+          armRRX += 0.20 * env - slap * 0.12; foreRRX += 0.28 * env;
+          armLRX += 0.32 * env + slap * 0.28; foreLRX += 0.38 * env;
+          mountRY += 0.38 * env; mountRZ += 0.52 * env - slap * 0.26;
+          headRX += 0.20 * env;
+        }
       }
     }
 
@@ -572,6 +707,7 @@ export class Player {
     R.torso.rotation.x = lerp(R.torso.rotation.x, torsoRX, rate);
     R.torso.rotation.y = lerp(R.torso.rotation.y, torsoRY, rate);
     R.head.rotation.x = lerp(R.head.rotation.x, headRX, rate);
+    R.head.rotation.y = lerp(R.head.rotation.y, headRY, rate);
 
     R.legL.rotation.x = lerp(R.legL.rotation.x, legLRX, rate);
     R.legR.rotation.x = lerp(R.legR.rotation.x, legRRX, rate);
@@ -590,10 +726,10 @@ export class Player {
     R.armL.rotation.z = lerp(R.armL.rotation.z, armLRZ, rate);
     R.forearmL.rotation.x = lerp(R.forearmL.rotation.x, foreLRX, rate);
 
-    // Adjust weapon mount orientation cleanly for prone vs upright
     if (R.weaponMount) {
-      const targetMountRX = isProne ? -Math.PI / 2 - 0.15 : -Math.PI / 2;
-      R.weaponMount.rotation.x = lerp(R.weaponMount.rotation.x, targetMountRX, rate);
+      R.weaponMount.rotation.x = lerp(R.weaponMount.rotation.x, mountRX, rate);
+      R.weaponMount.rotation.y = lerp(R.weaponMount.rotation.y, mountRY, rate);
+      R.weaponMount.rotation.z = lerp(R.weaponMount.rotation.z, mountRZ, rate);
     }
 
     this.bodyRoot.position.copy(this.pos);
@@ -637,7 +773,6 @@ export class Player {
 
       if (this.viewMode === 'fp') {
         // STABILIZED FIRST-PERSON INTERIOR DRIVER VIEW:
-        // Dampens rapid suspension jitter/roll so the camera stays rock-steady while allowing full free-look!
         if (!this._fpVehInit) {
           this._fpVehY = v.pos.y;
           this._fpVehPitch = v.pitch * 0.45;
@@ -714,12 +849,12 @@ export class Player {
     const stepZ = (fz * mz + rz * mx) * speed * dt;
     this.pos.x = clamp(this.pos.x + stepX, -LIMIT, LIMIT);
     this.pos.z = clamp(this.pos.z + stepZ, -LIMIT, LIMIT);
-    // 3D height-aware collision (lets player jump over fences & onto rocks/cars with ZERO invisible ceiling barrier!)
+    // 3D height-aware 2-pass collision (100% solid walls, ZERO ghost walls or invisible ceiling barriers!)
     resolveCollisions(G.grid, this.pos, 0.44, null, null, this.pos.y);
 
-    // Gravity & floor
+    // Gravity, solid floor & smooth cave ramp / ceiling clamping
     const floor = this._floorHeight(this.pos.x, this.pos.z);
-    if (!this.onGround || this.pos.y > floor + 0.05) {
+    if (!this.onGround || this.pos.y > floor + 0.26) {
       this.vel.y -= 20 * dt;
       this.pos.y += this.vel.y * dt;
       if (this.pos.y <= floor) {
@@ -731,6 +866,13 @@ export class Player {
       this.pos.y = floor;
       this.vel.y = 0;
       this.onGround = true;
+    }
+
+    // Enforce solid underground cave ceiling so jumping never clips through rock roof!
+    const cInfo = G.caves ? G.caves.floorInfoAt(this.pos.x, this.pos.z, this.pos.y) : null;
+    if (cInfo && this.pos.y > cInfo.ceilY - 1.9) {
+      this.pos.y = cInfo.ceilY - 1.9;
+      if (this.vel.y > 0) this.vel.y = 0;
     }
 
     // Footstep sound (silent when crouching/prone — stealth!)
@@ -746,10 +888,10 @@ export class Player {
     // Smooth eye height interpolation (1.65 stand / 1.05 crouch / 0.42 prone)
     this.eyeH = lerp(this.eyeH, EYE_H[this.stance] || EYE_H.stand, Math.min(1, dt * 11));
 
-    // Animate 3rd-person survivor character
+    // Animate 3rd-person Spec-Ops operator character
     this._animateBody(dt, moving, sprinting, speed);
 
-    // Camera positioning (1st-person OR 3rd-person over-the-shoulder with wall & terrain collision!)
+    // Camera positioning (1st-person OR 3rd-person over-the-shoulder with wall, terrain & cave ceiling collision!)
     const bob = moving && this.onGround
       ? Math.sin(performance.now() * (this.stance === 'prone' ? 0.0055 : sprinting ? 0.013 : 0.0095))
         * (this.stance === 'prone' ? 0.018 : sprinting ? 0.075 : 0.045)
@@ -770,15 +912,20 @@ export class Player {
         const t2 = rayCollider2D(this.pos.x, this.pos.z, bdx / hLen, bdz / hLen, c);
         const t3 = t2 / hLen;
         if (t3 > 0.25 && t3 - 0.35 < camDist) {
-          if (c.top !== undefined && pivotY + 0.22 + bdy * t3 > c.top + 0.25) continue;
+          const hitY = pivotY + 0.22 + bdy * t3;
+          if (c.top !== undefined && hitY > c.top + 0.25) continue;
+          if (c.minY !== undefined && hitY < c.minY - 0.25) continue;
           camDist = Math.max(0.65, t3 - 0.35);
         }
       }
       const shOff = 0.36;
       const cx = this.pos.x + rx * shOff + bdx * camDist;
       const cz = this.pos.z + rz * shOff + bdz * camDist;
-      const gh = G.terrain.getHeight(cx, cz);
-      const cy = Math.max(pivotY + 0.22 + bdy * camDist, gh + 0.35);
+      const camCave = G.caves ? G.caves.floorInfoAt(cx, cz, this.pos.y) : null;
+      const desiredY = pivotY + 0.22 + bdy * camDist;
+      const cy = camCave
+        ? clamp(desiredY, camCave.floorY + 0.35, camCave.ceilY - 0.38)
+        : Math.max(desiredY, G.terrain.getHeight(cx, cz) + 0.35);
       G.camera.position.set(cx, cy, cz);
       G.camera.rotation.order = 'YXZ';
       G.camera.rotation.y = this.yaw;

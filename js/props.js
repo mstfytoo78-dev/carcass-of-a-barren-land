@@ -410,12 +410,16 @@ function megaLayout(rng) {
   P.push(box(0.35, 0.35, 0.35, 0xff2222, { x: 5.2, y: ry + 8.6, z: -3.4 }));
 
   // Outer perimeter walls act as solid walls on all floors (keeping doorway open)
+  // Plus per-floor solid colliders for 2nd-floor balcony rail, rooftop parapet, and rooftop mechanical shack!
   const walls = [
     { x: 0, z: -d / 2, hx: w / 2, hz: 0.25 },
     { x: -w / 2, z: 0, hx: 0.25, hz: d / 2 },
     { x: w / 2, z: 0, hx: 0.25, hz: d / 2 },
     { x: -5.2, z: d / 2, hx: 2.8, hz: 0.25 },
     { x: 5.2, z: d / 2, hx: 2.8, hz: 0.25 },
+    { x: 0, z: d / 2, hx: 2.45, hz: 0.22, minY: fh, h: fh + 1.05 },      // Floor 2 balcony rail
+    { x: 0, z: d / 2, hx: 2.45, hz: 0.22, minY: ry, h: ry + 1.18 },      // Rooftop front parapet
+    { x: 5.2, z: -3.4, hx: 1.95, hz: 1.65, minY: ry, h: ry + 2.7 },      // Rooftop mechanical room (100% solid!)
   ];
 
   // Green medium crates on Ground & 2nd floor, RED powerful high-loot crate on Top Roof!
@@ -638,9 +642,10 @@ export class Props {
       const [x, z] = rot(w.x, w.z);
       const col = { kind: 'box', x: s.x + x, z: s.z + z, hx: odd ? w.hz : w.hx, hz: odd ? w.hx : w.hz, ref: { kind: 'building' } };
       if (w.h !== undefined) col.top = s.h + w.h;
+      if (w.minY !== undefined) col.minY = s.h + w.minY;
       this.grid.add(col);
     }
-    const floors = lay.floors || (lay.floor ? [{ ...lay.floor, y: 0.06 }] : []);
+    const floors = lay.floors || (lay.floor ? [{ ...lay.floor, y: lay.floor.y !== undefined ? lay.floor.y : 0.14 }] : []);
     for (const fl of floors) {
       const [x, z] = rot(fl.x || 0, fl.z || 0);
       this.grid.add({
@@ -652,7 +657,7 @@ export class Props {
     for (const cr of lay.crates) {
       const [cx, cz, table, ly] = cr;
       const [x, z] = rot(cx, cz);
-      const cy = ly !== undefined ? s.h + ly : s.h + (lay.floor ? 0.06 : 0);
+      const cy = ly !== undefined ? s.h + ly : s.h + (lay.floor && lay.floor.y !== undefined ? lay.floor.y : 0.14);
       this._addCrate(s.x + x, s.z + z, s.rot, table, cy);
     }
     if (lay.sleepSpots) {
@@ -679,7 +684,7 @@ export class Props {
     mesh.castShadow = true; mesh.receiveShadow = true;
     this.scene.add(mesh);
     const c = { kind: 'crate', id: this.crates.length, table, looted: false, mesh, x, y: h, z };
-    c.col = this.grid.add({ kind: 'circle', x, z, r: 0.55, solid: y === undefined || y < this.terrain.getHeight(x, z) + 1.5, ref: c });
+    c.col = this.grid.add({ kind: 'circle', x, z, r: 0.55, solid: true, minY: h - 0.15, top: h + 0.72, ref: c });
     this.crates.push(c);
     return c;
   }
@@ -811,7 +816,7 @@ export class Props {
     return { kind: 'tree', items };
   }
 
-  dropBag(x, z, items, label = '🎒 جمع الغنائم', style = 'bag') {
+  dropBag(x, z, items, label = '🎒 جمع الغنائم', style = 'bag', forcedY = null) {
     if (!this._bagGeo) this._bagGeo = part(new THREE.IcosahedronGeometry(0.3, 1), 0x6a5236, { sy: 0.7, y: 0.18, jit: 0.06, seed: 3 });
     if (!this._logsGeo) {
       this._logsGeo = mergeGeometries([
@@ -830,7 +835,7 @@ export class Props {
     }
     const geo = style === 'logs' ? this._logsGeo : style === 'cactus' ? this._cactusDropGeo : this._bagGeo;
     const mesh = new THREE.Mesh(geo, this.plainMat);
-    const y = this.terrain.getHeight(x, z);
+    const y = forcedY !== null && forcedY !== undefined ? forcedY : this.terrain.getHeight(x, z);
     mesh.position.set(x, y, z);
     mesh.castShadow = true;
     this.scene.add(mesh);
