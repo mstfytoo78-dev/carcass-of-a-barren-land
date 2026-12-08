@@ -1,13 +1,163 @@
-// Procedural sound effects with WebAudio (no audio files needed).
+// Procedural WebAudio SFX + Category Volume Mixer + Lobby-Only Background Music + Alien Cave Dweller Voices
+
+export const DEFAULT_AUDIO = {
+  master: 1.0,
+  music: 0.72,
+  weapons: 1.0,
+  steps: 1.0,
+  craft: 1.0,
+  creatures: 1.0,
+  vehicles: 1.0,
+};
+
 export class Audio {
-  constructor() { this.ctx = null; this.enabled = true; }
+  constructor() {
+    this.ctx = null;
+    this.enabled = true;
+    this.vols = { ...DEFAULT_AUDIO };
+    this._windBase = 0.05;
+    this._engOn = false;
+    this._engSpeed = 0;
+
+    // Lobby-ONLY background music (<audio src="./assets/lobby_music.mp3">)
+    this._bgm = null;
+    this._lobbyActive = false;
+    this._inGame = false;
+    this._bgmUnlocked = false;
+    this._bindUnlockGesture();
+  }
+
+  _bindUnlockGesture() {
+    if (typeof window === 'undefined' || !window.addEventListener) return;
+    const unlock = () => {
+      if (this._lobbyActive && !this._inGame) {
+        this._tryPlayLobbyMusic();
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('touchstart', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+  }
+
+  _ensureBgm() {
+    if (this._bgm || typeof window === 'undefined' || typeof window.Audio !== 'function') return this._bgm;
+    try {
+      const a = new window.Audio('./assets/lobby_music.mp3');
+      a.loop = true;
+      a.preload = 'auto';
+      a.volume = this._musicVolume();
+      this._bgm = a;
+    } catch {}
+    return this._bgm;
+  }
+
+  _musicVolume() {
+    const m = Math.max(0, Math.min(1, Number(this.vols.master ?? 1)));
+    const mu = Math.max(0, Math.min(1, Number(this.vols.music ?? 0.72)));
+    return Math.max(0, Math.min(1, m * mu));
+  }
+
+  _tryPlayLobbyMusic() {
+    if (!this._lobbyActive || this._inGame) return;
+    const bgm = this._ensureBgm();
+    if (!bgm) return;
+    const v = this._musicVolume();
+    bgm.volume = v;
+    if (v <= 0.001) {
+      try { bgm.pause(); } catch {}
+      return;
+    }
+    if (bgm.paused) {
+      try {
+        const p = bgm.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => { this._bgmUnlocked = true; }).catch(() => {});
+        } else {
+          this._bgmUnlocked = true;
+        }
+      } catch {}
+    }
+  }
+
+  // Strictly enforces: Lobby music plays ONLY in Lobby and NEVER inside active gameplay!
+  setLobbyMusicActive(active) {
+    this._lobbyActive = !!active;
+    if (active) {
+      this._inGame = false;
+      this._tryPlayLobbyMusic();
+    } else {
+      this.stopLobbyMusic();
+    }
+  }
+
+  enterGameplay() {
+    this._inGame = true;
+    this._lobbyActive = false;
+    this.stopLobbyMusic();
+  }
+
+  stopLobbyMusic() {
+    if (!this._bgm) return;
+    try {
+      this._bgm.pause();
+      this._bgm.currentTime = 0;
+    } catch {}
+  }
+
+  isLobbyMusicPlaying() {
+    return !!(this._lobbyActive && !this._inGame && this._bgm && !this._bgm.paused && this._musicVolume() > 0.001);
+  }
+
+  pauseApp() {
+    if (this._bgm) { try { this._bgm.pause(); } catch {} }
+    if (this.ctx && this.ctx.state === 'running') { try { this.ctx.suspend(); } catch {} }
+  }
+
+  resumeApp() {
+    if (this.ctx && this.ctx.state === 'suspended') { try { this.ctx.resume(); } catch {} }
+    if (this._lobbyActive && !this._inGame) this._tryPlayLobbyMusic();
+  }
+
+  applyVolumes(cfg = {}) {
+    this.vols = { ...DEFAULT_AUDIO, ...this.vols, ...cfg };
+    for (const k of Object.keys(DEFAULT_AUDIO)) {
+      const n = Number(this.vols[k]);
+      this.vols[k] = Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : DEFAULT_AUDIO[k];
+    }
+    if (this.master && this.ctx) {
+      this.master.gain.setTargetAtTime(0.65 * this.vols.master, this.t, 0.05);
+    }
+    if (this.windGain && this.ctx) {
+      this.windGain.gain.setTargetAtTime(this._windBase * this.vols.steps, this.t, 0.1);
+    }
+    if (this.engGain && this.ctx) {
+      this.setEngine(this._engOn, this._engSpeed);
+    }
+    if (this._bgm) {
+      const v = this._musicVolume();
+      this._bgm.volume = v;
+      if (this._lobbyActive && !this._inGame) {
+        if (v <= 0.001) { try { this._bgm.pause(); } catch {} }
+        else this._tryPlayLobbyMusic();
+      } else {
+        try { this._bgm.pause(); } catch {}
+      }
+    }
+  }
+
+  volFor(cat) {
+    if (!this.enabled) return 0;
+    const c = cat && this.vols[cat] !== undefined ? this.vols[cat] : 1;
+    return Math.max(0, Math.min(1, c));
+  }
+
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     this.ctx = new AC();
     this.master = this.ctx.createGain();
-    this.master.gain.value = 0.6;
+    this.master.gain.value = 0.65 * this.vols.master;
     this.master.connect(this.ctx.destination);
     const len = this.ctx.sampleRate * 2;
     this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
@@ -17,7 +167,8 @@ export class Audio {
     const src = this.ctx.createBufferSource();
     src.buffer = this.noise; src.loop = true;
     const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 400;
-    this.windGain = this.ctx.createGain(); this.windGain.gain.value = 0.05;
+    this.windGain = this.ctx.createGain();
+    this.windGain.gain.value = this._windBase * this.vols.steps;
     src.connect(f); f.connect(this.windGain); this.windGain.connect(this.master);
     src.start();
     // engine
@@ -27,64 +178,147 @@ export class Audio {
     this.engGain = this.ctx.createGain(); this.engGain.gain.value = 0;
     this.engOsc.connect(ef); this.engOsc2.connect(ef); ef.connect(this.engGain); this.engGain.connect(this.master);
     this.engOsc.start(); this.engOsc2.start();
-    // Soft-clipping vocal-cord rasp waveshaper for organic zombie voice synthesis
+    // Soft-clipping vocal-cord rasp waveshaper
     this._raspCurve = new Float32Array(256);
     for (let i = 0; i < 256; i++) {
       const x = (i / 127.5) - 1;
       this._raspCurve[i] = Math.tanh(x * 3.4);
     }
     this._lastVoiceT = 0;
+    this._lastGoblinT = 0;
   }
+
   get t() { return this.ctx.currentTime; }
-  _noise(dur, freq, type = 'lowpass', vol = 0.5, q = 1, delay = 0) {
+
+  _noise(dur, freq, type = 'lowpass', vol = 0.5, q = 1, delay = 0, cat = 'weapons') {
     if (!this.ctx || !this.enabled) return;
+    const scaled = vol * this.volFor(cat);
+    if (scaled < 0.002) return;
     const s = this.ctx.createBufferSource(); s.buffer = this.noise;
     const f = this.ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
     const g = this.ctx.createGain();
     const t = this.t + delay;
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    g.gain.setValueAtTime(scaled, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     s.connect(f); f.connect(g); g.connect(this.master);
     s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.05);
   }
-  _tone(freq, dur, type = 'sine', vol = 0.3, slide = 0, delay = 0) {
+
+  _tone(freq, dur, type = 'sine', vol = 0.3, slide = 0, delay = 0, cat = 'weapons') {
     if (!this.ctx || !this.enabled) return;
+    const scaled = vol * this.volFor(cat);
+    if (scaled < 0.002) return;
     const o = this.ctx.createOscillator(); o.type = type; o.frequency.value = freq;
     const g = this.ctx.createGain();
     const t = this.t + delay;
     if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq + slide), t + dur);
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    g.gain.setValueAtTime(scaled, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(g); g.connect(this.master);
     o.start(t); o.stop(t + dur + 0.05);
   }
-  shot(kind) {
-    if (kind === 'shotgun') { this._noise(0.5, 900, 'lowpass', 1.0); this._tone(70, 0.3, 'sine', 0.8, -40); }
-    else if (kind === 'sniper') { this._noise(0.55, 1400, 'lowpass', 1.0); this._tone(95, 0.38, 'sawtooth', 0.55, -65); this._noise(0.2, 3200, 'highpass', 0.45); }
-    else if (kind === 'm4') { this._noise(0.18, 2100, 'lowpass', 0.72); this._tone(160, 0.1, 'triangle', 0.28, -90); }
-    else if (kind === 'm60') { this._noise(0.28, 1200, 'lowpass', 0.9); this._tone(85, 0.18, 'square', 0.35, -45); }
-    else if (kind === 'rifle') { this._noise(0.25, 1600, 'lowpass', 0.8); this._tone(110, 0.15, 'square', 0.25, -60); }
-    else if (kind === 'bow') { this._tone(300, 0.12, 'triangle', 0.25, -200); this._noise(0.1, 2000, 'bandpass', 0.2); }
-    else { this._noise(0.22, 2200, 'lowpass', 0.75); this._tone(150, 0.1, 'square', 0.25, -90); }
-  }
-  empty() { this._tone(1200, 0.04, 'square', 0.15); }
-  reload() { this._tone(600, 0.05, 'square', 0.15); this._tone(400, 0.06, 'square', 0.15, 0, 0.25); this._tone(900, 0.05, 'square', 0.15, 0, 0.6); }
-  swing() { this._noise(0.18, 1200, 'bandpass', 0.25, 0.8); }
-  hit() { this._noise(0.12, 500, 'lowpass', 0.6); this._tone(90, 0.1, 'sine', 0.4, -30); }
-  chop() { this._noise(0.08, 1800, 'bandpass', 0.6, 3); this._tone(220, 0.08, 'triangle', 0.3, -80); }
-  mine() { this._tone(1400, 0.12, 'triangle', 0.25, -300); this._noise(0.1, 3000, 'highpass', 0.3); }
-  treeFall() { this._noise(1.2, 300, 'lowpass', 0.6); this._tone(60, 0.8, 'sine', 0.5, -20, 0.9); }
-  pickup() { this._tone(700, 0.08, 'sine', 0.2, 300); this._tone(1100, 0.08, 'sine', 0.15, 200, 0.07); }
-  craft() { this._noise(0.08, 1500, 'bandpass', 0.4, 2); this._noise(0.08, 1200, 'bandpass', 0.4, 2, 0.15); this._tone(880, 0.15, 'sine', 0.15, 0, 0.3); }
-  place() { this._noise(0.15, 400, 'lowpass', 0.6); }
-  hurt() { this._tone(180, 0.25, 'sawtooth', 0.25, -90); this._noise(0.15, 600, 'lowpass', 0.3); }
-  eat() { for (let i = 0; i < 3; i++) this._noise(0.06, 1500, 'bandpass', 0.25, 2, i * 0.12); }
-  drink() { for (let i = 0; i < 3; i++) this._tone(300 + i * 40, 0.08, 'sine', 0.2, 150, i * 0.15); }
-  step(water) { this._noise(0.07, water ? 900 : 350 + Math.random() * 200, 'lowpass', water ? 0.15 : 0.12); }
-  splat() { this._noise(0.2, 700, 'lowpass', 0.5); }
-  carHit() { this._noise(0.4, 600, 'lowpass', 0.9); this._tone(80, 0.3, 'square', 0.3, -40); }
 
-  // Realistic human-monster vocal tract synthesis (glottal pulse + vocal fry + throat rattle + vowel formants + wet breath)
+  // ----- Weapons & Combat ('weapons') -----
+  shot(kind) {
+    if (kind === 'shotgun') { this._noise(0.5, 900, 'lowpass', 1.0, 1, 0, 'weapons'); this._tone(70, 0.3, 'sine', 0.8, -40, 0, 'weapons'); }
+    else if (kind === 'sniper') { this._noise(0.55, 1400, 'lowpass', 1.0, 1, 0, 'weapons'); this._tone(95, 0.38, 'sawtooth', 0.55, -65, 0, 'weapons'); this._noise(0.2, 3200, 'highpass', 0.45, 1, 0, 'weapons'); }
+    else if (kind === 'm4') { this._noise(0.18, 2100, 'lowpass', 0.72, 1, 0, 'weapons'); this._tone(160, 0.1, 'triangle', 0.28, -90, 0, 'weapons'); }
+    else if (kind === 'm60') { this._noise(0.28, 1200, 'lowpass', 0.9, 1, 0, 'weapons'); this._tone(85, 0.18, 'square', 0.35, -45, 0, 'weapons'); }
+    else if (kind === 'rifle') { this._noise(0.25, 1600, 'lowpass', 0.8, 1, 0, 'weapons'); this._tone(110, 0.15, 'square', 0.25, -60, 0, 'weapons'); }
+    else if (kind === 'bow') { this._tone(300, 0.12, 'triangle', 0.25, -200, 0, 'weapons'); this._noise(0.1, 2000, 'bandpass', 0.2, 1, 0, 'weapons'); }
+    else { this._noise(0.22, 2200, 'lowpass', 0.75, 1, 0, 'weapons'); this._tone(150, 0.1, 'square', 0.25, -90, 0, 'weapons'); }
+  }
+  empty() { this._tone(1200, 0.04, 'square', 0.15, 0, 0, 'weapons'); }
+  reload() {
+    this._tone(600, 0.05, 'square', 0.15, 0, 0, 'weapons');
+    this._tone(400, 0.06, 'square', 0.15, 0, 0.25, 'weapons');
+    this._tone(900, 0.05, 'square', 0.15, 0, 0.6, 'weapons');
+  }
+  swing() { this._noise(0.18, 1200, 'bandpass', 0.25, 0.8, 0, 'weapons'); }
+  hit() { this._noise(0.12, 500, 'lowpass', 0.6, 1, 0, 'weapons'); this._tone(90, 0.1, 'sine', 0.4, -30, 0, 'weapons'); }
+  hurt() { this._tone(180, 0.25, 'sawtooth', 0.25, -90, 0, 'weapons'); this._noise(0.15, 600, 'lowpass', 0.3, 1, 0, 'weapons'); }
+  toolBreak() {
+    this._noise(0.18, 950, 'bandpass', 0.45, 1.4, 0, 'weapons');
+    this._tone(210, 0.14, 'sawtooth', 0.25, -150, 0, 'weapons');
+    this._tone(120, 0.22, 'triangle', 0.28, -70, 0.06, 'weapons');
+  }
+  heatWarn() {
+    this._tone(880, 0.09, 'sine', 0.16, 140, 0, 'weapons');
+    this._noise(0.16, 3200, 'highpass', 0.18, 1.2, 0.03, 'weapons');
+  }
+  overheatHiss() {
+    this._tone(320, 0.08, 'square', 0.2, -160, 0, 'weapons');
+    this._noise(0.68, 2800, 'highpass', 0.36, 1.0, 0.04, 'weapons');
+    this._noise(0.55, 1600, 'bandpass', 0.25, 2.0, 0.08, 'weapons');
+  }
+  overheatClick() {
+    this._tone(260, 0.05, 'square', 0.18, -80, 0, 'weapons');
+    this._noise(0.14, 3400, 'highpass', 0.15, 1.0, 0.02, 'weapons');
+  }
+
+  // ----- Eating, Drinking, Crafting, Building & Harvesting ('craft') -----
+  chop() { this._noise(0.08, 1800, 'bandpass', 0.6, 3, 0, 'craft'); this._tone(220, 0.08, 'triangle', 0.3, -80, 0, 'craft'); }
+  mine() { this._tone(1400, 0.12, 'triangle', 0.25, -300, 0, 'craft'); this._noise(0.1, 3000, 'highpass', 0.3, 1, 0, 'craft'); }
+  treeFall() { this._noise(1.2, 300, 'lowpass', 0.6, 1, 0, 'craft'); this._tone(60, 0.8, 'sine', 0.5, -20, 0.9, 'craft'); }
+  pickup() { this._tone(700, 0.08, 'sine', 0.2, 300, 0, 'craft'); this._tone(1100, 0.08, 'sine', 0.15, 200, 0.07, 'craft'); }
+  craft() {
+    this._noise(0.08, 1500, 'bandpass', 0.4, 2, 0, 'craft');
+    this._noise(0.08, 1200, 'bandpass', 0.4, 2, 0.15, 'craft');
+    this._tone(880, 0.15, 'sine', 0.15, 0, 0.3, 'craft');
+  }
+  place() { this._noise(0.15, 420, 'lowpass', 0.6, 1, 0, 'craft'); this._tone(190, 0.09, 'triangle', 0.25, -60, 0, 'craft'); }
+  hammerBuild(mat = 'wood') {
+    if (mat === 'iron') {
+      this._tone(920, 0.14, 'triangle', 0.26, -180, 0, 'craft');
+      this._tone(1420, 0.1, 'sine', 0.16, -240, 0.04, 'craft');
+      this._noise(0.09, 2600, 'bandpass', 0.35, 2.2, 0, 'craft');
+    } else if (mat === 'stone') {
+      this._tone(240, 0.12, 'triangle', 0.3, -110, 0, 'craft');
+      this._noise(0.14, 900, 'bandpass', 0.52, 1.5, 0, 'craft');
+    } else {
+      this._tone(310, 0.08, 'triangle', 0.26, -120, 0, 'craft');
+      this._tone(360, 0.08, 'triangle', 0.22, -130, 0.11, 'craft');
+      this._noise(0.09, 1400, 'bandpass', 0.42, 2.0, 0, 'craft');
+    }
+  }
+  eat() { for (let i = 0; i < 3; i++) this._noise(0.06, 1500, 'bandpass', 0.25, 2, i * 0.12, 'craft'); }
+  drink() { for (let i = 0; i < 3; i++) this._tone(300 + i * 40, 0.08, 'sine', 0.2, 150, i * 0.15, 'craft'); }
+  cactusSmash() {
+    this._noise(0.22, 650, 'bandpass', 0.36, 1.3, 0, 'craft');
+    this._tone(180, 0.12, 'triangle', 0.2, -100, 0, 'craft');
+  }
+
+  // ----- Footsteps & Nature ('steps') -----
+  step(water) { this._noise(0.07, water ? 900 : 350 + Math.random() * 200, 'lowpass', water ? 0.15 : 0.12, 1, 0, 'steps'); }
+  cricket() { for (let i = 0; i < 3; i++) this._tone(4200 + Math.random() * 300, 0.04, 'sine', 0.025, 0, i * 0.07, 'steps'); }
+  bird() {
+    const f = 2000 + Math.random() * 1500;
+    this._tone(f, 0.12, 'sine', 0.04, 600, 0, 'steps');
+    this._tone(f * 1.2, 0.1, 'sine', 0.035, -400, 0.15, 'steps');
+  }
+  setWind(v) {
+    this._windBase = v;
+    if (this.ctx && this.windGain) this.windGain.gain.setTargetAtTime(v * this.vols.steps, this.t, 0.5);
+  }
+
+  // ----- Vehicles & Engine ('vehicles') -----
+  carHit() { this._noise(0.4, 600, 'lowpass', 0.9, 1, 0, 'vehicles'); this._tone(80, 0.3, 'square', 0.3, -40, 0, 'vehicles'); }
+  setEngine(on, speed = 0) {
+    this._engOn = on;
+    this._engSpeed = speed;
+    if (!this.ctx || !this.engGain) return;
+    const t = this.t;
+    const vScale = this.vols.vehicles;
+    this.engGain.gain.setTargetAtTime(on ? (0.12 + Math.min(Math.abs(speed), 30) * 0.004) * vScale : 0, t, 0.1);
+    this.engOsc.frequency.setTargetAtTime(38 + Math.abs(speed) * 4.5, t, 0.1);
+    this.engOsc2.frequency.setTargetAtTime(19 + Math.abs(speed) * 2.2, t, 0.1);
+  }
+
+  // ----- Creatures: Zombies & Cave Dwellers ('creatures') -----
+  splat() { this._noise(0.2, 700, 'lowpass', 0.5, 1, 0, 'creatures'); }
+
+  // Realistic human-monster vocal tract synthesis for Zombies
   _zombieVoice(vol, pitch = 1, mode = 'idle') {
-    if (!this.ctx || !this.enabled || vol < 0.025) return;
+    const cVol = vol * this.volFor('creatures');
+    if (!this.ctx || !this.enabled || cVol < 0.02) return;
     const t = this.t;
     if (mode === 'idle' && t - this._lastVoiceT < 0.32) return;
     if (mode !== 'scream' && t - this._lastVoiceT < 0.09) return;
@@ -103,7 +337,6 @@ export class Audio {
     const dur = cfg.dur;
     const f0 = cfg.f0 * p;
 
-    // 1. Vocal cords (primary glottal sawtooth + subharmonic vocal fry)
     const glot = this.ctx.createOscillator();
     glot.type = 'sawtooth';
     glot.frequency.setValueAtTime(f0 * (mode === 'aggro' || mode === 'scream' ? 1.15 : 1.0), t);
@@ -117,7 +350,6 @@ export class Audio {
     const fryG = this.ctx.createGain();
     fryG.gain.value = 0.65;
 
-    // Rough vocal-cord pitch jitter LFO (creates authentic shredded zombie growl)
     const lfo = this.ctx.createOscillator();
     lfo.type = 'triangle';
     lfo.frequency.setValueAtTime(cfg.rattle + Math.random() * 9, t);
@@ -127,7 +359,6 @@ export class Audio {
     lfoDepth.connect(glot.frequency);
     lfoDepth.connect(fry.frequency);
 
-    // 2. Breathy / phlegmy throat air noise
     const breath = this.ctx.createBufferSource();
     breath.buffer = this.noise;
     breath.loop = true;
@@ -138,7 +369,6 @@ export class Audio {
     const breathG = this.ctx.createGain();
     breathG.gain.value = cfg.breath;
 
-    // Mix excitation through soft-clipping rasp shaper
     const throatBus = this.ctx.createGain();
     throatBus.gain.value = 1.0;
     const shaper = this.ctx.createWaveShaper();
@@ -149,19 +379,17 @@ export class Audio {
     breath.connect(breathF); breathF.connect(breathG); breathG.connect(throatBus);
     throatBus.connect(shaper);
 
-    // 3. Parallel Human Vowel Formant Bank (F1 throat + F2 mouth + F3 nasal rasp)
     const out = this.ctx.createGain();
     out.gain.setValueAtTime(0.0001, t);
-    out.gain.linearRampToValueAtTime(vol * cfg.gain, t + cfg.atk);
-    out.gain.setValueAtTime(vol * cfg.gain * 0.88, t + dur * 0.45);
+    out.gain.linearRampToValueAtTime(cVol * cfg.gain, t + cfg.atk);
+    out.gain.setValueAtTime(cVol * cfg.gain * 0.88, t + dur * 0.45);
     out.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
-    // Subtle chest rattle AM modulation
     const amOsc = this.ctx.createOscillator();
     amOsc.type = 'sine';
     amOsc.frequency.value = cfg.rattle * 0.72;
     const amDepth = this.ctx.createGain();
-    amDepth.gain.value = vol * cfg.gain * 0.24;
+    amDepth.gain.value = cVol * cfg.gain * 0.24;
     amOsc.connect(amDepth);
     amDepth.connect(out.gain);
 
@@ -184,7 +412,6 @@ export class Audio {
     }
 
     out.connect(this.master);
-
     glot.start(t); fry.start(t); lfo.start(t); amOsc.start(t);
     breath.start(t, Math.random() * 1.2);
     const stopAt = t + dur + 0.06;
@@ -198,38 +425,93 @@ export class Audio {
   scream(vol) { this._zombieVoice(Math.min(1, vol * 1.1), 1.1, 'scream'); }
   spit() {
     this._zombieVoice(0.38, 1.15, 'hurt');
-    this._noise(0.32, 1350, 'bandpass', 0.38, 2.2, 0.06);
+    this._noise(0.32, 1350, 'bandpass', 0.38, 2.2, 0.06, 'creatures');
   }
-  cricket() { for (let i = 0; i < 3; i++) this._tone(4200 + Math.random() * 300, 0.04, 'sine', 0.025, 0, i * 0.07); }
-  bird() { const f = 2000 + Math.random() * 1500; this._tone(f, 0.12, 'sine', 0.04, 600); this._tone(f * 1.2, 0.1, 'sine', 0.035, -400, 0.15); }
-  setEngine(on, speed = 0) {
+
+  // Strange, eerie, incomprehensible alien/goblin cave dialect for Green Cave Dwellers (NOT zombie groans!)
+  _goblinSyllable(tStart, baseF, dur, vol, fmRate, fmDepth, nasalF) {
     if (!this.ctx) return;
-    const t = this.t;
-    this.engGain.gain.setTargetAtTime(on ? 0.12 + Math.min(Math.abs(speed), 30) * 0.004 : 0, t, 0.1);
-    this.engOsc.frequency.setTargetAtTime(38 + Math.abs(speed) * 4.5, t, 0.1);
-    this.engOsc2.frequency.setTargetAtTime(19 + Math.abs(speed) * 2.2, t, 0.1);
+    const car = this.ctx.createOscillator();
+    car.type = 'triangle';
+    const mod = this.ctx.createOscillator();
+    mod.type = 'sine';
+    const modG = this.ctx.createGain();
+    mod.frequency.setValueAtTime(fmRate, tStart);
+    modG.gain.setValueAtTime(fmDepth, tStart);
+    mod.connect(modG);
+    modG.connect(car.frequency);
+
+    const endF = Math.max(180, baseF * (0.68 + Math.random() * 0.72));
+    car.frequency.setValueAtTime(baseF, tStart);
+    car.frequency.exponentialRampToValueAtTime(endF, tStart + dur);
+
+    // Nasal alien formant resonator
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(nasalF, tStart);
+    bp.frequency.exponentialRampToValueAtTime(Math.max(400, nasalF * (0.7 + Math.random() * 0.6)), tStart + dur);
+    bp.Q.value = 5.5;
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, tStart);
+    g.gain.linearRampToValueAtTime(vol, tStart + Math.min(0.018, dur * 0.25));
+    g.gain.exponentialRampToValueAtTime(0.0001, tStart + dur);
+
+    car.connect(bp); bp.connect(g); g.connect(this.master);
+    car.start(tStart); mod.start(tStart);
+    car.stop(tStart + dur + 0.03); mod.stop(tStart + dur + 0.03);
   }
-  setWind(v) { if (this.ctx) this.windGain.gain.setTargetAtTime(v, this.t, 0.5); }
-  toolBreak() {
-    this._noise(0.18, 950, 'bandpass', 0.45, 1.4);
-    this._tone(210, 0.14, 'sawtooth', 0.25, -150);
-    this._tone(120, 0.22, 'triangle', 0.28, -70, 0.06);
+
+  goblinChatter(vol = 0.5, alert = false) {
+    const cVol = vol * this.volFor('creatures');
+    if (!this.ctx || !this.enabled || cVol < 0.02) return;
+    const now = this.t;
+    if (now - this._lastGoblinT < 0.35) return;
+    this._lastGoblinT = now;
+
+    // Rapid 3-5 syllable alien/goblin phrase ("krik-taka-zree-klo!") with tongue clicks
+    const count = alert ? 4 + Math.floor(Math.random() * 2) : 3 + Math.floor(Math.random() * 2);
+    let offset = 0;
+    for (let i = 0; i < count; i++) {
+      const dur = alert ? (0.065 + Math.random() * 0.055) : (0.08 + Math.random() * 0.08);
+      const baseF = (alert ? 480 : 350) + Math.random() * 440;
+      const nasalF = 1150 + Math.random() * 1400;
+      const fmRate = 28 + Math.random() * 48;
+      const fmDepth = 75 + Math.random() * 120;
+      this._goblinSyllable(now + offset, baseF, dur, cVol * 0.72, fmRate, fmDepth, nasalF);
+      // Occasional alien consonant click between syllables
+      if (Math.random() < 0.55) {
+        this._noise(0.028, 2400 + Math.random() * 1200, 'bandpass', cVol * 0.35, 4.5, offset, 'creatures');
+      }
+      offset += dur + (alert ? 0.025 : 0.045) + Math.random() * 0.035;
+    }
   }
-  heatWarn() {
-    this._tone(880, 0.09, 'sine', 0.16, 140);
-    this._noise(0.16, 3200, 'highpass', 0.18, 1.2, 0.03);
+
+  goblinAttack(vol = 0.65) {
+    const cVol = vol * this.volFor('creatures');
+    if (!this.ctx || !this.enabled || cVol < 0.02) return;
+    const now = this.t;
+    // Sharp fierce shrieking alien battle-cry ("SKRAAK-TIK!")
+    this._goblinSyllable(now, 680 + Math.random() * 180, 0.14, cVol * 0.9, 64, 180, 1950);
+    this._goblinSyllable(now + 0.11, 520 + Math.random() * 150, 0.16, cVol * 0.85, 52, 160, 1550);
+    this._noise(0.11, 2900, 'bandpass', cVol * 0.4, 3.2, 0.02, 'creatures');
   }
-  overheatHiss() {
-    this._tone(320, 0.08, 'square', 0.2, -160);
-    this._noise(0.68, 2800, 'highpass', 0.36, 1.0, 0.04);
-    this._noise(0.55, 1600, 'bandpass', 0.25, 2.0, 0.08);
+
+  goblinHurt(vol = 0.55) {
+    const cVol = vol * this.volFor('creatures');
+    if (!this.ctx || !this.enabled || cVol < 0.02) return;
+    const now = this.t;
+    this._goblinSyllable(now, 820 + Math.random() * 160, 0.13, cVol * 0.82, 46, 150, 2100);
+    this._goblinSyllable(now + 0.09, 430, 0.11, cVol * 0.6, 30, 90, 1200);
   }
-  overheatClick() {
-    this._tone(260, 0.05, 'square', 0.18, -80);
-    this._noise(0.14, 3400, 'highpass', 0.15, 1.0, 0.02);
-  }
-  cactusSmash() {
-    this._noise(0.22, 650, 'bandpass', 0.36, 1.3);
-    this._tone(180, 0.12, 'triangle', 0.2, -100);
+
+  goblinDeath(vol = 0.65) {
+    const cVol = vol * this.volFor('creatures');
+    if (!this.ctx || !this.enabled || cVol < 0.02) return;
+    const now = this.t;
+    // Descending eerie warbling death gibberish fading out in cave echo
+    this._goblinSyllable(now, 740, 0.18, cVol * 0.85, 42, 140, 1850);
+    this._goblinSyllable(now + 0.17, 510, 0.22, cVol * 0.72, 28, 110, 1300);
+    this._goblinSyllable(now + 0.36, 310, 0.34, cVol * 0.58, 18, 70, 820);
   }
 }

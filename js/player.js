@@ -3,6 +3,7 @@ import { clamp, lerp, resolveCollisions, rayCollider2D, pointInCollider, hasLine
 import { WATER, LIMIT } from './terrain.js';
 import { ITEMS } from './items.js';
 import { buildWeaponMesh } from './weapons.js';
+import { getOutfit } from './lobby.js';
 
 const EYE_H = { stand: 1.65, crouch: 1.05, prone: 0.42 };
 
@@ -52,6 +53,7 @@ export class Player {
     this._tpWeapons = {};
     this._tpWeaponMesh = null;
     this._buildBody();
+    this.applyOutfit(G.profile ? G.profile.outfit : 'ranger');
   }
 
   // Full articulated 3D survivor character for Third-Person perspective (Stand, Crouch, Prone + Weapon Grips!)
@@ -64,6 +66,7 @@ export class Player {
     const pack = new THREE.MeshStandardMaterial({ color: 0x6b4e30, roughness: 0.85 });
     const hair = new THREE.MeshStandardMaterial({ color: 0x26201a, roughness: 0.9 });
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0x16191d });
+    this.bodyMats = { skin, jacket, vest, pants, boots, pack, hair };
 
     const root = new THREE.Group();
     root.visible = false;
@@ -155,6 +158,18 @@ export class Player {
       legL: leftLeg.hip, shinL: leftLeg.shin,
       legR: rightLeg.hip, shinR: rightLeg.shin,
     };
+  }
+
+  applyOutfit(outfitId) {
+    if (!this.bodyMats) return;
+    const o = getOutfit(outfitId);
+    this.bodyMats.skin.color.setHex(o.skin);
+    this.bodyMats.jacket.color.setHex(o.jacket);
+    this.bodyMats.vest.color.setHex(o.vest);
+    this.bodyMats.pants.color.setHex(o.pants);
+    this.bodyMats.boots.color.setHex(o.boots);
+    this.bodyMats.pack.color.setHex(o.pack);
+    this.bodyMats.hair.color.setHex(o.hair);
   }
 
   syncWeaponMesh(id) {
@@ -354,6 +369,8 @@ export class Player {
       }
     } else if (t.kind === 'vehicle') {
       this.enterVehicle(t);
+    } else if (t.kind === 'structure' && t.type === 'workbench') {
+      G.ui.toggleCraft(true);
     }
   }
 
@@ -383,13 +400,14 @@ export class Player {
       if (seen.has(r)) continue;
       seen.add(r);
       if (r.kind === 'bush' && r.harvested >= 0) continue;
-      if (!['crate', 'bush', 'bag', 'corpse', 'vehicle'].includes(r.kind)) continue;
+      const isWorkbench = r.kind === 'structure' && r.type === 'workbench';
+      if (!isWorkbench && !['crate', 'bush', 'bag', 'corpse', 'vehicle'].includes(r.kind)) continue;
       const tx = r.kind === 'vehicle' ? r.pos.x : (r.x !== undefined ? r.x : c.x);
       const tz = r.kind === 'vehicle' ? r.pos.z : (r.z !== undefined ? r.z : c.z);
       const ty = r.kind === 'vehicle' ? r.pos.y : (r.y !== undefined ? r.y : this.pos.y);
       if (Math.abs(ty - this.pos.y) > 2.2) continue;
       const d = Math.hypot(tx - this.pos.x, tz - this.pos.z);
-      const maxD = r.kind === 'vehicle' ? 4.2 : r.kind === 'corpse' ? 3.4 : 2.9;
+      const maxD = r.kind === 'vehicle' ? 4.2 : r.kind === 'corpse' ? 3.4 : isWorkbench ? 3.4 : 2.9;
       if (d > maxD) continue;
       const dot = ((tx - this.pos.x) * fx + (tz - this.pos.z) * fz) / (d || 1);
       if (dot < 0.05 && d > 1.7) continue;

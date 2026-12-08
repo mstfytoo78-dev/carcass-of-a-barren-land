@@ -156,10 +156,13 @@ export class Sky {
   }
   get nightIndex() { return this.time >= 0.5 ? this.day : this.day - 1; }
 
-  update(dt, center) {
+  update(dt, center, caveDark = 0) {
     this.elapsed += dt;
     this.time += dt / this.dayLength;
     if (this.time >= 1) { this.time -= 1; this.day++; }
+    this._caveDark = (this._caveDark || 0) + (clamp(caveDark || 0, 0, 1) - (this._caveDark || 0)) * Math.min(1, dt * 5.5);
+    const cd = this._caveDark;
+    this.inCave = cd > 0.25;
     const ang = (this.time - 0.25) * Math.PI * 2;
     this.sunDir.set(Math.cos(ang), Math.sin(ang), 0.35).normalize();
     this.moonDir.set(-Math.cos(ang), -Math.sin(ang), -0.25).normalize();
@@ -199,7 +202,7 @@ export class Sky {
     this.sun.position.copy(center).addScaledVector(this.sunDir, 800);
     this.sun.material.opacity = sunUp;
 
-    // main light follows sun by day, moon by night
+    // main light follows sun by day, moon by night (blocked inside dark caves!)
     const useSun = sy > my;
     const dir = useSun ? this.sunDir : this.moonDir;
     this.lightDir.copy(dir);
@@ -211,6 +214,7 @@ export class Sky {
       intensity = moonUp * (this.bloodMoon ? 0.9 : 0.7);
       lc = this.bloodMoon ? new THREE.Color(0xff5544) : new THREE.Color(0x8fa8e0);
     }
+    intensity *= (1 - cd * 0.96);
     this.light.color.copy(lc);
     this.light.intensity = intensity;
     this.lightColor.copy(lc).multiplyScalar(intensity);
@@ -222,12 +226,16 @@ export class Sky {
     const dayAmt = smoothstep(-0.15, 0.25, sy);
     this.hemi.color.copy(z).lerp(new THREE.Color(0xcfe3ff), dayAmt * 0.5);
     this.hemi.groundColor.set(0x3d3426).lerp(new THREE.Color(0x0a0a10), 1 - dayAmt);
-    this.hemi.intensity = 0.55 + dayAmt * 0.9 + (this.isNight ? 0.45 : 0);
+    const baseHemi = 0.55 + dayAmt * 0.9 + (this.isNight ? 0.45 : 0);
+    this.hemi.intensity = baseHemi * (1 - cd * 0.90) + cd * 0.04;
     this.ambient.copy(this.hemi.color).lerp(this.hemi.groundColor, 0.3).multiplyScalar(this.hemi.intensity);
 
     this.fogColor.copy(hz).lerp(z, 0.15);
+    if (cd > 0.01) this.fogColor.lerp(new THREE.Color(0x030406), cd * 0.95);
     this.scene.fog.color.copy(this.fogColor);
-    this.scene.fog.near = 20 + dayAmt * 50;
-    this.scene.fog.far = this.viewDist * (0.45 + 0.55 * dayAmt);
+    const baseNear = 20 + dayAmt * 50;
+    const baseFar = this.viewDist * (0.45 + 0.55 * dayAmt);
+    this.scene.fog.near = baseNear * (1 - cd) + 2.5 * cd;
+    this.scene.fog.far = baseFar * (1 - cd) + 24 * cd;
   }
 }

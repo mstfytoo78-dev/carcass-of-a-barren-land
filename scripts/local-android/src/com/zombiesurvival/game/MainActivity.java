@@ -9,6 +9,7 @@ import android.app.PendingIntent;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.res.AssetFileDescriptor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -19,6 +20,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -45,10 +47,12 @@ import java.util.Map;
 public class MainActivity extends Activity {
 
     private static final String UPDATE_CHANNEL_ID = "jeefat_updates";
+    private static final int FILE_CHOOSER_REQ = 902;
     private WebView webView;
     private volatile boolean downloadCancelled = false;
     private volatile boolean downloadActive = false;
     private File pendingInstallApk = null;
+    private ValueCallback<Uri[]> fileChooserCallback = null;
 
     private class AndroidBridge {
         @JavascriptInterface
@@ -65,9 +69,9 @@ public class MainActivity extends Activity {
         public String getAppVersion() {
             try {
                 PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
-                return pi.versionName != null ? pi.versionName : "1.4.0";
+                return pi.versionName != null ? pi.versionName : "1.5.0";
             } catch (Throwable e) {
-                return "1.4.0";
+                return "1.5.0";
             }
         }
 
@@ -410,7 +414,23 @@ public class MainActivity extends Activity {
         s.setDisplayZoomControls(false);
 
         webView.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
-        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (fileChooserCallback != null) fileChooserCallback.onReceiveValue(null);
+                fileChooserCallback = cb;
+                try {
+                    Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("image/*");
+                    startActivityForResult(Intent.createChooser(pick, "اختر صورة"), FILE_CHOOSER_REQ);
+                    return true;
+                } catch (Throwable e) {
+                    fileChooserCallback = null;
+                    return false;
+                }
+            }
+        });
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
@@ -427,12 +447,64 @@ public class MainActivity extends Activity {
                 if (path.contains("..")) {
                     return notFound();
                 }
+                String assetPath = "www/" + path;
+                String mime = mimeFor(path);
+                String enc = isTextMime(mime) ? "UTF-8" : null;
+                Map<String, String> headers = new HashMap<>();
+                headers.put("Access-Control-Allow-Origin", "*");
+                headers.put("Cache-Control", "no-cache");
+
+                // Support HTTP Range (206 Partial Content) for audio/MP3 playback in Android WebView!
+                if (mime.startsWith("audio/")) {
+                    try {
+                        AssetFileDescriptor afd = getAssets().openFd(assetPath);
+                        long totalLen = afd.getLength();
+                        String rangeHdr = null;
+                        Map<String, String> reqHdrs = request.getRequestHeaders();
+                        if (reqHdrs != null) {
+                            rangeHdr = reqHdrs.get("Range");
+                            if (rangeHdr == null) rangeHdr = reqHdrs.get("range");
+                        }
+                        headers.put("Accept-Ranges", "bytes");
+                        if (rangeHdr != null && rangeHdr.startsWith("bytes=")) {
+                            String spec = rangeHdr.substring(6).trim();
+                            int comma = spec.indexOf(',');
+                            if (comma >= 0) spec = spec.substring(0, comma).trim();
+                            int dash = spec.indexOf('-');
+                            long start = 0;
+                            long end = totalLen - 1;
+                            if (dash >= 0) {
+                                String s0 = spec.substring(0, dash).trim();
+                                String s1 = spec.substring(dash + 1).trim();
+                                if (!s0.isEmpty()) start = Long.parseLong(s0);
+                                if (!s1.isEmpty()) end = Long.parseLong(s1);
+                            }
+                            if (start < 0) start = 0;
+                            if (end >= totalLen) end = totalLen - 1;
+                            if (start > end) { afd.close(); return notFound(); }
+                            long len = end - start + 1;
+                            FileInputStream fis = afd.createInputStream();
+                            long skipped = 0;
+                            while (skipped < start) {
+                                long sk = fis.skip(start - skipped);
+                                if (sk <= 0) break;
+                                skipped += sk;
+                            }
+                            headers.put("Content-Range", "bytes " + start + "-" + end + "/" + totalLen);
+                            headers.put("Content-Length", String.valueOf(len));
+                            return new WebResourceResponse(mime, null, 206, "Partial Content", headers, new BoundedInputStream(fis, len));
+                        } else {
+                            headers.put("Content-Length", String.valueOf(totalLen));
+                            return new WebResourceResponse(mime, null, 200, "OK", headers, afd.createInputStream());
+                        }
+                    } catch (Throwable ignored) {
+                        // Fall through to standard AssetManager.open() stream
+                    }
+                }
+
                 try {
-                    InputStream is = getAssets().open("www/" + path);
-                    Map<String, String> headers = new HashMap<>();
-                    headers.put("Access-Control-Allow-Origin", "*");
-                    headers.put("Cache-Control", "no-cache");
-                    return new WebResourceResponse(mimeFor(path), "UTF-8", 200, "OK", headers, is);
+                    InputStream is = getAssets().open(assetPath);
+                    return new WebResourceResponse(mime, enc, 200, "OK", headers, is);
                 } catch (IOException e) {
                     return notFound();
                 }
@@ -442,11 +514,36 @@ public class MainActivity extends Activity {
         webView.loadUrl("https://game.local/index.html");
     }
 
+    private static class BoundedInputStream extends InputStream {
+        private final InputStream in;
+        private long remaining;
+        BoundedInputStream(InputStream in, long len) { this.in = in; this.remaining = len; }
+        @Override public int read() throws IOException {
+            if (remaining <= 0) return -1;
+            int b = in.read();
+            if (b != -1) remaining--;
+            return b;
+        }
+        @Override public int read(byte[] b, int off, int len) throws IOException {
+            if (remaining <= 0) return -1;
+            int toRead = (int) Math.min(len, remaining);
+            int n = in.read(b, off, toRead);
+            if (n > 0) remaining -= n;
+            return n;
+        }
+        @Override public void close() throws IOException { in.close(); }
+    }
+
     private WebResourceResponse notFound() {
         return new WebResourceResponse(
                 "text/plain", "UTF-8", 404, "Not Found", null,
                 new ByteArrayInputStream(new byte[0])
         );
+    }
+
+    private static boolean isTextMime(String mime) {
+        return mime.startsWith("text/") || mime.equals("application/javascript")
+                || mime.equals("application/json") || mime.equals("image/svg+xml");
     }
 
     private static String mimeFor(String path) {
@@ -457,9 +554,27 @@ public class MainActivity extends Activity {
         if (p.endsWith(".json")) return "application/json";
         if (p.endsWith(".png")) return "image/png";
         if (p.endsWith(".jpg") || p.endsWith(".jpeg")) return "image/jpeg";
+        if (p.endsWith(".webp")) return "image/webp";
         if (p.endsWith(".svg")) return "image/svg+xml";
+        if (p.endsWith(".mp3")) return "audio/mpeg";
+        if (p.endsWith(".ogg")) return "audio/ogg";
+        if (p.endsWith(".wav")) return "audio/wav";
+        if (p.endsWith(".m4a")) return "audio/mp4";
         if (p.endsWith(".wasm")) return "application/wasm";
         return "application/octet-stream";
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == FILE_CHOOSER_REQ && fileChooserCallback != null) {
+            Uri[] result = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                result = new Uri[]{ data.getData() };
+            }
+            fileChooserCallback.onReceiveValue(result);
+            fileChooserCallback = null;
+        }
     }
 
     @SuppressWarnings("deprecation")
@@ -508,7 +623,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         if (webView != null) {
-            webView.evaluateJavascript("if(window.__GAME){window.__GAME.save();}", null);
+            webView.evaluateJavascript("if(window.__GAME){window.__GAME.save();if(window.__GAME.audio){window.__GAME.audio.pauseApp();}}", null);
             webView.onPause();
         }
     }
@@ -516,7 +631,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (webView != null) webView.onResume();
+        if (webView != null) {
+            webView.onResume();
+            webView.evaluateJavascript("if(window.__GAME && window.__GAME.audio){window.__GAME.audio.resumeApp();}", null);
+        }
         hideSystemBars();
         // If user just granted "Install unknown apps" permission, auto-resume APK installer!
         if (pendingInstallApk != null && pendingInstallApk.isFile()) {

@@ -11,8 +11,11 @@ import { Particles } from './particles.js';
 import { Weapons } from './weapons.js';
 import { Player } from './player.js';
 import { Inventory } from './items.js';
-import { Audio } from './audio.js';
+import { Audio, DEFAULT_AUDIO } from './audio.js';
 import { Updater } from './updater.js';
+import { Caves } from './caves.js';
+import { LobbyStage, loadProfile, saveProfile } from './lobby.js';
+import { applyLanguage } from './i18n.js';
 import { UI } from './ui.js';
 
 export const QUALITY = {
@@ -31,6 +34,7 @@ class Game {
   constructor() {
     this.started = false;
     this.activeWorld = null;
+    this.profile = loadProfile();
     this.settings = this._loadSettings();
     this.quality = this._resolvedQuality();
     this.viewDist = VIEW_MAP[this.settings.viewDist] || 265;
@@ -55,21 +59,47 @@ class Game {
     this.grid = new ColliderGrid(8);
     this.inv = new Inventory();
     this.audio = new Audio();
+    this.audio.applyVolumes(this.settings.audio);
     this.updater = new Updater(this);
+    this.lobby = new LobbyStage(this);
     this.ui = new UI(this);
+
+    applyLanguage(this.settings.lang || 'ar');
 
     window.addEventListener('resize', () => {
       this.camera.aspect = window.innerWidth / window.innerHeight;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(window.innerWidth, window.innerHeight);
+      if (this.lobby) this.lobby.resize(window.innerWidth, window.innerHeight);
     });
 
     this._syncNativeRefreshRate();
-    this._previewScene();
     this.ui.hideLoading();
     this.ui.showMenu();
+    this._startLobby();
     if (this.settings.updateNotify !== false) this.updater.requestNotificationPermission();
     this.updater.check(true);
+  }
+
+  saveProfile() {
+    saveProfile(this.profile);
+    if (this.lobby) this.lobby.applyOutfit(this.profile.outfit);
+    if (this.player) this.player.applyOutfit(this.profile.outfit);
+    if (this.vehicles) this.vehicles.applyOutfit(this.profile.outfit);
+  }
+
+  _startLobby() {
+    this.lobby.active = true;
+    this.audio.setLobbyMusicActive(true);
+    this._lobbyLast = performance.now();
+    const tick = (now) => {
+      if (this.started || !this.lobby.active) return;
+      requestAnimationFrame(tick);
+      const dt = Math.min(((now || performance.now()) - this._lobbyLast) / 1000, 0.05);
+      this._lobbyLast = now || performance.now();
+      this.lobby.render(dt);
+    };
+    requestAnimationFrame(tick);
   }
 
   // ----- Minecraft-style Multi-World Storage -----
@@ -154,6 +184,8 @@ class Game {
       vehCam: 7.8,
       touch: isTouchDevice(),
       updateNotify: true,
+      lang: 'ar',
+      audio: { ...DEFAULT_AUDIO },
       layoutFoot: {},
       layoutDrive: {},
     };
@@ -166,6 +198,8 @@ class Game {
         fpsLimit: [0, 30, 45, 60, 120, 144, 165].includes(Number(s.fpsLimit)) ? Number(s.fpsLimit) : def.fpsLimit,
         shadows: s.shadows !== undefined ? !!s.shadows : def.shadows,
         updateNotify: s.updateNotify !== undefined ? !!s.updateNotify : def.updateNotify,
+        lang: s.lang || 'ar',
+        audio: { ...DEFAULT_AUDIO, ...(s.audio || {}) },
         layoutFoot: s.layoutFoot || {},
         layoutDrive: s.layoutDrive || {},
       };
@@ -201,6 +235,9 @@ class Game {
     this.renderer.shadowMap.enabled = !!this.settings.shadows;
     this.renderer.shadowMap.needsUpdate = true;
 
+    if (this.audio) this.audio.applyVolumes(this.settings.audio);
+    applyLanguage(this.settings.lang || 'ar');
+
     if (!this.weapons || !this.weapons.scoped) {
       this.camera.fov = this.settings.fov || 72;
       this.camera.updateProjectionMatrix();
@@ -224,14 +261,14 @@ class Game {
     this.ui.toast('يمكنك إغلاق نافذة المتصفح للخروج من اللعبة');
   }
 
-  _previewScene() {
-    this.scene.background = new THREE.Color(0x0d151d);
-    this.renderer.render(this.scene, this.camera);
-  }
-
   async _boot(save, forcedSeed) {
     try {
+      // Strictly stop Lobby 3D stage AND Lobby background music the moment gameplay starts!
+      if (this.lobby) this.lobby.active = false;
+      this.audio.enterGameplay();
       try { this.audio.init(); } catch {}
+      this.audio.applyVolumes(this.settings.audio);
+
       this.quality = this._resolvedQuality();
       this.viewDist = this.quality.viewDist;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.dpr));
@@ -255,7 +292,7 @@ class Game {
         if (this.terrain.getHeight(x, z) > WATER + 2) { this.spawnPoint = { x, z }; break; }
       }
 
-      this.ui.setLoading(0.3, 'جاري بناء السماء والشمس والقمر...');
+      this.ui.setLoading(0.28, 'جاري بناء السماء والشمس والقمر...');
       await nextFrame();
       this.sky = new Sky(this.scene, this.quality);
       if (save && save.sky) {
@@ -263,12 +300,17 @@ class Game {
         this.sky.day = save.sky.day;
       }
 
-      this.ui.setLoading(0.5, 'جاري بناء المباني الضخمة والصناديق الخضراء والحمراء...');
+      this.ui.setLoading(0.46, 'جاري بناء المباني الضخمة والصناديق الخضراء والحمراء...');
       await nextFrame();
       this.props = new Props(this);
       this.props.build(this.seed, save && save.props);
 
-      this.ui.setLoading(0.7, 'جاري زراعة الحشيش وتجهيز المركبات الفيزيائية...');
+      this.ui.setLoading(0.60, 'جاري حفر الكهوف المظلمة وتجهيز عفاريت الكهوف...');
+      await nextFrame();
+      this.caves = new Caves(this);
+      this.caves.build(this.seed);
+
+      this.ui.setLoading(0.74, 'جاري زراعة الحشيش وتجهيز المركبات الفيزيائية...');
       await nextFrame();
       this.grass = new Grass(this.scene, this.terrain, this.sky, this.quality);
       this.particles = new Particles(this);
@@ -276,8 +318,9 @@ class Game {
       this.structures.load(save && save.structures);
       this.vehicles = new Vehicles(this);
       this.vehicles.build(this.seed, save && save.vehicles);
+      this.vehicles.applyOutfit(this.profile.outfit);
 
-      this.ui.setLoading(0.88, 'جاري تجهيز فرق الزومبي والأسلحة الجديدة...');
+      this.ui.setLoading(0.88, 'جاري تجهيز فرق الزومبي والأسلحة ونظام البناء...');
       await nextFrame();
       this.zombies = new Zombies(this);
       if (save && save.kills) this.zombies.kills = save.kills;
@@ -306,12 +349,13 @@ class Game {
 
       this.inv.onChange(() => this.ui.updateHotbar());
       this.ui.updateHotbar();
+      if (this.ui.syncBuildBar) this.ui.syncBuildBar();
       this.ui.applyTouchVisibility();
       this.ui.applyTouchLayouts();
       this.ui.setLoading(1.0, 'جاهز للبقاء!');
       await nextFrame();
       this.ui.hideLoading();
-      this.ui.toast('🪓 بدأت بفأس فقط! اجمع الموارد وابحث عن الصناديق للبقاء');
+      this.ui.toast('🪓 اصنع «🧰 طاولة التصنيع» لصنع الأسلحة، و«🔨 المطرقة» لبناء منزلك!');
 
       this.started = true;
       this.lastTime = performance.now();
@@ -437,32 +481,36 @@ class Game {
       return;
     }
 
-    this.sky.update(dt, this.player.pos);
+    const caveDark = this.caves ? this.caves.darknessAt(this.player.pos.x, this.player.pos.z) : 0;
+    this.sky.update(dt, this.player.pos, caveDark);
     this.terrain.update(dt);
     this.player.update(dt);
     // Extra safety guarantee: weapon hand/model NEVER renders while driving
     if (this.player.vehicle && this.weapons) this.weapons.rig.visible = false;
     this.vehicles.update(dt);
     this.zombies.update(dt);
+    if (this.caves) this.caves.update(dt);
     this.props.update(dt, this.camera.position);
     this.structures.update(dt);
     this.particles.update(dt);
     this.grass.update(dt, this.player.pos, this.camera.position);
     this.ui.update(dt);
 
-    // Gentle falling snowflakes in Snow Biome
-    if (this.terrain.biomeAt(this.player.pos.x, this.player.pos.z) === 'snow' && Math.random() < dt * 16) {
+    // Gentle falling snowflakes in Snow Biome (outside caves)
+    if (caveDark < 0.2 && this.terrain.biomeAt(this.player.pos.x, this.player.pos.z) === 'snow' && Math.random() < dt * 16) {
       const sx = this.player.pos.x + (Math.random() - 0.5) * 26;
       const sz = this.player.pos.z + (Math.random() - 0.5) * 26;
       this.particles.burst(sx, this.player.pos.y + 10 + Math.random() * 4, sz, 0xffffff, 1, 0.6, 1.4, 0.85, 3.2);
     }
 
-    // Ambient nature sounds
+    // Ambient nature sounds (muted inside caves)
     this.ambTimer -= dt;
     if (this.ambTimer <= 0) {
       this.ambTimer = 5 + Math.random() * 8;
-      if (this.sky.isNight) this.audio.cricket();
-      else this.audio.bird();
+      if (caveDark < 0.3) {
+        if (this.sky.isNight) this.audio.cricket();
+        else this.audio.bird();
+      }
     }
 
     // Auto-save active world every 20s (Minecraft style)

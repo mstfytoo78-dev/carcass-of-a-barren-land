@@ -160,7 +160,8 @@ export class Particles {
         }
       }
       if (!dead && pr.kind === 'arrow') {
-        const hit = G.zombies.hitSegment(prev, pr.pos, pr.dmg);
+        const hit = G.zombies.hitSegment(prev, pr.pos, pr.dmg)
+          || (G.caves && G.caves.hitSegment(prev, pr.pos, pr.dmg));
         if (hit) {
           dead = true;
           G.ui.hitMarker(hit.head);

@@ -37,42 +37,66 @@ export const ITEMS = {
   m4: { name: 'بندقية M4', icon: '🪖', type: 'gun', dmg: 38, rate: 0.085, mag: 30, reload: 1.9, spread: 0.011, pellets: 1, ammo: 'ammo_556', auto: true, range: 220, loud: 90, zoomFov: 50, heatPerShot: 8.5 },
   m60: { name: 'رشاش ثقيل M60', icon: '🔥', type: 'gun', dmg: 46, rate: 0.095, mag: 100, reload: 3.4, spread: 0.024, pellets: 1, ammo: 'ammo_762', auto: true, range: 230, loud: 115, zoomFov: 54, heatPerShot: 6.5 },
   sniper: { name: 'قناص', icon: '🎯', type: 'gun', dmg: 120, rate: 1.25, mag: 5, reload: 2.5, spread: 0.0015, pellets: 1, ammo: 'ammo_sniper', auto: false, range: 320, loud: 115, scope: true, zoomFov: 20, heatPerShot: 0 },
+  // free-build tool (crafted in hand — no workbench needed!)
+  hammer: { name: 'مطرقة البناء', icon: '🔨', type: 'hammer' },
   // placeables
+  workbench: { name: 'طاولة التصنيع', icon: '🧰', type: 'place' },
   campfire: { name: 'نار مخيم', icon: '🔥', type: 'place' },
   wall: { name: 'حاجز خشبي', icon: '🧱', type: 'place' },
   spikes: { name: 'فخ أشواك', icon: '📌', type: 'place' },
   torch_post: { name: 'عمود إنارة', icon: '🕯️', type: 'place' },
 };
 
+// Free-Build Construction Materials & House Pieces (used by 🔨 مطرقة البناء)
+export const BUILD_MATS = [
+  { id: 'wood',  name: 'خشب',  icon: '🪵', res: 'wood',  hpMult: 1.0, col: 0x8b623b, trim: 0x614124, rough: 0.90, metal: 0.04 },
+  { id: 'stone', name: 'حجر',  icon: '🪨', res: 'stone', hpMult: 2.0, col: 0x7a7d80, trim: 0x575a5e, rough: 0.94, metal: 0.08 },
+  { id: 'iron',  name: 'حديد', icon: '🔩', res: 'scrap', hpMult: 3.4, col: 0x5a6875, trim: 0x39434d, rough: 0.45, metal: 0.58 },
+];
+
+export const BUILD_PIECES = [
+  { id: 'foundation', name: 'أرضية',  icon: '⬜', cost: 2, hp: 180, desc: 'أرضية متينة (3×3م) كأساس للمنزل' },
+  { id: 'wall_full',  name: 'جدار',   icon: '🧱', cost: 2, hp: 170, desc: 'جدار كامل صلب يحميك من الوحوش' },
+  { id: 'wall_door',  name: 'باب',    icon: '🚪', cost: 2, hp: 150, desc: 'جدار بفتحة باب حقيقية يمكنك الدخول منها' },
+  { id: 'wall_win',   name: 'نافذة',  icon: '🪟', cost: 2, hp: 150, desc: 'جدار بنافذة للرؤية وإطلاق النار' },
+  { id: 'corner',     name: 'زاوية',  icon: '📐', cost: 3, hp: 200, desc: 'زاوية L (90°) لربط الجدران المتعامدة بإحكام' },
+  { id: 'roof',       name: 'سقف',    icon: '🏠', cost: 2, hp: 160, desc: 'سقف علوي (3×3م) يغطي منزلك ويمكن المشي عليه' },
+  { id: 'stairs',     name: 'درج',    icon: '🪜', cost: 3, hp: 160, desc: 'درج للصعود إلى السقف أو الطابق الثاني' },
+];
+
 export const RECIPES = [
-  { id: 'axe', out: 1, need: { wood: 3, stone: 2 }, cat: 'أدوات' },
-  { id: 'pickaxe', out: 1, need: { wood: 3, stone: 3 }, cat: 'أدوات' },
-  { id: 'spear', out: 1, need: { wood: 4, stone: 1, fiber: 2 }, cat: 'أسلحة' },
-  { id: 'bow', out: 1, need: { wood: 5, fiber: 6 }, cat: 'أسلحة' },
-  { id: 'arrow', out: 6, need: { wood: 2, stone: 1, fiber: 1 }, cat: 'ذخيرة' },
-  { id: 'machete', out: 1, need: { scrap: 6, wood: 2, cloth: 1 }, cat: 'أسلحة' },
-  { id: 'm4', out: 1, need: { scrap: 14, wood: 4, cloth: 2 }, cat: 'أسلحة' },
-  { id: 'sniper', out: 1, need: { scrap: 18, wood: 5, stone: 3 }, cat: 'أسلحة' },
-  { id: 'm60', out: 1, need: { scrap: 24, cloth: 4, wood: 4 }, cat: 'أسلحة' },
-  { id: 'ammo_9mm', out: 12, need: { scrap: 3 }, cat: 'ذخيرة' },
-  { id: 'ammo_shell', out: 6, need: { scrap: 4, fiber: 1 }, cat: 'ذخيرة' },
-  { id: 'ammo_556', out: 20, need: { scrap: 5 }, cat: 'ذخيرة' },
-  { id: 'ammo_762', out: 20, need: { scrap: 6 }, cat: 'ذخيرة' },
-  { id: 'ammo_sniper', out: 8, need: { scrap: 5, stone: 1 }, cat: 'ذخيرة' },
-  { id: 'bandage', out: 1, need: { fiber: 3 }, cat: 'طب' },
-  { id: 'bandage', out: 2, need: { cloth: 2 }, cat: 'طب', alt: true },
-  { id: 'medkit', out: 1, need: { bandage: 2, cloth: 2, scrap: 1 }, cat: 'طب' },
-  { id: 'campfire', out: 1, need: { wood: 5, stone: 3 }, cat: 'بناء' },
-  { id: 'wall', out: 1, need: { wood: 6 }, cat: 'بناء' },
-  { id: 'spikes', out: 1, need: { wood: 4, stone: 2 }, cat: 'بناء' },
-  { id: 'torch_post', out: 1, need: { wood: 3, fiber: 2, cloth: 1 }, cat: 'بناء' },
-  { id: 'repair_kit', out: 1, need: { scrap: 5, cloth: 2, wood: 2 }, cat: 'مركبات' },
+  // Hand-craftable without a workbench (reqBench: false)
+  { id: 'workbench', out: 1, need: { wood: 4, stone: 2 }, cat: 'أساسي (باليد)', reqBench: false },
+  { id: 'hammer', out: 1, need: { wood: 3, stone: 2 }, cat: 'بناء (باليد)', reqBench: false },
+  { id: 'axe', out: 1, need: { wood: 3, stone: 2 }, cat: 'أدوات (باليد)', reqBench: false },
+  { id: 'campfire', out: 1, need: { wood: 5, stone: 3 }, cat: 'بقاء (باليد)', reqBench: false },
+  { id: 'bandage', out: 1, need: { fiber: 3 }, cat: 'طب (باليد)', reqBench: false },
+  // Requires standing near a placed 🧰 Workbench (reqBench: true)
+  { id: 'pickaxe', out: 1, need: { wood: 3, stone: 3 }, cat: 'أدوات', reqBench: true },
+  { id: 'spear', out: 1, need: { wood: 4, stone: 1, fiber: 2 }, cat: 'أسلحة', reqBench: true },
+  { id: 'bow', out: 1, need: { wood: 5, fiber: 6 }, cat: 'أسلحة', reqBench: true },
+  { id: 'arrow', out: 6, need: { wood: 2, stone: 1, fiber: 1 }, cat: 'ذخيرة', reqBench: true },
+  { id: 'machete', out: 1, need: { scrap: 6, wood: 2, cloth: 1 }, cat: 'أسلحة', reqBench: true },
+  { id: 'm4', out: 1, need: { scrap: 14, wood: 4, cloth: 2 }, cat: 'أسلحة', reqBench: true },
+  { id: 'sniper', out: 1, need: { scrap: 18, wood: 5, stone: 3 }, cat: 'أسلحة', reqBench: true },
+  { id: 'm60', out: 1, need: { scrap: 24, cloth: 4, wood: 4 }, cat: 'أسلحة', reqBench: true },
+  { id: 'ammo_9mm', out: 12, need: { scrap: 3 }, cat: 'ذخيرة', reqBench: true },
+  { id: 'ammo_shell', out: 6, need: { scrap: 4, fiber: 1 }, cat: 'ذخيرة', reqBench: true },
+  { id: 'ammo_556', out: 20, need: { scrap: 5 }, cat: 'ذخيرة', reqBench: true },
+  { id: 'ammo_762', out: 20, need: { scrap: 6 }, cat: 'ذخيرة', reqBench: true },
+  { id: 'ammo_sniper', out: 8, need: { scrap: 5, stone: 1 }, cat: 'ذخيرة', reqBench: true },
+  { id: 'bandage', out: 2, need: { cloth: 2 }, cat: 'طب', alt: true, reqBench: true },
+  { id: 'medkit', out: 1, need: { bandage: 2, cloth: 2, scrap: 1 }, cat: 'طب', reqBench: true },
+  { id: 'wall', out: 1, need: { wood: 6 }, cat: 'دفاع', reqBench: true },
+  { id: 'spikes', out: 1, need: { wood: 4, stone: 2 }, cat: 'دفاع', reqBench: true },
+  { id: 'torch_post', out: 1, need: { wood: 3, fiber: 2, cloth: 1 }, cat: 'إضاءة', reqBench: true },
+  { id: 'repair_kit', out: 1, need: { scrap: 5, cloth: 2, wood: 2 }, cat: 'مركبات', reqBench: true },
 ];
 
 export const HOTBAR_ORDER = [
-  'hands', 'axe', 'pickaxe', 'machete', 'bat', 'spear', 'bow',
+  'hands', 'axe', 'hammer', 'pickaxe', 'machete', 'bat', 'spear', 'bow',
   'pistol', 'shotgun', 'rifle', 'm4', 'm60', 'sniper',
-  'campfire', 'wall', 'spikes', 'torch_post',
+  'workbench', 'campfire', 'wall', 'spikes', 'torch_post',
 ];
 
 // Green crates = medium building gear; Red crates = top-floor high-tier rare loot!
@@ -181,9 +205,12 @@ export class Inventory {
     this._emit();
     return true;
   }
-  canCraft(r) { return Object.entries(r.need).every(([id, n]) => this.has(id, n)); }
-  craft(r) {
-    if (!this.canCraft(r)) return false;
+  canCraft(r, hasBench = true) {
+    if (r.reqBench && !hasBench) return false;
+    return Object.entries(r.need).every(([id, n]) => this.has(id, n));
+  }
+  craft(r, hasBench = true) {
+    if (!this.canCraft(r, hasBench)) return false;
     for (const [id, n] of Object.entries(r.need)) this.remove(id, n);
     this.add(r.id, r.out);
     return true;

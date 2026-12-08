@@ -57,6 +57,7 @@ mkdir -p "$BUILD/res_compiled" "$BUILD/gen" "$BUILD/classes" "$BUILD/dex" "$BUIL
 # 1. Copy web assets
 cp "$ROOT/index.html" "$BUILD/assets/www/"
 cp -r "$ROOT/css" "$ROOT/js" "$ROOT/lib" "$BUILD/assets/www/"
+if [ -d "$ROOT/assets" ]; then cp -r "$ROOT/assets" "$BUILD/assets/www/"; fi
 
 # 2. Copy Android resources (reuse icons & strings from android/)
 mkdir -p "$BUILD/res/values" "$BUILD/res/drawable" "$BUILD/res/mipmap-anydpi-v26"
@@ -92,14 +93,15 @@ run_d8 --min-api 26 \
   --output "$BUILD/dex" \
   "$BUILD"/classes/com/zombiesurvival/game/*.class
 
-# 7. Package classes.dex into APK (keeping resources.arsc uncompressed for Android 11+)
+# 7. Package classes.dex into APK (keeping resources.arsc & audio files uncompressed for Android 11+ & openFd seeking!)
 python - "$BUILD/unsigned.apk" "$BUILD/dex/classes.dex" "$BUILD/aligned.apk" <<'PY'
 import sys, zipfile
 src, dex, dst = sys.argv[1], sys.argv[2], sys.argv[3]
+UNCOMP = ('.mp3', '.ogg', '.wav', '.m4a')
 with zipfile.ZipFile(src, 'r') as zin, zipfile.ZipFile(dst, 'w') as zout:
     for item in zin.infolist():
         data = zin.read(item.filename)
-        if item.filename == 'resources.arsc':
+        if item.filename == 'resources.arsc' or item.filename.lower().endswith(UNCOMP):
             item.compress_type = zipfile.ZIP_STORED
         zout.writestr(item, data)
     zout.write(dex, 'classes.dex', compress_type=zipfile.ZIP_DEFLATED)
@@ -138,6 +140,7 @@ cp "$OUT_APK" "$DOWNLOAD_APK"
 rm -rf "$DEST_DIR/zombie-survival"
 mkdir -p "$DEST_DIR/zombie-survival"
 cp -r "$ROOT/index.html" "$ROOT/css" "$ROOT/js" "$ROOT/lib" "$ROOT/android" "$ROOT/.github" "$ROOT/README.md" "$DEST_DIR/zombie-survival/"
+if [ -d "$ROOT/assets" ]; then cp -r "$ROOT/assets" "$DEST_DIR/zombie-survival/"; fi
 rm -rf "$BUILD"
 ls -lh "$DOWNLOAD_APK"
 ls -la "$DEST_DIR/zombie-survival"

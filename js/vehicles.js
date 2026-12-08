@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { part, mergeGeometries, clamp, lerp, resolveCollisions, mulberry32 } from './utils.js';
 import { WATER, LIMIT } from './terrain.js';
+import { getOutfit } from './lobby.js';
 
 const SPECS = {
   pickup: { name: 'شاحنة بيك أب', maxSpeed: 29, accel: 20, brake: 26, turn: 2.15, hp: 260, fuelBurn: 0.45, color: 0x8c2c24, climb: 1.12, suspTravel: 0.36 },
@@ -314,12 +315,13 @@ function buildVehicleMesh(type, colorOverride) {
   const shoulderR = new THREE.Vector3(driverX - 0.21, seatY + 0.44, seatZ + 0.04);
 
   // Seated Driver Torso & Head (visible in 3rd-person view, hidden in 1st-person driver camera!)
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x26201a, roughness: 0.9 });
   const driverBody = new THREE.Group();
   const dTorso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.5, 0.22), sleeveMat);
   dTorso.position.set(driverX, seatY + 0.34, seatZ - 0.02);
   const dHead = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.25, 0.24), skinMat);
   dHead.position.set(driverX, seatY + 0.72, seatZ - 0.02);
-  const dHair = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.1, 0.26), new THREE.MeshStandardMaterial({ color: 0x26201a, roughness: 0.9 }));
+  const dHair = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.1, 0.26), hairMat);
   dHair.position.set(driverX, seatY + 0.84, seatZ - 0.03);
   driverBody.add(dTorso, dHead, dHair);
   driverBody.visible = false;
@@ -372,6 +374,7 @@ function buildVehicleMesh(type, colorOverride) {
   return {
     root, wheels, beam, nearGlow, hlMat, eyeLocal,
     steeringWheel, driverHands, handL, handR, armL, armR, shoulderL, shoulderR, driverBody,
+    skinMat, sleeveMat, hairMat,
     speedNeedle, rpmNeedle, fuelNeedle,
   };
 }
@@ -494,7 +497,19 @@ export class Vehicles {
     this._syncColliders(v);
     this._align(v, 1, 0, 0, true);
     this.list.push(v);
+    if (this.G.profile && this.G.profile.outfit) this._applyOutfitTo(v, this.G.profile.outfit);
     return v;
+  }
+
+  _applyOutfitTo(v, outfitId) {
+    const o = getOutfit(outfitId);
+    if (v.sleeveMat) v.sleeveMat.color.setHex(o.jacket);
+    if (v.skinMat) v.skinMat.color.setHex(o.skin);
+    if (v.hairMat) v.hairMat.color.setHex(o.hair);
+  }
+
+  applyOutfit(outfitId) {
+    for (const v of this.list) this._applyOutfitTo(v, outfitId);
   }
 
   _syncColliders(v) {
@@ -799,7 +814,7 @@ export class Vehicles {
           v.vel.z *= -0.32;
         }
 
-        // Ram zombies!
+        // Ram zombies & cave dwellers!
         if (hSpd > 5.5) {
           for (const z of G.zombies.list) {
             if (!z.alive) continue;
@@ -812,6 +827,21 @@ export class Vehicles {
               v.hp = Math.max(10, v.hp - 3);
               v.vel.x *= 0.88; v.vel.z *= 0.88;
               G.audio.carHit();
+            }
+          }
+          if (G.caves) {
+            for (const dw of G.caves.dwellers) {
+              if (!dw.alive) continue;
+              const d = Math.hypot(dw.pos.x - v.pos.x, dw.pos.z - v.pos.z);
+              if (d < 2.2) {
+                const dmg = hSpd * 6.8;
+                const kx = (dw.pos.x - v.pos.x) / (d || 1) + fx * 0.8;
+                const kz = (dw.pos.z - v.pos.z) / (d || 1) + fz * 0.8;
+                G.caves.damage(dw, dmg, false, kx * hSpd * 0.5, kz * hSpd * 0.5);
+                v.hp = Math.max(10, v.hp - 2.5);
+                v.vel.x *= 0.9; v.vel.z *= 0.9;
+                G.audio.carHit();
+              }
             }
           }
         }

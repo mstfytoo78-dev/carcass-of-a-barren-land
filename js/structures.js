@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { part, mergeGeometries } from './utils.js';
 import { WATER } from './terrain.js';
+import { BUILD_MATS, BUILD_PIECES } from './items.js';
+
+const box = (w, h, d, c, o = {}) => part(new THREE.BoxGeometry(w, h, d), c, o);
+
+const GRID = 3.0;
+const WALL_H = 2.8;
+const FOUND_H = 0.28;
 
 function campfireGeo() {
   const P = [];
@@ -16,6 +23,30 @@ function campfireGeo() {
   return mergeGeometries(P);
 }
 
+function workbenchGeo() {
+  const P = [];
+  const wood = 0x7d5532, darkWood = 0x56381e, steel = 0x7d8790, red = 0xb52b24, dark = 0x26292d;
+  // 4 sturdy legs + lower tool shelf
+  for (const [lx, lz] of [[-0.72, -0.34], [0.72, -0.34], [-0.72, 0.34], [0.72, 0.34]]) {
+    P.push(box(0.12, 0.86, 0.12, darkWood, { x: lx, y: 0.43, z: lz }));
+  }
+  P.push(box(1.48, 0.08, 0.72, darkWood, { y: 0.24 }));
+  // Thick plank tabletop
+  P.push(box(1.72, 0.12, 0.92, wood, { y: 0.90, vary: 0.1 }));
+  // Back tool pegboard rail
+  P.push(box(1.64, 0.48, 0.06, darkWood, { y: 1.18, z: -0.42 }));
+  // Red steel toolbox on top-left
+  P.push(box(0.46, 0.24, 0.28, red, { x: -0.46, y: 1.08, z: -0.05 }));
+  P.push(box(0.18, 0.05, 0.05, dark, { x: -0.46, y: 1.22, z: -0.05 }));
+  // Forged steel mini-anvil / bench vise on right
+  P.push(box(0.32, 0.14, 0.18, steel, { x: 0.48, y: 1.03, z: 0.08 }));
+  P.push(box(0.16, 0.12, 0.24, dark, { x: 0.55, y: 0.96, z: 0.38 }));
+  // Spare plank & hammer lying on bench
+  P.push(box(0.38, 0.04, 0.05, wood, { x: 0.04, y: 0.98, z: 0.14, ry: 0.35 }));
+  P.push(box(0.12, 0.06, 0.06, steel, { x: 0.18, y: 0.99, z: 0.08, ry: 0.35 }));
+  return mergeGeometries(P);
+}
+
 function wallGeo() {
   const P = [];
   for (let i = -3; i <= 3; i++) {
@@ -23,13 +54,13 @@ function wallGeo() {
     P.push(part(new THREE.CylinderGeometry(0.15, 0.17, h, 6), 0x6f4c2f, { x: i * 0.35, y: h / 2, vary: 0.15 }));
     P.push(part(new THREE.ConeGeometry(0.15, 0.24, 6), 0x7c5737, { x: i * 0.35, y: h + 0.12 }));
   }
-  P.push(part(new THREE.BoxGeometry(2.6, 0.16, 0.12), 0x5a3b22, { y: 0.45, z: 0.16 }));
-  P.push(part(new THREE.BoxGeometry(2.6, 0.16, 0.12), 0x5a3b22, { y: 1.0, z: 0.16 }));
+  P.push(box(2.6, 0.16, 0.12, 0x5a3b22, { y: 0.45, z: 0.16 }));
+  P.push(box(2.6, 0.16, 0.12, 0x5a3b22, { y: 1.0, z: 0.16 }));
   return mergeGeometries(P);
 }
 
 function spikesGeo() {
-  const P = [part(new THREE.BoxGeometry(1.7, 0.14, 1.3), 0x5d3e24, { y: 0.07 })];
+  const P = [box(1.7, 0.14, 1.3, 0x5d3e24, { y: 0.07 })];
   for (let ix = -1; ix <= 1; ix++) {
     for (let iz = -1; iz <= 1; iz++) {
       P.push(part(new THREE.ConeGeometry(0.08, 0.78, 5), 0x86613e, {
@@ -48,7 +79,84 @@ function torchGeo() {
   ]);
 }
 
-const HP_MAX = { campfire: 80, wall: 220, spikes: 140, torch_post: 70 };
+// ----- Procedural Free-Build House Piece Geometries (7 pieces × 3 materials) -----
+function buildPieceGeo(piece, matDef) {
+  const c = matDef.col, t = matDef.trim, v = matDef.id === 'iron' ? 0.05 : 0.12;
+  const P = [];
+  const edgeZ = -GRID / 2; // -1.5m aligns flush on foundation edge; rotating 0/90/180/270 covers all 4 sides!
+
+  if (piece === 'foundation') {
+    // Deep support skirt so uneven hillsides NEVER leave floating gaps under foundations
+    P.push(box(GRID + 0.06, 1.4, GRID + 0.06, t, { y: -0.7, vary: v }));
+    // Walkable 3x3 top slab
+    P.push(box(GRID + 0.04, FOUND_H, GRID + 0.04, c, { y: FOUND_H / 2, vary: v }));
+    // Edge beams / plank lines
+    P.push(box(GRID + 0.08, 0.08, 0.12, t, { y: FOUND_H - 0.02, z: -GRID / 2 }));
+    P.push(box(GRID + 0.08, 0.08, 0.12, t, { y: FOUND_H - 0.02, z: GRID / 2 }));
+    P.push(box(0.12, 0.08, GRID + 0.08, t, { x: -GRID / 2, y: FOUND_H - 0.02 }));
+    P.push(box(0.12, 0.08, GRID + 0.08, t, { x: GRID / 2, y: FOUND_H - 0.02 }));
+  } else if (piece === 'wall_full') {
+    P.push(box(GRID, WALL_H, 0.22, c, { y: WALL_H / 2, z: edgeZ, vary: v }));
+    // Structural studs / trim pillars at both ends + top & bottom beams
+    P.push(box(0.16, WALL_H + 0.04, 0.28, t, { x: -GRID / 2 + 0.06, y: WALL_H / 2, z: edgeZ }));
+    P.push(box(0.16, WALL_H + 0.04, 0.28, t, { x:  GRID / 2 - 0.06, y: WALL_H / 2, z: edgeZ }));
+    P.push(box(GRID + 0.06, 0.14, 0.28, t, { y: WALL_H - 0.06, z: edgeZ }));
+    P.push(box(GRID + 0.06, 0.14, 0.28, t, { y: 0.07, z: edgeZ }));
+  } else if (piece === 'wall_door') {
+    // Real walk-through doorway (1.16m clear opening in center, 2.15m tall!)
+    P.push(box(0.92, WALL_H, 0.22, c, { x: -1.04, y: WALL_H / 2, z: edgeZ, vary: v }));
+    P.push(box(0.92, WALL_H, 0.22, c, { x:  1.04, y: WALL_H / 2, z: edgeZ, vary: v }));
+    P.push(box(1.20, 0.65, 0.22, c, { x: 0, y: WALL_H - 0.325, z: edgeZ, vary: v }));
+    // Door jamb frame
+    P.push(box(0.10, 2.20, 0.28, t, { x: -0.58, y: 1.10, z: edgeZ }));
+    P.push(box(0.10, 2.20, 0.28, t, { x:  0.58, y: 1.10, z: edgeZ }));
+    P.push(box(1.26, 0.12, 0.28, t, { x: 0, y: 2.18, z: edgeZ }));
+    P.push(box(GRID + 0.04, 0.14, 0.28, t, { y: WALL_H - 0.06, z: edgeZ }));
+  } else if (piece === 'wall_win') {
+    // Wall with framed open window (sill at 1.05m, header at 2.15m)
+    P.push(box(GRID, 1.05, 0.22, c, { y: 0.525, z: edgeZ, vary: v }));
+    P.push(box(GRID, 0.65, 0.22, c, { y: WALL_H - 0.325, z: edgeZ, vary: v }));
+    P.push(box(0.84, 1.15, 0.22, c, { x: -1.08, y: 1.60, z: edgeZ, vary: v }));
+    P.push(box(0.84, 1.15, 0.22, c, { x:  1.08, y: 1.60, z: edgeZ, vary: v }));
+    // Window sill, lintel & center mullion
+    P.push(box(1.42, 0.10, 0.30, t, { y: 1.05, z: edgeZ }));
+    P.push(box(1.42, 0.10, 0.30, t, { y: 2.15, z: edgeZ }));
+    P.push(box(0.08, 1.10, 0.14, t, { y: 1.60, z: edgeZ }));
+    P.push(box(GRID + 0.04, 0.14, 0.28, t, { y: WALL_H - 0.06, z: edgeZ }));
+  } else if (piece === 'corner') {
+    // 90-degree L-corner wall joint spanning North (-Z) & West (-X) edges meeting at (-1.5, -1.5)
+    P.push(box(GRID, WALL_H, 0.22, c, { y: WALL_H / 2, z: edgeZ, vary: v }));
+    P.push(box(0.22, WALL_H, GRID, c, { x: edgeZ, y: WALL_H / 2, vary: v }));
+    // Heavy reinforced corner column + top beams
+    P.push(box(0.32, WALL_H + 0.06, 0.32, t, { x: edgeZ, y: WALL_H / 2, z: edgeZ }));
+    P.push(box(GRID + 0.06, 0.14, 0.28, t, { y: WALL_H - 0.06, z: edgeZ }));
+    P.push(box(0.28, 0.14, GRID + 0.06, t, { x: edgeZ, y: WALL_H - 0.06 }));
+  } else if (piece === 'roof') {
+    // Walkable 3x3 roof/ceiling slab with slight eaves trim
+    P.push(box(GRID + 0.18, 0.22, GRID + 0.18, c, { y: 0.11, vary: v }));
+    P.push(box(GRID + 0.24, 0.10, 0.14, t, { y: 0.19, z: -GRID / 2 - 0.06 }));
+    P.push(box(GRID + 0.24, 0.10, 0.14, t, { y: 0.19, z:  GRID / 2 + 0.06 }));
+    P.push(box(0.14, 0.10, GRID + 0.24, t, { x: -GRID / 2 - 0.06, y: 0.19 }));
+    P.push(box(0.14, 0.10, GRID + 0.24, t, { x:  GRID / 2 + 0.06, y: 0.19 }));
+  } else if (piece === 'stairs') {
+    // 6-step walkable staircase climbing from z = +1.5 (0m) up to z = -1.5 (2.8m)
+    const steps = 6;
+    const stepH = WALL_H / steps;
+    const stepD = GRID / steps;
+    for (let i = 0; i < steps; i++) {
+      const h = (i + 1) * stepH;
+      const sz = GRID / 2 - (i + 0.5) * stepD;
+      P.push(box(GRID - 0.16, stepH + 0.06, stepD + 0.04, c, { y: h - stepH / 2, z: sz, vary: v }));
+      P.push(box(GRID - 0.12, 0.05, 0.08, t, { y: h, z: sz + stepD * 0.42 }));
+    }
+    // Side stringer beams / railings
+    P.push(box(0.14, 0.30, 3.9, t, { x: -GRID / 2 + 0.07, y: WALL_H / 2 + 0.15, rx: Math.atan2(WALL_H, GRID) }));
+    P.push(box(0.14, 0.30, 3.9, t, { x:  GRID / 2 - 0.07, y: WALL_H / 2 + 0.15, rx: Math.atan2(WALL_H, GRID) }));
+  }
+  return mergeGeometries(P);
+}
+
+const HP_MAX = { workbench: 180, campfire: 80, wall: 220, spikes: 140, torch_post: 70 };
 
 export class Structures {
   constructor(G) {
@@ -57,23 +165,67 @@ export class Structures {
     this.grid = G.grid;
     this.list = [];
     this.geos = {
+      workbench: workbenchGeo(),
       campfire: campfireGeo(),
       wall: wallGeo(),
       spikes: spikesGeo(),
       torch_post: torchGeo(),
     };
     this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
-    this.ghostMat = new THREE.MeshBasicMaterial({ color: 0x33ff88, transparent: true, opacity: 0.45, depthWrite: false });
+    this.buildMats = {};
+    this.buildGeos = {};
+    for (const m of BUILD_MATS) {
+      this.buildMats[m.id] = new THREE.MeshStandardMaterial({
+        vertexColors: true, roughness: m.rough, metalness: m.metal,
+      });
+      for (const p of BUILD_PIECES) {
+        this.buildGeos[`${p.id}_${m.id}`] = buildPieceGeo(p.id, m);
+      }
+    }
+
+    this.ghostMat = new THREE.MeshBasicMaterial({ color: 0x33ff88, transparent: true, opacity: 0.46, depthWrite: false });
     this.ghost = null;
+    this.ghostKey = null;
     this.ghostType = null;
     this.ghostValid = false;
     this.ghostPos = new THREE.Vector3();
     this.ghostRot = 0;
+
+    // Free-Build Hammer active selection
+    this.buildPiece = 'foundation';
+    this.buildMat = 'wood';
+    this.buildRotStep = 0; // 0..3 -> 0°, 90°, 180°, 270°
+  }
+
+  hasWorkbenchNear(x, z, radius = 5.5) {
+    for (let i = 0; i < this.list.length; i++) {
+      const s = this.list[i];
+      if (s.type === 'workbench' && Math.hypot(s.x - x, s.z - z) <= radius) return true;
+    }
+    return false;
+  }
+
+  selectBuild(piece, mat) {
+    if (piece && BUILD_PIECES.some(p => p.id === piece)) this.buildPiece = piece;
+    if (mat && BUILD_MATS.some(m => m.id === mat)) this.buildMat = mat;
+    if (this.G.ui && this.G.ui.syncBuildBar) this.G.ui.syncBuildBar();
+  }
+
+  rotateBuild() {
+    this.buildRotStep = (this.buildRotStep + 1) % 4;
+    if (this.G.audio) this.G.audio.empty();
+    if (this.G.ui) this.G.ui.toast(`🔄 تدوير البناء (${this.buildRotStep * 90}°)`);
   }
 
   load(saved) {
     if (!saved) return;
-    for (const s of saved) this.place(s.type, s.x, s.z, s.rot, s.hp);
+    for (const s of saved) {
+      if (s.type === 'freebuild' && s.piece && s.mat) {
+        this.placeFreeBuild(s.piece, s.mat, s.x, s.y !== undefined ? s.y : this.G.terrain.getHeight(s.x, s.z), s.z, s.rot || 0, s.hp);
+      } else {
+        this.place(s.type, s.x, s.z, s.rot || 0, s.hp);
+      }
+    }
   }
 
   place(type, x, z, rot, hp) {
@@ -90,9 +242,10 @@ export class Structures {
     const s = {
       kind: 'structure',
       type, x, y, z, rot,
-      hp: hp !== undefined ? hp : HP_MAX[type],
+      hp: hp !== undefined ? hp : (HP_MAX[type] || 120),
       mesh,
       light: null,
+      cols: [],
       t: Math.random() * 10,
     };
 
@@ -104,16 +257,93 @@ export class Structures {
       s.light = light;
     }
 
-    if (type === 'wall') {
+    if (type === 'workbench') {
+      s.col = this.grid.add({ kind: 'obb', x, z, hx: 0.90, hz: 0.50, cos: Math.cos(rot), sin: Math.sin(rot), top: y + 0.96, ref: s });
+      s.cols.push(s.col);
+    } else if (type === 'wall') {
       s.col = this.grid.add({ kind: 'obb', x, z, hx: 1.35, hz: 0.28, cos: Math.cos(rot), sin: Math.sin(rot), top: y + 1.36, ref: s });
+      s.cols.push(s.col);
     } else if (type === 'campfire') {
       s.col = this.grid.add({ kind: 'circle', x, z, r: 0.65, top: y + 0.45, ref: s });
+      s.cols.push(s.col);
     } else if (type === 'torch_post') {
       s.col = this.grid.add({ kind: 'circle', x, z, r: 0.22, ref: s });
+      s.cols.push(s.col);
     } else if (type === 'spikes') {
       s.col = this.grid.add({ kind: 'circle', x, z, r: 0.9, solid: false, ref: s });
+      s.cols.push(s.col);
     }
 
+    this.list.push(s);
+    return s;
+  }
+
+  placeFreeBuild(piece, matId, x, y, z, rot, hp) {
+    const key = `${piece}_${matId}`;
+    const geo = this.buildGeos[key];
+    const matObj = this.buildMats[matId];
+    const pDef = BUILD_PIECES.find(p => p.id === piece);
+    const mDef = BUILD_MATS.find(m => m.id === matId);
+    if (!geo || !matObj || !pDef || !mDef) return null;
+
+    const mesh = new THREE.Mesh(geo, matObj);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = rot;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.scene.add(mesh);
+
+    const maxHp = Math.round(pDef.hp * mDef.hpMult);
+    const s = {
+      kind: 'structure',
+      type: 'freebuild',
+      piece,
+      mat: matId,
+      x, y, z, rot,
+      hp: hp !== undefined ? hp : maxHp,
+      maxHp,
+      mesh,
+      light: null,
+      cols: [],
+      t: 0,
+    };
+
+    const cos = Math.cos(rot), sin = Math.sin(rot);
+    const toW = (lx, lz) => [x + lx * cos + lz * sin, z - lx * sin + lz * cos];
+    const addOBB = (lx, lz, hx, hz, top, solid = true, rExtra = 0) => {
+      const [wx, wz] = toW(lx, lz);
+      const c2 = Math.cos(rot + rExtra), s2 = Math.sin(rot + rExtra);
+      const col = this.grid.add({ kind: 'obb', x: wx, z: wz, hx, hz, cos: c2, sin: s2, solid, top, ref: s });
+      s.cols.push(col);
+      return col;
+    };
+
+    const edgeZ = -GRID / 2;
+    if (piece === 'foundation') {
+      addOBB(0, 0, GRID / 2, GRID / 2, y + FOUND_H, false);
+    } else if (piece === 'roof') {
+      addOBB(0, 0, GRID / 2 + 0.08, GRID / 2 + 0.08, y + 0.22, false);
+    } else if (piece === 'wall_full' || piece === 'wall_win') {
+      addOBB(0, edgeZ, GRID / 2, 0.16, y + WALL_H, true);
+    } else if (piece === 'wall_door') {
+      // Left & right solid wall sections leaving a real 1.16m open doorway in the middle!
+      addOBB(-1.04, edgeZ, 0.46, 0.16, y + WALL_H, true);
+      addOBB( 1.04, edgeZ, 0.46, 0.16, y + WALL_H, true);
+    } else if (piece === 'corner') {
+      // Solid 90° L-corner (two perpendicular solid wall arms!)
+      addOBB(0, edgeZ, GRID / 2, 0.16, y + WALL_H, true);
+      addOBB(edgeZ, 0, 0.16, GRID / 2, y + WALL_H, true);
+    } else if (piece === 'stairs') {
+      // 6 walkable step colliders climbing from z=+1.5 (y) up to z=-1.5 (y+WALL_H)
+      const steps = 6;
+      const stepH = WALL_H / steps;
+      const stepD = GRID / steps;
+      for (let i = 0; i < steps; i++) {
+        const sz = GRID / 2 - (i + 0.5) * stepD;
+        addOBB(0, sz, GRID / 2 - 0.08, stepD / 2 + 0.04, y + (i + 1) * stepH, false);
+      }
+    }
+    s.col = s.cols[0] || null;
     this.list.push(s);
     return s;
   }
@@ -129,8 +359,22 @@ export class Structures {
     this.list.splice(idx, 1);
     this.scene.remove(s.mesh);
     if (s.light) this.scene.remove(s.light);
-    if (s.col) this.grid.remove(s.col);
-    this.G.particles.wood(s.x, s.y + 0.6, s.z);
+    if (s.cols && s.cols.length) {
+      for (const c of s.cols) this.grid.remove(c);
+    } else if (s.col) {
+      this.grid.remove(s.col);
+    }
+    if (s.mat === 'stone' || s.mat === 'iron') this.G.particles.stone(s.x, s.y + 0.6, s.z);
+    else this.G.particles.wood(s.x, s.y + 0.6, s.z);
+  }
+
+  _setGhostMesh(key, geo) {
+    if (this.ghostKey !== key) {
+      if (this.ghost) this.scene.remove(this.ghost);
+      this.ghost = new THREE.Mesh(geo, this.ghostMat);
+      this.scene.add(this.ghost);
+      this.ghostKey = key;
+    }
   }
 
   updateGhost(type, player) {
@@ -139,18 +383,15 @@ export class Structures {
       this.ghostType = null;
       return;
     }
-    if (this.ghostType !== type) {
-      if (this.ghost) this.scene.remove(this.ghost);
-      this.ghost = new THREE.Mesh(this.geos[type], this.ghostMat);
-      this.scene.add(this.ghost);
-      this.ghostType = type;
-    }
+    this._setGhostMesh(`item_${type}`, this.geos[type]);
+    this.ghostType = type;
+
     const dist = 3.5;
     const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
     const x = player.pos.x + fx * dist;
     const z = player.pos.z + fz * dist;
     const y = this.G.terrain.getHeight(x, z);
-    const valid = y > WATER + 0.4 && this.G.terrain.slope(x, z) < 0.85;
+    const valid = y > WATER + 0.35 && this.G.terrain.slope(x, z) < 0.88;
     this.ghostPos.set(x, y, z);
     this.ghostRot = player.yaw;
     this.ghostValid = valid;
@@ -160,13 +401,119 @@ export class Structures {
     this.ghostMat.color.set(valid ? 0x33ff88 : 0xff3344);
   }
 
+  // Smart 3.0m grid-snapping ghost preview for 🔨 Construction Hammer!
+  updateBuildGhost(player) {
+    const piece = this.buildPiece;
+    const matId = this.buildMat;
+    const key = `${piece}_${matId}`;
+    const geo = this.buildGeos[key];
+    if (!geo) {
+      if (this.ghost) this.ghost.visible = false;
+      return;
+    }
+    this._setGhostMesh(`fb_${key}`, geo);
+    this.ghostType = 'freebuild';
+
+    const dist = 4.2;
+    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    const rawX = player.pos.x + fx * dist;
+    const rawZ = player.pos.z + fz * dist;
+
+    // Snap cleanly onto the 3m architectural house grid!
+    const gx = Math.round(rawX / GRID) * GRID;
+    const gz = Math.round(rawZ / GRID) * GRID;
+
+    // Align height cleanly with any existing foundation/roof at or adjacent to this cell!
+    let baseY = this.G.terrain.getHeight(gx, gz);
+    let snapFloorY = null;
+    let bestD = 3.6;
+    for (let i = 0; i < this.list.length; i++) {
+      const s = this.list[i];
+      if (s.type !== 'freebuild') continue;
+      if (s.piece !== 'foundation' && s.piece !== 'roof') continue;
+      const d = Math.hypot(s.x - gx, s.z - gz);
+      if (d < bestD) {
+        const topY = s.piece === 'foundation' ? s.y + FOUND_H : s.y + 0.22;
+        if (Math.abs(topY - player.pos.y) < 3.6) {
+          bestD = d;
+          snapFloorY = s.piece === 'foundation' ? s.y : topY;
+        }
+      }
+    }
+
+    let y = baseY;
+    if (piece === 'foundation') {
+      y = snapFloorY !== null ? snapFloorY : baseY;
+    } else if (piece === 'roof') {
+      // Roof always snaps cleanly to ceiling level (+WALL_H) above foundation/floor!
+      const floorSurf = snapFloorY !== null ? (snapFloorY + FOUND_H) : Math.max(baseY, player.pos.y);
+      y = floorSurf + WALL_H;
+    } else {
+      // Walls, doors, windows, corners, stairs sit flush on top of the foundation (or ground)
+      if (snapFloorY !== null) {
+        // Support 2nd floor if player climbed onto roof!
+        const firstFloor = snapFloorY + FOUND_H;
+        y = player.pos.y > firstFloor + 2.1 ? firstFloor + WALL_H : firstFloor;
+      } else {
+        y = baseY;
+      }
+    }
+
+    // Orient facing nearest 90° increment + user manual rotation offset
+    const autoStep = Math.round(player.yaw / (Math.PI / 2));
+    const rot = (autoStep + this.buildRotStep) * (Math.PI / 2);
+
+    const pDef = BUILD_PIECES.find(p => p.id === piece);
+    const mDef = BUILD_MATS.find(m => m.id === matId);
+    const hasRes = !!(pDef && mDef && this.G.inv.has(mDef.res, pDef.cost));
+    const groundOk = baseY > WATER + 0.2;
+    const valid = groundOk && hasRes;
+
+    this.ghostPos.set(gx, y, gz);
+    this.ghostRot = rot;
+    this.ghostValid = valid;
+    this.ghost.position.set(gx, y + 0.02, gz);
+    this.ghost.rotation.y = rot;
+    this.ghost.visible = true;
+    this.ghostMat.color.set(valid ? 0x33ff88 : 0xff3344);
+  }
+
   tryPlaceCurrent() {
-    if (!this.ghostType || !this.ghostValid) return false;
+    if (!this.ghostType || this.ghostType === 'freebuild' || !this.ghostValid) return false;
     if (!this.G.inv.has(this.ghostType)) return false;
-    this.G.inv.remove(this.ghostType, 1);
-    this.place(this.ghostType, this.ghostPos.x, this.ghostPos.z, this.ghostRot);
+    const placedType = this.ghostType;
+    this.G.inv.remove(placedType, 1);
+    this.place(placedType, this.ghostPos.x, this.ghostPos.z, this.ghostRot);
     this.G.audio.place();
-    this.G.ui.toast('تم البناء بنجاح');
+    if (placedType === 'workbench') {
+      this.G.ui.toast('🧰 وضعت طاولة التصنيع! اقترب منها لصنع الأسلحة والذخيرة والأدوات');
+    } else {
+      this.G.ui.toast('تم البناء بنجاح');
+    }
+    return true;
+  }
+
+  tryBuildPiece() {
+    const pDef = BUILD_PIECES.find(p => p.id === this.buildPiece);
+    const mDef = BUILD_MATS.find(m => m.id === this.buildMat);
+    if (!pDef || !mDef) return false;
+    if (!this.G.inv.has(mDef.res, pDef.cost)) {
+      this.G.audio.empty();
+      this.G.ui.toast(`⚠️ تحتاج ${pDef.cost} ${mDef.icon} ${mDef.name} لبناء ${pDef.name}`);
+      return false;
+    }
+    if (this.ghostPos.y <= WATER + 0.15) {
+      this.G.audio.empty();
+      this.G.ui.toast('⚠️ لا يمكن البناء داخل الماء العميق');
+      return false;
+    }
+    this.G.inv.remove(mDef.res, pDef.cost);
+    this.placeFreeBuild(this.buildPiece, this.buildMat, this.ghostPos.x, this.ghostPos.y, this.ghostPos.z, this.ghostRot);
+    this.G.audio.hammerBuild(this.buildMat);
+    if (this.buildMat === 'wood') this.G.particles.wood(this.ghostPos.x, this.ghostPos.y + 0.8, this.ghostPos.z);
+    else this.G.particles.stone(this.ghostPos.x, this.ghostPos.y + 0.8, this.ghostPos.z);
+    if (this.G.ui && this.G.ui.syncBuildBar) this.G.ui.syncBuildBar();
+    this.G.ui.toast(`🔨 بنيت ${pDef.icon} ${pDef.name} (${mDef.name})`);
     return true;
   }
 
@@ -191,6 +538,11 @@ export class Structures {
   }
 
   toJSON() {
-    return this.list.map(s => ({ type: s.type, x: s.x, z: s.z, rot: s.rot, hp: Math.round(s.hp) }));
+    return this.list.map(s => {
+      if (s.type === 'freebuild') {
+        return { type: 'freebuild', piece: s.piece, mat: s.mat, x: s.x, y: s.y, z: s.z, rot: s.rot, hp: Math.round(s.hp) };
+      }
+      return { type: s.type, x: s.x, z: s.z, rot: s.rot, hp: Math.round(s.hp) };
+    });
   }
 }

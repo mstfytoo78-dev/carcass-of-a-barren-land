@@ -34,6 +34,16 @@ export function buildWeaponMesh(id, withHands = false) {
       addHand(0, -0.08, 0.02, 0.1, 0, 0);
       addForearm(0.06, -0.16, 0.22, 0.25, -0.22, 0, 0.34);
     }
+  } else if (id === 'hammer') {
+    // Detailed Free-Build Construction Hammer (handle + forged steel head + claw + grip)
+    P.push(part(new THREE.CylinderGeometry(0.02, 0.024, 0.56, 6), wood, { y: 0.1 }));
+    P.push(box(0.068, 0.072, 0.22, steel, { y: 0.36, z: -0.02 }));
+    P.push(box(0.074, 0.076, 0.055, 0xc2cbd2, { y: 0.36, z: -0.12 })); // striking face
+    P.push(box(0.046, 0.032, 0.09, 0x6c737a, { y: 0.34, z: 0.11, rx: -0.35 })); // claw
+    if (withHands) {
+      addHand(0, -0.07, 0.02, 0.1, 0, 0);
+      addForearm(0.06, -0.15, 0.22, 0.25, -0.22, 0, 0.34);
+    }
   } else if (id === 'pickaxe') {
     P.push(part(new THREE.CylinderGeometry(0.022, 0.026, 0.65, 6), wood, { y: 0.12 }));
     P.push(box(0.05, 0.06, 0.42, steel, { y: 0.4, rx: 0.12 }));
@@ -246,7 +256,10 @@ export class Weapons {
     this.reloadT = 0;
     this.cd = 0.15;
     if (this.G.player && this.G.player.syncWeaponMesh) this.G.player.syncWeaponMesh(id);
-    if (this.G.weapons) this.G.ui.updateHotbar();
+    if (this.G.weapons) {
+      this.G.ui.updateHotbar();
+      if (this.G.ui.syncBuildBar) this.G.ui.syncBuildBar();
+    }
   }
 
   get def() { return ITEMS[this.current] || ITEMS.hands; }
@@ -270,6 +283,10 @@ export class Weapons {
 
   startReload() {
     const d = this.def;
+    if (d.type === 'hammer') {
+      if (this.G.structures) this.G.structures.rotateBuild();
+      return;
+    }
     if (d.type !== 'gun' && d.type !== 'bow') return;
     if (this.reloadT > 0) return;
     const loaded = this.G.inv.mag[this.current] || 0;
@@ -306,6 +323,13 @@ export class Weapons {
       if (G.structures.tryPlaceCurrent() && !G.inv.has(this.current)) this.equip('hands');
       return;
     }
+    if (d.type === 'hammer') {
+      if (this.cd > 0) return;
+      this.cd = 0.28;
+      this.swingT = 0.28;
+      G.structures.tryBuildPiece();
+      return;
+    }
     if (this.cd > 0 || this.reloadT > 0) return;
 
     if (d.type === 'melee') {
@@ -333,8 +357,16 @@ export class Weapons {
       dir.subVectors(aimPt, origin).normalize();
     }
 
-    // 1. Check zombies in reach
+    // 1. Check zombies & Cave Dwellers in reach
     const zhit = G.zombies.raycast(origin, dir, d.reach + 0.45);
+    const chit = G.caves ? G.caves.raycast(origin, dir, d.reach + 0.45) : null;
+    if (chit && (!zhit || chit.dist < zhit.dist)) {
+      G.caves.damage(chit.dweller, d.dmg, chit.head, dir.x * 4, dir.z * 4, chit.point);
+      G.audio.hit();
+      G.ui.hitMarker(chit.head);
+      this._wearCurrentTool();
+      return;
+    }
     if (zhit) {
       G.zombies.damage(zhit.zombie, d.dmg, zhit.head, dir.x * 4, dir.z * 4, zhit.point);
       G.audio.hit();
@@ -342,7 +374,7 @@ export class Weapons {
       this._wearCurrentTool();
       return;
     }
-    // fallback wide cone check for zombies right in front
+    // fallback wide cone check for zombies & cave dwellers right in front
     for (const z of G.zombies.list) {
       if (!z.alive) continue;
       const dx = z.pos.x - G.player.pos.x, dz = z.pos.z - G.player.pos.z;
@@ -355,6 +387,23 @@ export class Weapons {
           G.ui.hitMarker(false);
           this._wearCurrentTool();
           return;
+        }
+      }
+    }
+    if (G.caves) {
+      for (const dw of G.caves.dwellers) {
+        if (!dw.alive) continue;
+        const dx = dw.pos.x - G.player.pos.x, dz = dw.pos.z - G.player.pos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < d.reach + 0.35) {
+          const dot = (dx * dir.x + dz * dir.z) / (dist || 1);
+          if (dot > 0.6) {
+            G.caves.damage(dw, d.dmg, false, dir.x * 4, dir.z * 4);
+            G.audio.hit();
+            G.ui.hitMarker(false);
+            this._wearCurrentTool();
+            return;
+          }
         }
       }
     }
@@ -523,8 +572,14 @@ export class Weapons {
       }
 
       const zhit = G.zombies.raycast(origin, dir, maxD);
+      const chit = G.caves ? G.caves.raycast(origin, dir, maxD) : null;
       let endPt;
-      if (zhit) {
+      if (chit && (!zhit || chit.dist < zhit.dist)) {
+        endPt = chit.point;
+        G.caves.damage(chit.dweller, d.dmg, chit.head, dir.x * 3, dir.z * 3, chit.point);
+        anyHit = true;
+        if (chit.head) anyHead = true;
+      } else if (zhit) {
         endPt = zhit.point;
         G.zombies.damage(zhit.zombie, d.dmg, zhit.head, dir.x * 3, dir.z * 3, zhit.point);
         anyHit = true;
@@ -591,8 +646,10 @@ export class Weapons {
       this.fireOnce();
     }
 
-    // placeable ghost update
-    if (!G.player.vehicle && this.def.type === 'place') {
+    // placeable / construction hammer ghost update
+    if (!G.player.vehicle && this.def.type === 'hammer') {
+      G.structures.updateBuildGhost(G.player);
+    } else if (!G.player.vehicle && this.def.type === 'place') {
       G.structures.updateGhost(this.current, G.player);
     } else {
       G.structures.updateGhost(null, G.player);

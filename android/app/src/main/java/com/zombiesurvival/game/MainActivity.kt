@@ -42,10 +42,12 @@ import java.nio.charset.StandardCharsets
 class MainActivity : AppCompatActivity() {
 
     private val updateChannelId = "jeefat_updates"
+    private val fileChooserReq = 902
     private lateinit var webView: WebView
     @Volatile private var downloadCancelled = false
     @Volatile private var downloadActive = false
     private var pendingInstallApk: File? = null
+    private var fileChooserCallback: android.webkit.ValueCallback<Array<Uri>>? = null
 
     private inner class AndroidBridge {
         @JavascriptInterface
@@ -61,9 +63,9 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getAppVersion(): String {
             return try {
-                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.4.0"
+                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.5.0"
             } catch (_: Throwable) {
-                "1.4.0"
+                "1.5.0"
             }
         }
 
@@ -384,7 +386,28 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
-        webView.webChromeClient = WebChromeClient()
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                view: WebView?,
+                cb: android.webkit.ValueCallback<Array<Uri>>?,
+                params: FileChooserParams?
+            ): Boolean {
+                fileChooserCallback?.onReceiveValue(null)
+                fileChooserCallback = cb
+                return try {
+                    val pick = Intent(Intent.ACTION_GET_CONTENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "image/*"
+                    }
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(Intent.createChooser(pick, "اختر صورة"), fileChooserReq)
+                    true
+                } catch (_: Throwable) {
+                    fileChooserCallback = null
+                    false
+                }
+            }
+        }
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(
                 view: WebView,
@@ -409,6 +432,17 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == fileChooserReq && fileChooserCallback != null) {
+            val res = if (resultCode == RESULT_OK && data?.data != null) arrayOf(data.data!!) else null
+            fileChooserCallback?.onReceiveValue(res)
+            fileChooserCallback = null
+        }
+    }
+
     private fun hideSystemBars() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val controller = WindowInsetsControllerCompat(window, window.decorView)
@@ -424,13 +458,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        webView.evaluateJavascript("if(window.__GAME){window.__GAME.save();}", null)
+        webView.evaluateJavascript("if(window.__GAME){window.__GAME.save();if(window.__GAME.audio){window.__GAME.audio.pauseApp();}}", null)
         webView.onPause()
     }
 
     override fun onResume() {
         super.onResume()
         webView.onResume()
+        webView.evaluateJavascript("if(window.__GAME && window.__GAME.audio){window.__GAME.audio.resumeApp();}", null)
         hideSystemBars()
         val pending = pendingInstallApk
         if (pending != null && pending.isFile) {

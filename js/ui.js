@@ -1,8 +1,19 @@
-import { ITEMS, RECIPES } from './items.js';
+import { ITEMS, RECIPES, BUILD_MATS, BUILD_PIECES } from './items.js';
 import { clamp } from './utils.js';
 import { formatBytes, APP_VERSION } from './updater.js';
+import { OUTFITS, AVATARS } from './lobby.js';
+import { LANGUAGES, applyLanguage } from './i18n.js';
+import { DEFAULT_AUDIO } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
+
+const CURRENT_RELEASE_NOTES = [
+  '• لوبي 3D تفاعلي مثل PUBG و COD Mobile مع شخصية قابلة للتدوير، تغيير الملابس، ملف شخصي قابل للتخصيص، قائمة أصدقاء (الأونلاين قريباً)، وموسيقى خلفية حصرية للوبي.',
+  '• طاولة التصنيع (🧰): مطلوبة لصناعة الأسلحة والذخيرة والأدوات المتقدمة.',
+  '• مطرقة البناء الحر (🔨): تُصنع باليد لبناء منزلك من الخشب أو الحجر أو الحديد (أرضية، جدار، باب، نافذة، زاوية 90°، سقف، درج) مع دليل بناء مدمج.',
+  '• كهوف مظلمة (🕳️) يسكنها عفاريت الكهوف الخضر ذوو الأذنين الطويلتين مع رمح وشعلة نارية وأصوات لغة غريبة.',
+  '• خانة اللغات 🌐 بأعلام الدول وخانة الصوت 🔊 للتحكم بكل الأصوات داخل الإعدادات.',
+].join('\n');
 
 const DEFAULT_FOOT = {
   'joy-zone':   { x: 14, y: 74, s: 1.0, o: 0.9 },
@@ -43,11 +54,16 @@ export class UI {
     this.mapCtx = this.mapCv ? this.mapCv.getContext('2d') : null;
 
     this._bindButtons();
+    this._bindLobby();
+    this._bindBuildBar();
     this._bindSettings();
     this._bindEditor();
     this._bindTouchControls();
     this._bindKeyboardMouse();
     this._enableDragScroll();
+    this.syncProfileUI();
+    this.renderLobbyWardrobe();
+    this._renderLanguages();
     this.syncVersionLabels();
     this.applyTouchVisibility();
     this.applyTouchLayouts();
@@ -112,7 +128,230 @@ export class UI {
     $('worlds-modal').classList.add('hidden');
     $('create-world-modal').classList.add('hidden');
     $('update-modal').classList.add('hidden');
+    if ($('profile-modal')) $('profile-modal').classList.add('hidden');
+    if ($('friends-modal')) $('friends-modal').classList.add('hidden');
+    if ($('wardrobe-modal')) $('wardrobe-modal').classList.add('hidden');
     $('hud').classList.remove('hidden');
+  }
+
+  // ----- PUBG/COD Mobile 3D Lobby Profile, Wardrobe, Friends & Rotation -----
+  _bindLobby() {
+    const pad = $('lobby-rotate-pad');
+    if (pad) {
+      let pid = null, lx = 0;
+      pad.addEventListener('pointerdown', (e) => {
+        if (this.G.started) return;
+        pid = e.pointerId;
+        lx = e.clientX;
+        try { pad.setPointerCapture(pid); } catch {}
+      });
+      pad.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== pid || !this.G.lobby) return;
+        const dx = e.clientX - lx;
+        lx = e.clientX;
+        this.G.lobby.rotateBy(dx * 0.012);
+      });
+      const end = (e) => { if (e.pointerId === pid) pid = null; };
+      pad.addEventListener('pointerup', end);
+      pad.addEventListener('pointercancel', end);
+    }
+
+    if ($('lobby-profile')) $('lobby-profile').onclick = () => this.openProfileModal();
+    if ($('btn-profile-close')) $('btn-profile-close').onclick = () => $('profile-modal').classList.add('hidden');
+    if ($('btn-wardrobe')) $('btn-wardrobe').onclick = () => this.openWardrobeModal();
+    if ($('btn-wardrobe-close')) $('btn-wardrobe-close').onclick = () => $('wardrobe-modal').classList.add('hidden');
+    if ($('btn-friends')) $('btn-friends').onclick = () => this.openFriendsModal();
+    if ($('btn-friends-close')) $('btn-friends-close').onclick = () => $('friends-modal').classList.add('hidden');
+
+    if ($('inp-profile-photo')) {
+      $('inp-profile-photo').onchange = (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const cv = document.createElement('canvas');
+            cv.width = 128; cv.height = 128;
+            const ctx = cv.getContext('2d');
+            const side = Math.min(img.width, img.height);
+            const sx = (img.width - side) / 2, sy = (img.height - side) / 2;
+            ctx.drawImage(img, sx, sy, side, side, 0, 0, 128, 128);
+            this._draftPhoto = cv.toDataURL('image/jpeg', 0.8);
+            if ($('btn-profile-clear-photo')) $('btn-profile-clear-photo').classList.remove('hidden');
+            this.toast('📷 تم تحميل الصورة — اضغط حفظ لتطبيقها');
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      };
+    }
+
+    if ($('btn-profile-clear-photo')) {
+      $('btn-profile-clear-photo').onclick = () => {
+        this._draftPhoto = '';
+        $('btn-profile-clear-photo').classList.add('hidden');
+      };
+    }
+
+    if ($('btn-profile-save')) {
+      $('btn-profile-save').onclick = () => {
+        const nm = ($('inp-profile-name').value || '').trim();
+        this.G.profile.name = nm || 'مصطفى';
+        if (this._draftAvatar) this.G.profile.avatar = this._draftAvatar;
+        if (this._draftPhoto !== undefined) this.G.profile.photo = this._draftPhoto;
+        this.G.saveProfile();
+        this.syncProfileUI();
+        $('profile-modal').classList.add('hidden');
+        this.toast('💾 تم حفظ الملف الشخصي بنجاح');
+      };
+    }
+  }
+
+  syncProfileUI() {
+    const p = this.G.profile;
+    if (!p) return;
+    if ($('lobby-player-name')) $('lobby-player-name').textContent = p.name || 'مصطفى';
+    if ($('lobby-player-id')) $('lobby-player-id').textContent = `ID: ${p.id || 'JQ-100001'}`;
+    if ($('friends-my-id')) $('friends-my-id').textContent = p.id || 'JQ-100001';
+    const imgEl = $('lobby-avatar-img');
+    const emEl = $('lobby-avatar-emoji');
+    if (imgEl && emEl) {
+      if (p.photo) {
+        imgEl.src = p.photo;
+        imgEl.classList.remove('hidden');
+        emEl.classList.add('hidden');
+      } else {
+        imgEl.classList.add('hidden');
+        emEl.textContent = p.avatar || '🪖';
+        emEl.classList.remove('hidden');
+      }
+    }
+  }
+
+  openProfileModal() {
+    const p = this.G.profile;
+    this._draftAvatar = p.avatar || '🪖';
+    this._draftPhoto = p.photo || '';
+    $('inp-profile-name').value = p.name || 'مصطفى';
+    if ($('btn-profile-clear-photo')) $('btn-profile-clear-photo').classList.toggle('hidden', !p.photo);
+    const grid = $('avatar-grid');
+    grid.innerHTML = '';
+    for (const av of AVATARS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'av-opt' + (av === this._draftAvatar ? ' active' : '');
+      b.textContent = av;
+      b.onclick = () => {
+        this._draftAvatar = av;
+        this._draftPhoto = '';
+        if ($('btn-profile-clear-photo')) $('btn-profile-clear-photo').classList.add('hidden');
+        grid.querySelectorAll('.av-opt').forEach(x => x.classList.toggle('active', x === b));
+      };
+      grid.appendChild(b);
+    }
+    $('profile-modal').classList.remove('hidden');
+  }
+
+  openFriendsModal() {
+    this.syncProfileUI();
+    $('friends-modal').classList.remove('hidden');
+  }
+
+  selectOutfit(outfitId) {
+    this.G.profile.outfit = outfitId;
+    this.G.saveProfile();
+    this.renderLobbyWardrobe();
+    const o = OUTFITS.find(x => x.id === outfitId);
+    if (o) this.toast(`🧥 تم ارتداء: ${o.icon} ${o.name}`);
+  }
+
+  renderLobbyWardrobe() {
+    const cur = (this.G.profile && this.G.profile.outfit) || 'ranger';
+    const bar = $('lobby-wardrobe-bar');
+    if (bar) {
+      bar.innerHTML = '';
+      for (const o of OUTFITS) {
+        const btn = document.createElement('button');
+        btn.className = 'outfit-chip' + (o.id === cur ? ' active' : '');
+        btn.textContent = `${o.icon} ${o.name}`;
+        btn.onclick = () => this.selectOutfit(o.id);
+        bar.appendChild(btn);
+      }
+    }
+    const grid = $('wardrobe-grid');
+    if (grid) {
+      grid.innerHTML = '';
+      for (const o of OUTFITS) {
+        const card = document.createElement('button');
+        card.className = 'w-card' + (o.id === cur ? ' active' : '');
+        const hex = '#' + o.jacket.toString(16).padStart(6, '0');
+        card.innerHTML = `<span class="w-swatch" style="background:${hex}">${o.icon}</span><span><strong>${o.name}</strong></span>`;
+        card.onclick = () => this.selectOutfit(o.id);
+        grid.appendChild(card);
+      }
+    }
+  }
+
+  openWardrobeModal() {
+    this.renderLobbyWardrobe();
+    $('wardrobe-modal').classList.remove('hidden');
+  }
+
+  // ----- Construction Hammer Free-Build Bar & Guide -----
+  _bindBuildBar() {
+    if ($('btn-build-rot')) {
+      $('btn-build-rot').addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        if (this.G.structures) this.G.structures.rotateBuild();
+      });
+    }
+    if ($('btn-build-guide')) {
+      $('btn-build-guide').addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        if (this.G.weapons) this.G.weapons.triggerDown = false;
+        $('build-guide-modal').classList.remove('hidden');
+      });
+    }
+    if ($('btn-guide-close')) {
+      $('btn-guide-close').onclick = () => $('build-guide-modal').classList.add('hidden');
+    }
+  }
+
+  syncBuildBar() {
+    const bar = $('build-bar');
+    if (!bar) return;
+    const holdingHammer = !!(this.G.started && this.G.weapons && this.G.weapons.current === 'hammer' && this.G.player && !this.G.player.vehicle);
+    bar.classList.toggle('hidden', !holdingHammer);
+    if (!holdingHammer || !this.G.structures) return;
+
+    const st = this.G.structures;
+    const inv = this.G.inv;
+    const matsBox = $('bb-mats');
+    matsBox.innerHTML = '';
+    for (const m of BUILD_MATS) {
+      const b = document.createElement('button');
+      b.className = 'bb-btn' + (st.buildMat === m.id ? ' active' : '');
+      b.textContent = `${m.icon} ${m.name} (${inv.count(m.res)})`;
+      b.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        st.selectBuild(null, m.id);
+      });
+      matsBox.appendChild(b);
+    }
+
+    const piecesBox = $('bb-pieces');
+    piecesBox.innerHTML = '';
+    for (const p of BUILD_PIECES) {
+      const b = document.createElement('button');
+      b.className = 'bb-btn' + (st.buildPiece === p.id ? ' active' : '');
+      b.textContent = `${p.icon} ${p.name} (${p.cost})`;
+      b.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        st.selectBuild(p.id, null);
+      });
+      piecesBox.appendChild(b);
+    }
   }
 
   // ----- In-Game GitHub Auto-Updater UI -----
@@ -121,23 +360,43 @@ export class UI {
     $('menu-badge').textContent = `جيفة القحل 3D • v${v}`;
     $('menu-ver').textContent = v;
     $('about-ver').textContent = v;
+    if (!this.G.updater || !this.G.updater.available) {
+      $('corner-update-txt').textContent = `ℹ️ معلومات التحديث • v${v}`;
+      $('btn-corner-update').classList.remove('has-update');
+    }
   }
 
   setUpdateAvailable(info) {
     const btn = $('btn-corner-update');
+    const cur = (this.G.updater && this.G.updater.currentVersion) || APP_VERSION;
     if (!info) {
-      btn.classList.add('hidden');
+      btn.classList.remove('has-update');
+      $('corner-update-txt').textContent = `ℹ️ معلومات التحديث • v${cur}`;
       return;
     }
-    $('corner-update-txt').textContent = `⬇️ تحديث v${info.version}`;
-    btn.classList.remove('hidden');
+    btn.classList.add('has-update');
+    $('corner-update-txt').textContent = `⬇️ تحديث v${info.version} متاح!`;
   }
 
   openUpdateModal() {
     const u = this.G.updater && this.G.updater.available;
-    if (!u) return;
-    const cur = this.G.updater.currentVersion || APP_VERSION;
+    const cur = (this.G.updater && this.G.updater.currentVersion) || APP_VERSION;
     $('upd-cur-ver').textContent = `v${cur}`;
+    const dlBtn = $('btn-upd-download');
+    if (!u) {
+      // Show current update info & release highlights + button to check GitHub!
+      $('upd-modal-head').textContent = `ℹ️ معلومات التحديث v${cur}`;
+      $('upd-new-ver').textContent = 'أحدث إصدار ✅';
+      $('upd-size').textContent = '';
+      $('upd-title').textContent = `جيفة القحل v${cur} — أبرز الإضافات الحالية:`;
+      $('upd-notes').textContent = CURRENT_RELEASE_NOTES;
+      dlBtn.disabled = false;
+      dlBtn.textContent = '🔄 التحقق من وجود تحديث جديد';
+      $('upd-prog-wrap').classList.add('hidden');
+      $('update-modal').classList.remove('hidden');
+      return;
+    }
+    $('upd-modal-head').textContent = '🚀 يتوفر تحديث جديد!';
     $('upd-new-ver').textContent = `v${u.version}`;
     const dt = u.publishedAt ? new Date(u.publishedAt).toLocaleDateString('ar') : '';
     const sz = formatBytes(u.apkSize);
@@ -145,7 +404,6 @@ export class UI {
     $('upd-title').textContent = u.title || `الإصدار الجديد v${u.version}`;
     $('upd-notes').textContent = u.notes || 'تحديث جديد للعبة جيفة القحل.';
 
-    const dlBtn = $('btn-upd-download');
     dlBtn.disabled = !!this.G.updater.downloading;
     dlBtn.textContent = u.apkUrl ? '⬇️ تنزيل وتثبيت التحديث' : '🌐 فتح صفحة التحديث';
     if (!this.G.updater.downloading) {
@@ -232,6 +490,7 @@ export class UI {
     $('touch-foot').classList.toggle('hidden', driving);
     $('touch-drive').classList.toggle('hidden', !driving);
     $('hotbar').classList.toggle('hidden', driving);
+    if ($('build-bar')) $('build-bar').classList.toggle('hidden', driving || !this.G.weapons || this.G.weapons.current !== 'hammer');
   }
 
   applyTouchVisibility() {
@@ -417,10 +676,33 @@ export class UI {
 
   _selectSettingsTab(tab) {
     document.querySelectorAll('.stab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-    ['basic', 'graphics', 'about'].forEach(t => {
+    ['basic', 'graphics', 'audio', 'lang', 'about'].forEach(t => {
       const el = $(`tab-${t}`);
       if (el) el.classList.toggle('hidden', t !== tab);
     });
+  }
+
+  _renderLanguages() {
+    const grid = $('lang-grid');
+    if (!grid) return;
+    const cur = (this.G.settings && this.G.settings.lang) || 'ar';
+    grid.innerHTML = '';
+    for (const l of LANGUAGES) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'lang-btn' + (l.code === cur ? ' active' : '');
+      btn.dataset.lang = l.code;
+      btn.innerHTML = `<span class="lflag">${l.flag}</span><span>${l.name}</span>`;
+      btn.onclick = () => {
+        this.G.settings.lang = l.code;
+        this.G.saveSettings();
+        applyLanguage(l.code);
+        this._renderLanguages();
+        this.syncVersionLabels();
+        this.toast(`${l.flag} ${l.name}`);
+      };
+      grid.appendChild(btn);
+    }
   }
 
   _syncSettingsUI() {
@@ -443,6 +725,17 @@ export class UI {
     $('seg-view').querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.view) === Number(s.viewDist)));
     $('seg-qual').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.qual === s.quality));
     $('seg-shad').querySelectorAll('button').forEach(b => b.classList.toggle('active', (b.dataset.shad === '1') === !!s.shadows));
+
+    // Sync Sound & Audio Mixer sliders
+    const aud = { ...DEFAULT_AUDIO, ...(s.audio || {}) };
+    for (const k of Object.keys(DEFAULT_AUDIO)) {
+      const pct = Math.round(clamp(Number(aud[k] ?? 1), 0, 1) * 100);
+      const rng = $(`rng-aud-${k}`);
+      const val = $(`val-aud-${k}`);
+      if (rng) rng.value = String(pct);
+      if (val) val.textContent = `${pct}%`;
+    }
+    this._renderLanguages();
   }
 
   openEditor(group) {
@@ -574,7 +867,7 @@ export class UI {
       row.className = 'inv-row';
       let action = '';
       if (def.type === 'food' || def.type === 'med') action = `<button class="btn-sm use-btn" data-id="${id}">استخدام</button>`;
-      else if (['melee', 'gun', 'bow', 'place'].includes(def.type)) action = `<button class="btn-sm eq-btn" data-id="${id}">تجهيز</button>`;
+      else if (['melee', 'gun', 'bow', 'place', 'hammer'].includes(def.type)) action = `<button class="btn-sm eq-btn" data-id="${id}">تجهيز</button>`;
       row.innerHTML = `<span class="ir-name">${def.icon} ${def.name} <b>×${n}</b></span>${action}`;
       invBox.appendChild(row);
     }
@@ -587,27 +880,42 @@ export class UI {
       this.toggleCraft(false);
     });
 
+    // Workbench proximity check: weapons, ammo & advanced gear REQUIRE a placed 🧰 Workbench!
+    const hasBench = !!(this.G.structures && this.G.player && this.G.structures.hasWorkbenchNear(this.G.player.pos.x, this.G.player.pos.z));
+    const banner = $('bench-status');
+    if (banner) {
+      banner.className = 'bench-banner ' + (hasBench ? 'ok' : 'locked');
+      banner.textContent = hasBench
+        ? '🟢 متصل بطاولة التصنيع (🧰) — جميع الأسلحة والذخيرة والأدوات مفتوحة!'
+        : '🔒 اصنع «🧰 طاولة التصنيع» وضعها على الأرض واقترب منها لفتح الأسلحة والذخيرة! (المطرقة 🔨 تُصنع باليد)';
+    }
+
     const recBox = $('craft-list');
     recBox.innerHTML = '';
     for (const r of RECIPES) {
       const def = ITEMS[r.id];
-      const ok = inv.canCraft(r);
+      const lockedByBench = !!(r.reqBench && !hasBench);
+      const ok = inv.canCraft(r, hasBench);
       const card = document.createElement('div');
-      card.className = 'rec-card' + (ok ? ' ready' : '');
+      card.className = 'rec-card' + (ok ? ' ready' : '') + (lockedByBench ? ' locked-bench' : '');
       const needs = Object.entries(r.need).map(([nid, nn]) => {
         const nd = ITEMS[nid];
         const have = inv.count(nid);
         return `<span class="${have >= nn ? 'ok' : 'no'}">${nd.icon}${have}/${nn}</span>`;
       }).join(' ');
+      const lockBadge = lockedByBench ? '<span class="rc-lock">🔒 يتطلب طاولة تصنيع 🧰</span>' : '';
       card.innerHTML = `
         <div class="rc-top"><span>${def.icon} <b>${def.name}</b>${r.out > 1 ? ` ×${r.out}` : ''}</span><span class="rc-cat">${r.cat}</span></div>
-        <div class="rc-need">${needs}</div>
-        <button class="btn-sm craft-btn" ${ok ? '' : 'disabled'}>صناعة</button>`;
+        <div class="rc-need">${needs} ${lockBadge}</div>
+        <button class="btn-sm craft-btn" ${ok ? '' : 'disabled'}>${lockedByBench ? '🔒 يلزم طاولة تصنيع' : 'صناعة'}</button>`;
       card.querySelector('.craft-btn').onclick = () => {
-        if (inv.craft(r)) {
+        if (inv.craft(r, hasBench)) {
           this.G.audio.craft();
-          this.toast(`صنعت ${def.icon} ${def.name}`);
+          if (r.id === 'workbench') this.toast('🧰 صنعت طاولة التصنيع! جهّزها وضعها على الأرض لصنع الأسلحة');
+          else if (r.id === 'hammer') this.toast('🔨 صنعت مطرقة البناء! جهّزها لبناء منزلك بحرية');
+          else this.toast(`صنعت ${def.icon} ${def.name}`);
           this.updateHotbar();
+          this.syncBuildBar();
           this.renderCraft();
         }
       };
@@ -616,16 +924,20 @@ export class UI {
   }
 
   _bindButtons() {
-    // Main Menu 3 primary buttons: Play (Worlds) -> Settings -> Exit
+    // Lobby primary buttons: Play (Worlds) -> Settings -> Exit
     $('btn-play').onclick = () => this.openWorlds();
     $('btn-menu-settings').onclick = () => this.openSettings('basic');
     $('btn-exit').onclick = () => this.G.exitGame();
 
-    // In-game GitHub Auto-Updater buttons
+    // In-game GitHub Auto-Updater / Update Info buttons
     $('btn-corner-update').onclick = () => this.openUpdateModal();
     $('btn-upd-close').onclick = () => this.closeUpdateModal();
     $('btn-upd-later').onclick = () => this.closeUpdateModal();
-    $('btn-upd-download').onclick = () => { if (this.G.updater) this.G.updater.startDownload(); };
+    $('btn-upd-download').onclick = () => {
+      if (!this.G.updater) return;
+      if (this.G.updater.available) this.G.updater.startDownload();
+      else this.G.updater.check(false);
+    };
     $('btn-check-update').onclick = () => { if (this.G.updater) this.G.updater.check(false); };
 
     // Worlds modal & Create New World modal (including Keep Inventory on Death option!)
@@ -747,6 +1059,21 @@ export class UI {
         this.toast(G.settings.shadows ? 'تم تشغيل الظلال' : 'تم إيقاف الظلال');
       };
     });
+
+    // Sound & Audio Mixer sliders (Master, Lobby Music, Weapons, Steps, Craft/Eat, Creatures, Vehicles)
+    for (const k of Object.keys(DEFAULT_AUDIO)) {
+      const rng = $(`rng-aud-${k}`);
+      if (!rng) continue;
+      rng.oninput = (e) => {
+        const pct = clamp(Number(e.target.value), 0, 100);
+        const val = $(`val-aud-${k}`);
+        if (val) val.textContent = `${pct}%`;
+        if (!G.settings.audio) G.settings.audio = { ...DEFAULT_AUDIO };
+        G.settings.audio[k] = pct / 100;
+        G.audio.applyVolumes(G.settings.audio);
+        G.saveSettings();
+      };
+    }
   }
 
   _bindEditor() {
@@ -1049,12 +1376,31 @@ export class UI {
       ctx.fillRect(mx - 3, my - 3, 6, 6);
     }
 
-    // Campfires
-    ctx.fillStyle = '#ff9922';
+    // Dark Caves (purple diamond markers with glowing crystal center)
+    if (G.caves && G.caves.caves) {
+      for (const cv of G.caves.caves) {
+        if (Math.abs(cv.x - px) > 165 || Math.abs(cv.z - pz) > 165) continue;
+        const [mx, my] = toMap(cv.x, cv.z);
+        ctx.fillStyle = '#a855f7';
+        ctx.beginPath();
+        ctx.moveTo(mx, my - 5); ctx.lineTo(mx + 5, my); ctx.lineTo(mx, my + 5); ctx.lineTo(mx - 5, my); ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#38e8ff';
+        ctx.fillRect(mx - 1.5, my - 1.5, 3, 3);
+      }
+    }
+
+    // Campfires & Workbenches
     for (const st of G.structures.list) {
-      if (st.type !== 'campfire') continue;
-      const [mx, my] = toMap(st.x, st.z);
-      ctx.beginPath(); ctx.arc(mx, my, 3.5, 0, Math.PI * 2); ctx.fill();
+      if (st.type === 'campfire') {
+        ctx.fillStyle = '#ff9922';
+        const [mx, my] = toMap(st.x, st.z);
+        ctx.beginPath(); ctx.arc(mx, my, 3.5, 0, Math.PI * 2); ctx.fill();
+      } else if (st.type === 'workbench') {
+        ctx.fillStyle = '#facc15';
+        const [mx, my] = toMap(st.x, st.z);
+        ctx.fillRect(mx - 3, my - 3, 6, 6);
+      }
     }
 
     // Active zombies
@@ -1064,6 +1410,17 @@ export class UI {
       const [mx, my] = toMap(z.pos.x, z.pos.z);
       ctx.fillStyle = z.type === 'brute' ? '#ffaa00' : z.type === 'spitter' ? '#44ff44' : '#ff3333';
       ctx.beginPath(); ctx.arc(mx, my, z.type === 'brute' ? 3.5 : 2.3, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Active Cave Dwellers (emerald green dots)
+    if (G.caves && G.caves.dwellers) {
+      ctx.fillStyle = '#22c55e';
+      for (const dw of G.caves.dwellers) {
+        if (!dw.alive) continue;
+        if (Math.abs(dw.pos.x - px) > 115 || Math.abs(dw.pos.z - pz) > 115) continue;
+        const [mx, my] = toMap(dw.pos.x, dw.pos.z);
+        ctx.beginPath(); ctx.arc(mx, my, 2.8, 0, Math.PI * 2); ctx.fill();
+      }
     }
 
     // Player Corpses (clamped to radar edge when far so you can ALWAYS navigate back to your dropped gear!)
@@ -1131,10 +1488,10 @@ export class UI {
     if (C.kills !== G.zombies.kills) { C.kills = G.zombies.kills; $('kill-count').textContent = `☠️ ${C.kills}`; }
     if (C.blood !== G.sky.bloodMoon) { C.blood = G.sky.bloodMoon; $('blood-alert').classList.toggle('hidden', !C.blood); }
 
-    const b = G.terrain.biomeAt(p.pos.x, p.pos.z);
+    const b = G.sky.inCave ? 'cave' : G.terrain.biomeAt(p.pos.x, p.pos.z);
     if (C.biome !== b) {
       C.biome = b;
-      $('biome-badge').textContent = b === 'snow' ? '❄️ ثلج' : b === 'desert' ? '🏜️ صحراء' : '🌲 الغابة';
+      $('biome-badge').textContent = b === 'cave' ? '🕳️ كهف مظلم' : b === 'snow' ? '❄️ ثلج' : b === 'desert' ? '🏜️ صحراء' : '🌲 الغابة';
     }
 
     const canScope = !!(G.weapons && !p.vehicle && (G.weapons.def.scope || G.weapons.def.zoomFov));
@@ -1179,6 +1536,7 @@ export class UI {
       } else if (t.kind === 'bush') pText = '🫐 قطف التوت والألياف';
       else if (t.kind === 'bag') pText = t.label || '🎒 جمع الغنائم';
       else if (t.kind === 'corpse') pText = '💀 استعادة أغراضك من جثتك';
+      else if (t.kind === 'structure' && t.type === 'workbench') pText = '🧰 استخدام طاولة التصنيع';
       else if (t.kind === 'vehicle') {
         pText = `🚗 قيادة ${t.name} (وقود ${Math.round(t.fuel)}%)`;
         canSrv = G.inv.has('fuel') || G.inv.has('repair_kit');
