@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ITEMS } from './items.js';
 import { part, mergeGeometries, rayCollider2D } from './utils.js';
-import { preloadHatchet, cloneAlignedHatchet } from './glb.js';
+import { preloadWeaponGLB, cloneAlignedWeaponGLB } from './glb.js';
 
 const box = (w, h, d, c, o = {}) => part(new THREE.BoxGeometry(w, h, d), c, o);
 
@@ -34,6 +34,38 @@ export function buildWeaponMesh(id, withHands = false) {
     P.push(box(0.084, 0.084, len, sleeve, { x, y, z, rx, ry, rz }));
   };
 
+  // Unified real 3D GLB weapon mounter (instant when cached, seamless hot-swap while loading!)
+  const mountGLB = (glbId, fallbackParts) => {
+    const grp = new THREE.Group();
+    grp.name = `weapon_${glbId}_group`;
+    if (withHands && P.length) {
+      const handMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0.2 });
+      const handMesh = new THREE.Mesh(mergeGeometries(P), handMat);
+      grp.add(handMesh);
+    }
+    const ready = cloneAlignedWeaponGLB(glbId);
+    if (ready) {
+      grp.add(ready);
+    } else {
+      const fbMesh = new THREE.Mesh(
+        mergeGeometries(fallbackParts),
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25 })
+      );
+      fbMesh.name = `${glbId}_fallback`;
+      fbMesh.castShadow = true;
+      grp.add(fbMesh);
+      preloadWeaponGLB(glbId).then((tpl) => {
+        if (!tpl) return;
+        const real = cloneAlignedWeaponGLB(glbId, tpl);
+        if (!real) return;
+        grp.remove(fbMesh);
+        try { fbMesh.geometry.dispose(); fbMesh.material.dispose(); } catch {}
+        grp.add(real);
+      });
+    }
+    return grp;
+  };
+
   if (id === 'hands') {
     if (withHands) {
       // Raised dual fists + forearms in combat stance
@@ -45,42 +77,14 @@ export function buildWeaponMesh(id, withHands = false) {
       return new THREE.Group();
     }
   } else if (id === 'axe') {
-    // Real high-detail 3D Camping Hatchet (assets/camping-hatchet.glb) with full PBR diffuse/ORM/normal maps!
-    const grp = new THREE.Group();
-    grp.name = 'weapon_axe_group';
     if (withHands) {
       addHand(0, -0.08, 0.02, 0.1, 0, 0, 1);
       addForearm(0.06, -0.16, 0.22, 0.25, -0.22, 0, 0.34);
-      const handMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0.2 });
-      const handMesh = new THREE.Mesh(mergeGeometries(P), handMat);
-      grp.add(handMesh);
     }
-    const readyHatchet = cloneAlignedHatchet();
-    if (readyHatchet) {
-      grp.add(readyHatchet);
-    } else {
-      // Minimal placeholder only for the few ms while camping-hatchet.glb loads, then hot-swaps seamlessly!
-      const fbParts = [
-        part(new THREE.CylinderGeometry(0.021, 0.025, 0.62, 6), wood, { y: 0.12 }),
-        box(0.038, 0.16, 0.20, steel, { y: 0.36, z: -0.08 }),
-      ];
-      const fbMesh = new THREE.Mesh(
-        mergeGeometries(fbParts),
-        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25 })
-      );
-      fbMesh.name = 'axe_fallback';
-      fbMesh.castShadow = true;
-      grp.add(fbMesh);
-      preloadHatchet().then((tpl) => {
-        if (!tpl) return;
-        const real = cloneAlignedHatchet(tpl);
-        if (!real) return;
-        grp.remove(fbMesh);
-        try { fbMesh.geometry.dispose(); fbMesh.material.dispose(); } catch {}
-        grp.add(real);
-      });
-    }
-    return grp;
+    return mountGLB('axe', [
+      part(new THREE.CylinderGeometry(0.021, 0.025, 0.62, 6), wood, { y: 0.12 }),
+      box(0.038, 0.16, 0.20, steel, { y: 0.36, z: -0.08 }),
+    ]);
   } else if (id === 'hammer') {
     // Detailed Free-Build Construction Hammer (handle + forged steel head + claw + grip)
     P.push(part(new THREE.CylinderGeometry(0.02, 0.024, 0.56, 6), wood, { y: 0.1 }));
@@ -136,16 +140,17 @@ export function buildWeaponMesh(id, withHands = false) {
       addForearm(0.16, 0.04, 0.36, 0.18, -0.35, 0, 0.3);
     }
   } else if (id === 'pistol') {
-    P.push(box(0.048, 0.065, 0.26, dark, { y: 0.08, z: -0.08 }));
-    P.push(box(0.042, 0.13, 0.065, grip, { y: -0.01, z: 0.02, rx: 0.22 }));
-    P.push(box(0.02, 0.025, 0.02, 0xeeeeee, { y: 0.12, z: -0.19 }));
     if (withHands) {
-      // Tactical two-handed pistol grip
+      // Tactical two-handed Colt pistol grip
       addHand(0.015, -0.01, 0.04, 0.15, -0.08, 0, 1);
       addForearm(0.09, -0.09, 0.24, 0.2, -0.26, 0, 0.34);
       addHand(-0.035, -0.02, 0.03, 0.15, 0.28, 0, -1);
       addForearm(-0.22, -0.11, 0.2, 0.2, 0.58, 0, 0.34);
     }
+    return mountGLB('pistol', [
+      box(0.046, 0.062, 0.25, dark, { y: 0.08, z: -0.08 }),
+      box(0.040, 0.13, 0.062, grip, { y: -0.01, z: 0.02, rx: 0.22 }),
+    ]);
   } else if (id === 'shotgun') {
     P.push(box(0.06, 0.09, 0.32, wood, { y: 0.01, z: 0.18, rx: -0.12 }));
     P.push(box(0.062, 0.085, 0.26, dark, { y: 0.05, z: -0.06 }));
@@ -159,33 +164,29 @@ export function buildWeaponMesh(id, withHands = false) {
       addForearm(-0.24, -0.1, -0.12, 0.18, 0.65, 0, 0.34);
     }
   } else if (id === 'rifle') {
-    P.push(box(0.055, 0.09, 0.28, wood, { y: 0.01, z: 0.22 }));
-    P.push(box(0.058, 0.09, 0.3, dark, { y: 0.04, z: -0.04 }));
-    P.push(box(0.045, 0.16, 0.065, dark, { y: -0.09, z: -0.12, rx: -0.25 }));
-    P.push(box(0.04, 0.11, 0.05, grip, { y: -0.06, z: 0.06, rx: 0.25 }));
-    P.push(box(0.058, 0.065, 0.2, wood, { y: 0.04, z: -0.27 }));
-    P.push(part(new THREE.CylinderGeometry(0.015, 0.017, 0.36, 8), dark, { y: 0.055, z: -0.46, rx: Math.PI / 2 }));
     if (withHands) {
       addHand(0.01, -0.06, 0.07, 0, 0, 0, 1);
       addForearm(0.09, -0.14, 0.25, 0.2, -0.22, 0, 0.32);
       addHand(-0.02, 0.0, -0.27, 0, 0.25, 0, -1);
       addForearm(-0.24, -0.1, -0.08, 0.2, 0.68, 0, 0.34);
     }
+    return mountGLB('rifle', [
+      box(0.055, 0.09, 0.28, wood, { y: 0.01, z: 0.22 }),
+      box(0.058, 0.09, 0.30, dark, { y: 0.04, z: -0.04 }),
+      box(0.058, 0.065, 0.20, wood, { y: 0.04, z: -0.27 }),
+    ]);
   } else if (id === 'm4') {
-    P.push(box(0.052, 0.088, 0.25, 0x26292e, { y: 0.02, z: 0.24 }));
-    P.push(box(0.06, 0.09, 0.28, 0x1d2024, { y: 0.045, z: -0.02 }));
-    P.push(box(0.042, 0.16, 0.06, 0x2a2e33, { y: -0.085, z: -0.09, rx: -0.12 }));
-    P.push(box(0.038, 0.11, 0.048, dark, { y: -0.06, z: 0.07, rx: 0.28 }));
-    P.push(box(0.062, 0.068, 0.25, 0x2d3138, { y: 0.048, z: -0.28 }));
-    P.push(part(new THREE.CylinderGeometry(0.014, 0.015, 0.28, 8), dark, { y: 0.052, z: -0.5, rx: Math.PI / 2 }));
-    P.push(box(0.042, 0.042, 0.085, 0x353940, { y: 0.11, z: -0.03 }));
-    P.push(box(0.026, 0.024, 0.09, 0x33ddff, { y: 0.112, z: -0.03 }));
     if (withHands) {
       addHand(0.01, -0.06, 0.08, 0, 0, 0, 1);
       addForearm(0.09, -0.14, 0.26, 0.2, -0.22, 0, 0.32);
       addHand(-0.02, 0.01, -0.28, 0, 0.25, 0, -1);
       addForearm(-0.24, -0.09, -0.09, 0.18, 0.68, 0, 0.34);
     }
+    return mountGLB('m4', [
+      box(0.052, 0.088, 0.25, 0x26292e, { y: 0.02, z: 0.24 }),
+      box(0.06, 0.09, 0.28, 0x1d2024, { y: 0.045, z: -0.02 }),
+      box(0.062, 0.068, 0.25, 0x2d3138, { y: 0.048, z: -0.28 }),
+    ]);
   } else if (id === 'm60') {
     P.push(box(0.075, 0.11, 0.28, 0x242729, { y: 0.02, z: 0.24 }));
     P.push(box(0.095, 0.115, 0.36, 0x202326, { y: 0.05, z: -0.04 }));

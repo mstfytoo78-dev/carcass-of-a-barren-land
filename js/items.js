@@ -31,10 +31,10 @@ export const ITEMS = {
   bat: { name: 'مضرب بيسبول', icon: '🏏', type: 'melee', dmg: 34, rate: 0.6, reach: 2.5, wood: 1, stone: 0.5, maxDur: 45 },
   machete: { name: 'ساطور', icon: '🔪', type: 'melee', dmg: 48, rate: 0.5, reach: 2.4, wood: 2, stone: 0.5, maxDur: 60 },
   bow: { name: 'قوس', icon: '🏹', type: 'bow', dmg: 55, rate: 0.9, ammo: 'arrow', mag: 1, reload: 0.6 },
-  pistol: { name: 'مسدس', icon: '🔫', type: 'gun', dmg: 34, rate: 0.22, mag: 12, reload: 1.4, spread: 0.012, pellets: 1, ammo: 'ammo_9mm', auto: false, range: 120, loud: 60, heatPerShot: 11 },
+  pistol: { name: 'مسدس', icon: '🔫', type: 'gun', dmg: 38, rate: 0.21, mag: 12, reload: 1.35, spread: 0.011, pellets: 1, ammo: 'ammo_9mm', auto: false, range: 130, loud: 60, heatPerShot: 10 },
   shotgun: { name: 'بندقية خرطوش', icon: '💥', type: 'gun', dmg: 18, rate: 0.85, mag: 6, reload: 2.4, spread: 0.07, pellets: 9, ammo: 'ammo_shell', auto: false, range: 45, loud: 90, heatPerShot: 22 },
-  rifle: { name: 'رشاش AK', icon: '🔫', type: 'gun', dmg: 40, rate: 0.1, mag: 30, reload: 2.2, spread: 0.02, pellets: 1, ammo: 'ammo_762', auto: true, range: 200, loud: 95, heatPerShot: 10 },
-  m4: { name: 'بندقية M4', icon: '🪖', type: 'gun', dmg: 38, rate: 0.085, mag: 30, reload: 1.9, spread: 0.011, pellets: 1, ammo: 'ammo_556', auto: true, range: 220, loud: 90, zoomFov: 50, heatPerShot: 8.5 },
+  rifle: { name: 'رشاش AKM', icon: '🔫', type: 'gun', dmg: 45, rate: 0.098, mag: 30, reload: 2.15, spread: 0.019, pellets: 1, ammo: 'ammo_762', auto: true, range: 210, loud: 95, heatPerShot: 9.5 },
+  m4: { name: 'بندقية M4', icon: '🪖', type: 'gun', dmg: 42, rate: 0.082, mag: 30, reload: 1.85, spread: 0.010, pellets: 1, ammo: 'ammo_556', auto: true, range: 230, loud: 90, zoomFov: 50, heatPerShot: 8.0 },
   m60: { name: 'رشاش ثقيل M60', icon: '🔥', type: 'gun', dmg: 46, rate: 0.095, mag: 100, reload: 3.4, spread: 0.024, pellets: 1, ammo: 'ammo_762', auto: true, range: 230, loud: 115, zoomFov: 54, heatPerShot: 6.5 },
   sniper: { name: 'قناص', icon: '🎯', type: 'gun', dmg: 120, rate: 1.25, mag: 5, reload: 2.5, spread: 0.0015, pellets: 1, ammo: 'ammo_sniper', auto: false, range: 320, loud: 115, scope: true, zoomFov: 20, heatPerShot: 0 },
   // free-build tool (crafted in hand — no workbench needed!)

@@ -1,0 +1,122 @@
+name: Sync Real-Players Rankings Archive
+
+on:
+  schedule:
+    - cron: '0 */4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout rankings-data branch (or create orphan)
+        shell: bash
+        run: |
+          git config --global user.name "Jeefat Rankings Bot"
+          git config --global user.email "bot@jeefat-al-qahl.local"
+          if git ls-remote --exit-code --heads "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" rankings-data; then
+            git clone --depth 1 --branch rankings-data "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" data_repo
+          else
+            mkdir data_repo && cd data_repo
+            git init -b rankings-data
+            git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          fi
+
+      - name: Poll live Rankings server & merge real players
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request
+
+          LIVE_URL = "https://ntfy.sh/jeefat_al_qahl_global_ranks_v1/json?poll=1&since=all"
+          OUT_FILE = "data_repo/leaderboard.json"
+
+          players = {}
+          if os.path.isfile(OUT_FILE):
+              try:
+                  old = json.load(open(OUT_FILE, "r", encoding="utf-8"))
+                  for p in old.get("players", []):
+                      if isinstance(p, dict) and p.get("id"):
+                          players[p["id"]] = p
+              except Exception:
+                  pass
+
+          req = urllib.request.Request(LIVE_URL, headers={"User-Agent": "JeefatRankingsCollector/1.0"})
+          try:
+              with urllib.request.urlopen(req, timeout=25) as resp:
+                  raw = resp.read().decode("utf-8", errors="ignore")
+          except Exception as e:
+              print("Poll warning:", e)
+              raw = ""
+
+          ingested = 0
+          for line in raw.splitlines():
+              line = line.strip()
+              if not line.startswith("{"):
+                  continue
+              try:
+                  env = json.loads(line)
+                  if env.get("event") != "message" or not env.get("message"):
+                      continue
+                  rec = json.loads(env["message"])
+                  if not isinstance(rec, dict) or rec.get("v") != 1:
+                      continue
+                  pid = str(rec.get("id", "")).strip()[:24]
+                  if len(pid) < 3:
+                      continue
+                  ts = int(env.get("time") or rec.get("ts") or 0)
+                  name = str(rec.get("name") or "أسم لاعب").strip()[:22] or "أسم لاعب"
+                  av = str(rec.get("av") or "🪖")[:4]
+                  lv = max(1, min(9999, int(rec.get("lv") or 1)))
+                  d = str(rec.get("d") or "")[:10]
+                  ds = max(0, min(86400, int(rec.get("ds") or 0)))
+                  k = max(0, min(10000000, int(rec.get("k") or 0)))
+                  os_sec = max(0, min(500000000, int(rec.get("os") or 0)))
+                  st = max(1, min(3650, int(rec.get("st") or 1)))
+
+                  cur = players.get(pid)
+                  if not cur:
+                      players[pid] = {
+                          "id": pid, "name": name, "av": av, "lv": lv,
+                          "d": d, "ds": ds, "k": k, "os": os_sec, "st": st,
+                          "lastSeenSec": ts,
+                      }
+                  else:
+                      if ts >= int(cur.get("lastSeenSec") or 0):
+                          cur["name"] = name
+                          cur["av"] = av
+                          cur["lastSeenSec"] = ts
+                      cur["lv"] = max(int(cur.get("lv") or 1), lv)
+                      cur["k"] = max(int(cur.get("k") or 0), k)
+                      cur["os"] = max(int(cur.get("os") or 0), os_sec)
+                      cur["st"] = max(int(cur.get("st") or 1), st)
+                      if d > str(cur.get("d") or ""):
+                          cur["d"] = d
+                          cur["ds"] = ds
+                      elif d == cur.get("d"):
+                          cur["ds"] = max(int(cur.get("ds") or 0), ds)
+                  ingested += 1
+              except Exception:
+                  continue
+
+          ranked = sorted(players.values(), key=lambda x: (int(x.get("k") or 0), int(x.get("os") or 0)), reverse=True)[:500]
+          out = {"updatedAt": int(time.time()), "count": len(ranked), "players": ranked}
+          with open(OUT_FILE, "w", encoding="utf-8") as f:
+              json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
+          print(f"Merged {ingested} live messages -> {len(ranked)} total real players archived.")
+          PY
+
+      - name: Commit and push updated leaderboard.json
+        shell: bash
+        run: |
+          cd data_repo
+          git add leaderboard.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Sync real-players leaderboard ($(date -u +%Y-%m-%dT%H:%M:%SZ))"
+            git push origin rankings-data
+          else
+            echo "No ranking changes to commit."
+          fi

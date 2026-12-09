@@ -102,9 +102,9 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getAppVersion(): String {
             return try {
-                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.5.6"
+                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.5.7"
             } catch (_: Throwable) {
-                "1.5.6"
+                "1.5.7"
             }
         }
 
@@ -220,6 +220,42 @@ class MainActivity : AppCompatActivity() {
             } finally {
                 conn?.disconnect()
             }
+        }
+
+        @JavascriptInterface
+        fun rankingsServerRequest(reqId: String?, reqUrl: String?, method: String?, body: String?) {
+            if (reqUrl == null || (!reqUrl.startsWith("https://ntfy.sh/")
+                    && !reqUrl.startsWith("https://raw.githubusercontent.com/mstfytoo78-dev/"))) {
+                emitRankServerResp(reqId ?: "", 0, "")
+                return
+            }
+            Thread({
+                var conn: HttpURLConnection? = null
+                try {
+                    val m = (method ?: "GET").uppercase()
+                    conn = (URL(reqUrl).openConnection() as HttpURLConnection).apply {
+                        requestMethod = m
+                        connectTimeout = 6000
+                        readTimeout = 8000
+                        setRequestProperty("User-Agent", "JeefatAlQahl-Android/${getAppVersion()}")
+                        if (m == "POST" && reqUrl.startsWith("https://ntfy.sh/")) {
+                            setRequestProperty("Cache", "yes")
+                        }
+                        if (!body.isNullOrEmpty() && m != "GET") {
+                            doOutput = true
+                            setRequestProperty("Content-Type", "text/plain; charset=utf-8")
+                            outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
+                        }
+                    }
+                    val code = conn.responseCode
+                    val resp = if (code in 200..299) readStreamUtf8(conn.inputStream) else ""
+                    emitRankServerResp(reqId ?: "", code, resp)
+                } catch (_: Throwable) {
+                    emitRankServerResp(reqId ?: "", 0, "")
+                } finally {
+                    conn?.disconnect()
+                }
+            }, "rank-sync").start()
         }
 
         @JavascriptInterface
@@ -583,6 +619,12 @@ class MainActivity : AppCompatActivity() {
         })
 
         webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
+    }
+
+    private fun emitRankServerResp(reqId: String, status: Int, body: String) {
+        val js = "if(window.__onRankServerResp){window.__onRankServerResp(" +
+                "${JSONObject.quote(reqId)},$status,${JSONObject.quote(body)});}"
+        runOnUiThread { if (::webView.isInitialized) webView.evaluateJavascript(js, null) }
     }
 
     private fun emitNativeAuthResult(

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
 // Ultra-lightweight, zero-dependency GLB v2 binary loader for Three.js r160+
-// Parses meshes (POSITION, NORMAL, TEXCOORD_0, indices) and embedded PBR textures
-// (baseColor / ORM metallicRoughness / normalMap) with shared GPU geometry & texture caching.
+// Parses multi-mesh GLB v2 assets (POSITION, NORMAL, TEXCOORD_0, indices) and embedded PBR
+// textures (diffuse / ORM / normalMap) with shared GPU geometry & texture caching across 1P/3P/Lobby.
 
 const COMP_ARRAYS = {
   5120: Int8Array,
@@ -115,10 +115,35 @@ export function parseGLB(arrayBuffer) {
     const orm = pbr.metallicRoughnessTexture ? decodeImageTexture(gltf, binBytes, pbr.metallicRoughnessTexture.index, false) : null;
     const normalMap = mDef.normalTexture ? decodeImageTexture(gltf, binBytes, mDef.normalTexture.index, false) : null;
 
+    const color = new THREE.Color(bcf[0], bcf[1], bcf[2]);
+    let roughness = pbr.roughnessFactor !== undefined ? pbr.roughnessFactor : 0.72;
+    let metalness = pbr.metallicFactor !== undefined ? pbr.metallicFactor : 0.2;
+
+    // Enhance untextured FBX-exported firearm materials (e.g. M4A1 & AKM) so dark gunmetal & satin wood
+    // catch crisp sunlit highlights instead of appearing flat black!
+    if (!map && !orm && !pbr.baseColorTexture) {
+      const r = bcf[0], g = bcf[1], b = bcf[2];
+      const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+      const lum = r * 0.3 + g * 0.59 + b * 0.11;
+      if (chroma < 0.02 && lum < 0.28) {
+        roughness = Math.min(roughness, 0.46);
+        metalness = Math.max(metalness, 0.44);
+        color.multiplyScalar(1.42);
+      } else if (r > b + 0.02) {
+        // Warm varnished wood furniture (AKM buttstock & handguard)
+        roughness = Math.min(roughness, 0.62);
+        metalness = Math.max(metalness, 0.06);
+        color.multiplyScalar(1.28);
+      } else {
+        roughness = Math.min(roughness, 0.52);
+        metalness = Math.max(metalness, 0.25);
+      }
+    }
+
     const mat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(bcf[0], bcf[1], bcf[2]),
-      roughness: pbr.roughnessFactor !== undefined ? pbr.roughnessFactor : 0.72,
-      metalness: pbr.metallicFactor !== undefined ? pbr.metallicFactor : 0.2,
+      color,
+      roughness,
+      metalness,
       side: mDef.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
     });
     if (map) mat.map = map;
@@ -193,33 +218,69 @@ export function loadGLB(url) {
   return p;
 }
 
-export const HATCHET_GLB_URL = './assets/camping-hatchet.glb';
-let _hatchetTemplate = null;
-let _hatchetPromise = null;
+// Exact millimeter-measured alignments for all 4 real 3D GLB weapon models:
+// Every model is aligned so its barrel / cutting blade faces forward (-Z), UP is +Y,
+// and its pistol grip / handle sits dead-center inside the player's fingers in 1st-person, 3rd-person & Lobby!
+export const WEAPON_GLB_CONFIG = {
+  axe: {
+    url: './assets/camping-hatchet.glb',
+    name: 'camping_hatchet_3d',
+    rotY: Math.PI,
+    scale: 0.365,
+    pos: [0, 0.085, -0.028],
+  },
+  pistol: {
+    url: './assets/colt-handgun.glb',
+    name: 'colt_handgun_3d',
+    rotY: Math.PI / 2,
+    scale: 0.92,
+    pos: [0, -0.065, -0.049],
+  },
+  m4: {
+    url: './assets/m4a1.glb',
+    name: 'm4a1_rifle_3d',
+    rotY: Math.PI / 2,
+    scale: 0.0074,
+    pos: [0, 0.010, -0.106],
+  },
+  rifle: {
+    url: './assets/akm.glb',
+    name: 'akm_rifle_3d',
+    rotY: Math.PI / 2,
+    scale: 0.00425,
+    pos: [0, -0.009, -0.119],
+  },
+};
 
-export function preloadHatchet() {
-  if (_hatchetPromise) return _hatchetPromise;
-  _hatchetPromise = loadGLB(HATCHET_GLB_URL).then((root) => {
-    if (root) _hatchetTemplate = root;
+const _weaponTemplates = {};
+const _weaponPromises = {};
+
+export function preloadWeaponGLB(id) {
+  const cfg = WEAPON_GLB_CONFIG[id];
+  if (!cfg) return Promise.resolve(null);
+  if (_weaponPromises[id]) return _weaponPromises[id];
+  _weaponPromises[id] = loadGLB(cfg.url).then((root) => {
+    if (root) _weaponTemplates[id] = root;
     return root;
   });
-  return _hatchetPromise;
+  return _weaponPromises[id];
 }
 
-// Clones the cached 3D Camping Hatchet model aligned so:
-// - Cutting edge faces forward (-Z)
-// - Curved ergonomic grip sits centered directly inside the player's fingers (y = -0.08, z = 0)
-// - Total length ~0.69m (fits naturally in both 1st-person and 3rd-person combat/chopping poses!)
-export function cloneAlignedHatchet(template) {
-  const src = template || _hatchetTemplate;
+export function preloadAllWeaponGLBs() {
+  return Promise.all(Object.keys(WEAPON_GLB_CONFIG).map((id) => preloadWeaponGLB(id)));
+}
+
+export function cloneAlignedWeaponGLB(id, template) {
+  const cfg = WEAPON_GLB_CONFIG[id];
+  if (!cfg) return null;
+  const src = template || _weaponTemplates[id];
   if (!src) return null;
   const wrap = new THREE.Group();
-  wrap.name = 'camping_hatchet_3d';
+  wrap.name = cfg.name;
   const clone = src.clone(true);
-  // Share cached geometry & materials across 1P & 3P instances -> zero extra VRAM!
-  clone.rotation.y = Math.PI;
-  clone.scale.setScalar(0.365);
-  clone.position.set(0, 0.085, -0.028);
+  clone.rotation.y = cfg.rotY;
+  clone.scale.setScalar(cfg.scale);
+  clone.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
   clone.traverse((n) => {
     if (n.isMesh) {
       n.castShadow = true;
@@ -230,6 +291,12 @@ export function cloneAlignedHatchet(template) {
   return wrap;
 }
 
-export function setHatchetTemplateForTest(root) {
-  _hatchetTemplate = root;
+export function setWeaponGLBTemplateForTest(id, root) {
+  _weaponTemplates[id] = root;
 }
+
+// Backwards-compatible Hatchet exports
+export const HATCHET_GLB_URL = WEAPON_GLB_CONFIG.axe.url;
+export const preloadHatchet = () => preloadWeaponGLB('axe');
+export const cloneAlignedHatchet = (tpl) => cloneAlignedWeaponGLB('axe', tpl);
+export const setHatchetTemplateForTest = (root) => setWeaponGLBTemplateForTest('axe', root);

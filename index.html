@@ -86,16 +86,16 @@
 
     <!-- TOP-CENTER: Compact Game Title & Version Crest -->
     <div class="lobby-crest">
-      <div class="badge" id="menu-badge">جيفة القحل 3D • v1.5.6</div>
+      <div class="badge" id="menu-badge">جيفة القحل 3D • v1.5.7</div>
     </div>
 
     <!-- TOP-RIGHT: Update Info / Available Update Badge -->
     <button id="btn-corner-update" class="corner-update" title="معلومات التحديث">
       <span class="upd-dot"></span>
-      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.5.6</span>
+      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.5.7</span>
     </button>
 
-    <!-- RIGHT SIDE DOCK: Rankings, Settings, Wardrobe, Achievements, Friends (Online Soon), Exit -->
+    <!-- RIGHT SIDE DOCK: Rankings, Settings, Wardrobe, Achievements, Friends (Online Very Soon), Exit -->
     <div class="lobby-dock">
       <button id="btn-rankings" class="dock-btn dock-rank" data-i18n="rankings">🏅 التصنيف</button>
       <button id="btn-menu-settings" class="dock-btn" data-i18n="settings">⚙️ الإعدادات</button>
@@ -103,7 +103,7 @@
       <button id="btn-achievements" class="dock-btn dock-ach" data-i18n="achievements">🏆 الإنجازات</button>
       <button id="btn-friends" class="dock-btn dock-friends">
         <span data-i18n="friends">👥 الأصدقاء</span>
-        <span class="soon-tag">قريباً</span>
+        <span class="soon-tag" data-i18n="soon_badge">قريباً جداً</span>
       </button>
       <button id="btn-exit" class="dock-btn dock-exit" data-i18n="exit">🚪 خروج</button>
     </div>
@@ -246,15 +246,19 @@
     </div>
   </div>
 
-  <!-- Full-Screen Lobby Rankings / Leaderboard Modal (Daily Activity / Zombie Kills / Online Duration) -->
+  <!-- Full-Screen Live Real-Players Rankings Modal (Connected to Live Server — Real Players ONLY!) -->
   <div id="rankings-modal" class="overlay hidden">
     <div class="card rank-screen">
       <div class="modal-head">
         <div>
           <h2 data-i18n="rankings_title">🏅 التصنيف العالمي للاعبين</h2>
-          <p class="rank-sub">تعرّف على أكثر اللاعبين لعباً يومياً، وأكثر قاتلي الزومبي، وأطول مدة اتصال في اللعبة!</p>
+          <p class="rank-sub">اللاعبون الحقيقيون فقط الذين ثبّتوا اللعبة — متصل مباشرة بالسيرفر!</p>
         </div>
-        <button id="btn-rank-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
+        <div class="rank-head-acts">
+          <span id="rank-server-status" class="rank-srv-pill">⏳ جاري الاتصال بالسيرفر...</span>
+          <button id="btn-rank-refresh" class="btn-sm accent-sm" type="button">🔄 تحديث</button>
+          <button id="btn-rank-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
+        </div>
       </div>
 
       <div id="rank-tabs" class="rank-tabs">
@@ -298,7 +302,7 @@
     </div>
   </div>
 
-  <!-- Friends List Modal (Online Coming Soon!) -->
+  <!-- Friends List Modal (Online Very Soon!) -->
   <div id="friends-modal" class="overlay hidden">
     <div class="card pause-card friends-card">
       <div class="modal-head">
@@ -307,8 +311,8 @@
       </div>
       <div class="online-soon-box">
         <div class="os-icon">🌐</div>
-        <h3 data-i18n="online_soon_title">🌐 الأونلاين واللعب الجماعي قريباً!</h3>
-        <p data-i18n="online_soon_desc">قريباً سيُضاف نظام الأونلاين لإضافة أصدقائك والبقاء معاً في عالم واحد وبناء القواعد ومواجهة الزومبي وعفاريت الكهوف!</p>
+        <h3 data-i18n="online_soon_title">🌐 قريباً جداً — سيقترب الوضع أونلاين!</h3>
+        <p data-i18n="online_soon_desc">قريباً جداً سيقترب تفعيل الوضع أونلاين واللعب الجماعي مع أصدقائك في عالم واحد! تم ربط اللعبة بالسيرفر الفعلي الآن لعرض تصنيف اللاعبين الحقيقيين.</p>
       </div>
       <div class="id-strip">
         <span data-i18n="your_id">معرّفك (Player ID):</span>
@@ -643,16 +647,14 @@
             <div class="about-box">
               <div class="about-row"><span data-i18n="game_label">اسم اللعبة:</span><strong data-i18n="game_title">جيفة القحل</strong></div>
               <div class="about-row"><span data-i18n="dev_label">المطور:</span><strong id="about-dev">مصطفى</strong></div>
-              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.5.6</strong></div>
+              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.5.7</strong></div>
               <div class="about-row"><span>التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm" data-i18n="check_updates">🔄 التحقق من التحديثات</button></div>
             </div>
-            <h3 class="changelog-title">⚡ أبرز التحديثات في إصدار v1.5.6:</h3>
+            <h3 class="changelog-title">⚡ أبرز التحديثات في إصدار v1.5.7:</h3>
             <ul class="changelog">
-              <li><strong>🪓 فأس تخييم ثلاثي الأبعاد جديد (camping-hatchet.glb):</strong> استبدال الفأس القديم بمجسم فأس واقعي عالي التفاصيل بخامات خشب وفولاذ حقيقية وممسوك بدقة في المنظورين الأول والثالث!</li>
-              <li><strong>🌑 إصلاح جذري للظلال داخل اللعبة (من أخف ظل إلى أقوى ظل):</strong> إزالة المربعات والتكسّر نهائياً عبر خرائط ظل ناعمة (PCFSoftShadowMap 1024–2048px) وتحديث فوري داخل اللعب من <b>أخف ظل</b> حتى <b>أقوى ظل</b>!</li>
-              <li><strong>🏅 خانة «التصنيف» الجديدة على يمين اللوبي:</strong> لوحة صدارة متكاملة تعرض <b>أكثر اللاعبين لعباً يومياً</b>، <b>أكثر قاتلي الزومبي</b>، و<b>أطول مدة اتصال في اللعبة</b> مع حساب ترتيبك المباشر لحظياً!</li>
-              <li><strong>🌊 ماء أزرق متحرك على «عالي» و«فائق» مع انعكاس شمس ناعم عند الابتعاد:</strong> أمواج زرقاء حيوية تعكس الشمس أثناء حركتها وتبقى ناعمة وهادئة بلمعان الشمس عند النظر إليها من بعيد!</li>
-              <li><strong>🏠☀️ حجب دوائر أشعة الشمس خلف الأسقف والجدران المغلقة:</strong> دوائر عدسة الشمس لا تظهر أبداً داخل المنازل ذات السقف المغلق، وتمر فقط عبر النوافذ أو الأبواب أو الشقوق والأسقف المنهارة!</li>
+              <li><strong>🔫 تحديث 3 أسلحة نارية بمجسمات 3D حقيقية عالية التفاصيل:</strong> استبدال <b>المسدس (Colt)</b>، <b>بندقية M4A1</b>، و<b>رشاش AKM</b> بمجسمات ثلاثية الأبعاد احترافية مع رفع قوتها ومحاذاة دقيقة في اللوبي والمنظورين الأول والثالث!</li>
+              <li><strong>🌐 ربط قائمة «التصنيف» بالسيرفر الفعلي — اللاعبون الحقيقيون فقط:</strong> إزالة جميع اللاعبين الوهميين نهائياً وربط التصنيف بسيرفر حي يعرض فقط اللاعبين الحقيقيين الذين ثبّتوا اللعبة مع حالة الاتصال المباشرة (🟢 متصل الآن)، لعب اليوم، قتل الزومبي، ومدة الاتصال!</li>
+              <li><strong>👥 تحديث قائمة الأصدقاء:</strong> «قريباً جداً — سيقترب الوضع أونلاين!» مع تجهيز الربط السيرفري المباشر.</li>
             </ul>
           </div>
         </div>

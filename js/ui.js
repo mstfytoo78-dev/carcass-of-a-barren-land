@@ -13,10 +13,9 @@ import { normalizeShadowLevel } from './sky.js';
 const $ = (id) => document.getElementById(id);
 
 const CURRENT_RELEASE_NOTES = [
-  '• 🪓 استبدال الفأس القديم بفأس تخييم ثلاثي الأبعاد حقيقي (camping-hatchet.glb) بخامات خشب وفولاذ عالية التفاصيل في المنظورين الأول والثالث!',
-  '• 🌑 إصلاح جذري للظلال داخل اللعبة (من أخف ظل إلى أقوى ظل) بدون مربعات أو تكسّر وتحديث فوري داخل اللعب!',
-  '• 🏅 خانة «التصنيف» الجديدة على يمين اللوبي: تعرض أكثر اللاعبين لعباً يومياً، أكثر قاتلي الزومبي، وأطول مدة اتصال مع ترتيبك المباشر!',
-  '• 🌊 ماء أزرق متحرك على الدقة العالية والفائقة بانعكاس شمس ناعم عند الابتعاد + حجب دوائر أشعة الشمس خلف الأسقف والجدران المغلقة (تمر فقط من النوافذ والشقوق والأبواب!).',
+  '• 🔫 تحديث 3 أسلحة نارية بمجسمات 3D حقيقية عالية التفاصيل: المسدس (Colt) + بندقية M4A1 + رشاش AKM في اللوبي والمنظورين الأول والثالث!',
+  '• 🌐 ربط قائمة «🏅 التصنيف» بالسيرفر الفعلي لعرض اللاعبين الحقيقيين فقط الذين ثبّتوا اللعبة (بدون أي لاعبين وهميين) مع حالة الاتصال المباشرة!',
+  '• 👥 تحديث قائمة الأصدقاء: «قريباً جداً — سيقترب الوضع أونلاين!»',
 ].join('\n');
 
 const DEFAULT_FOOT = {
@@ -187,6 +186,14 @@ export class UI {
     if ($('btn-achievements')) $('btn-achievements').onclick = () => this.openAchievementsModal();
     if ($('btn-rankings')) $('btn-rankings').onclick = () => this.openRankingsModal('daily');
     if ($('btn-rank-close')) $('btn-rank-close').onclick = () => $('rankings-modal').classList.add('hidden');
+    if ($('btn-rank-refresh')) {
+      $('btn-rank-refresh').onclick = () => {
+        if (this.G.rankings) {
+          this.toast('🔄 جاري تحديث قائمة اللاعبين من السيرفر...');
+          this.G.rankings.syncWithServer(true);
+        }
+      };
+    }
     if ($('rank-tabs')) {
       $('rank-tabs').querySelectorAll('button[data-rcat]').forEach(b => {
         b.onclick = () => this.renderRankings(b.dataset.rcat);
@@ -563,11 +570,19 @@ export class UI {
     if ($('achievements-modal')) $('achievements-modal').classList.remove('hidden');
   }
 
-  // ----- Full-Screen Lobby Rankings / Leaderboard Modal (🏅 التصنيف) -----
+  // ----- Full-Screen Live Real-Players Rankings Modal (🏅 التصنيف — Real Players ONLY!) -----
   openRankingsModal(cat = 'daily') {
     this._rankCat = cat || 'daily';
     this.renderRankings(this._rankCat);
     if ($('rankings-modal')) $('rankings-modal').classList.remove('hidden');
+    if (this.G.rankings) this.G.rankings.syncWithServer(true);
+  }
+
+  onRankingsUpdated() {
+    const modal = $('rankings-modal');
+    if (modal && !modal.classList.contains('hidden')) {
+      this.renderRankings(this._rankCat || 'daily');
+    }
   }
 
   renderRankings(cat = 'daily') {
@@ -582,50 +597,78 @@ export class UI {
       });
     }
 
+    // Live Server Status Pill (#rank-server-status)
+    const srvEl = $('rank-server-status');
+    if (srvEl) {
+      srvEl.classList.remove('online', 'offline');
+      if (board.serverState === 'online') {
+        srvEl.classList.add('online');
+        srvEl.textContent = `🟢 متصل بالسيرفر • ${board.totalPlayers} لاعب حقيقي (${board.onlineCount} متصل)`;
+      } else if (board.serverState === 'syncing') {
+        srvEl.textContent = '⏳ جاري المزامنة مع السيرفر...';
+      } else if (board.serverState === 'offline') {
+        srvEl.classList.add('offline');
+        srvEl.textContent = `⚠️ وضع محلي (${board.totalPlayers} لاعب) — تحقّق من الإنترنت`;
+      } else {
+        srvEl.textContent = `🌐 ${board.totalPlayers} لاعب حقيقي`;
+      }
+    }
+
     const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const primaryMetric = (e) => {
       if (board.category === 'kills') return `☠️ ${e.kills.toLocaleString('en-US')} زومبي`;
       if (board.category === 'online') return `⏱️ ${formatDurationAr(e.onlineSec)}`;
       return `🔥 ${formatDurationAr(e.dailySec)}`;
     };
-    const subMetric = (e) => {
-      if (board.category === 'kills') return `لعب اليوم: ${formatDurationAr(e.dailySec)}`;
-      if (board.category === 'online') return `☠️ ${e.kills.toLocaleString('en-US')} • 🔥 ${e.streak} يوم`;
-      return `☠️ ${e.kills.toLocaleString('en-US')} • ⏱️ ${formatDurationAr(e.onlineSec)}`;
-    };
 
-    // Top-3 Podium (Gold #1, Silver #2, Bronze #3)
+    // Adaptive Top-3 Podium for 1, 2, or 3+ Real Players (zero empty placeholder slots!)
     const podium = $('rank-podium');
     if (podium) {
       podium.innerHTML = '';
       const medals = ['🥇', '🥈', '🥉'];
-      const order = [board.list[1], board.list[0], board.list[2]].filter(Boolean);
+      const topCount = Math.min(3, board.list.length);
+      podium.style.gridTemplateColumns = topCount === 1
+        ? 'minmax(180px, 280px)'
+        : topCount === 2
+          ? 'repeat(2, minmax(150px, 240px))'
+          : 'repeat(3, 1fr)';
+      podium.style.justifyContent = topCount < 3 ? 'center' : 'stretch';
+      const order = topCount === 3
+        ? [board.list[1], board.list[0], board.list[2]]
+        : board.list.slice(0, topCount);
       for (const e of order) {
+        if (!e) continue;
         const cls = e.rank === 1 ? 'r1' : e.rank === 2 ? 'r2' : 'r3';
         const card = document.createElement('div');
         card.className = `rp-card ${cls}${e.isMe ? ' me' : ''}`;
+        const statusStr = e.online ? '🟢 متصل الآن' : `⚪ ${esc(e.lastSeenText || 'غير متصل')}`;
         card.innerHTML = `
           <div class="rp-medal">${medals[e.rank - 1] || `#${e.rank}`} #${e.rank}</div>
           <div class="rp-av">${esc(e.avatar || '🪖')}</div>
           <div class="rp-name">${esc(e.name)}${e.isMe ? ' (أنت)' : ''}</div>
           <div class="rp-val">${primaryMetric(e)}</div>
-          <div class="rp-sub">Lv.${e.level} • ${e.online ? '🟢 متصل' : '⚪ غير متصل'}</div>`;
+          <div class="rp-sub">Lv.${e.level} • ${statusStr}</div>`;
         podium.appendChild(card);
       }
     }
 
-    // Ranked List (#4 .. #25)
+    // Crystal-Clear Full List of ALL Real Players (#1 .. #N) with all 3 visible stat pills!
     const listEl = $('rank-list');
     if (listEl) {
       listEl.innerHTML = '';
       const frag = document.createDocumentFragment();
-      for (let i = 3; i < board.list.length; i++) {
+      const medals = ['🥇', '🥈', '🥉'];
+      for (let i = 0; i < board.list.length; i++) {
         const e = board.list[i];
         const row = document.createElement('div');
         row.className = 'rank-row' + (e.isMe ? ' me' : '');
+        const rankLabel = e.rank <= 3 ? `${medals[e.rank - 1]} #${e.rank}` : `#${e.rank}`;
+        const statusHtml = e.online
+          ? '<span class="rr-dot-on">🟢 متصل الآن</span>'
+          : `<span class="rr-dot-off">⚪ آخر ظهور: ${esc(e.lastSeenText || 'غير متصل')}</span>`;
         row.innerHTML = `
           <div class="rr-left">
-            <div class="rr-num">#${e.rank}</div>
+            <div class="rr-num">${rankLabel}</div>
             <div class="rr-av">${esc(e.avatar || '🪖')}</div>
             <div class="rr-info">
               <div class="rr-name">
@@ -634,17 +677,29 @@ export class UI {
                 ${e.isMe ? '<span class="rr-me-tag">أنت</span>' : ''}
               </div>
               <div class="rr-meta">
-                <span class="${e.online ? 'rr-dot-on' : 'rr-dot-off'}">${e.online ? '🟢 متصل الآن' : '⚪ غير متصل'}</span>
+                ${statusHtml}
                 <span>🔥 سلسلة ${e.streak} يوم</span>
+              </div>
+              <div class="rr-pills">
+                <span class="rr-pill${board.category === 'daily' ? ' hi' : ''}">🔥 اليوم: ${formatDurationAr(e.dailySec)}</span>
+                <span class="rr-pill${board.category === 'kills' ? ' hi' : ''}">☠️ الزومبي: ${e.kills.toLocaleString('en-US')}</span>
+                <span class="rr-pill${board.category === 'online' ? ' hi' : ''}">⏱️ الاتصال: ${formatDurationAr(e.onlineSec)}</span>
               </div>
             </div>
           </div>
           <div class="rr-right">
             <div class="rr-score">${primaryMetric(e)}</div>
-            <div class="rr-subscore">${subMetric(e)}</div>
+            <div class="rr-subscore">${tabMeta.metricLabel}</div>
           </div>`;
         frag.appendChild(row);
       }
+
+      const note = document.createElement('div');
+      note.className = 'rank-real-note';
+      note.textContent = board.totalPlayers <= 1
+        ? '🌐 يعرض التصنيف اللاعبين الحقيقيين فقط الذين ثبّتوا «جيفة القحل» — أنت حالياً في الصدارة! أي لاعب حقيقي آخر يفتح اللعبة سيظهر هنا تلقائياً عبر السيرفر المباشر.'
+        : `🌐 يعرض التصنيف ${board.totalPlayers} لاعب حقيقي فقط ثبّتوا «جيفة القحل» — تتحدث القائمة تلقائياً عبر السيرفر المباشر!`;
+      frag.appendChild(note);
       listEl.appendChild(frag);
     }
 
@@ -653,7 +708,7 @@ export class UI {
     if (myBar && board.myEntry) {
       const me = board.myEntry;
       myBar.innerHTML = `
-        <div>🏅 ترتيبك في «${tabMeta.label}»: <b>#${board.myRank}</b> من ${board.totalPlayers} — ${esc(me.name)}</div>
+        <div>🏅 ترتيبك في «${tabMeta.label}»: <b>#${board.myRank}</b> من ${board.totalPlayers} لاعب حقيقي — ${esc(me.name)}</div>
         <div class="rank-my-stats">
           <span>🔥 اليوم: ${formatDurationAr(me.dailySec)}</span>
           <span>☠️ الزومبي: ${me.kills.toLocaleString('en-US')}</span>

@@ -107,9 +107,9 @@ public class MainActivity extends Activity {
         public String getAppVersion() {
             try {
                 PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
-                return pi.versionName != null ? pi.versionName : "1.5.6";
+                return pi.versionName != null ? pi.versionName : "1.5.7";
             } catch (Throwable e) {
-                return "1.5.6";
+                return "1.5.7";
             }
         }
 
@@ -240,6 +240,46 @@ public class MainActivity extends Activity {
             } finally {
                 if (conn != null) conn.disconnect();
             }
+        }
+
+        // Async non-blocking HTTPS bridge for the Live Real-Players Rankings Server (zero UI stutter, zero CORS issues!)
+        @JavascriptInterface
+        public void rankingsServerRequest(final String reqId, final String reqUrl,
+                                          final String method, final String body) {
+            if (reqUrl == null || (!reqUrl.startsWith("https://ntfy.sh/")
+                    && !reqUrl.startsWith("https://raw.githubusercontent.com/mstfytoo78-dev/"))) {
+                emitRankServerResp(reqId, 0, "");
+                return;
+            }
+            new Thread(() -> {
+                HttpURLConnection conn = null;
+                try {
+                    URL url = new URL(reqUrl);
+                    conn = (HttpURLConnection) url.openConnection();
+                    String m = (method != null && !method.isEmpty()) ? method.toUpperCase() : "GET";
+                    conn.setRequestMethod(m);
+                    conn.setConnectTimeout(6000);
+                    conn.setReadTimeout(8000);
+                    conn.setRequestProperty("User-Agent", "JeefatAlQahl-Android/" + getAppVersion());
+                    if ("POST".equals(m) && reqUrl.startsWith("https://ntfy.sh/")) {
+                        conn.setRequestProperty("Cache", "yes");
+                    }
+                    if (body != null && !body.isEmpty() && !"GET".equals(m)) {
+                        conn.setDoOutput(true);
+                        conn.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
+                        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+                        conn.getOutputStream().write(bytes);
+                        conn.getOutputStream().flush();
+                    }
+                    int code = conn.getResponseCode();
+                    String resp = (code >= 200 && code < 300) ? readStreamUtf8(conn.getInputStream()) : "";
+                    emitRankServerResp(reqId, code, resp);
+                } catch (Throwable e) {
+                    emitRankServerResp(reqId, 0, "");
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            }, "rank-sync").start();
         }
 
         @JavascriptInterface
@@ -731,6 +771,16 @@ public class MainActivity extends Activity {
         if (p.endsWith(".gltf")) return "model/gltf+json";
         if (p.endsWith(".wasm")) return "application/wasm";
         return "application/octet-stream";
+    }
+
+    private void emitRankServerResp(final String reqId, final int status, final String body) {
+        final String js = "if(window.__onRankServerResp){window.__onRankServerResp("
+                + JSONObject.quote(reqId != null ? reqId : "") + ","
+                + status + ","
+                + JSONObject.quote(body != null ? body : "") + ");}";
+        runOnUiThread(() -> {
+            if (webView != null) webView.evaluateJavascript(js, null);
+        });
     }
 
     private void emitNativeAuthResult(final String provider, final String identifier, final String displayName,

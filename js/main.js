@@ -22,7 +22,7 @@ import { CoopManager } from './coop.js';
 import { AchievementManager } from './achievements.js';
 import { AccountManager } from './account.js';
 import { RankingsManager } from './rankings.js';
-import { preloadHatchet } from './glb.js';
+import { preloadAllWeaponGLBs } from './glb.js';
 import { UI } from './ui.js';
 
 export const QUALITY = {
@@ -46,8 +46,8 @@ class Game {
     this.quality = this._resolvedQuality();
     this.viewDist = VIEW_MAP[this.settings.viewDist] || 265;
     this._migrateLegacySave();
-    // Preload real 3D Camping Hatchet model in background so it's instant on spawn!
-    preloadHatchet();
+    // Preload all 4 real 3D GLB weapons (Hatchet, Colt Pistol, M4A1, AKM) in background!
+    preloadAllWeaponGLBs();
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: (this.settings.quality === 'high' || this.settings.quality === 'ultra') && this.settings.graphicsEngine !== 'ultra_smooth' && !this.settings.ramSaver,
@@ -100,6 +100,8 @@ class Game {
     }
     if (this.settings.updateNotify !== false) this.updater.requestNotificationPermission();
     this.updater.check(true);
+    // Connect immediately to the live real-players Rankings server on startup!
+    this.rankings.syncWithServer(true);
   }
 
   saveProfile() {
@@ -117,6 +119,7 @@ class Game {
     }
     if (this.ui && this.ui.renderSquadKillBar) this.ui.renderSquadKillBar();
     if (this.account) this.account.scheduleSync();
+    if (this.rankings) this.rankings.pushToServer(true);
   }
 
   _startLobby() {
