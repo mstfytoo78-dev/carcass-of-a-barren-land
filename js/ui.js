@@ -7,13 +7,15 @@ import { DEFAULT_AUDIO } from './audio.js';
 import { INPUT_ACTIONS, formatKeyCode, formatPadButton } from './input.js';
 import { ACHIEVEMENT_CATEGORIES } from './achievements.js';
 import { ACCOUNT_PROVIDERS } from './account.js';
+import { normalizeShadowLevel } from './sky.js';
 
 const $ = (id) => document.getElementById(id);
 
 const CURRENT_RELEASE_NOTES = [
-  '• 🏆 نظام 1,000 إنجاز حقيقي + مستوى الحساب وشريط الخبرة (XP): 10 فئات متنوعة بمكافآت من 20 XP و 100 XP حتى 2000 XP لرفع مستواك تلقائياً مع لافتات إنجاز حية وشريط مستوى في اللوبي!',
-  '• 🌐 معالج التشغيل الأول (مرة واحدة فقط): اختيار اللغة بالأعلام عند أول تشغيل ثم الانتقال المباشر لقائمة تسجيل الدخول وربط الحساب.',
-  '• 🔐 ربط الحساب واستعادة التقدم (Google / Discord / GitHub): حفظ معزول لكل حساب واستعادة المستوى والإنجازات والملف الشخصي عند حذف اللعبة وإعادة تثبيتها والعودة لحسابك القديم!',
+  '• 🔐 تسجيل دخول فوري بضغطة واحدة: قائمة حسابات Google أمامك مباشرة + فتح المتصفح والعودة تلقائياً للعبة في Discord و GitHub!',
+  '• ☀️ جرافيك مطوّر بالكامل: انعكاس دائري كالكاميرا للشمس والقمر على «متوسط»، معالجة ألوان الشمس التلقائية على «عالي»، ومياه متحركة بتتبع أشعة ولمعان الشمس والقمر وانعكاس النجوم على «فائق» + خيار HDR جديد!',
+  '• 🌑 5 مستويات للظلال (من خفيف حتى أقوى ظل) تشمل ظل اللاعب في المنظورين الأول والثالث وظلال المباني + تطور جرافيك اللوبي 3D مع كل مستوى!',
+  '• 🌍 واجهة إنشاء عالم بملء الشاشة بالكامل (البدء يساراً أعلى، الإغلاق يميناً أعلى، المعلومات يميناً) + إضافة «المطور: مصطفى» في حول اللعبة.',
 ].join('\n');
 
 const DEFAULT_FOOT = {
@@ -83,9 +85,9 @@ export class UI {
   }
 
   // Finger drag-to-scroll fallback for every scrollable panel (inventory, crafting,
-  // full-screen settings tabs & content, achievements, auth, worlds, profile, pause).
+  // full-screen settings tabs & content, achievements, auth, worlds, create-world, profile, pause).
   _enableDragScroll() {
-    const els = document.querySelectorAll('.scroll-list, .settings-content, .settings-tabs, .pause-card, .profile-card, .friends-card, .auth-card, .onboard-card');
+    const els = document.querySelectorAll('.scroll-list, .settings-content, .settings-tabs, .pause-card, .profile-card, .friends-card, .auth-card, .onboard-card, .cw-body');
     els.forEach(el => {
       let pid = null, lastY = 0, moved = 0, vel = 0, lastT = 0, raf = 0;
       el.addEventListener('pointerdown', (e) => {
@@ -318,22 +320,59 @@ export class UI {
     modal.classList.remove('hidden');
   }
 
-  // ----- Account Linking & Cross-Reinstall Restore (Google / Discord / GitHub) -----
+  // ----- Account Linking & Cross-Reinstall Restore (1-Tap Native Google Picker + Discord/GitHub Auto-Return Browser) -----
   _bindAuth() {
-    const setProv = (prov) => {
+    const setManualProv = (prov) => {
       if (!ACCOUNT_PROVIDERS[prov]) return;
       this._authProv = prov;
       const info = ACCOUNT_PROVIDERS[prov];
-      document.querySelectorAll('.auth-prov').forEach(b => b.classList.toggle('active', b.dataset.prov === prov));
+      document.querySelectorAll('.auth-prov[data-mprov]').forEach(b => b.classList.toggle('active', b.dataset.mprov === prov));
       if ($('auth-hint')) $('auth-hint').textContent = info.hint;
       if ($('inp-auth-id')) $('inp-auth-id').placeholder = info.placeholder;
       if ($('auth-gh-wrap')) $('auth-gh-wrap').classList.toggle('hidden', prov !== 'github');
-      if ($('auth-msg')) $('auth-msg').classList.add('hidden');
     };
-    document.querySelectorAll('.auth-prov').forEach(b => {
-      b.onclick = () => setProv(b.dataset.prov);
+    document.querySelectorAll('.auth-prov[data-mprov]').forEach(b => {
+      b.onclick = () => {
+        setManualProv(b.dataset.mprov);
+        if ($('auth-msg')) $('auth-msg').classList.add('hidden');
+      };
     });
-    setProv('google');
+    setManualProv('google');
+
+    // 1-Tap Branded Native Provider Buttons (Google System Account Picker / Discord & GitHub Auto-Return Browser)
+    const launchProvider = (prov) => {
+      if (!this.G.account || !ACCOUNT_PROVIDERS[prov]) return;
+      setManualProv(prov);
+      const msgEl = $('auth-msg');
+      const r = this.G.account.startNativeAuth(prov);
+      if (r && r.launched) {
+        if (msgEl) {
+          msgEl.textContent = prov === 'google'
+            ? '⏳ جاري فتح قائمة حسابات Google أمامك — اختر حسابك وسيسجل الدخول تلقائياً...'
+            : `⏳ جاري فتح متصفح ${ACCOUNT_PROVIDERS[prov].name} — ستعود تلقائياً إلى اللعبة فور تسجيل الدخول...`;
+          msgEl.className = 'auth-msg ok';
+          msgEl.classList.remove('hidden');
+        }
+        return;
+      }
+      // Desktop / non-Android browser fallback: smoothly reveal manual drawer pre-selected to the tapped provider
+      if ($('auth-manual-box')) $('auth-manual-box').classList.remove('hidden');
+      if (msgEl) {
+        msgEl.textContent = `💻 المتصفح المكتبي: أدخل معرّف ${ACCOUNT_PROVIDERS[prov].name} أدناه لإتمام الربط الفوري.`;
+        msgEl.className = 'auth-msg ok';
+        msgEl.classList.remove('hidden');
+      }
+      if ($('inp-auth-id')) $('inp-auth-id').focus();
+    };
+    document.querySelectorAll('.auth-onetap[data-prov]').forEach(b => {
+      b.onclick = () => launchProvider(b.dataset.prov);
+    });
+
+    if ($('btn-auth-manual-toggle')) {
+      $('btn-auth-manual-toggle').onclick = () => {
+        if ($('auth-manual-box')) $('auth-manual-box').classList.toggle('hidden');
+      };
+    }
 
     const closeAuth = () => {
       if (this.G.account) this.G.account.markOnboardDone();
@@ -349,6 +388,7 @@ export class UI {
       $('btn-auth-switch').onclick = () => {
         this._authSwitching = true;
         if ($('auth-form-wrap')) $('auth-form-wrap').classList.remove('hidden');
+        if ($('auth-manual-box')) $('auth-manual-box').classList.add('hidden');
       };
     }
 
@@ -376,7 +416,6 @@ export class UI {
         const idVal = ($('inp-auth-id') && $('inp-auth-id').value) || '';
         const nameVal = ($('inp-auth-name') && $('inp-auth-name').value) || '';
         const tokVal = ($('inp-auth-token') && $('inp-auth-token').value) || '';
-        const msgEl = $('auth-msg');
         const btn = $('btn-auth-submit');
         btn.disabled = true;
         btn.textContent = '⏳ جاري التحقق واستعادة التقدم...';
@@ -385,25 +424,8 @@ export class UI {
           ghToken: tokVal,
         });
         btn.disabled = false;
-        btn.textContent = '🔗 تسجيل الدخول / ربط الحساب';
-        if (!res.ok) {
-          if (msgEl) {
-            msgEl.textContent = res.error || 'تعذّر ربط الحساب';
-            msgEl.className = 'auth-msg';
-            msgEl.classList.remove('hidden');
-          }
-          return;
-        }
-        if (msgEl) msgEl.classList.add('hidden');
-        this.syncProfileUI();
-        if ($('auth-modal')) $('auth-modal').classList.add('hidden');
-        if (res.restored) {
-          if (this.G.audio) this.G.audio.levelUp();
-          this.toast(`🎉 مرحباً بعودتك! تم استعادة المستوى ${res.level} (${res.unlockedCount} إنجاز)`);
-        } else {
-          if (this.G.audio) this.G.audio.achievement();
-          this.toast(`✅ تم ربط حساب ${ACCOUNT_PROVIDERS[res.provider].name} بنجاح وحفظ تقدمك!`);
-        }
+        btn.textContent = '🔗 ربط الحساب يدوياً';
+        this.onNativeAuthComplete(res);
       };
     }
 
@@ -450,6 +472,34 @@ export class UI {
     }
   }
 
+  // Called automatically when Android Google Account Picker or Discord/GitHub Browser returns to the game!
+  onNativeAuthComplete(res) {
+    const msgEl = $('auth-msg');
+    if (!res || !res.ok) {
+      const errText = (res && res.error) || 'تم إلغاء تسجيل الدخول';
+      if (msgEl) {
+        msgEl.textContent = errText;
+        msgEl.className = 'auth-msg';
+        msgEl.classList.remove('hidden');
+      }
+      if (!$('auth-modal') || $('auth-modal').classList.contains('hidden')) {
+        this.toast(`⚠️ ${errText}`);
+      }
+      return;
+    }
+    if (msgEl) msgEl.classList.add('hidden');
+    this.syncProfileUI();
+    if ($('auth-modal')) $('auth-modal').classList.add('hidden');
+    const provName = (ACCOUNT_PROVIDERS[res.provider] && ACCOUNT_PROVIDERS[res.provider].name) || res.provider || '';
+    if (res.restored) {
+      if (this.G.audio) this.G.audio.levelUp();
+      this.toast(`🎉 مرحباً بعودتك! تم استعادة المستوى ${res.level} (${res.unlockedCount} إنجاز) تلقائياً`);
+    } else {
+      if (this.G.audio) this.G.audio.achievement();
+      this.toast(`✅ تم تسجيل الدخول بحساب ${provName} تلقائياً وحفظ تقدمك!`);
+    }
+  }
+
   openAuthModal(isFirstRun = false) {
     this._authFirstRun = !!isFirstRun;
     this._authSwitching = false;
@@ -461,6 +511,7 @@ export class UI {
     if ($('auth-step-pill')) $('auth-step-pill').classList.toggle('hidden', !isFirstRun);
     if ($('btn-auth-skip')) $('btn-auth-skip').textContent = isFirstRun ? 'متابعة كزائر (لاحقاً)' : '✕ إغلاق';
     if ($('auth-msg')) $('auth-msg').classList.add('hidden');
+    if ($('auth-manual-box')) $('auth-manual-box').classList.add('hidden');
     if ($('inp-auth-id')) $('inp-auth-id').value = '';
     if ($('inp-auth-name')) $('inp-auth-name').value = (this.G.profile && this.G.profile.name && this.G.profile.name !== DEFAULT_PLAYER_NAME) ? this.G.profile.name : '';
     if ($('inp-auth-token')) $('inp-auth-token').value = '';
@@ -635,6 +686,46 @@ export class UI {
       this._achBannerBusy = false;
       if (this._achQueue.length) setTimeout(() => this._pumpAchBanner(), 140);
     }, 2600);
+  }
+
+  // Real-Time Circular Camera Lens Flare (Sun & Moon, Medium+) + Sun-Glare Eye Adaptation Veil (High+)
+  updateOpticalOverlay(flare, sunGlare = 0) {
+    const flEl = $('lens-flare');
+    if (flEl) {
+      if (!flare || !flare.active || (flare.strength || 0) < 0.02) {
+        if (!flEl.classList.contains('hidden')) flEl.classList.add('hidden');
+      } else {
+        if (flEl.classList.contains('hidden')) flEl.classList.remove('hidden');
+        flEl.classList.toggle('moon', flare.kind === 'moon');
+        flEl.classList.toggle('blood', flare.kind === 'blood');
+        const str = clamp(flare.strength, 0, 1);
+        const sx = flare.sx;
+        const sy = flare.sy;
+        flEl.style.opacity = str.toFixed(3);
+        const core = $('lf-core');
+        if (core) {
+          core.style.left = `${(sx * 100).toFixed(2)}%`;
+          core.style.top = `${(sy * 100).toFixed(2)}%`;
+          core.style.transform = `translate(-50%, -50%) scale(${(0.82 + str * 0.36).toFixed(3)})`;
+        }
+        const axisT = [0.65, 0.25, -0.20, -0.58, -0.95];
+        for (let i = 0; i < axisT.length; i++) {
+          const ring = $(`lf-r${i + 1}`);
+          if (!ring) continue;
+          const t = axisT[i];
+          const rx = (0.5 + (sx - 0.5) * t) * 100;
+          const ry = (0.5 + (sy - 0.5) * t) * 100;
+          ring.style.left = `${rx.toFixed(2)}%`;
+          ring.style.top = `${ry.toFixed(2)}%`;
+          ring.style.opacity = (str * (0.85 - i * 0.08)).toFixed(3);
+        }
+      }
+    }
+    const veil = $('sun-adapt-veil');
+    if (veil) {
+      const g = clamp((sunGlare || 0) * 0.85, 0, 0.85);
+      veil.style.opacity = g < 0.005 ? '0' : g.toFixed(3);
+    }
   }
 
   openProfileModal() {
@@ -1285,7 +1376,11 @@ export class UI {
     $('seg-fps').querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.fps) === Number(s.fpsLimit || 0)));
     $('seg-view').querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.view) === Number(s.viewDist)));
     $('seg-qual').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.qual === s.quality));
-    $('seg-shad').querySelectorAll('button').forEach(b => b.classList.toggle('active', (b.dataset.shad === '1') === !!s.shadows));
+    const shKey = normalizeShadowLevel(s.shadows);
+    $('seg-shad').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.shad === shKey));
+    if ($('seg-hdr')) {
+      $('seg-hdr').querySelectorAll('button').forEach(b => b.classList.toggle('active', (b.dataset.hdr === '1') === !!s.hdr));
+    }
 
     // Sync Keyboard & Controller settings
     if ($('seg-padstyle')) {
@@ -1519,12 +1614,22 @@ export class UI {
     };
     $('btn-check-update').onclick = () => { if (this.G.updater) this.G.updater.check(false); };
 
-    // Worlds modal & Create New World modal (including Keep Inventory on Death option!)
+    // Worlds modal & Create New World full-screen modal (with Live Preview + Keep Inventory on Death!)
     this._createKeepInv = true;
+    const syncCreateWorldPreview = () => {
+      const nameVal = (($('inp-world-name') && $('inp-world-name').value) || '').trim() || `عالم البقاء ${this.G.listWorlds().length + 1}`;
+      const seedVal = (($('inp-world-seed') && $('inp-world-seed').value) || '').trim();
+      if ($('cw-preview-name')) $('cw-preview-name').textContent = nameVal;
+      if ($('cw-preview-seed')) $('cw-preview-seed').textContent = seedVal || 'عشوائي تلقائياً';
+      if ($('cw-preview-keep')) $('cw-preview-keep').textContent = this._createKeepInv ? '✅ مفعّل (حفظ المعدات)' : '💀 سقوط الجثة عند الموت';
+    };
+    if ($('inp-world-name')) $('inp-world-name').oninput = syncCreateWorldPreview;
+    if ($('inp-world-seed')) $('inp-world-seed').oninput = syncCreateWorldPreview;
     $('seg-keep-inv').querySelectorAll('button').forEach(b => {
       b.onclick = () => {
         this._createKeepInv = b.dataset.keep === '1';
         $('seg-keep-inv').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+        syncCreateWorldPreview();
       };
     });
     $('btn-worlds-close').onclick = () => $('worlds-modal').classList.add('hidden');
@@ -1533,6 +1638,7 @@ export class UI {
       $('inp-world-seed').value = '';
       this._createKeepInv = true;
       $('seg-keep-inv').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.keep === '1'));
+      syncCreateWorldPreview();
       $('create-world-modal').classList.remove('hidden');
     };
     $('btn-create-world-cancel').onclick = () => $('create-world-modal').classList.add('hidden');
@@ -1664,12 +1770,22 @@ export class UI {
     });
     $('seg-shad').querySelectorAll('button').forEach(b => {
       b.onclick = () => {
-        G.settings.shadows = b.dataset.shad === '1';
+        G.settings.shadows = normalizeShadowLevel(b.dataset.shad);
         G.applySettings();
         this._syncSettingsUI();
-        this.toast(G.settings.shadows ? 'تم تشغيل الظلال' : 'تم إيقاف الظلال');
+        this.toast(G.settings.shadows === 'off' ? '🌑 تم إيقاف الظلال' : `🌑 مستوى الظلال: ${b.textContent}`);
       };
     });
+    if ($('seg-hdr')) {
+      $('seg-hdr').querySelectorAll('button').forEach(b => {
+        b.onclick = () => {
+          G.settings.hdr = b.dataset.hdr === '1';
+          G.applySettings();
+          this._syncSettingsUI();
+          this.toast(G.settings.hdr ? '✨ تم تفعيل نطاق الألوان العالي (HDR)!' : 'تم إيقاف HDR');
+        };
+      });
+    }
 
     // Sound & Audio Mixer sliders (Master, Lobby Music, Weapons, Steps, Craft/Eat, Creatures, Vehicles)
     for (const k of Object.keys(DEFAULT_AUDIO)) {

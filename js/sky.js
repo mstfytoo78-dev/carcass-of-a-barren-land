@@ -1,6 +1,21 @@
 import * as THREE from 'three';
 import { smoothstep, clamp, canvasTexture } from './utils.js';
 
+// 5-tier Shadow Presets (إيقاف -> خفيف -> متوسط -> عالي -> أقوى ظل)
+export const SHADOW_LEVELS = {
+  off:    { key: 'off',    enabled: false, size: 512,  range: 36, radius: 1.0, strength: 0.0,  type: THREE.BasicShadowMap },
+  low:    { key: 'low',    enabled: true,  size: 512,  range: 40, radius: 1.5, strength: 0.48, type: THREE.BasicShadowMap },
+  medium: { key: 'medium', enabled: true,  size: 1024, range: 56, radius: 2.2, strength: 0.74, type: THREE.PCFShadowMap },
+  high:   { key: 'high',   enabled: true,  size: 1536, range: 76, radius: 1.7, strength: 0.90, type: THREE.PCFSoftShadowMap },
+  ultra:  { key: 'ultra',  enabled: true,  size: 2048, range: 98, radius: 1.1, strength: 1.00, type: THREE.PCFSoftShadowMap },
+};
+
+export function normalizeShadowLevel(v) {
+  if (v === false || v === 0 || v === '0' || v === 'off') return 'off';
+  if (v === true || v === 1 || v === '1') return 'medium';
+  return SHADOW_LEVELS[v] ? v : 'medium';
+}
+
 // time: 0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset
 const C = (h) => new THREE.Color(h);
 const PAL = {
@@ -25,6 +40,14 @@ export class Sky {
     this.isNight = false;
     this.bloodMoon = false;
     this.elapsed = 0;
+    this.shadowLevel = 'medium';
+    this.shadowStrength = 0.74;
+    this.shadowRange = 56;
+    this.shadowSize = 1024;
+    this.hdr = false;
+    this.sunGlare = 0;
+    this._exposure = 1.08;
+    this.flareState = { active: false, kind: 'none', strength: 0, sx: 0.5, sy: 0.5 };
 
     const uniforms = {
       uSunDir: { value: new THREE.Vector3() },
@@ -38,6 +61,7 @@ export class Sky {
       uTime: { value: 0 },
       uStarRot: { value: 0 },
       uFastSky: { value: 0 },
+      uHdr: { value: 0 },
     };
     this.uniforms = uniforms;
     // Pre-allocated scratch objects (ZERO per-frame garbage allocations!)
@@ -47,6 +71,9 @@ export class Sky {
     this._cCaveFog = new THREE.Color(0x030406);
     this._cTmp = new THREE.Color();
     this._vTmp = new THREE.Vector3();
+    this._camFwd = new THREE.Vector3();
+    this._projV = new THREE.Vector3();
+    this._snapCenter = new THREE.Vector3();
 
     const mat = new THREE.ShaderMaterial({
       uniforms, side: THREE.BackSide, depthWrite: false, fog: false,
@@ -59,7 +86,7 @@ export class Sky {
       fragmentShader: /* glsl */`
         varying vec3 vDir;
         uniform vec3 uSunDir, uMoonDir, uZenith, uHorizon, uSunColor, uMoonGlow, uCloudColor;
-        uniform float uStars, uTime, uStarRot, uFastSky;
+        uniform float uStars, uTime, uStarRot, uFastSky, uHdr;
         float hash(vec3 p){ p = fract(p*0.3183099 + 0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
         float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
         float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
@@ -78,11 +105,12 @@ export class Sky {
           float h = d.y;
           vec3 col = mix(uHorizon, uZenith, pow(clamp(h,0.0,1.0), 0.45));
           if (h < 0.0) col = mix(uHorizon, uHorizon*0.35, clamp(-h*5.0,0.0,1.0));
+          float hdrBoost = 1.0 + uHdr * 0.42;
           float sd = max(dot(d, uSunDir), 0.0);
-          col += uSunColor * (pow(sd, 6.0)*0.22 + pow(sd, 60.0)*0.6);
-          col += uSunColor * smoothstep(0.9992, 0.9996, sd) * 6.0;
+          col += uSunColor * (pow(sd, 6.0)*0.24 + pow(sd, 55.0)*0.68) * hdrBoost;
+          col += uSunColor * smoothstep(0.9990, 0.9996, sd) * (6.2 * hdrBoost);
           float md = max(dot(d, uMoonDir), 0.0);
-          col += uMoonGlow * (pow(md, 24.0)*0.35 + pow(md, 300.0)*0.6);
+          col += uMoonGlow * (pow(md, 22.0)*0.38 + pow(md, 280.0)*0.72) * hdrBoost;
           if (uStars > 0.01 && h > 0.0) {
             float c = cos(uStarRot), s = sin(uStarRot);
             vec3 sdir = vec3(c*d.x - s*d.y, s*d.x + c*d.y, d.z);
@@ -94,15 +122,19 @@ export class Sky {
               float dist = length(p - cp);
               float tw = 0.65 + 0.35*sin(uTime*2.5 + r*400.0);
               vec3 sc = mix(vec3(0.8,0.85,1.0), vec3(1.0,0.9,0.7), hash(cell+7.0));
-              col += sc * smoothstep(0.32, 0.0, dist) * uStars * tw * 2.2 * smoothstep(0.0, 0.15, h);
+              col += sc * smoothstep(0.32, 0.0, dist) * uStars * tw * (2.2 + uHdr * 1.1) * smoothstep(0.0, 0.15, h);
             }
           }
           if (h > 0.0) {
             vec2 uv = d.xz / (h + 0.12) * 1.3 + vec2(uTime*0.006, uTime*0.0025);
             float cl = fbm(uv);
             cl = smoothstep(0.48, 0.78, cl) * smoothstep(0.0, 0.2, h);
-            vec3 cc = uCloudColor + uSunColor * pow(sd, 4.0) * 0.4;
+            vec3 cc = uCloudColor + uSunColor * pow(sd, 4.0) * (0.42 + uHdr * 0.28);
             col = mix(col, cc, cl * 0.85);
+          }
+          if (uHdr > 0.5) {
+            float luma = dot(col, vec3(0.299, 0.587, 0.114));
+            col = mix(vec3(luma), col, 1.18);
           }
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
@@ -142,14 +174,14 @@ export class Sky {
 
     // lights
     this.light = new THREE.DirectionalLight(0xffffff, 3);
-    this.light.shadow.bias = -0.0006;
-    this.light.shadow.normalBias = 0.04;
+    this.light.shadow.bias = -0.00038;
+    this.light.shadow.normalBias = 0.032;
     scene.add(this.light);
     scene.add(this.light.target);
     this.hemi = new THREE.HemisphereLight(0xbcd8ff, 0x4a4030, 1);
     scene.add(this.hemi);
     scene.fog = new THREE.Fog(0xa9cff0, 60, quality.viewDist);
-    this.applyGraphics(quality.shadows, quality.shadowSize, quality.shadowRange, quality.viewDist);
+    this.applyGraphics(quality.shadowLevel || quality.shadows, quality.shadowSize, quality.shadowRange, quality.viewDist, !!quality.hdr);
   }
 
   setFastMode(fast) {
@@ -158,16 +190,31 @@ export class Sky {
     }
   }
 
-  applyGraphics(shadows, shadowSize, shadowRange, viewDist) {
+  applyGraphics(shadowLevelOrBool, shadowSize, shadowRange, viewDist, hdr = false) {
+    const lvlKey = normalizeShadowLevel(shadowLevelOrBool);
+    const preset = SHADOW_LEVELS[lvlKey] || SHADOW_LEVELS.medium;
+    this.shadowLevel = lvlKey;
+    this.shadowStrength = preset.strength;
+    this.hdr = !!hdr;
+    if (this.uniforms && this.uniforms.uHdr) {
+      this.uniforms.uHdr.value = this.hdr ? 1.0 : 0.0;
+    }
     this.viewDist = viewDist;
-    this.light.castShadow = !!shadows;
-    if (shadows) {
-      if (this.light.shadow.mapSize.width !== shadowSize) {
-        this.light.shadow.mapSize.set(shadowSize, shadowSize);
+    this.light.castShadow = preset.enabled;
+    const effSize = shadowSize || preset.size;
+    const effRange = shadowRange || preset.range;
+    this.shadowSize = effSize;
+    this.shadowRange = effRange;
+    if (preset.enabled) {
+      if (this.light.shadow.mapSize.width !== effSize) {
+        this.light.shadow.mapSize.set(effSize, effSize);
         if (this.light.shadow.map) { this.light.shadow.map.dispose(); this.light.shadow.map = null; }
       }
-      const s = shadowRange;
-      Object.assign(this.light.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 340 });
+      this.light.shadow.radius = preset.radius;
+      this.light.shadow.bias = -0.00038;
+      this.light.shadow.normalBias = effSize >= 1536 ? 0.024 : 0.034;
+      const s = effRange;
+      Object.assign(this.light.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 360 });
       this.light.shadow.camera.updateProjectionMatrix();
     }
   }
@@ -226,30 +273,43 @@ export class Sky {
     this.sun.material.opacity = sunUp;
 
     // main light follows sun by day, moon by night (blocked inside dark caves!)
+    // Higher shadow levels boost directional-to-ambient contrast so player & building shadows look rich & crisp!
     const useSun = sy > my;
     const dir = useSun ? this.sunDir : this.moonDir;
     this.lightDir.copy(dir);
+    const shContrast = this.shadowLevel === 'off' ? 0 : this.shadowStrength;
+    const dirBoost = (1.0 + shContrast * 0.22) * (this.hdr ? 1.12 : 1.0);
     let intensity;
     const lc = this._cTmp;
     if (useSun) {
-      intensity = sunUp * 3.2;
+      intensity = sunUp * 3.2 * dirBoost;
       lc.setRGB(1, 0.8 + 0.18 * (1 - sunset), 0.6 + 0.35 * (1 - sunset));
     } else {
-      intensity = moonUp * (this.bloodMoon ? 0.9 : 0.7);
+      intensity = moonUp * (this.bloodMoon ? 0.95 : 0.78) * dirBoost;
       lc.setHex(this.bloodMoon ? 0xff5544 : 0x8fa8e0);
     }
     intensity *= (1 - cd * 0.96);
     this.light.color.copy(lc);
     this.light.intensity = intensity;
     this.lightColor.copy(lc).multiplyScalar(intensity);
-    this._vTmp.copy(center).addScaledVector(dir, 180);
+
+    // Snap directional shadow target to texel increments -> zero shimmering/crawling shadow edges!
+    const texel = (this.shadowRange * 2) / Math.max(256, this.shadowSize);
+    this._snapCenter.set(
+      Math.round(center.x / texel) * texel,
+      Math.round(center.y / texel) * texel,
+      Math.round(center.z / texel) * texel
+    );
+    this._vTmp.copy(this._snapCenter).addScaledVector(dir, 180);
     this.light.position.copy(this._vTmp);
-    this.light.target.position.copy(center);
+    this.light.target.position.copy(this._snapCenter);
+    this.light.target.updateMatrixWorld();
 
     const dayAmt = smoothstep(-0.15, 0.25, sy);
     this.hemi.color.copy(z).lerp(this._cDayTint, dayAmt * 0.5);
     this.hemi.groundColor.setHex(0x3d3426).lerp(this._cNightGnd, 1 - dayAmt);
-    const baseHemi = 0.55 + dayAmt * 0.9 + (this.isNight ? 0.45 : 0);
+    const ambScale = 1.0 - shContrast * 0.26;
+    const baseHemi = (0.55 + dayAmt * 0.9 + (this.isNight ? 0.45 : 0)) * ambScale;
     this.hemi.intensity = baseHemi * (1 - cd * 0.90) + cd * 0.04;
     this.ambient.copy(this.hemi.color).lerp(this.hemi.groundColor, 0.3).multiplyScalar(this.hemi.intensity);
 
@@ -260,5 +320,65 @@ export class Sky {
     const baseFar = this.viewDist * (0.45 + 0.55 * dayAmt);
     this.scene.fog.near = baseNear * (1 - cd) + 2.5 * cd;
     this.scene.fog.far = baseFar * (1 - cd) + 24 * cd;
+  }
+
+  // Optical Camera Lens Flare (Medium+) & Sun-Glare Eye Adaptation / Color Exposure Processing (High+)!
+  updateOpticalEffects(dt, camera, renderer, qualityKey = 'medium', hdr = false, caveDark = 0) {
+    const qRank = qualityKey === 'ultra' ? 3 : qualityKey === 'high' ? 2 : qualityKey === 'medium' ? 1 : 0;
+    const cd = clamp(caveDark || this._caveDark || 0, 0, 1);
+    const baseExp = hdr ? 1.24 : 1.08;
+
+    let flareActive = false;
+    let flareKind = 'none';
+    let flareStrength = 0;
+    let sx = 0.5, sy = 0.5;
+    let targetGlare = 0;
+
+    if (camera && qRank >= 1 && cd < 0.45) {
+      camera.getWorldDirection(this._camFwd);
+      const sunUp = smoothstep(-0.02, 0.14, this.sunDir.y);
+      const moonUp = smoothstep(0.02, 0.16, this.moonDir.y);
+      const useSun = sunUp >= moonUp && sunUp > 0.05;
+      const cDir = useSun ? this.sunDir : this.moonDir;
+      const cVis = useSun ? sunUp : moonUp;
+
+      if (cVis > 0.05) {
+        const dot = this._camFwd.dot(cDir);
+        if (dot > 0.42) {
+          this._projV.copy(camera.position).addScaledVector(cDir, 500).project(camera);
+          if (this._projV.z < 1.0) {
+            sx = this._projV.x * 0.5 + 0.5;
+            sy = -this._projV.y * 0.5 + 0.5;
+            if (sx > -0.25 && sx < 1.25 && sy > -0.25 && sy < 1.25) {
+              const angMask = smoothstep(0.55, 0.985, dot);
+              flareStrength = clamp(angMask * cVis * (1 - cd * 2.0) * (hdr ? 1.18 : 1.0), 0, 1);
+              if (flareStrength > 0.02) {
+                flareActive = true;
+                flareKind = useSun ? 'sun' : (this.bloodMoon ? 'blood' : 'moon');
+              }
+              // High & Ultra: Looking straight at the Sun triggers camera iris eye adaptation (darkens surroundings!)
+              if (useSun && qRank >= 2) {
+                targetGlare = clamp(smoothstep(0.70, 0.985, dot) * cVis * (1 - cd * 2.0), 0, 1);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const adaptRate = targetGlare > this.sunGlare ? 4.8 : 2.6;
+    this.sunGlare += (targetGlare - this.sunGlare) * Math.min(1, (dt || 0.016) * adaptRate);
+    const targetExp = baseExp * (1 - this.sunGlare * 0.52);
+    this._exposure += (targetExp - this._exposure) * Math.min(1, (dt || 0.016) * 5.2);
+    if (renderer && renderer.toneMappingExposure !== undefined) {
+      renderer.toneMappingExposure = this._exposure;
+    }
+
+    this.flareState.active = flareActive;
+    this.flareState.kind = flareKind;
+    this.flareState.strength = flareStrength;
+    this.flareState.sx = sx;
+    this.flareState.sy = sy;
+    return this.flareState;
   }
 }

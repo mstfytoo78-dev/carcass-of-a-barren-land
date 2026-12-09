@@ -244,6 +244,34 @@ export class Player {
     const leftLeg = makeLeg(-1);
     const rightLeg = makeLeg(1);
 
+    // Ensure EVERY player body mesh casts & receives crisp shadows!
+    root.traverse((n) => {
+      if (n.isMesh) {
+        n.castShadow = true;
+        n.receiveShadow = true;
+      }
+    });
+
+    // Invisible shadow-only humanoid proxy so the player casts a realistic full-body shadow even in 1st-person mode!
+    const shOnlyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+    const fpSh = new THREE.Group();
+    const shTorso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.70, 0.26), shOnlyMat);
+    shTorso.position.y = 1.12; shTorso.castShadow = true;
+    const shHead = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.26), shOnlyMat);
+    shHead.position.y = 1.62; shHead.castShadow = true;
+    const shArmL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.62, 0.14), shOnlyMat);
+    shArmL.position.set(-0.30, 1.12, -0.04); shArmL.castShadow = true;
+    const shArmR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.62, 0.14), shOnlyMat);
+    shArmR.position.set(0.30, 1.12, -0.04); shArmR.castShadow = true;
+    const shLegL = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.78, 0.18), shOnlyMat);
+    shLegL.position.set(-0.11, 0.39, 0); shLegL.castShadow = true;
+    const shLegR = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.78, 0.18), shOnlyMat);
+    shLegR.position.set(0.11, 0.39, 0); shLegR.castShadow = true;
+    fpSh.add(shTorso, shHead, shArmL, shArmR, shLegL, shLegR);
+    fpSh.visible = false;
+    this.G.scene.add(fpSh);
+    this.fpShadowProxy = fpSh;
+
     this.G.scene.add(root);
     this.bodyRoot = root;
     this._ikTargetL = new THREE.Vector3();
@@ -1079,6 +1107,18 @@ export class Player {
 
     // Animate 3rd-person Spec-Ops operator character
     this._animateBody(dt, moving, sprinting, speed);
+
+    // Sync invisible 1st-person shadow caster so player casts a real crisp shadow in 1st-person too!
+    if (this.fpShadowProxy) {
+      const showFpSh = this.hp > 0 && !this.vehicle && !this.bodyRoot.visible;
+      this.fpShadowProxy.visible = showFpSh;
+      if (showFpSh) {
+        this.fpShadowProxy.position.copy(this.pos);
+        this.fpShadowProxy.rotation.y = this.yaw;
+        const scY = this.stance === 'prone' ? 0.30 : this.stance === 'crouch' ? 0.65 : 1.0;
+        this.fpShadowProxy.scale.set(1, scY, this.stance === 'prone' ? 2.4 : 1);
+      }
+    }
 
     // Camera positioning (1st-person OR 3rd-person with Universal Overhead Ceiling Pull-In & 3D Raycast!)
     const bob = moving && this.onGround

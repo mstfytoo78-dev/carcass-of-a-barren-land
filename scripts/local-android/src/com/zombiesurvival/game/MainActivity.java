@@ -1,8 +1,10 @@
 package com.zombiesurvival.game;
 
+import android.accounts.AccountManager;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.app.Dialog;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -11,15 +13,20 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.AssetFileDescriptor;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Display;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -28,6 +35,9 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import org.json.JSONObject;
 
@@ -49,7 +59,9 @@ public class MainActivity extends Activity {
 
     private static final String UPDATE_CHANNEL_ID = "jeefat_updates";
     private static final int FILE_CHOOSER_REQ = 902;
+    private static final int GOOGLE_PICK_REQ = 903;
     private WebView webView;
+    private Dialog authDialog = null;
     private volatile boolean downloadCancelled = false;
     private volatile boolean downloadActive = false;
     private File pendingInstallApk = null;
@@ -95,10 +107,27 @@ public class MainActivity extends Activity {
         public String getAppVersion() {
             try {
                 PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
-                return pi.versionName != null ? pi.versionName : "1.5.4";
+                return pi.versionName != null ? pi.versionName : "1.5.5";
             } catch (Throwable e) {
-                return "1.5.4";
+                return "1.5.5";
             }
+        }
+
+        @JavascriptInterface
+        public void startNativeAuth(final String provider) {
+            if (provider == null) return;
+            final String p = provider.trim().toLowerCase();
+            runOnUiThread(() -> {
+                if ("google".equals(p)) {
+                    launchGoogleAccountPicker();
+                } else if ("discord".equals(p)) {
+                    openAuthBrowserDialog("discord", "https://discord.com/login", "تسجيل الدخول عبر Discord");
+                } else if ("github".equals(p)) {
+                    openAuthBrowserDialog("github", "https://github.com/login", "تسجيل الدخول عبر GitHub");
+                } else {
+                    emitNativeAuthResult(p, "", "", "", false, "مزود غير مدعوم");
+                }
+            });
         }
 
         @JavascriptInterface
@@ -702,9 +731,244 @@ public class MainActivity extends Activity {
         return "application/octet-stream";
     }
 
+    private void emitNativeAuthResult(final String provider, final String identifier, final String displayName,
+                                      final String token, final boolean ok, final String errMsg) {
+        final String js = "if(window.__onNativeAuthResult){window.__onNativeAuthResult("
+                + JSONObject.quote(provider != null ? provider : "") + ","
+                + JSONObject.quote(identifier != null ? identifier : "") + ","
+                + JSONObject.quote(displayName != null ? displayName : "") + ","
+                + JSONObject.quote(token != null ? token : "") + ","
+                + (ok ? "true" : "false") + ","
+                + JSONObject.quote(errMsg != null ? errMsg : "") + ");}";
+        runOnUiThread(() -> {
+            if (webView != null) webView.evaluateJavascript(js, null);
+        });
+    }
+
+    private void launchGoogleAccountPicker() {
+        try {
+            Intent intent = AccountManager.newChooseAccountIntent(
+                    null,
+                    null,
+                    new String[]{"com.google"},
+                    "اختر حساب Google للتسجيل في جيفة القحل",
+                    null,
+                    null,
+                    null
+            );
+            startActivityForResult(intent, GOOGLE_PICK_REQ);
+        } catch (Throwable e) {
+            // Fallback on de-Googled devices without Android Google Account Picker
+            openAuthBrowserDialog("google", "https://accounts.google.com/", "تسجيل الدخول عبر Google");
+        }
+    }
+
+    private class AuthBrowserBridge {
+        private final String provider;
+        private volatile boolean completed = false;
+        AuthBrowserBridge(String provider) { this.provider = provider; }
+
+        @JavascriptInterface
+        public void complete(final String identifier, final String displayName, final String token) {
+            if (completed || identifier == null || identifier.trim().isEmpty()) return;
+            completed = true;
+            runOnUiThread(() -> {
+                closeAuthDialog();
+                emitNativeAuthResult(provider, identifier.trim(),
+                        displayName != null ? displayName.trim() : "",
+                        token != null ? token.trim() : "", true, "");
+            });
+        }
+    }
+
+    private void closeAuthDialog() {
+        try {
+            if (authDialog != null) {
+                authDialog.dismiss();
+                authDialog = null;
+            }
+        } catch (Throwable ignored) {}
+        hideSystemBars();
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void openAuthBrowserDialog(final String provider, final String startUrl, final String titleText) {
+        closeAuthDialog();
+        final Dialog dlg = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        authDialog = dlg;
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.parseColor("#0b121b"));
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(Color.parseColor("#111b27"));
+        int pad = (int) (10 * getResources().getDisplayMetrics().density);
+        bar.setPadding(pad, pad / 2, pad, pad / 2);
+
+        TextView title = new TextView(this);
+        title.setText("🔒 " + titleText);
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(14f);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        bar.addView(title, tlp);
+
+        Button closeBtn = new Button(this);
+        closeBtn.setText("✕ رجوع للعبة");
+        closeBtn.setTextColor(Color.WHITE);
+        closeBtn.setBackgroundColor(Color.parseColor("#dc2626"));
+        closeBtn.setOnClickListener(v -> {
+            closeAuthDialog();
+            emitNativeAuthResult(provider, "", "", "", false, "تم إلغاء تسجيل الدخول");
+        });
+        bar.addView(closeBtn);
+        root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final WebView awv = new WebView(this);
+        WebSettings ws = awv.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setDatabaseEnabled(true);
+        ws.setUseWideViewPort(true);
+        ws.setLoadWithOverviewMode(true);
+        String ua = ws.getUserAgentString();
+        if (ua != null) {
+            ws.setUserAgentString(ua.replace("; wv", "").replace("Version/4.0 ", ""));
+        }
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+            cm.setAcceptThirdPartyCookies(awv, true);
+        } catch (Throwable ignored) {}
+
+        final AuthBrowserBridge authCb = new AuthBrowserBridge(provider);
+        awv.addJavascriptInterface(authCb, "AuthCallback");
+
+        final Runnable injectProbe = () -> {
+            if ("github".equals(provider)) {
+                awv.evaluateJavascript(
+                        "(function(){try{" +
+                        "var m=document.querySelector('meta[name=\"user-login\"]');" +
+                        "var u=m&&m.content?m.content.trim():'';" +
+                        "if(u){" +
+                        "  var nm=document.querySelector('meta[name=\"user-name\"]');" +
+                        "  AuthCallback.complete(u,(nm&&nm.content)?nm.content.trim():u,'');" +
+                        "}}catch(e){}})();", null);
+            } else if ("discord".equals(provider)) {
+                awv.evaluateJavascript(
+                        "(function(){try{" +
+                        "if(window.__dcProbeStarted)return;window.__dcProbeStarted=1;" +
+                        "var tries=0;var iv=setInterval(function(){tries++;if(tries>40){clearInterval(iv);return;}" +
+                        "try{" +
+                        "  var rawTok=null;" +
+                        "  try{rawTok=window.localStorage&&window.localStorage.getItem('token');}catch(e){}" +
+                        "  if(!rawTok){try{var fr=document.createElement('iframe');fr.style.display='none';document.body.appendChild(fr);rawTok=fr.contentWindow.localStorage.getItem('token');fr.remove();}catch(e){}}" +
+                        "  if(rawTok){var tok=rawTok.replace(/\"/g,'');" +
+                        "    if(tok&&tok.length>20){clearInterval(iv);" +
+                        "      fetch('https://discord.com/api/v9/users/@me',{headers:{Authorization:tok}})" +
+                        "      .then(function(r){return r.json();})" +
+                        "      .then(function(d){if(d&&d.username){AuthCallback.complete(d.username,d.global_name||d.username,'');}}).catch(function(){});return;}" +
+                        "  }" +
+                        "  var el=document.querySelector('[class*=\"panelTitleContainer\"],[class*=\"nameTag\"] [class*=\"username\"]');" +
+                        "  if(el&&el.textContent&&el.textContent.trim().length>=2){clearInterval(iv);var un=el.textContent.trim();AuthCallback.complete(un,un,'');}" +
+                        "}catch(e){}},650);" +
+                        "}catch(e){}})();", null);
+            } else if ("google".equals(provider)) {
+                awv.evaluateJavascript(
+                        "(function(){try{" +
+                        "var txt=document.body?document.body.innerText:'';" +
+                        "var m=txt.match(/[a-zA-Z0-9._%+-]+@gmail\\.com/i);" +
+                        "if(m&&m[0]){AuthCallback.complete(m[0],m[0].split('@')[0],'');}" +
+                        "}catch(e){}})();", null);
+            }
+        };
+
+        awv.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri u = request != null ? request.getUrl() : null;
+                if (u != null && "jeefatalqahl".equalsIgnoreCase(u.getScheme())) {
+                    closeAuthDialog();
+                    handleAuthDeepLinkUri(u);
+                    return true;
+                }
+                return false;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (url == null) return;
+                title.setText("🔒 " + titleText);
+                if ("github".equals(provider) && url.startsWith("https://github.com/")
+                        && !url.contains("/login") && !url.contains("/sessions")) {
+                    injectProbe.run();
+                } else if ("discord".equals(provider)
+                        && (url.contains("discord.com/channels") || url.contains("discord.com/app") || url.contains("discord.com/discovery"))) {
+                    injectProbe.run();
+                } else if ("google".equals(provider) && url.contains("myaccount.google.com")) {
+                    injectProbe.run();
+                }
+            }
+
+            @Override
+            public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                super.doUpdateVisitedHistory(view, url, isReload);
+                if (url != null && "discord".equals(provider)
+                        && (url.contains("discord.com/channels") || url.contains("discord.com/app"))) {
+                    injectProbe.run();
+                }
+            }
+        });
+
+        root.addView(awv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        dlg.setContentView(root);
+        dlg.setOnDismissListener(d -> {
+            try { awv.destroy(); } catch (Throwable ignored) {}
+            hideSystemBars();
+        });
+        dlg.show();
+        awv.loadUrl(startUrl);
+    }
+
+    private void handleAuthDeepLinkUri(Uri u) {
+        if (u == null || !"jeefatalqahl".equalsIgnoreCase(u.getScheme())) return;
+        String prov = u.getQueryParameter("provider");
+        String id = u.getQueryParameter("id");
+        String name = u.getQueryParameter("name");
+        String tok = u.getQueryParameter("token");
+        if (prov != null && id != null && !id.trim().isEmpty()) {
+            emitNativeAuthResult(prov.trim().toLowerCase(), id.trim(), name != null ? name.trim() : "", tok != null ? tok.trim() : "", true, "");
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.getData() != null) {
+            handleAuthDeepLinkUri(intent.getData());
+        }
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == GOOGLE_PICK_REQ) {
+            if (resultCode == RESULT_OK && data != null) {
+                String email = data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME);
+                if (email != null && !email.trim().isEmpty()) {
+                    String clean = email.trim();
+                    String name = clean.contains("@") ? clean.substring(0, clean.indexOf('@')) : clean;
+                    emitNativeAuthResult("google", clean, name, "", true, "");
+                    return;
+                }
+            }
+            emitNativeAuthResult("google", "", "", "", false, "تم إلغاء اختيار حساب Google");
+            return;
+        }
         if (requestCode == FILE_CHOOSER_REQ && fileChooserCallback != null) {
             Uri[] result = null;
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {

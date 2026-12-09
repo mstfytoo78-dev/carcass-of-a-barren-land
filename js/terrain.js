@@ -297,11 +297,142 @@ export class Terrain {
     // water
     this.waterNormal = makeWaterNormal();
     this.waterNormal.repeat.set(120, 120);
-    const wmat = new THREE.MeshStandardMaterial({
-      color: 0x1b4c5c, transparent: true, opacity: 0.85, roughness: 0.08, metalness: 0.2,
-      normalMap: this.waterNormal, normalScale: new THREE.Vector2(0.5, 0.5),
+    // Ray-Tracing-Style Progressive Water Shader:
+    // Low (0): fast clean water | Medium (1): Sun & Moon water reflection |
+    // High (2): Fresnel sky reflection & ripple glints | Ultra (3): Animated 3D waves + Ray-Traced Sun/Moon/STAR reflections!
+    this.waterUniforms = {
+      uTime:     { value: 0 },
+      uQuality:  { value: 1 },
+      uHdr:      { value: 0 },
+      uSunDir:   { value: new THREE.Vector3(0.5, 0.7, 0.35).normalize() },
+      uMoonDir:  { value: new THREE.Vector3(-0.5, -0.7, -0.25).normalize() },
+      uSunColor: { value: new THREE.Color(0xffdfa8) },
+      uMoonGlow: { value: new THREE.Color(0x9fb6e0) },
+      uZenith:   { value: new THREE.Color(0x2f6fc9) },
+      uHorizon:  { value: new THREE.Color(0xa9cff0) },
+      uStars:    { value: 0 },
+      uStarRot:  { value: 0 },
+      uFogColor: { value: new THREE.Color(0xa9cff0) },
+      uFogNear:  { value: 60 },
+      uFogFar:   { value: 265 },
+    };
+    const wmat = new THREE.ShaderMaterial({
+      uniforms: this.waterUniforms,
+      transparent: true,
+      depthWrite: false,
+      vertexShader: /* glsl */`
+        uniform float uTime, uQuality;
+        varying vec3 vWorldPos;
+        varying float vWaveH;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          float wh = 0.0;
+          if (uQuality >= 2.5) {
+            // Ultra Ray-Tracing mode: genuine animated 3D waves moving across water!
+            wh = sin(wp.x * 0.24 + uTime * 2.1) * 0.14
+               + cos(wp.z * 0.29 - uTime * 1.75) * 0.12
+               + sin((wp.x * 0.18 - wp.z * 0.22) + uTime * 2.8) * 0.07;
+            wp.y += wh;
+          } else if (uQuality >= 1.5) {
+            wh = sin(wp.x * 0.2 + uTime * 1.4) * 0.05 + cos(wp.z * 0.22 - uTime * 1.2) * 0.04;
+            wp.y += wh;
+          }
+          vWorldPos = wp.xyz;
+          vWaveH = wh;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }`,
+      fragmentShader: /* glsl */`
+        uniform float uTime, uQuality, uHdr, uStars, uStarRot, uFogNear, uFogFar;
+        uniform vec3 uSunDir, uMoonDir, uSunColor, uMoonGlow, uZenith, uHorizon, uFogColor;
+        varying vec3 vWorldPos;
+        varying float vWaveH;
+
+        float hash3(vec3 p) {
+          p = fract(p * 0.3183099 + 0.1);
+          p *= 17.0;
+          return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+        }
+
+        vec3 waveNormal(vec2 p, float t, float q) {
+          if (q < 0.5) return vec3(0.0, 1.0, 0.0);
+          float amp = q >= 2.5 ? 0.14 : (q >= 1.5 ? 0.095 : 0.065);
+          float dx = cos(p.x * 0.45 + t * 2.2) * 0.45 + cos((p.x + p.y) * 0.35 - t * 1.9) * 0.35;
+          float dz = -sin(p.y * 0.48 - t * 1.85) * 0.48 + cos((p.x + p.y) * 0.35 - t * 1.9) * 0.35;
+          if (q >= 2.5) {
+            // Ultra fine micro-ripples for crisp ray-traced sun/moon/star sparkle
+            dx += cos(p.x * 1.35 - p.y * 0.9 + t * 3.6) * 0.52;
+            dz += sin(p.y * 1.45 + p.x * 0.8 - t * 3.2) * 0.52;
+          }
+          return normalize(vec3(-dx * amp, 1.0, -dz * amp));
+        }
+
+        void main() {
+          vec3 V = normalize(cameraPosition - vWorldPos);
+          vec3 N = waveNormal(vWorldPos.xz, uTime, uQuality);
+          vec3 R = reflect(-V, N);
+          R.y = abs(R.y);
+          float fresnel = pow(1.0 - max(dot(N, V), 0.0), uQuality >= 2.5 ? 3.2 : 4.0);
+          fresnel = clamp(fresnel * (uQuality >= 2.5 ? 0.92 : 0.72) + (uQuality >= 2.5 ? 0.12 : 0.05), 0.0, 1.0);
+
+          // Deep water base color modulated by sky brightness
+          float skyLum = clamp(dot(uHorizon, vec3(0.3, 0.5, 0.2)), 0.08, 1.0);
+          vec3 deepCol = vec3(0.05, 0.20, 0.27) * (0.35 + skyLum * 0.9);
+          vec3 skyRefl = mix(uHorizon, uZenith, pow(clamp(R.y, 0.0, 1.0), 0.55));
+          vec3 col = mix(deepCol, skyRefl, uQuality >= 0.5 ? fresnel : 0.28);
+
+          float hdrBoost = 1.0 + uHdr * 0.55;
+
+          // Medium / High / Ultra: crisp Sun & Moon water specular reflections!
+          if (uQuality >= 0.5) {
+            float sunUp = smoothstep(-0.02, 0.14, uSunDir.y);
+            if (sunUp > 0.01) {
+              vec3 H = normalize(uSunDir + V);
+              float specWide = pow(max(dot(N, H), 0.0), uQuality >= 2.5 ? 55.0 : 32.0);
+              float specCore = pow(max(dot(N, H), 0.0), uQuality >= 2.5 ? 320.0 : 140.0);
+              col += uSunColor * (specWide * 0.55 + specCore * (uQuality >= 2.5 ? 3.4 : 1.7)) * sunUp * hdrBoost;
+            }
+            float moonUp = smoothstep(-0.02, 0.14, uMoonDir.y);
+            if (moonUp > 0.01) {
+              vec3 Hm = normalize(uMoonDir + V);
+              float mWide = pow(max(dot(N, Hm), 0.0), uQuality >= 2.5 ? 48.0 : 28.0);
+              float mCore = pow(max(dot(N, Hm), 0.0), uQuality >= 2.5 ? 280.0 : 120.0);
+              col += uMoonGlow * (mWide * 0.5 + mCore * (uQuality >= 2.5 ? 2.8 : 1.4)) * moonUp * hdrBoost;
+            }
+          }
+
+          // Ultra Ray-Tracing Mode: Real sparkling reflected STARS on moving water waves at night + wave crest foam!
+          if (uQuality >= 2.5) {
+            if (uStars > 0.02) {
+              float c = cos(uStarRot), s = sin(uStarRot);
+              vec3 sdir = vec3(c * R.x - s * R.y, s * R.x + c * R.y, R.z);
+              vec3 sp = sdir * 210.0;
+              vec3 cell = floor(sp);
+              float r = hash3(cell);
+              if (r > 0.986) {
+                vec3 cp = cell + 0.5;
+                float d = length(sp - cp);
+                float tw = 0.55 + 0.45 * sin(uTime * 3.8 + r * 320.0);
+                vec3 stCol = mix(vec3(0.75, 0.88, 1.0), vec3(1.0, 0.93, 0.72), hash3(cell + 5.1));
+                col += stCol * smoothstep(0.38, 0.0, d) * uStars * tw * (1.85 * hdrBoost) * (0.45 + fresnel * 0.75);
+              }
+            }
+            // Subtle sunlit wave crest shimmer
+            float crest = smoothstep(0.11, 0.26, vWaveH);
+            col += mix(uHorizon, vec3(1.0), 0.5) * crest * 0.18 * skyLum;
+          }
+
+          // Distance fog blend
+          float dist = length(cameraPosition - vWorldPos);
+          float fogF = smoothstep(uFogNear, uFogFar, dist);
+          col = mix(col, uFogColor, fogF);
+
+          float alpha = uQuality >= 2.5 ? clamp(0.80 + fresnel * 0.18, 0.80, 0.97) : 0.85;
+          gl_FragColor = vec4(col, alpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
     });
-    const wgeo = new THREE.PlaneGeometry(WORLD * 1.6, WORLD * 1.6);
+    const wgeo = new THREE.PlaneGeometry(WORLD * 1.6, WORLD * 1.6, 84, 84);
     wgeo.rotateX(-Math.PI / 2);
     this.water = new THREE.Mesh(wgeo, wmat);
     this.water.position.y = WATER;
@@ -370,8 +501,29 @@ export class Terrain {
     build('B', 0.14);
   }
 
-  update(dt) {
+  update(dt, sky = null, qualityKey = 'medium', hdr = false) {
     if (this.waterNormal) { this.waterNormal.offset.x += dt * 0.004; this.waterNormal.offset.y += dt * 0.0025; }
+    if (this.waterUniforms) {
+      const u = this.waterUniforms;
+      u.uTime.value += dt;
+      u.uQuality.value = qualityKey === 'ultra' ? 3 : qualityKey === 'high' ? 2 : qualityKey === 'medium' ? 1 : 0;
+      u.uHdr.value = hdr ? 1.0 : 0.0;
+      if (sky && sky.uniforms) {
+        u.uSunDir.value.copy(sky.sunDir);
+        u.uMoonDir.value.copy(sky.moonDir);
+        u.uSunColor.value.copy(sky.uniforms.uSunColor.value);
+        u.uMoonGlow.value.copy(sky.uniforms.uMoonGlow.value);
+        u.uZenith.value.copy(sky.uniforms.uZenith.value);
+        u.uHorizon.value.copy(sky.uniforms.uHorizon.value);
+        u.uStars.value = sky.uniforms.uStars.value;
+        u.uStarRot.value = sky.uniforms.uStarRot.value;
+        u.uFogColor.value.copy(sky.fogColor);
+        if (sky.scene && sky.scene.fog) {
+          u.uFogNear.value = sky.scene.fog.near;
+          u.uFogFar.value = sky.scene.fog.far;
+        }
+      }
+    }
   }
 
   // exact height of the rendered triangle mesh

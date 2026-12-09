@@ -2435,6 +2435,298 @@ body.editing-hud #vitals-box {
   flex-shrink: 0;
 }
 
+/* ===== v1.5.5 Optical Camera Lens Flare, One-Tap Auth & Full-Screen Create World ===== */
+.lens-flare {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  overflow: hidden;
+  mix-blend-mode: screen;
+}
+.lf-ring {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  will-change: transform, opacity;
+}
+.lf-core {
+  width: 240px;
+  height: 240px;
+  background: radial-gradient(circle, rgba(255, 252, 232, 0.92) 0%, rgba(255, 212, 128, 0.48) 26%, rgba(255, 160, 60, 0.14) 55%, transparent 74%);
+}
+.lf-r1 {
+  width: 96px;
+  height: 96px;
+  border: 2.5px solid rgba(255, 224, 150, 0.55);
+  background: radial-gradient(circle, rgba(255, 238, 185, 0.20) 0%, transparent 70%);
+  box-shadow: 0 0 18px rgba(255, 198, 100, 0.32);
+}
+.lf-r2 {
+  width: 58px;
+  height: 58px;
+  border: 2px solid rgba(130, 220, 255, 0.45);
+  background: radial-gradient(circle, rgba(165, 235, 255, 0.16) 0%, transparent 72%);
+}
+.lf-r3 {
+  width: 138px;
+  height: 138px;
+  border: 3px solid rgba(255, 195, 110, 0.36);
+  background: radial-gradient(circle, transparent 58%, rgba(255, 210, 130, 0.14) 84%, transparent 100%);
+}
+.lf-r4 {
+  width: 40px;
+  height: 40px;
+  background: radial-gradient(circle, rgba(255, 240, 175, 0.55) 0%, rgba(255, 165, 90, 0.22) 55%, transparent 80%);
+}
+.lf-r5 {
+  width: 195px;
+  height: 195px;
+  border: 2px solid rgba(185, 230, 255, 0.28);
+  background: radial-gradient(circle, transparent 68%, rgba(255, 215, 145, 0.12) 88%, transparent 100%);
+}
+.lens-flare.moon .lf-core {
+  width: 190px;
+  height: 190px;
+  background: radial-gradient(circle, rgba(235, 245, 255, 0.80) 0%, rgba(155, 196, 255, 0.38) 30%, rgba(110, 155, 235, 0.12) 58%, transparent 75%);
+}
+.lens-flare.moon .lf-r1,
+.lens-flare.moon .lf-r3,
+.lens-flare.moon .lf-r5 {
+  border-color: rgba(175, 215, 255, 0.44);
+  box-shadow: 0 0 16px rgba(135, 185, 255, 0.28);
+}
+.lens-flare.moon .lf-r4 {
+  background: radial-gradient(circle, rgba(215, 235, 255, 0.46) 0%, rgba(125, 175, 255, 0.18) 60%, transparent 82%);
+}
+.lens-flare.blood .lf-core {
+  background: radial-gradient(circle, rgba(255, 190, 180, 0.85) 0%, rgba(255, 65, 55, 0.45) 32%, rgba(185, 20, 20, 0.14) 60%, transparent 76%);
+}
+.lens-flare.blood .lf-r1,
+.lens-flare.blood .lf-r3,
+.lens-flare.blood .lf-r5 {
+  border-color: rgba(255, 90, 80, 0.48);
+  box-shadow: 0 0 16px rgba(255, 50, 45, 0.32);
+}
+
+.sun-adapt-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at 50% 45%, rgba(255, 232, 178, 0.22) 0%, rgba(10, 12, 18, 0.36) 72%, rgba(4, 6, 12, 0.56) 100%);
+  transition: opacity 0.12s linear;
+}
+
+/* One-Tap Native Auth Buttons (Google Picker + Discord/GitHub Auto-Return Browser) */
+.auth-onetap-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.auth-onetap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 13px;
+  border: 1.5px solid rgba(255, 255, 255, 0.2);
+  color: #fff;
+  cursor: pointer;
+  text-align: start;
+  transition: transform 0.12s, box-shadow 0.15s;
+}
+.auth-onetap:active { transform: scale(0.98); }
+.auth-onetap.google {
+  background: linear-gradient(135deg, rgba(234, 67, 53, 0.88), rgba(217, 119, 6, 0.82));
+  border-color: rgba(254, 215, 170, 0.65);
+  box-shadow: 0 4px 16px rgba(234, 67, 53, 0.32);
+}
+.auth-onetap.discord {
+  background: linear-gradient(135deg, rgba(88, 101, 242, 0.92), rgba(67, 56, 202, 0.90));
+  border-color: rgba(199, 210, 254, 0.55);
+  box-shadow: 0 4px 16px rgba(88, 101, 242, 0.32);
+}
+.auth-onetap.github {
+  background: linear-gradient(135deg, rgba(30, 41, 59, 0.96), rgba(15, 23, 42, 0.96));
+  border-color: rgba(148, 163, 184, 0.55);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.45);
+}
+.ao-ico {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+.ao-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ao-txt strong { font-size: 14px; font-weight: 900; color: #fff; }
+.ao-txt small { font-size: 11px; color: rgba(255, 255, 255, 0.82); line-height: 1.3; }
+.auth-manual-toggle {
+  width: 100%;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px dashed rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.04);
+  color: #a9bed1;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.auth-manual-box {
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+/* Full-Screen Worlds & Create New World Screens (Zero Clipping!) */
+#worlds-modal,
+#create-world-modal {
+  padding: 0;
+}
+.worlds-screen,
+.create-world-screen {
+  width: 100vw;
+  height: 100dvh;
+  max-width: 100vw;
+  max-height: 100dvh;
+  border-radius: 0;
+  border: none;
+  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+  background: linear-gradient(155deg, rgba(10, 16, 24, 0.98), rgba(16, 24, 36, 0.98));
+}
+.worlds-screen .worlds-list {
+  flex: 1;
+  min-height: 0;
+}
+.cw-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  flex-shrink: 0;
+}
+.cw-start-btn {
+  padding: 10px 20px;
+  font-size: 14.5px;
+  font-weight: 900;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.cw-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 900;
+  color: #f8fafc;
+  text-align: center;
+  flex: 1;
+}
+.cw-close-btn {
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 800;
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+  flex-shrink: 0;
+}
+.cw-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 0.92fr 1.18fr;
+  gap: 16px;
+  align-items: stretch;
+  overflow-y: auto;
+  overflow-x: hidden;
+  touch-action: pan-y;
+}
+.cw-preview-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.cw-preview-card {
+  border-radius: 16px;
+  padding: 16px;
+  background: linear-gradient(155deg, rgba(30, 58, 95, 0.34), rgba(15, 23, 42, 0.85));
+  border: 1.5px solid rgba(96, 165, 250, 0.32);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.cw-p-badge {
+  padding: 3px 12px;
+  border-radius: 99px;
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+.cw-p-ico { font-size: 42px; line-height: 1; }
+.cw-p-name { font-size: 17px; font-weight: 900; color: #fff; word-break: break-word; }
+.cw-p-meta {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+.cw-p-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 12px;
+  color: #cbd5e1;
+}
+.cw-p-row strong { color: #fde68a; font-size: 12px; }
+.cw-form-col {
+  border-radius: 16px;
+  padding: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow-y: auto;
+}
+@media (max-width: 640px) {
+  .cw-body { grid-template-columns: 1fr; }
+  .cw-preview-col { order: 2; }
+  .cw-form-col { order: 1; }
+}
+
+
 
 
 

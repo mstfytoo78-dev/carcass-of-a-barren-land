@@ -19,6 +19,17 @@
   <!-- Damage / low HP vignette -->
   <div id="vignette"></div>
 
+  <!-- Optical Camera Lens Flare (Sun & Moon, Medium+) & Sun-Glare Eye Adaptation Veil (High+) -->
+  <div id="lens-flare" class="lens-flare hidden">
+    <div id="lf-core" class="lf-ring lf-core"></div>
+    <div id="lf-r1" class="lf-ring lf-r1"></div>
+    <div id="lf-r2" class="lf-ring lf-r2"></div>
+    <div id="lf-r3" class="lf-ring lf-r3"></div>
+    <div id="lf-r4" class="lf-ring lf-r4"></div>
+    <div id="lf-r5" class="lf-ring lf-r5"></div>
+  </div>
+  <div id="sun-adapt-veil" class="sun-adapt-veil"></div>
+
   <!-- Live Achievement Unlocked / Level Up Banner (Lobby & In-Game) -->
   <div id="ach-banner" class="ach-banner hidden">
     <div id="ach-b-ico" class="ach-b-ico">🏆</div>
@@ -75,13 +86,13 @@
 
     <!-- TOP-CENTER: Compact Game Title & Version Crest -->
     <div class="lobby-crest">
-      <div class="badge" id="menu-badge">جيفة القحل 3D • v1.5.4</div>
+      <div class="badge" id="menu-badge">جيفة القحل 3D • v1.5.5</div>
     </div>
 
     <!-- TOP-RIGHT: Update Info / Available Update Badge -->
     <button id="btn-corner-update" class="corner-update" title="معلومات التحديث">
       <span class="upd-dot"></span>
-      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.5.4</span>
+      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.5.5</span>
     </button>
 
     <!-- RIGHT SIDE DOCK: Settings, Wardrobe, Achievements, Friends (Online Soon), Exit -->
@@ -117,7 +128,7 @@
     </div>
   </div>
 
-  <!-- First-Run Step 2 & Anytime Account Linking / Progress Restore Modal (Google / Discord / GitHub) -->
+  <!-- First-Run Step 2 & Anytime One-Tap Native Account Linking (Google Picker / Discord & GitHub Auto-Return Browser) -->
   <div id="auth-modal" class="overlay hidden">
     <div class="card auth-card">
       <div class="modal-head">
@@ -127,7 +138,7 @@
         </div>
         <button id="btn-auth-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
       </div>
-      <p class="auth-sub" data-i18n="auth_desc">اربط حسابك عبر Google أو Discord أو GitHub لحفظ مستواك وإنجازاتك واستعادتها بالكامل عند حذف اللعبة وإعادة تثبيتها!</p>
+      <p class="auth-sub" data-i18n="auth_desc">اختر حسابك في Google مباشرة أو سجّل عبر Discord / GitHub وسيتم إعادتك تلقائياً للعبة مع استعادة مستواك وإنجازاتك!</p>
 
       <!-- Active Linked Account Summary (when already linked) -->
       <div id="auth-linked-box" class="auth-linked-box hidden">
@@ -139,40 +150,62 @@
         </div>
       </div>
 
-      <!-- Provider Picker + Sign-In Form -->
+      <!-- One-Tap Native Provider Buttons -->
       <div id="auth-form-wrap">
-        <div class="auth-provs">
-          <button id="auth-prov-google" class="auth-prov google active" data-prov="google" type="button">
-            <span class="ap-icon">G</span><span>Google</span>
+        <div class="auth-onetap-list">
+          <button id="auth-prov-google" class="auth-onetap google" data-prov="google" type="button">
+            <span class="ao-ico">G</span>
+            <span class="ao-txt">
+              <strong>المتابعة بحساب Google</strong>
+              <small>تفتح قائمة حسابات Google أمامك — اختر حسابك وسيسجل تلقائياً</small>
+            </span>
           </button>
-          <button id="auth-prov-discord" class="auth-prov discord" data-prov="discord" type="button">
-            <span class="ap-icon">💬</span><span>Discord</span>
+          <button id="auth-prov-discord" class="auth-onetap discord" data-prov="discord" type="button">
+            <span class="ao-ico">💬</span>
+            <span class="ao-txt">
+              <strong>تسجيل الدخول عبر Discord</strong>
+              <small>يفتح المتصفح ويعود بك تلقائياً إلى اللعبة بعد تسجيل الدخول</small>
+            </span>
           </button>
-          <button id="auth-prov-github" class="auth-prov github" data-prov="github" type="button">
-            <span class="ap-icon">🐙</span><span>GitHub</span>
+          <button id="auth-prov-github" class="auth-onetap github" data-prov="github" type="button">
+            <span class="ao-ico">🐙</span>
+            <span class="ao-txt">
+              <strong>تسجيل الدخول عبر GitHub</strong>
+              <small>يفتح المتصفح ويعود بك تلقائياً إلى اللعبة بعد تسجيل الدخول</small>
+            </span>
           </button>
         </div>
 
-        <div class="form-col" style="margin-top:8px;">
-          <div id="auth-hint" class="auth-hint">أدخل بريدك الإلكتروني في Google (Gmail)</div>
-          <input type="text" id="inp-auth-id" class="tinput" autocomplete="off" placeholder="example@gmail.com" />
-          <input type="text" id="inp-auth-name" class="tinput" maxlength="20" placeholder="اسم اللاعب (اختياري)" />
-          <div id="auth-gh-wrap" class="hidden">
-            <input type="password" id="inp-auth-token" class="tinput" autocomplete="off" placeholder="GitHub Token (اختياري للمزامنة السحابية بين الأجهزة)" />
+        <div id="auth-msg" class="auth-msg hidden"></div>
+
+        <!-- Optional Manual Entry / JSON Fallback Drawer (collapsed by default!) -->
+        <button id="btn-auth-manual-toggle" class="auth-manual-toggle" type="button">⚙️ خيارات إضافية (إدخال يدوي / نسخة احتياطية JSON)</button>
+        <div id="auth-manual-box" class="auth-manual-box hidden">
+          <div class="auth-provs">
+            <button class="auth-prov google active" data-mprov="google" type="button"><span class="ap-icon">G</span><span>Google</span></button>
+            <button class="auth-prov discord" data-mprov="discord" type="button"><span class="ap-icon">💬</span><span>Discord</span></button>
+            <button class="auth-prov github" data-mprov="github" type="button"><span class="ap-icon">🐙</span><span>GitHub</span></button>
           </div>
-          <div id="auth-msg" class="auth-msg hidden"></div>
-          <button id="btn-auth-submit" class="btn primary" type="button">🔗 تسجيل الدخول / ربط الحساب</button>
+          <div class="form-col" style="margin-top:6px;">
+            <div id="auth-hint" class="auth-hint">أدخل بريدك الإلكتروني في Google (Gmail)</div>
+            <input type="text" id="inp-auth-id" class="tinput" autocomplete="off" placeholder="example@gmail.com" />
+            <input type="text" id="inp-auth-name" class="tinput" maxlength="20" placeholder="اسم اللاعب (اختياري)" />
+            <div id="auth-gh-wrap" class="hidden">
+              <input type="password" id="inp-auth-token" class="tinput" autocomplete="off" placeholder="GitHub Token (اختياري للمزامنة السحابية بين الأجهزة)" />
+            </div>
+            <button id="btn-auth-submit" class="btn primary" type="button">🔗 ربط الحساب يدوياً</button>
+          </div>
+          <div class="auth-backup-row" style="margin-top:8px;">
+            <button id="btn-auth-export" class="btn-sm" type="button">💾 تصدير نسخة احتياطية</button>
+            <label class="btn-sm photo-btn">
+              <span>📂 استعادة من ملف</span>
+              <input type="file" id="inp-auth-import" accept=".json,application/json" class="hidden" />
+            </label>
+          </div>
         </div>
       </div>
 
       <div class="auth-footer">
-        <div class="auth-backup-row">
-          <button id="btn-auth-export" class="btn-sm" type="button">💾 تصدير نسخة احتياطية</button>
-          <label class="btn-sm photo-btn">
-            <span>📂 استعادة من ملف</span>
-            <input type="file" id="inp-auth-import" accept=".json,application/json" class="hidden" />
-          </label>
-        </div>
         <button id="btn-auth-skip" class="btn" type="button" data-i18n="continue_guest">متابعة كزائر (لاحقاً)</button>
       </div>
     </div>
@@ -279,9 +312,9 @@
         <button id="btn-upd-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
       </div>
       <div class="upd-vers">
-        <span class="upd-pill cur">الحالي: <strong id="upd-cur-ver">v1.5.4</strong></span>
+        <span class="upd-pill cur">الحالي: <strong id="upd-cur-ver">v1.5.5</strong></span>
         <span class="upd-arrow" id="upd-arrow">←</span>
-        <span class="upd-pill new" id="upd-new-pill">الجديد: <strong id="upd-new-ver">v1.5.4</strong></span>
+        <span class="upd-pill new" id="upd-new-pill">الجديد: <strong id="upd-new-ver">v1.5.5</strong></span>
         <span class="upd-size" id="upd-size"></span>
       </div>
       <div class="upd-title" id="upd-title"></div>
@@ -302,9 +335,9 @@
     </div>
   </div>
 
-  <!-- Minecraft-style Worlds Screen -->
+  <!-- Full-Screen Worlds Screen -->
   <div id="worlds-modal" class="overlay hidden">
-    <div class="card worlds-card">
+    <div class="card worlds-screen">
       <div class="modal-head">
         <h2 data-i18n="worlds_title">🌍 عوالمي المحفوظة</h2>
         <div class="head-acts">
@@ -316,28 +349,44 @@
     </div>
   </div>
 
-  <!-- Create New World Modal -->
+  <!-- Full-Screen Create New World Screen (Top-Left Start, Top-Right Close, Right-Side World Info) -->
   <div id="create-world-modal" class="overlay hidden">
-    <div class="card pause-card">
-      <h2 data-i18n="create_world">➕ إنشاء عالم جديد</h2>
-      <div class="form-col">
-        <label class="flabel"><span data-i18n="world_name">اسم العالم:</span>
-          <input type="text" id="inp-world-name" class="tinput" maxlength="28" placeholder="مثلاً: عالم البقاء 1" />
-        </label>
-        <label class="flabel"><span data-i18n="world_seed">بذرة العالم (Seed - اختياري):</span>
-          <input type="number" id="inp-world-seed" class="tinput" placeholder="عشوائي تلقائياً" />
-        </label>
-        <div class="flabel"><span data-i18n="keep_inv">حفظ المعدات عند الموت:</span>
-          <div class="seg" id="seg-keep-inv">
-            <button type="button" data-keep="1" class="active" data-i18n="enable">تفعيل</button>
-            <button type="button" data-keep="0" data-i18n="keep_inv_off">إلغاء (سقوط الجثة 💀)</button>
+    <div class="card create-world-screen">
+      <div class="cw-topbar" dir="ltr">
+        <button id="btn-create-world-go" class="btn primary cw-start-btn" data-i18n="create_go">⚔️ بدء اللعب وإنشاء العالم</button>
+        <h2 class="cw-title" data-i18n="create_world">➕ إنشاء عالم جديد</h2>
+        <button id="btn-create-world-cancel" class="btn-sm cw-close-btn" data-i18n="close">✕ إغلاق</button>
+      </div>
+      <div class="cw-body" dir="ltr">
+        <div class="cw-preview-col" dir="rtl">
+          <div class="cw-preview-card">
+            <div class="cw-p-badge">🌍 معاينة العالم</div>
+            <div class="cw-p-ico">🏕️</div>
+            <div id="cw-preview-name" class="cw-p-name">عالم البقاء 1</div>
+            <div class="cw-p-meta">
+              <div class="cw-p-row"><span>🌱 البذرة (Seed):</span><strong id="cw-preview-seed">عشوائي تلقائياً</strong></div>
+              <div class="cw-p-row"><span>🎒 حفظ المعدات:</span><strong id="cw-preview-keep">✅ مفعّل</strong></div>
+              <div class="cw-p-row"><span>🗺️ البيئات:</span><strong>🌲 غابة • ❄️ ثلج • 🏜️ صحراء • 🕳️ كهوف</strong></div>
+            </div>
           </div>
         </div>
-        <p class="hint" id="keep-inv-hint">✅ تفعيل: تحتفظ بأسلحتك ومعداتك عند الموت. ❌ إلغاء: تسقط أغراضك في جثتك مكان موتك وتستعيدها عند الوصول إليها.</p>
-      </div>
-      <div class="menu-btns">
-        <button id="btn-create-world-go" class="btn primary" data-i18n="create_go">⚔️ إنشاء وحفظ تلقائي</button>
-        <button id="btn-create-world-cancel" class="btn" data-i18n="cancel">إلغاء</button>
+        <div class="cw-form-col" dir="rtl">
+          <div class="form-col">
+            <label class="flabel"><span data-i18n="world_name">اسم العالم:</span>
+              <input type="text" id="inp-world-name" class="tinput" maxlength="28" placeholder="مثلاً: عالم البقاء 1" />
+            </label>
+            <label class="flabel"><span data-i18n="world_seed">بذرة العالم (Seed - اختياري):</span>
+              <input type="number" id="inp-world-seed" class="tinput" placeholder="عشوائي تلقائياً" />
+            </label>
+            <div class="flabel"><span data-i18n="keep_inv">حفظ المعدات عند الموت:</span>
+              <div class="seg" id="seg-keep-inv">
+                <button type="button" data-keep="1" class="active" data-i18n="enable">تفعيل</button>
+                <button type="button" data-keep="0" data-i18n="keep_inv_off">إلغاء (سقوط الجثة 💀)</button>
+              </div>
+            </div>
+            <p class="hint" id="keep-inv-hint">✅ تفعيل: تحتفظ بأسلحتك ومعداتك عند الموت. ❌ إلغاء: تسقط أغراضك في جثتك مكان موتك وتستعيدها عند الوصول إليها.</p>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -502,17 +551,28 @@
                 <button data-qual="low" data-i18n="q_low">منخفض</button>
                 <button data-qual="medium" class="active" data-i18n="q_med">متوسط</button>
                 <button data-qual="high" data-i18n="q_high">عالي</button>
-                <button data-qual="ultra" data-i18n="q_ultra">فائق</button>
+                <button data-qual="ultra" data-i18n="q_ultra">فائق (تتبع أشعة)</button>
+              </div>
+              <p class="hint" id="qual-desc">☀️ متوسط: انعكاس دائري واقعي للشمس والقمر كالكاميرا + انعكاس محسّن على الماء | 🌇 عالي: معالجة ألوان وتكيّف تلقائي عند النظر للشمس + إضاءة لوبي أجمل | 🌊 فائق: تتبع أشعة، مياه متحركة بأمواج ولمعان الشمس والقمر وانعكاس النجوم على الماء!</p>
+            </div>
+            <div class="srow col-row">
+              <div class="slabel" data-i18n="shadows">مستوى الظلال (اللاعب والمباني)</div>
+              <div class="seg" id="seg-shad">
+                <button data-shad="off" data-i18n="off">إيقاف</button>
+                <button data-shad="low" data-i18n="sh_low">خفيف</button>
+                <button data-shad="medium" class="active" data-i18n="sh_med">متوسط</button>
+                <button data-shad="high" data-i18n="sh_high">عالي</button>
+                <button data-shad="ultra" data-i18n="sh_ultra">أقوى ظل</button>
               </div>
             </div>
             <div class="srow">
-              <div class="slabel" data-i18n="shadows">الظلال</div>
-              <div class="seg" id="seg-shad">
-                <button data-shad="0" data-i18n="off">إيقاف</button>
-                <button data-shad="1" class="active" data-i18n="on">تشغيل</button>
+              <div class="slabel" data-i18n="hdr_label">✨ نطاق الألوان العالي (HDR)</div>
+              <div class="seg" id="seg-hdr">
+                <button data-hdr="0" class="active" data-i18n="off">إيقاف</button>
+                <button data-hdr="1" data-i18n="enable">تفعيل</button>
               </div>
             </div>
-            <p class="hint">💡 اختر معدل الإطارات المناسب لشاشة هاتفك (حتى 165 أو MAX)، أو فعّل «⚡ فائق السلاسة (تجريبي)» و«🧠 تخفيف الضغط على الرام» لأعلى ثبات دون تقطيع.</p>
+            <p class="hint">💡 رفع جودة الصورة أو تفعيل HDR يُحسّن جرافيك اللوبي ثلاثي الأبعاد واللعبة معاً فوراً!</p>
           </div>
 
           <!-- Tab 3: Sound & Audio Mixer -->
@@ -558,14 +618,19 @@
           <div id="tab-about" class="spanel hidden">
             <div class="about-box">
               <div class="about-row"><span data-i18n="game_label">اسم اللعبة:</span><strong data-i18n="game_title">جيفة القحل</strong></div>
-              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.5.4</strong></div>
+              <div class="about-row"><span data-i18n="dev_label">المطور:</span><strong id="about-dev">مصطفى</strong></div>
+              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.5.5</strong></div>
               <div class="about-row"><span>التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm" data-i18n="check_updates">🔄 التحقق من التحديثات</button></div>
             </div>
-            <h3 class="changelog-title">⚡ أبرز التحديثات في إصدار v1.5.4:</h3>
+            <h3 class="changelog-title">⚡ أبرز التحديثات في إصدار v1.5.5:</h3>
             <ul class="changelog">
-              <li><strong>🏆 نظام 1,000 إنجاز حقيقي + مستوى الحساب وشريط الخبرة (XP):</strong> أكثر من 1,000 إنجاز مقسمة على 10 فئات (القتال، التصويب على الرأس، الكهوف، الجمع، البناء، الصناعة، النهب، المركبات، البقاء، النخبة) بمكافآت خبرة متدرجة (20 XP، 100 XP، حتى 2000 XP) لرفع مستوى حسابك مباشرة مع شريط XP في اللوبي ولافتات إنجاز حية وقابلية التوسعة مستقبلاً!</li>
-              <li><strong>🌐 معالج التشغيل الأول (مرة واحدة فقط):</strong> عند تشغيل اللعبة لأول مرة فقط تظهر شاشة اختيار اللغة بالأعلام، وبعد اختيار اللغة تختفي تلقائياً وتظهر شاشة تسجيل الدخول وربط الحساب.</li>
-              <li><strong>🔐 ربط الحساب عبر Google و Discord و GitHub واستعادة التقدم بعد الحذف:</strong> عزل كامل لكل حساب واستعادة تلقائية للمستوى والخبرة والإنجازات والملف الشخصي عند حذف اللعبة وإعادة تثبيتها والعودة إلى حسابك القديم (مع مزامنة GitHub السحابية والنسخ الاحتياطي المحلي وتصدير/استيراد JSON).</li>
+              <li><strong>🔐 تسجيل دخول تلقائي بضغطة واحدة (Google / Discord / GitHub):</strong> النقر على Google يفتح قائمة حسابات Google أمامك مباشرة للاختيار والتسجيل الفوري، وDiscord وGitHub يفتحان المتصفح تلقائياً ويعودان بك مباشرة إلى اللعبة فور إتمام الدخول!</li>
+              <li><strong>☀️ نقلة رسومية كبرى (الانعكاس الدائري + معالجة ألوان الشمس + تتبع أشعة فائق + HDR):</strong>
+                دقة <b>متوسط</b> تضيف انعكاساً دائرياً واقعياً كالكاميرا عند النظر للشمس أو القمر مع انعكاس أفضل على الماء؛
+                دقة <b>عالي</b> تعالج الألوان وتغمّق المشهد تلقائياً عند التحديق في الشمس وتعيده فور الابتعاد؛
+                دقة <b>فائق (تتبع أشعة)</b> تُحرّك أمواج المياه ثلاثياً بلمعان الشمس والقمر وانعكاس النجوم الحقيقي في الماء! مع خيار <b>HDR</b> جديد!</li>
+              <li><strong>🌑 تصحيح الظلال وإضافة 5 مستويات + ترقية جرافيك اللوبي 3D:</strong> مستويات ظل من <b>خفيف</b> حتى <b>أقوى ظل</b> تشمل ظل اللاعب (في المنظورين الأول والثالث!) وظلال المباني والأشجار، مع تطور مباشر لجمال اللوبي عند رفع الجرافيك!</li>
+              <li><strong>🌍 واجهة إنشاء العالم بملء الشاشة + إضافة «المطور: مصطفى» في حول اللعبة:</strong> شاشة إنشاء عالم كاملة بدون قصّ (زر البدء في اليسار الأعلى، زر الإغلاق في اليمين الأعلى، ومعلومات العالم والبذرة على اليمين مع معاينة حية).</li>
             </ul>
           </div>
         </div>

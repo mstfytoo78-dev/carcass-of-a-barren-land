@@ -697,7 +697,8 @@ export class Props {
         const v = 0.85 + hash2(o.id, o.type, 4) * 0.3;
         mesh.setColorAt(i, col.setRGB(v, v, v * (0.95 + hash2(o.id, 2, 2) * 0.1)));
       });
-      mesh.castShadow = shadow && this.G.settings.shadows;
+      const shOn = this.G.settings.shadows !== false && this.G.settings.shadows !== 'off' && this.G.settings.shadows !== 0;
+      mesh.castShadow = shadow && shOn;
       mesh.receiveShadow = true;
       mesh.userData.canShadow = shadow;
       mesh.computeBoundingSphere();
@@ -709,6 +710,20 @@ export class Props {
     }
   }
 
+  applyShadows(enabled) {
+    const on = !!enabled;
+    for (const m of this.cellMeshes) {
+      if (m.userData && m.userData.canShadow) m.castShadow = on;
+      m.receiveShadow = true;
+    }
+    if (this.buildingMeshes) {
+      for (const bm of this.buildingMeshes) {
+        bm.castShadow = on;
+        bm.receiveShadow = true;
+      }
+    }
+  }
+
   _placeBuilding(s, lay) {
     const cos = Math.cos(s.rot), sin = Math.sin(s.rot);
     const rot = (x, z) => [x * cos + z * sin, -x * sin + z * cos];
@@ -716,8 +731,11 @@ export class Props {
     const geo = mergeGeometries(lay.parts);
     const mesh = new THREE.Mesh(geo, this.plainMat);
     mesh.position.set(s.x, s.h, s.z); mesh.rotation.y = s.rot;
-    mesh.castShadow = true; mesh.receiveShadow = true;
+    const shOn = this.G.settings.shadows !== false && this.G.settings.shadows !== 'off' && this.G.settings.shadows !== 0;
+    mesh.castShadow = shOn; mesh.receiveShadow = true;
     this.scene.add(mesh);
+    if (!this.buildingMeshes) this.buildingMeshes = [];
+    this.buildingMeshes.push(mesh);
     for (const w of lay.walls) {
       const [x, z] = rot(w.x, w.z);
       const col = { kind: 'box', x: s.x + x, z: s.z + z, hx: odd ? w.hz : w.hx, hz: odd ? w.hx : w.hz, ref: { kind: 'building' } };

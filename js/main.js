@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ColliderGrid, nextFrame } from './utils.js';
 import { Terrain, WATER, LIMIT } from './terrain.js';
-import { Sky } from './sky.js';
+import { Sky, SHADOW_LEVELS, normalizeShadowLevel } from './sky.js';
 import { Grass } from './grass.js';
 import { Props } from './props.js';
 import { Structures } from './structures.js';
@@ -24,10 +24,10 @@ import { AccountManager } from './account.js';
 import { UI } from './ui.js';
 
 export const QUALITY = {
-  low:    { dpr: 0.85, shadowSize: 512,  shadowRange: 42, grassR: 2, grassN: 160, grassScale: 0.65, maxZombies: 18 },
-  medium: { dpr: 1.05, shadowSize: 1024, shadowRange: 52, grassR: 2, grassN: 260, grassScale: 0.85, maxZombies: 24 },
-  high:   { dpr: 1.3,  shadowSize: 1024, shadowRange: 64, grassR: 3, grassN: 360, grassScale: 1.0,  maxZombies: 30 },
-  ultra:  { dpr: 1.65, shadowSize: 2048, shadowRange: 78, grassR: 3, grassN: 520, grassScale: 1.0,  maxZombies: 38 },
+  low:    { dpr: 0.85, shadowSize: 512,  shadowRange: 40, grassR: 2, grassN: 160, grassScale: 0.65, maxZombies: 18 },
+  medium: { dpr: 1.05, shadowSize: 1024, shadowRange: 56, grassR: 2, grassN: 260, grassScale: 0.85, maxZombies: 24 },
+  high:   { dpr: 1.3,  shadowSize: 1536, shadowRange: 74, grassR: 3, grassN: 360, grassScale: 1.0,  maxZombies: 30 },
+  ultra:  { dpr: 1.65, shadowSize: 2048, shadowRange: 98, grassR: 3, grassN: 520, grassScale: 1.0,  maxZombies: 38 },
 };
 
 const VIEW_MAP = { 50: 175, 75: 265, 100: 375 };
@@ -52,9 +52,9 @@ class Game {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.dpr));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
-    this.renderer.shadowMap.enabled = !!this.settings.shadows;
-    this.renderer.shadowMap.type = (this.settings.graphicsEngine === 'ultra_smooth' || this.settings.ramSaver) ? THREE.BasicShadowMap : THREE.PCFShadowMap;
+    this.renderer.toneMappingExposure = this.settings.hdr ? 1.24 : 1.08;
+    this.renderer.shadowMap.enabled = !!this.quality.shadows;
+    this.renderer.shadowMap.type = (this.settings.graphicsEngine === 'ultra_smooth' || this.settings.ramSaver) ? THREE.BasicShadowMap : (this.quality.shadowType || THREE.PCFShadowMap);
     document.body.prepend(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -208,7 +208,8 @@ class Game {
       graphicsEngine: 'standard', // 'standard' | 'ultra_smooth' (Experimental BETA)
       ramSaver: lowMemDefault,    // RAM Pressure Relief (تخفيف الضغط على الذاكرة العشوائية)
       viewDist: 75,
-      shadows: true,
+      shadows: 'medium', // 'off' | 'low' | 'medium' | 'high' | 'ultra'
+      hdr: false,        // High Dynamic Range (HDR) vivid tone & contrast boost
       fpsLimit: 0, // 0 = MAX (30, 45, 60, 120, 144, 165, 0)
       sens: 0.0024,
       fov: 72,
@@ -234,7 +235,8 @@ class Game {
         ramSaver: s.ramSaver !== undefined ? !!s.ramSaver : def.ramSaver,
         viewDist: [50, 75, 100].includes(Number(s.viewDist)) ? Number(s.viewDist) : def.viewDist,
         fpsLimit: [0, 30, 45, 60, 120, 144, 165].includes(Number(s.fpsLimit)) ? Number(s.fpsLimit) : def.fpsLimit,
-        shadows: s.shadows !== undefined ? !!s.shadows : def.shadows,
+        shadows: s.shadows !== undefined ? normalizeShadowLevel(s.shadows) : def.shadows,
+        hdr: s.hdr !== undefined ? !!s.hdr : def.hdr,
         updateNotify: s.updateNotify !== undefined ? !!s.updateNotify : def.updateNotify,
         lang: s.lang || 'ar',
         audio: { ...DEFAULT_AUDIO, ...(s.audio || {}) },
@@ -258,23 +260,42 @@ class Game {
   _resolvedQuality() {
     const base = QUALITY[this.settings.quality] || QUALITY.medium;
     const vd = VIEW_MAP[this.settings.viewDist] || 265;
+    const shKey = normalizeShadowLevel(this.settings.shadows);
+    const shPreset = SHADOW_LEVELS[shKey] || SHADOW_LEVELS.medium;
     let gR = this.settings.viewDist <= 50 ? Math.min(base.grassR, 2) : base.grassR;
     let gScale = base.grassScale;
-    let shadowSize = base.shadowSize;
+    let shadowSize = shPreset.size;
+    let shadowRange = shPreset.range;
+    let shadowType = shPreset.type;
     let maxZombies = base.maxZombies;
     let dpr = base.dpr;
     if (this.settings.graphicsEngine === 'ultra_smooth') {
       gR = Math.min(gR, 2);
       shadowSize = Math.min(shadowSize, 1024);
+      shadowType = THREE.BasicShadowMap;
     }
     if (this.settings.ramSaver) {
       gR = Math.min(gR, 1);
       gScale = Math.min(gScale, 0.65);
       shadowSize = Math.min(shadowSize, 512);
+      shadowType = THREE.BasicShadowMap;
       maxZombies = Math.min(maxZombies, 14);
       dpr = Math.min(dpr, 0.95);
     }
-    return { ...base, dpr, shadowSize, maxZombies, grassScale: gScale, shadows: !!this.settings.shadows, viewDist: vd, grassR: gR };
+    return {
+      ...base,
+      dpr,
+      shadowLevel: shKey,
+      shadowSize,
+      shadowRange,
+      shadowType,
+      shadows: shPreset.enabled,
+      hdr: !!this.settings.hdr,
+      maxZombies,
+      grassScale: gScale,
+      viewDist: vd,
+      grassR: gR,
+    };
   }
 
   _syncNativeRefreshRate() {
@@ -290,8 +311,10 @@ class Game {
     this.viewDist = this.quality.viewDist;
 
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.dpr));
-    this.renderer.shadowMap.enabled = !!this.settings.shadows;
+    this.renderer.shadowMap.enabled = !!this.quality.shadows;
+    this.renderer.shadowMap.type = this.quality.shadowType || THREE.PCFShadowMap;
     this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.toneMappingExposure = this.settings.hdr ? 1.24 : 1.08;
 
     if (this.audio) this.audio.applyVolumes(this.settings.audio);
     applyLanguage(this.settings.lang || 'ar');
@@ -300,7 +323,13 @@ class Game {
       this.camera.fov = this.settings.fov || 72;
       this.camera.updateProjectionMatrix();
     }
-    if (this.sky) this.sky.applyGraphics(this.settings.shadows, this.quality.shadowSize, this.quality.shadowRange, this.viewDist);
+    if (this.sky) {
+      this.sky.applyGraphics(this.quality.shadowLevel, this.quality.shadowSize, this.quality.shadowRange, this.viewDist, this.settings.hdr);
+    }
+    if (this.props && this.props.applyShadows) this.props.applyShadows(this.quality.shadows);
+    if (this.lobby && this.lobby.applyGraphics) {
+      this.lobby.applyGraphics(this.settings.quality, this.quality.shadowLevel, this.settings.hdr);
+    }
     if (this.grass) this.grass.applyGraphics(this.quality.grassR, this.quality.grassScale);
     if (this.zombies) this.zombies.maxCount = this.quality.maxZombies;
     if (this.engine) this.engine.apply(this.settings.graphicsEngine, this.settings.ramSaver);
@@ -331,7 +360,9 @@ class Game {
       this.quality = this._resolvedQuality();
       this.viewDist = this.quality.viewDist;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.dpr));
-      this.renderer.shadowMap.enabled = !!this.settings.shadows;
+      this.renderer.shadowMap.enabled = !!this.quality.shadows;
+      this.renderer.shadowMap.type = this.quality.shadowType || THREE.PCFShadowMap;
+      this.renderer.toneMappingExposure = this.settings.hdr ? 1.24 : 1.08;
       this.camera.fov = this.settings.fov || 72;
       this.camera.updateProjectionMatrix();
 
@@ -567,13 +598,15 @@ class Game {
       this._wasInCave = inDeepCave;
       this.ach.tick(dt);
     }
-    this.terrain.update(dt);
+    this.terrain.update(dt, this.sky, this.settings.quality, this.settings.hdr);
     this.player.update(dt);
     // Extra safety guarantee: weapon hand/model NEVER renders while driving
     if (this.player.vehicle && this.weapons) this.weapons.rig.visible = false;
     this.vehicles.update(dt);
     // Sync 1st/3rd-person vehicle camera AFTER vehicle physics & matrix update -> ZERO camera receding or 1-frame lag!
     if (this.player.vehicle) this.player.syncVehicleCamera(dt);
+    const flare = this.sky.updateOpticalEffects(dt, this.camera, this.renderer, this.settings.quality, this.settings.hdr, caveDark);
+    if (this.ui && this.ui.updateOpticalOverlay) this.ui.updateOpticalOverlay(flare, this.sky.sunGlare);
     this.zombies.update(dt);
     if (this.caves) this.caves.update(dt);
     this.props.update(dt, this.camera.position);

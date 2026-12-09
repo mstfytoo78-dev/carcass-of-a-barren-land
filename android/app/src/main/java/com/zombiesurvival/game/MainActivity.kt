@@ -1,20 +1,27 @@
 package com.zombiesurvival.game
 
+import android.accounts.AccountManager
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.app.Dialog
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Display
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.view.Window
 import android.view.WindowManager
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -22,6 +29,9 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
@@ -44,7 +54,9 @@ class MainActivity : AppCompatActivity() {
 
     private val updateChannelId = "jeefat_updates"
     private val fileChooserReq = 902
+    private val googlePickReq = 903
     private lateinit var webView: WebView
+    private var authDialog: Dialog? = null
     @Volatile private var downloadCancelled = false
     @Volatile private var downloadActive = false
     private var pendingInstallApk: File? = null
@@ -90,9 +102,22 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getAppVersion(): String {
             return try {
-                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.5.4"
+                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.5.5"
             } catch (_: Throwable) {
-                "1.5.4"
+                "1.5.5"
+            }
+        }
+
+        @JavascriptInterface
+        fun startNativeAuth(provider: String?) {
+            val p = provider?.trim()?.lowercase() ?: return
+            runOnUiThread {
+                when (p) {
+                    "google" -> launchGoogleAccountPicker()
+                    "discord" -> openAuthBrowserDialog("discord", "https://discord.com/login", "تسجيل الدخول عبر Discord")
+                    "github" -> openAuthBrowserDialog("github", "https://github.com/login", "تسجيل الدخول عبر GitHub")
+                    else -> emitNativeAuthResult(p, "", "", "", false, "مزود غير مدعوم")
+                }
             }
         }
 
@@ -560,10 +585,226 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
     }
 
+    private fun emitNativeAuthResult(
+        provider: String,
+        identifier: String,
+        displayName: String,
+        token: String,
+        ok: Boolean,
+        errMsg: String
+    ) {
+        val js = "if(window.__onNativeAuthResult){window.__onNativeAuthResult(" +
+                "${JSONObject.quote(provider)},${JSONObject.quote(identifier)}," +
+                "${JSONObject.quote(displayName)},${JSONObject.quote(token)}," +
+                "${if (ok) "true" else "false"},${JSONObject.quote(errMsg)});}"
+        runOnUiThread { if (::webView.isInitialized) webView.evaluateJavascript(js, null) }
+    }
+
+    private fun launchGoogleAccountPicker() {
+        try {
+            val intent = AccountManager.newChooseAccountIntent(
+                null,
+                null,
+                arrayOf("com.google"),
+                "اختر حساب Google للتسجيل في جيفة القحل",
+                null,
+                null,
+                null
+            )
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, googlePickReq)
+        } catch (_: Throwable) {
+            openAuthBrowserDialog("google", "https://accounts.google.com/", "تسجيل الدخول عبر Google")
+        }
+    }
+
+    private inner class AuthBrowserBridge(private val provider: String) {
+        @Volatile private var completed = false
+
+        @JavascriptInterface
+        fun complete(identifier: String?, displayName: String?, token: String?) {
+            if (completed || identifier.isNullOrBlank()) return
+            completed = true
+            runOnUiThread {
+                closeAuthDialog()
+                emitNativeAuthResult(
+                    provider,
+                    identifier.trim(),
+                    displayName?.trim() ?: "",
+                    token?.trim() ?: "",
+                    true,
+                    ""
+                )
+            }
+        }
+    }
+
+    private fun closeAuthDialog() {
+        try {
+            authDialog?.dismiss()
+            authDialog = null
+        } catch (_: Throwable) {}
+        hideSystemBars()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun openAuthBrowserDialog(provider: String, startUrl: String, titleText: String) {
+        closeAuthDialog()
+        val dlg = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        authDialog = dlg
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#0b121b"))
+        }
+        val pad = (10 * resources.displayMetrics.density).toInt()
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#111b27"))
+            setPadding(pad, pad / 2, pad, pad / 2)
+        }
+        val title = TextView(this).apply {
+            text = "🔒 $titleText"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+        }
+        bar.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val closeBtn = Button(this).apply {
+            text = "✕ رجوع للعبة"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#dc2626"))
+            setOnClickListener {
+                closeAuthDialog()
+                emitNativeAuthResult(provider, "", "", "", false, "تم إلغاء تسجيل الدخول")
+            }
+        }
+        bar.addView(closeBtn)
+        root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val awv = WebView(this)
+        awv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            userAgentString = userAgentString?.replace("; wv", "")?.replace("Version/4.0 ", "")
+        }
+        try {
+            val cm = CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            cm.setAcceptThirdPartyCookies(awv, true)
+        } catch (_: Throwable) {}
+        awv.addJavascriptInterface(AuthBrowserBridge(provider), "AuthCallback")
+
+        val injectProbe = {
+            when (provider) {
+                "github" -> awv.evaluateJavascript(
+                    "(function(){try{" +
+                    "var m=document.querySelector('meta[name=\"user-login\"]');" +
+                    "var u=m&&m.content?m.content.trim():'';" +
+                    "if(u){var nm=document.querySelector('meta[name=\"user-name\"]');" +
+                    "AuthCallback.complete(u,(nm&&nm.content)?nm.content.trim():u,'');}" +
+                    "}catch(e){}})();", null
+                )
+                "discord" -> awv.evaluateJavascript(
+                    "(function(){try{" +
+                    "if(window.__dcProbeStarted)return;window.__dcProbeStarted=1;" +
+                    "var tries=0;var iv=setInterval(function(){tries++;if(tries>40){clearInterval(iv);return;}" +
+                    "try{var rawTok=null;try{rawTok=window.localStorage&&window.localStorage.getItem('token');}catch(e){}" +
+                    "if(!rawTok){try{var fr=document.createElement('iframe');fr.style.display='none';document.body.appendChild(fr);rawTok=fr.contentWindow.localStorage.getItem('token');fr.remove();}catch(e){}}" +
+                    "if(rawTok){var tok=rawTok.replace(/\"/g,'');if(tok&&tok.length>20){clearInterval(iv);" +
+                    "fetch('https://discord.com/api/v9/users/@me',{headers:{Authorization:tok}}).then(function(r){return r.json();})" +
+                    ".then(function(d){if(d&&d.username){AuthCallback.complete(d.username,d.global_name||d.username,'');}}).catch(function(){});return;}}" +
+                    "var el=document.querySelector('[class*=\"panelTitleContainer\"],[class*=\"nameTag\"] [class*=\"username\"]');" +
+                    "if(el&&el.textContent&&el.textContent.trim().length>=2){clearInterval(iv);var un=el.textContent.trim();AuthCallback.complete(un,un,'');}" +
+                    "}catch(e){}},650);}catch(e){}})();", null
+                )
+                "google" -> awv.evaluateJavascript(
+                    "(function(){try{var txt=document.body?document.body.innerText:'';" +
+                    "var m=txt.match(/[a-zA-Z0-9._%+-]+@gmail\\.com/i);" +
+                    "if(m&&m[0]){AuthCallback.complete(m[0],m[0].split('@')[0],'');}}catch(e){}})();", null
+                )
+            }
+        }
+
+        awv.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val u = request?.url
+                if (u != null && "jeefatalqahl".equals(u.scheme, ignoreCase = true)) {
+                    closeAuthDialog()
+                    handleAuthDeepLinkUri(u)
+                    return true
+                }
+                return false
+            }
+            override fun onPageFinished(view: WebView?, url: String?) {
+                if (url == null) return
+                if (provider == "github" && url.startsWith("https://github.com/")
+                    && !url.contains("/login") && !url.contains("/sessions")) {
+                    injectProbe()
+                } else if (provider == "discord"
+                    && (url.contains("discord.com/channels") || url.contains("discord.com/app") || url.contains("discord.com/discovery"))) {
+                    injectProbe()
+                } else if (provider == "google" && url.contains("myaccount.google.com")) {
+                    injectProbe()
+                }
+            }
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                if (url != null && provider == "discord"
+                    && (url.contains("discord.com/channels") || url.contains("discord.com/app"))) {
+                    injectProbe()
+                }
+            }
+        }
+
+        root.addView(awv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        dlg.setContentView(root)
+        dlg.setOnDismissListener {
+            try { awv.destroy() } catch (_: Throwable) {}
+            hideSystemBars()
+        }
+        dlg.show()
+        awv.loadUrl(startUrl)
+    }
+
+    private fun handleAuthDeepLinkUri(u: Uri?) {
+        if (u == null || !"jeefatalqahl".equals(u.scheme, ignoreCase = true)) return
+        val prov = u.getQueryParameter("provider")
+        val id = u.getQueryParameter("id")
+        val name = u.getQueryParameter("name") ?: ""
+        val tok = u.getQueryParameter("token") ?: ""
+        if (!prov.isNullOrBlank() && !id.isNullOrBlank()) {
+            emitNativeAuthResult(prov.trim().lowercase(), id.trim(), name.trim(), tok.trim(), true, "")
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.data?.let { handleAuthDeepLinkUri(it) }
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == googlePickReq) {
+            if (resultCode == RESULT_OK && data != null) {
+                val email = data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+                if (!email.isNullOrBlank()) {
+                    val clean = email.trim()
+                    val name = if (clean.contains("@")) clean.substringBefore("@") else clean
+                    emitNativeAuthResult("google", clean, name, "", true, "")
+                    return
+                }
+            }
+            emitNativeAuthResult("google", "", "", "", false, "تم إلغاء اختيار حساب Google")
+            return
+        }
         if (requestCode == fileChooserReq && fileChooserCallback != null) {
             val res = if (resultCode == RESULT_OK && data?.data != null) arrayOf(data.data!!) else null
             fileChooserCallback?.onReceiveValue(res)

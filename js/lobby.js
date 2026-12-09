@@ -71,35 +71,49 @@ export class LobbyStage {
     this.camera.lookAt(0, 1.50, -0.50);
 
     // Moody PUBG/COD Mobile style 3-point lighting + crisp front fill + warm campfire & festive tree glow
-    this.scene.add(new THREE.HemisphereLight(0x95c0f0, 0x261d16, 0.88));
+    this.hemiLight = new THREE.HemisphereLight(0x95c0f0, 0x261d16, 0.88);
+    this.scene.add(this.hemiLight);
     const key = new THREE.DirectionalLight(0xfff1dc, 1.55);
     key.position.set(3.5, 6.2, 4.8);
+    key.shadow.bias = -0.0005;
+    key.shadow.normalBias = 0.025;
+    Object.assign(key.shadow.camera, { left: -5.5, right: 5.5, top: 5.5, bottom: -5.5, near: 0.5, far: 22 });
+    this.keyLight = key;
     this.scene.add(key);
     const fill = new THREE.DirectionalLight(0xd8e8ff, 0.65);
     fill.position.set(0.3, 2.0, 5.4);
+    this.fillLight = fill;
     this.scene.add(fill);
     const rim = new THREE.DirectionalLight(0x4895ef, 1.25);
     rim.position.set(-4.2, 3.8, -3.5);
+    this.rimLight = rim;
     this.scene.add(rim);
     this.fireLight = new THREE.PointLight(0xff7b29, 4.0, 12, 1.6);
     this.fireLight.position.set(2.85, 0.85, 0.45);
     this.scene.add(this.fireLight);
 
     // Survival Camp Ground
+    this.groundMat = new THREE.MeshStandardMaterial({ color: 0x1e2521, roughness: 0.96, metalness: 0.05 });
     const ground = new THREE.Mesh(
       new THREE.CylinderGeometry(11.5, 12.5, 0.5, 32),
-      new THREE.MeshStandardMaterial({ color: 0x1e2521, roughness: 0.96 })
+      this.groundMat
     );
     ground.position.y = -0.25;
+    ground.receiveShadow = true;
+    this.groundMesh = ground;
     this.scene.add(ground);
 
     // ENLARGED 6-Player Squad Circular Platform (radius 2.55m — ready for 6 players together!)
     this.pedestalRadius = 2.55;
+    this.pedMat = new THREE.MeshStandardMaterial({ color: 0x35393e, roughness: 0.82, metalness: 0.24 });
     const ped = new THREE.Mesh(
       new THREE.CylinderGeometry(2.55, 2.82, 0.20, 36),
-      new THREE.MeshStandardMaterial({ color: 0x35393e, roughness: 0.82, metalness: 0.24 })
+      this.pedMat
     );
     ped.position.y = 0.10;
+    ped.receiveShadow = true;
+    ped.castShadow = true;
+    this.pedMesh = ped;
     this.scene.add(ped);
     const pedRing = new THREE.Mesh(
       new THREE.TorusGeometry(2.58, 0.036, 8, 48),
@@ -107,6 +121,7 @@ export class LobbyStage {
     );
     pedRing.rotation.x = Math.PI / 2;
     pedRing.position.y = 0.205;
+    this.pedRing = pedRing;
     this.scene.add(pedRing);
     const innerRing = new THREE.Mesh(
       new THREE.TorusGeometry(1.58, 0.016, 6, 36),
@@ -114,7 +129,34 @@ export class LobbyStage {
     );
     innerRing.rotation.x = Math.PI / 2;
     innerRing.position.y = 0.203;
+    this.innerRing = innerRing;
     this.scene.add(innerRing);
+
+    // Ultra-quality glossy reflective rim glow disc & cinematic volumetric studio light beams!
+    this.ultraReflectDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(2.50, 48),
+      new THREE.MeshStandardMaterial({ color: 0x4b5c70, roughness: 0.10, metalness: 0.88, transparent: true, opacity: 0.42 })
+    );
+    this.ultraReflectDisc.rotation.x = -Math.PI / 2;
+    this.ultraReflectDisc.position.y = 0.202;
+    this.ultraReflectDisc.receiveShadow = true;
+    this.ultraReflectDisc.visible = false;
+    this.scene.add(this.ultraReflectDisc);
+
+    this.godRays = new THREE.Group();
+    const rayMat = new THREE.MeshBasicMaterial({
+      color: 0x8ec5ff, transparent: true, opacity: 0.065, depthWrite: false,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    });
+    for (let ri = 0; ri < 3; ri++) {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(1.4 + ri * 0.28, 7.2, 16, 1, true), rayMat);
+      cone.position.set((ri - 1) * 1.9, 3.6, -1.6);
+      cone.rotation.z = (ri - 1) * -0.18;
+      cone.rotation.x = 0.12;
+      this.godRays.add(cone);
+    }
+    this.godRays.visible = false;
+    this.scene.add(this.godRays);
 
     // Subtle 6-player formation floor pads on the enlarged platform (dormant slots ready for Online Co-Op!)
     this.squadPadMeshes = [];
@@ -134,11 +176,11 @@ export class LobbyStage {
     // Background tactical crates (flanking left of expanded circle) & flickering campfire (flanking right)
     const crateMat = new THREE.MeshStandardMaterial({ color: 0x3d5438, roughness: 0.85 });
     const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.65, 0.65), crateMat);
-    c1.position.set(-2.95, 0.32, -0.75); c1.rotation.y = 0.42;
+    c1.position.set(-2.95, 0.32, -0.75); c1.rotation.y = 0.42; c1.castShadow = true; c1.receiveShadow = true;
     const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.55, 0.55), new THREE.MeshStandardMaterial({ color: 0x6b4b30, roughness: 0.9 }));
-    c2.position.set(-2.65, 0.27, -1.65); c2.rotation.y = -0.3;
+    c2.position.set(-2.65, 0.27, -1.65); c2.rotation.y = -0.3; c2.castShadow = true; c2.receiveShadow = true;
     const c3 = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.42, 0.48), new THREE.MeshStandardMaterial({ color: 0x9c2824, roughness: 0.78 }));
-    c3.position.set(-2.95, 0.86, -0.75); c3.rotation.y = 0.18;
+    c3.position.set(-2.95, 0.86, -0.75); c3.rotation.y = 0.18; c3.castShadow = true; c3.receiveShadow = true;
     this.scene.add(c1, c2, c3);
 
     // Flickering Campfire flanking right of expanded circle
@@ -183,6 +225,19 @@ export class LobbyStage {
       this.embers.push(m);
     }
 
+    // Atmospheric festive snow/light sparkles (scale up on Medium/High/Ultra!)
+    this.sparkles = [];
+    const spGeo = new THREE.BoxGeometry(0.028, 0.028, 0.028);
+    const spMat = new THREE.MeshBasicMaterial({ color: 0xdbf4ff, transparent: true, opacity: 0.78 });
+    for (let i = 0; i < 28; i++) {
+      const sp = new THREE.Mesh(spGeo, spMat);
+      sp.position.set((Math.random() - 0.5) * 8.5, Math.random() * 4.2, -3.5 + Math.random() * 5.5);
+      sp.userData = { vy: 0.14 + Math.random() * 0.24, ph: Math.random() * 6.28 };
+      sp.visible = false;
+      this.scene.add(sp);
+      this.sparkles.push(sp);
+    }
+
     // Hero 3D Spec-Ops Operator on Pedestal + 10-second Warzone Idle Weapon Inspection
     this.charYaw = 0.18;
     this.targetYaw = 0.18;
@@ -199,7 +254,84 @@ export class LobbyStage {
     this._poleR = new THREE.Vector3(-0.85, -0.45, -0.32);
     this._poleL = new THREE.Vector3( 0.85, -0.45, -0.26);
     this._buildCharacter();
+    if (this.charRoot) {
+      this.charRoot.traverse((n) => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; } });
+    }
+    if (this.christmasTree) {
+      this.christmasTree.traverse((n) => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; } });
+    }
     this.applyOutfit(G.profile ? G.profile.outfit : 'ranger');
+    this.lobbyQuality = 'medium';
+    this.lobbyHdr = false;
+    this.applyGraphics(
+      (G.settings && G.settings.quality) || 'medium',
+      (G.settings && G.settings.shadows) !== undefined ? G.settings.shadows : 'medium',
+      !!(G.settings && G.settings.hdr)
+    );
+  }
+
+  // Dynamically upgrade Lobby 3D visuals whenever Graphics Quality, Shadows, or HDR changes!
+  applyGraphics(qualityKey = 'medium', shadowLevel = 'medium', hdr = false) {
+    if (this._disposed) return;
+    const q = qualityKey || 'medium';
+    const qRank = q === 'ultra' ? 3 : q === 'high' ? 2 : q === 'medium' ? 1 : 0;
+    this.lobbyQuality = q;
+    this.lobbyHdr = !!hdr;
+    const shOn = shadowLevel !== false && shadowLevel !== 'off' && shadowLevel !== 0;
+    const shSize = shadowLevel === 'ultra' ? 2048 : shadowLevel === 'high' ? 1536 : shadowLevel === 'medium' ? 1024 : 512;
+    const hdrBoost = hdr ? 1.18 : 1.0;
+
+    // 1. Dynamic studio lighting richness per quality tier
+    if (this.hemiLight) this.hemiLight.intensity = (qRank === 0 ? 1.05 : qRank === 1 ? 0.88 : qRank === 2 ? 0.78 : 0.72) * hdrBoost;
+    if (this.keyLight) {
+      this.keyLight.intensity = (qRank === 0 ? 1.15 : qRank === 1 ? 1.55 : qRank === 2 ? 1.95 : 2.35) * hdrBoost;
+      this.keyLight.castShadow = shOn && qRank >= 1;
+      if (this.keyLight.castShadow && this.keyLight.shadow.mapSize.width !== shSize) {
+        this.keyLight.shadow.mapSize.set(shSize, shSize);
+        if (this.keyLight.shadow.map) { this.keyLight.shadow.map.dispose(); this.keyLight.shadow.map = null; }
+      }
+    }
+    if (this.fillLight) this.fillLight.intensity = (qRank >= 2 ? 0.82 : 0.55) * hdrBoost;
+    if (this.rimLight) {
+      this.rimLight.intensity = (qRank === 0 ? 0.65 : qRank === 1 ? 1.25 : qRank === 2 ? 1.85 : 2.55) * hdrBoost;
+      this.rimLight.color.setHex(qRank >= 3 ? 0x56b4ff : 0x4895ef);
+    }
+
+    // 2. Glossy reflective ray-tracing-style platform on High/Ultra!
+    if (this.pedMat) {
+      this.pedMat.roughness = qRank === 3 ? 0.16 : qRank === 2 ? 0.42 : qRank === 1 ? 0.72 : 0.92;
+      this.pedMat.metalness = qRank === 3 ? 0.74 : qRank === 2 ? 0.48 : qRank === 1 ? 0.24 : 0.08;
+      this.pedMat.needsUpdate = true;
+    }
+    if (this.ultraReflectDisc) this.ultraReflectDisc.visible = qRank >= 3;
+
+    // 3. Volumetric studio light rays on High/Ultra!
+    if (this.godRays) {
+      this.godRays.visible = qRank >= 2;
+      const op = qRank >= 3 ? (hdr ? 0.11 : 0.085) : 0.05;
+      this.godRays.children.forEach(c => { if (c.material) c.material.opacity = op; });
+    }
+
+    // 4. Atmospheric sparkles & embers density scaled smoothly with quality
+    if (this.embers) {
+      const emLimit = qRank === 0 ? 6 : qRank === 1 ? 12 : 18;
+      for (let i = 0; i < this.embers.length; i++) this.embers[i].visible = i < emLimit;
+    }
+    if (this.sparkles) {
+      const spLimit = qRank === 0 ? 0 : qRank === 1 ? 10 : qRank === 2 ? 20 : 28;
+      for (let i = 0; i < this.sparkles.length; i++) this.sparkles[i].visible = i < spLimit;
+    }
+
+    // 5. Richer atmospheric backdrop & HDR depth
+    if (this.scene && this.scene.background && this.scene.fog) {
+      const bgHex = hdr ? 0x070e18 : (qRank >= 3 ? 0x091320 : 0x0b121b);
+      this.scene.background.setHex(bgHex);
+      this.scene.fog.color.setHex(bgHex);
+      this.scene.fog.density = qRank >= 3 ? 0.020 : qRank === 2 ? 0.023 : 0.028;
+    }
+    if (this.G && this.G.renderer && this.G.renderer.toneMappingExposure !== undefined) {
+      this.G.renderer.toneMappingExposure = hdr ? 1.24 : (qRank >= 3 ? 1.14 : 1.08);
+    }
   }
 
   _buildChristmasTree() {
@@ -719,6 +851,7 @@ export class LobbyStage {
     this.fireLight.intensity = 3.6 + Math.sin(this.t * 14) * 0.55 + Math.cos(this.t * 23) * 0.3;
     this.flame.scale.set(1 + Math.sin(this.t * 11) * 0.12, 1 + Math.cos(this.t * 15) * 0.18, 1);
     for (const em of this.embers) {
+      if (!em.visible) continue;
       em.position.y += em.userData.vy * dt;
       em.position.x += Math.sin(this.t * 1.8 + em.userData.ph) * 0.18 * dt;
       if (em.position.y > 2.7) {
@@ -726,6 +859,21 @@ export class LobbyStage {
         em.position.x = 2.85 + (Math.random() - 0.5) * 0.7;
         em.position.z = 0.45 + (Math.random() - 0.5) * 0.7;
       }
+    }
+    if (this.sparkles && this.sparkles.length) {
+      for (let i = 0; i < this.sparkles.length; i++) {
+        const sp = this.sparkles[i];
+        if (!sp.visible) continue;
+        sp.position.y -= sp.userData.vy * dt;
+        sp.position.x += Math.sin(this.t * 0.9 + sp.userData.ph) * 0.12 * dt;
+        if (sp.position.y < 0.1) {
+          sp.position.y = 4.1;
+          sp.position.x = (Math.random() - 0.5) * 8.5;
+        }
+      }
+    }
+    if (this.godRays && this.godRays.visible) {
+      this.godRays.rotation.y = Math.sin(this.t * 0.25) * 0.06;
     }
 
     // Twinkling multi-color Christmas tree bulbs, golden star spin & festive glow
@@ -742,7 +890,7 @@ export class LobbyStage {
       this.treeStar.scale.setScalar(stS);
     }
     if (this.treeLight) {
-      this.treeLight.intensity = 3.0 + Math.sin(this.t * 3.1) * 0.45;
+      this.treeLight.intensity = (this.lobbyHdr ? 3.8 : 3.0) + Math.sin(this.t * 3.1) * 0.45;
     }
     this._countdownTick += dt;
     if (this._countdownTick >= 30) {
@@ -774,6 +922,7 @@ export class LobbyStage {
     for (const m of mats) { try { m.dispose(); } catch {} }
     if (this._countdownTex) { try { this._countdownTex.dispose(); } catch {} this._countdownTex = null; }
     this.embers = [];
+    this.sparkles = [];
     this.treeBulbs = [];
     this.mats = null;
   }

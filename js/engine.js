@@ -228,7 +228,8 @@ export class GraphicsEngine {
 
     // 2. Renderer shadow pipeline & DPR
     if (G.renderer) {
-      const targetShadowType = (ultra || lowRam) ? THREE.BasicShadowMap : THREE.PCFShadowMap;
+      const desiredType = (G.quality && G.quality.shadowType) || THREE.PCFShadowMap;
+      const targetShadowType = (ultra || lowRam) ? THREE.BasicShadowMap : desiredType;
       if (G.renderer.shadowMap.type !== targetShadowType) {
         G.renderer.shadowMap.type = targetShadowType;
       }

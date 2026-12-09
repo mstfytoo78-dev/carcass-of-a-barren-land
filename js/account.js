@@ -44,6 +44,43 @@ export class AccountManager {
     this.current = null; // null (guest) | { key, provider, identifier, displayName, linkedAt, ghToken?, gistId? }
     this._syncTimer = null;
     this._loadActiveSession();
+    if (typeof window !== 'undefined') {
+      window.__onNativeAuthResult = (provider, identifier, displayName, token, ok, errMsg) => {
+        this.handleNativeAuthResult(provider, identifier, displayName, token, ok, errMsg);
+      };
+    }
+  }
+
+  hasNativeAuth() {
+    return !!(typeof window !== 'undefined' && window.AndroidBridge && typeof window.AndroidBridge.startNativeAuth === 'function');
+  }
+
+  // Launches Native Android Google Account Picker (1 tap!) OR Auto-Return Browser for Discord / GitHub!
+  startNativeAuth(provider) {
+    if (!ACCOUNT_PROVIDERS[provider]) return { launched: false, mode: 'invalid' };
+    if (this.hasNativeAuth()) {
+      try {
+        window.AndroidBridge.startNativeAuth(provider);
+        return { launched: true, mode: 'native' };
+      } catch {}
+    }
+    return { launched: false, mode: 'manual' };
+  }
+
+  async handleNativeAuthResult(provider, identifier, displayName, token, ok, errMsg) {
+    let res;
+    if (!ok || !identifier) {
+      res = { ok: false, provider, error: errMsg || 'تم إلغاء تسجيل الدخول' };
+    } else {
+      res = await this.linkAccount(provider, identifier, {
+        displayName: displayName || '',
+        ghToken: token || '',
+      });
+    }
+    if (this.G && this.G.ui && typeof this.G.ui.onNativeAuthComplete === 'function') {
+      this.G.ui.onNativeAuthComplete(res);
+    }
+    return res;
   }
 
   isFirstRun() {
