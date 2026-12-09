@@ -9,15 +9,15 @@ import { INPUT_ACTIONS, formatKeyCode, formatPadButton } from './input.js';
 const $ = (id) => document.getElementById(id);
 
 const CURRENT_RELEASE_NOTES = [
-  '• مصباح تكتيكي مثبّت على الصدر (FP & TP): ضوء قوي ومركز ينطلق مباشرة من صدر اللاعب بدون أي عائق أو ظلال جسم في منظوري الشخص الأول والثالث!',
-  '• تقريب تلقائي ذكي لكاميرا الشخص الثالث تحت الأسقف: عند دخول أي منزل أو مبنى أو تحت درج أو كهف تتقرّب الكاميرا بسلاسة بدون إظهار السقف من الخارج.',
-  '• إعادة هندسة مبنى الصندوق الأحمر والدرج بالكامل: درج احترافي بـ 12 درجة متصلة ودرابزين حقيقي بدون أي جدران وهمية، مع تصادم واقعي لارتفاع الرأس تحت الدرج (الوقوف ثم الانحناء ثم الانبطاح) وإصلاح جدار الغرفة العلوية فوق السطح!',
-  '• ثبات تام لمنظور الشخص الأول داخل السيارة + تسارع تدريجي حتى 90 كم/س: انطلاقة سلسة بدون اهتزاز، مع تقييد النظر لليمين واليسار فقط على محور السيارة حتى عند انقلابها.',
-  '• قفل المشي التلقائي على عصا الحركة (🔒) + زر ركض مخصص تحت الخريطة (🏃) قابل للتخصيص بالكامل من محرر الأزرار!',
-  '• دعم كامل للكيبورد ويد تحكم Xbox و PlayStation مع خانة جديدة داخل الإعدادات لتخصيص جميع الأزرار + إصلاح فتح قائمة التحديث المباشر من الشاشة الرئيسية!',
+  '• ثبات تام 100% لكاميرا السيارة بالمنظور الأول أثناء الانطلاق: إصلاح تراجع الكاميرا عند التسارع عبر مزامنة الكاميرا مباشرة مع مصفوفة المقصورة بعد الفيزياء (0.00م تأخير) من 0 حتى 90 كم/س!',
+  '• واجهة إعدادات احترافية بملء الشاشة + إصلاح جميع القوائم والزوايا: شاشة إعدادات كاملة بتمرير سلس للشريط الجانبي والمحتوى دون أي قصّ أو خروج للنصوص.',
+  '• تخصيص موقع وحجم قائمة الصحة والجوع والعطش والطاقة (❤️/🍖/💧/⚡) بحرية كاملة من محرر تخصيص الأزرار!',
+  '• شريط اسم اللاعب وعدد قتل الزومبي فوق عصا الحركة على الجهة اليسرى (يتوهج مع كل زومبي وجاهز مستقبلاً لفريق من 6 لاعبين عند تفعيل الأونلاين).',
+  '• تحديث اللوبي 3D: تكبير الدائرة تحت اللاعب لتتسع لـ 6 لاعبين، شجرة كريسماس مضيئة بألوان وأضواء متحركة خلف اللاعب، وحائط 2027 مع العدّاد المباشر للأيام المتبقية!',
 ].join('\n');
 
 const DEFAULT_FOOT = {
+  'vitals-box': { x: 11, y: 22, s: 1.0, o: 0.94 },
   'joy-zone':   { x: 14, y: 74, s: 1.0, o: 0.9 },
   't-sprint':   { x: 92, y: 36, s: 0.96, o: 0.92 },
   't-fire':     { x: 89, y: 77, s: 1.0, o: 0.92 },
@@ -65,6 +65,7 @@ export class UI {
     this._bindKeyboardMouse();
     this._enableDragScroll();
     this.syncProfileUI();
+    this.renderSquadKillBar(false);
     this.renderLobbyWardrobe();
     this._renderLanguages();
     this.syncVersionLabels();
@@ -72,10 +73,10 @@ export class UI {
     this.applyTouchLayouts();
   }
 
-  // v1.2.1: Finger drag-to-scroll fallback for every scrollable panel (inventory, crafting,
-  // settings, worlds). If the WebView scrolls natively it fires `pointercancel` and we step aside.
+  // Finger drag-to-scroll fallback for every scrollable panel (inventory, crafting,
+  // full-screen settings tabs & content, worlds, profile, pause).
   _enableDragScroll() {
-    const els = document.querySelectorAll('.scroll-list, .settings-content');
+    const els = document.querySelectorAll('.scroll-list, .settings-content, .settings-tabs, .pause-card, .profile-card, .friends-card');
     els.forEach(el => {
       let pid = null, lastY = 0, moved = 0, vel = 0, lastT = 0, raf = 0;
       el.addEventListener('pointerdown', (e) => {
@@ -554,8 +555,59 @@ export class UI {
     this.toast(`+${n} ${def.icon} ${def.name}`);
   }
 
+  renderSquadKillBar(flashLocal = false) {
+    const box = $('squad-kill-bar');
+    if (!box) return;
+    const members = this.G.coop
+      ? this.G.coop.getSquadKillFeed()
+      : [{
+        id: (this.G.profile && this.G.profile.id) || 'local',
+        name: (this.G.profile && this.G.profile.name) || DEFAULT_PLAYER_NAME,
+        avatar: (this.G.profile && this.G.profile.avatar) || '🪖',
+        kills: (this.G.zombies && this.G.zombies.kills) || 0,
+        isLocal: true,
+      }];
+
+    box.innerHTML = '';
+    for (const m of members) {
+      const row = document.createElement('div');
+      row.className = 'skb-row' + (m.isLocal ? ' is-local' : '') + (flashLocal && m.isLocal ? ' kill-flash' : '');
+      const av = document.createElement('span');
+      av.className = 'skb-av';
+      av.textContent = m.avatar || '🪖';
+      const nm = document.createElement('span');
+      nm.className = 'skb-name';
+      nm.textContent = m.name || DEFAULT_PLAYER_NAME;
+      const ks = document.createElement('span');
+      ks.className = 'skb-kills';
+      ks.textContent = `☠️ ${m.kills || 0}`;
+      row.appendChild(av);
+      row.appendChild(nm);
+      row.appendChild(ks);
+      if (flashLocal && m.isLocal) {
+        const pop = document.createElement('span');
+        pop.className = 'skb-pop';
+        pop.textContent = '+1 💀';
+        row.appendChild(pop);
+      }
+      box.appendChild(row);
+    }
+    if (flashLocal) {
+      clearTimeout(this._killBarTimer);
+      this._killBarTimer = setTimeout(() => {
+        const rows = box.querySelectorAll ? box.querySelectorAll('.skb-row.kill-flash') : [];
+        rows.forEach(r => r.classList.remove('kill-flash'));
+      }, 950);
+    }
+  }
+
   onKill(zName, head) {
     this.toast(head ? `💀 إصابة رأس! ${zName}` : `☠️ قضيت على ${zName}`);
+    if (this.G.zombies) {
+      this._cache.kills = this.G.zombies.kills;
+      if ($('kill-count')) $('kill-count').textContent = `☠️ ${this.G.zombies.kills}`;
+    }
+    this.renderSquadKillBar(true);
   }
 
   hitMarker(head) {
@@ -1309,7 +1361,7 @@ export class UI {
         e.stopImmediatePropagation();
         const cfg = this.editorDraft[el.id];
         const nx = clamp(origX + ((e.clientX - startX) / window.innerWidth) * 100, 6, 94);
-        const ny = clamp(origY + ((e.clientY - startY) / window.innerHeight) * 100, 18, 92);
+        const ny = clamp(origY + ((e.clientY - startY) / window.innerHeight) * 100, 8, 92);
         cfg.x = Math.round(nx * 10) / 10;
         cfg.y = Math.round(ny * 10) / 10;
         el.style.left = `${cfg.x}%`;
@@ -1722,7 +1774,7 @@ export class UI {
     const icon = G.sky.bloodMoon ? '🩸' : G.sky.isNight ? '🌙' : '☀️';
     const clk = `${icon} اليوم ${G.sky.day} • ${G.sky.clockString()}`;
     if (C.clk !== clk) { C.clk = clk; $('day-clock').textContent = clk; }
-    if (C.kills !== G.zombies.kills) { C.kills = G.zombies.kills; $('kill-count').textContent = `☠️ ${C.kills}`; }
+    if (C.kills !== G.zombies.kills) { C.kills = G.zombies.kills; $('kill-count').textContent = `☠️ ${C.kills}`; this.renderSquadKillBar(false); }
     if (C.blood !== G.sky.bloodMoon) { C.blood = G.sky.bloodMoon; $('blood-alert').classList.toggle('hidden', !C.blood); }
 
     const b = G.sky.inCave ? 'cave' : G.terrain.biomeAt(p.pos.x, p.pos.z);

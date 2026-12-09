@@ -18,6 +18,7 @@ import { LobbyStage, loadProfile, saveProfile } from './lobby.js';
 import { applyLanguage } from './i18n.js';
 import { LightPool, GraphicsEngine } from './engine.js';
 import { InputManager, DEFAULT_KEYBINDS, DEFAULT_PADBINDS } from './input.js';
+import { CoopManager } from './coop.js';
 import { UI } from './ui.js';
 
 export const QUALITY = {
@@ -68,6 +69,7 @@ class Game {
     this.audio.applyVolumes(this.settings.audio);
     this.updater = new Updater(this);
     this.input = new InputManager(this);
+    this.coop = new CoopManager(this);
     this.lobby = new LobbyStage(this);
     this.ui = new UI(this);
 
@@ -101,6 +103,7 @@ class Game {
         for (const v of this.vehicles.list) this.engine.applyToObject(v.root);
       }
     }
+    if (this.ui && this.ui.renderSquadKillBar) this.ui.renderSquadKillBar();
   }
 
   _startLobby() {
@@ -411,6 +414,7 @@ class Game {
       if (this.ui.syncBuildBar) this.ui.syncBuildBar();
       this.ui.applyTouchVisibility();
       this.ui.applyTouchLayouts();
+      if (this.ui.renderSquadKillBar) this.ui.renderSquadKillBar();
       this.ui.setLoading(1.0, 'جاهز للبقاء!');
       await nextFrame();
       this.ui.hideLoading();
@@ -549,6 +553,8 @@ class Game {
     // Extra safety guarantee: weapon hand/model NEVER renders while driving
     if (this.player.vehicle && this.weapons) this.weapons.rig.visible = false;
     this.vehicles.update(dt);
+    // Sync 1st/3rd-person vehicle camera AFTER vehicle physics & matrix update -> ZERO camera receding or 1-frame lag!
+    if (this.player.vehicle) this.player.syncVehicleCamera(dt);
     this.zombies.update(dt);
     if (this.caves) this.caves.update(dt);
     this.props.update(dt, this.camera.position);

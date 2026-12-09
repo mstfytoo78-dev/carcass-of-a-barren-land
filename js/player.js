@@ -882,6 +882,48 @@ export class Player {
     }
   }
 
+  // Called IMMEDIATELY AFTER vehicles.update(dt) in main.js so camera & cabin share the EXACT same post-physics frame (0.000mm lag!)
+  syncVehicleCamera(dt = 0) {
+    const G = this.G;
+    const v = this.vehicle;
+    if (!v) return;
+    this.pos.copy(v.pos);
+
+    if (this.viewMode === 'fp') {
+      // 100% RIGID CABIN-LOCKED 1ST-PERSON DRIVER VIEW:
+      // Computed directly from post-physics v.root.matrixWorld -> ZERO receding/pull-back at 0..90 km/h,
+      // ZERO acceleration wobble, horizontal LEFT/RIGHT look ONLY locked to the car's tilt/flip plane!
+      v.root.updateMatrixWorld(false);
+      G.camera.position.copy(v.eyeLocal).applyMatrix4(v.root.matrixWorld);
+      const gPitch = v.groundPitch !== undefined ? v.groundPitch : v.pitch;
+      const gRoll = v.groundRoll !== undefined ? v.groundRoll : v.roll;
+      this._vehEuler.set(gPitch, v.yaw, gRoll, 'YXZ');
+      this._vehQuat.setFromEuler(this._vehEuler);
+      this.driverLookPitch = 0;
+      this._yawQuat.setFromAxisAngle(this._upAxis, this.driverLookYaw);
+      G.camera.quaternion.copy(this._vehQuat).multiply(this._flipYQuat).multiply(this._yawQuat);
+    } else if (dt > 0) {
+      // THIRD-PERSON CHASE CAMERA WITH FULL 360° FREE-LOOK ORBIT!
+      const camD = G.settings.vehCam || 7.8;
+      const orbitYaw = v.yaw + this.driverLookYaw;
+      const camH = clamp(2.2 + camD * 0.16 - this.driverLookPitch * 3.8, 1.3, 6.8);
+      const backX = v.pos.x - Math.sin(orbitYaw) * camD;
+      const backZ = v.pos.z - Math.cos(orbitYaw) * camD;
+      const gh = G.terrain.getHeight(backX, backZ);
+      const midGh = G.terrain.getHeight((v.pos.x + backX) * 0.5, (v.pos.z + backZ) * 0.5);
+      this._camTarget.set(backX, Math.max(v.pos.y + camH + Math.sin(v.pitch) * 1.1, gh + 1.4, midGh + 1.0), backZ);
+      this._camPos.lerp(this._camTarget, Math.min(1, dt * 9));
+      const lead = Math.abs(this.driverLookYaw) < 0.25 ? 2.4 : 0.4;
+      this._camLook.set(
+        v.pos.x + Math.sin(orbitYaw) * lead,
+        v.pos.y + 1.38 - Math.sin(v.pitch) * 1.4,
+        v.pos.z + Math.cos(orbitYaw) * lead
+      );
+      G.camera.position.copy(this._camPos);
+      G.camera.lookAt(this._camLook);
+    }
+  }
+
   update(dt) {
     const G = this.G;
     if (this.hurtFlash > 0) this.hurtFlash = Math.max(0, this.hurtFlash - dt * 1.4);
@@ -923,54 +965,7 @@ export class Player {
       const v = this.vehicle;
       this.pos.copy(v.pos);
       G.audio.setEngine(v.fuel > 0 && v.hp > 0, v.speed);
-
-      if (this.viewMode === 'fp') {
-        // ROCK-SOLID FIRST-PERSON INTERIOR DRIVER VIEW:
-        // Zero launch/acceleration shake, horizontal LEFT/RIGHT look ONLY (no vertical pitch),
-        // locked strictly to the car's 3D tilt/roll plane even on steep hills or if the car flips!
-        const gPitch = v.groundPitch !== undefined ? v.groundPitch : v.pitch;
-        const gRoll = v.groundRoll !== undefined ? v.groundRoll : v.roll;
-        if (!this._fpVehInit) {
-          this._fpVehY = v.pos.y;
-          this._fpVehPitch = gPitch;
-          this._fpVehRoll = gRoll;
-          this._fpVehInit = true;
-        } else {
-          this._fpVehY = lerp(this._fpVehY, v.pos.y, Math.min(1, dt * 16));
-          this._fpVehPitch = lerp(this._fpVehPitch, gPitch, Math.min(1, dt * 10));
-          this._fpVehRoll = lerp(this._fpVehRoll, gRoll, Math.min(1, dt * 10));
-        }
-        this._vehEuler.set(this._fpVehPitch, v.yaw, this._fpVehRoll, 'YXZ');
-        this._vehQuat.setFromEuler(this._vehEuler);
-        this._camTarget.copy(v.eyeLocal).applyQuaternion(this._vehQuat);
-        G.camera.position.set(
-          v.pos.x + this._camTarget.x,
-          this._fpVehY + this._camTarget.y,
-          v.pos.z + this._camTarget.z
-        );
-        this.driverLookPitch = 0;
-        this._yawQuat.setFromAxisAngle(this._upAxis, this.driverLookYaw);
-        G.camera.quaternion.copy(this._vehQuat).multiply(this._flipYQuat).multiply(this._yawQuat);
-      } else {
-        // THIRD-PERSON CHASE CAMERA WITH FULL 360° FREE-LOOK ORBIT!
-        const camD = G.settings.vehCam || 7.8;
-        const orbitYaw = v.yaw + this.driverLookYaw;
-        const camH = clamp(2.2 + camD * 0.16 - this.driverLookPitch * 3.8, 1.3, 6.8);
-        const backX = v.pos.x - Math.sin(orbitYaw) * camD;
-        const backZ = v.pos.z - Math.cos(orbitYaw) * camD;
-        const gh = G.terrain.getHeight(backX, backZ);
-        const midGh = G.terrain.getHeight((v.pos.x + backX) * 0.5, (v.pos.z + backZ) * 0.5);
-        this._camTarget.set(backX, Math.max(v.pos.y + camH + Math.sin(v.pitch) * 1.1, gh + 1.4, midGh + 1.0), backZ);
-        this._camPos.lerp(this._camTarget, Math.min(1, dt * 9));
-        const lead = Math.abs(this.driverLookYaw) < 0.25 ? 2.4 : 0.4;
-        this._camLook.set(
-          v.pos.x + Math.sin(orbitYaw) * lead,
-          v.pos.y + 1.38 - Math.sin(v.pitch) * 1.4,
-          v.pos.z + Math.cos(orbitYaw) * lead
-        );
-        G.camera.position.copy(this._camPos);
-        G.camera.lookAt(this._camLook);
-      }
+      this.syncVehicleCamera(0);
       this.interactTarget = null;
       return;
     }

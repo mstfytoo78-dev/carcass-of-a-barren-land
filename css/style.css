@@ -36,7 +36,7 @@ canvas {
   transition: opacity 0.12s;
 }
 
-/* Overlays & Cards */
+/* Overlays & Cards — Strictly Overflow-Safe on All Landscape Mobile Screens */
 .overlay {
   position: fixed;
   inset: 0;
@@ -46,22 +46,31 @@ canvas {
   justify-content: center;
   background: radial-gradient(circle at center, rgba(16, 24, 32, 0.82), rgba(5, 9, 13, 0.96));
   backdrop-filter: blur(8px);
-  padding: 12px;
+  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
 }
 
 .card {
   background: rgba(16, 23, 30, 0.96);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 16px;
   box-shadow: 0 20px 55px rgba(0, 0, 0, 0.72);
-  padding: 18px 22px;
+  padding: 16px 18px;
   max-width: 96vw;
-  max-height: 92vh;
+  max-height: 92dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .load-card, .pause-card, .death-card {
-  width: min(370px, 92vw);
+  width: min(390px, 92vw);
   text-align: center;
+  overflow-y: auto;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+.pause-card *, .profile-card *, .friends-card *, .death-card * {
+  touch-action: pan-y;
 }
 
 /* ===== Redesigned Main Menu ===== */
@@ -195,57 +204,96 @@ h3 { font-size: 14px; color: #9db0c0; margin-bottom: 8px; }
 .btn.accent { background: linear-gradient(135deg, #c93b1a, #e8590c); border-color: #ff7b3a; }
 .btn.danger { background: rgba(175, 32, 32, 0.5); border-color: rgba(255, 80, 80, 0.5); }
 
-/* ===== Settings Modal (3 Corner Tabs) ===== */
+/* ===== Full-Screen Pro Settings Interface (Zero Clipping / Zero Corner Overflow!) ===== */
+#settings-modal {
+  z-index: 70;
+  padding: 0;
+  background: #080f17;
+}
+
 .settings-card {
-  width: min(760px, 95vw);
-  height: min(470px, 90vh);
+  width: 100vw;
+  height: 100dvh;
+  max-width: 100vw;
+  max-height: 100dvh;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+  background:
+    radial-gradient(ellipse at 12% 10%, rgba(240, 118, 31, 0.12), transparent 46%),
+    radial-gradient(ellipse at 90% 90%, rgba(56, 189, 248, 0.10), transparent 50%),
+    linear-gradient(160deg, #0a121c 0%, #101b27 52%, #080e15 100%);
   display: flex;
   flex-direction: column;
-  padding: 14px 18px;
+  overflow: hidden;
+  padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+
+.settings-card .modal-head {
+  flex-shrink: 0;
+  padding: 4px 2px 11px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 165, 85, 0.22);
 }
 
 .settings-layout {
   display: grid;
-  grid-template-columns: 180px 1fr;
+  grid-template-columns: clamp(148px, 24vw, 224px) minmax(0, 1fr);
   gap: 14px;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
 }
 
 .settings-tabs {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  border-inline-end: 1px solid rgba(255, 255, 255, 0.1);
+  gap: 7px;
+  border-inline-end: 1px solid rgba(255, 255, 255, 0.11);
   padding-inline-end: 12px;
+  padding-bottom: 20px;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .stab {
+  flex-shrink: 0;
   text-align: start;
   padding: 11px 12px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.04);
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.045);
   color: #b7c8d6;
   font-size: 13.5px;
   font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
 }
 .stab.active {
-  background: linear-gradient(135deg, rgba(232, 93, 38, 0.28), rgba(247, 160, 56, 0.18));
-  border-color: rgba(255, 145, 77, 0.65);
+  background: linear-gradient(135deg, rgba(232, 93, 38, 0.34), rgba(247, 160, 56, 0.22));
+  border-color: rgba(255, 145, 77, 0.78);
   color: #fff;
+  box-shadow: 0 4px 14px rgba(232, 93, 38, 0.22);
 }
 
 .settings-content {
+  min-height: 0;
   overflow-y: auto;
-  padding-inline-end: 4px;
+  overflow-x: hidden;
+  padding-inline-end: 6px;
+  padding-bottom: 26px;
   touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
-/* v1.2.1 Scroll fix: the global `* { touch-action: none }` was inherited by every row/card/button
-   inside scrollable lists, which blocked finger panning on Android. Allow vertical panning on all
-   descendants of any scroll container (taps on buttons still work normally). */
+/* Scroll fix: allow smooth vertical finger panning inside all scrollable lists, tabs & modals */
 .scroll-list,
 .scroll-list *,
 .settings-content,
@@ -255,13 +303,13 @@ h3 { font-size: 14px; color: #9db0c0; margin-bottom: 8px; }
   touch-action: pan-y;
 }
 .scroll-list,
-.settings-content {
+.settings-content,
+.settings-tabs {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
 }
 
-/* v1.2.1 Layering fix: Settings must always appear in FRONT of the Pause menu / Worlds screens */
-#settings-modal { z-index: 70; }
+/* Layering order: Settings always above Pause & Worlds */
 #create-world-modal { z-index: 60; }
 #worlds-modal { z-index: 55; }
 #death { z-index: 65; }
@@ -270,6 +318,7 @@ h3 { font-size: 14px; color: #9db0c0; margin-bottom: 8px; }
   display: flex;
   flex-direction: column;
   gap: 10px;
+  padding-bottom: 22px;
 }
 
 .srow {
@@ -863,30 +912,35 @@ body.editing-hud .ctl-item.ed-selected {
 
 /* Inventory & Crafting Modal */
 .modal-card {
-  width: min(760px, 95vw);
-  height: min(500px, 88vh);
+  width: min(780px, 96vw);
+  height: min(500px, 92dvh);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 .modal-head {
+  flex-shrink: 0;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.12);
   padding-bottom: 9px;
   margin-bottom: 10px;
 }
 .modal-body {
   display: grid;
-  grid-template-columns: 1fr 1.45fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr);
   gap: 14px;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
 }
 .col {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: hidden;
 }
 .scroll-list {
   flex: 1;
@@ -897,6 +951,7 @@ body.editing-hud .ctl-item.ed-selected {
   flex-direction: column;
   gap: 7px;
   padding-inline-end: 4px;
+  padding-bottom: 12px;
   touch-action: pan-y;
 }
 #hotbar, #hotbar * {
@@ -952,18 +1007,19 @@ body.editing-hud .ctl-item.ed-selected {
 .empty { color: #8799aa; font-size: 13px; padding: 14px; text-align: center; }
 
 @media (max-width: 680px) {
-  .settings-layout { grid-template-columns: 145px 1fr; }
-  .modal-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .settings-layout { grid-template-columns: 142px minmax(0, 1fr); gap: 10px; }
+  .modal-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
   #minimap { width: 76px; height: 76px; }
-  .vitals { width: 122px; }
+  .vitals { width: 128px; }
 }
 
 /* ===== Worlds Manager (Minecraft-style) ===== */
 .worlds-card {
-  width: min(640px, 94vw);
-  height: min(460px, 88vh);
+  width: min(640px, 95vw);
+  height: min(460px, 92dvh);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 .head-acts {
   display: flex;
@@ -1804,6 +1860,122 @@ body.ultra-smooth .overlay {
   text-align: center;
   font-size: 12px;
   color: rgba(255, 255, 255, 0.25);
+}
+
+/* ===== v1.5.3 Customizable Vitals HUD Box, Left-Side Squad Kill Strip & Modal Overflow Hardening ===== */
+#vitals-box {
+  pointer-events: none;
+  z-index: 21;
+}
+body.editing-hud #vitals-box {
+  pointer-events: auto !important;
+  z-index: 82 !important;
+}
+
+/* Left-Side Player / Squad Zombie Kill Strip (directly above Joystick; ready for 6-player Online!) */
+.squad-kill-bar {
+  position: fixed;
+  left: max(10px, env(safe-area-inset-left));
+  top: 35%;
+  z-index: 20;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 215px;
+}
+.skb-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px 5px 8px;
+  border-radius: 10px;
+  background: rgba(11, 18, 26, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+  transition: border-color 0.2s, background 0.2s, transform 0.2s, box-shadow 0.2s;
+}
+.skb-row.is-local {
+  border-inline-start: 3px solid #f0761f;
+}
+.skb-row.kill-flash {
+  background: linear-gradient(135deg, rgba(220, 68, 24, 0.90), rgba(140, 26, 20, 0.88));
+  border-color: #ffd166;
+  box-shadow: 0 0 16px rgba(255, 130, 45, 0.78);
+  transform: scale(1.04);
+}
+.skb-av {
+  font-size: 14px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.skb-name {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f1f5f9;
+  max-width: 108px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skb-kills {
+  margin-inline-start: auto;
+  font-size: 12px;
+  font-weight: 900;
+  color: #ffd166;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 1px 7px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+.skb-row.kill-flash .skb-kills {
+  background: rgba(0, 0, 0, 0.28);
+  color: #fff;
+}
+.skb-pop {
+  position: absolute;
+  top: -12px;
+  right: 8px;
+  font-size: 11px;
+  font-weight: 900;
+  color: #ffe066;
+  text-shadow: 0 1px 4px #000;
+  animation: skbPop 0.95s ease-out forwards;
+}
+@keyframes skbPop {
+  0% { opacity: 1; transform: translateY(4px) scale(0.9); }
+  35% { opacity: 1; transform: translateY(-4px) scale(1.12); }
+  100% { opacity: 0; transform: translateY(-16px) scale(1.0); }
+}
+
+/* Overflow-Safe Hardening Across All Secondary Modals on Small Mobile Landscape Screens */
+.update-card,
+.wardrobe-card,
+.guide-card {
+  max-height: 92dvh;
+  overflow: hidden;
+}
+.update-card .upd-notes-box {
+  flex: 1;
+  min-height: 64px;
+  max-height: none;
+  overflow-y: auto;
+}
+.update-card .upd-actions {
+  flex-shrink: 0;
+}
+.profile-card,
+.friends-card {
+  max-height: 92dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+.wardrobe-grid {
+  align-content: start;
+  padding-bottom: 10px;
 }
 
 

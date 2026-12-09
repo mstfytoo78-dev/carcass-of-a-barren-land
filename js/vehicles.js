@@ -892,9 +892,11 @@ export class Vehicles {
       }
 
       // Dynamic suspension body roll (leans outward in turns) & pitch (squat/dive)
-      v.bodyPitch = lerp(v.bodyPitch, accelPitch, Math.min(1, dt * 8));
-      const targetBodyRoll = clamp(-v.steer * clamp(v.speed / 12, -1, 1) * 0.16, -0.18, 0.18);
-      v.bodyRoll = lerp(v.bodyRoll, targetBodyRoll, Math.min(1, dt * 8));
+      // In 1st-person driving, eliminate launch squat/pitch & sway so dashboard stays 100% locked to driver eyes!
+      const fpDriving = !!(v.driver && G.player && G.player.viewMode === 'fp');
+      v.bodyPitch = lerp(v.bodyPitch, fpDriving ? 0 : accelPitch, Math.min(1, dt * (fpDriving ? 18 : 8)));
+      const targetBodyRoll = fpDriving ? 0 : clamp(-v.steer * clamp(v.speed / 12, -1, 1) * 0.16, -0.18, 0.18);
+      v.bodyRoll = lerp(v.bodyRoll, targetBodyRoll, Math.min(1, dt * (fpDriving ? 18 : 8)));
 
       // Animate exterior wheels
       for (const w of v.wheels) {

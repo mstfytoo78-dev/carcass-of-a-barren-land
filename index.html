@@ -59,13 +59,13 @@
 
     <!-- TOP-CENTER: Compact Game Title & Version Crest -->
     <div class="lobby-crest">
-      <div class="badge" id="menu-badge">جيفة القحل 3D • v1.5.2</div>
+      <div class="badge" id="menu-badge">جيفة القحل 3D • v1.5.3</div>
     </div>
 
     <!-- TOP-RIGHT: Update Info / Available Update Badge -->
     <button id="btn-corner-update" class="corner-update" title="معلومات التحديث">
       <span class="upd-dot"></span>
-      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.5.2</span>
+      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.5.3</span>
     </button>
 
     <!-- RIGHT SIDE DOCK: Settings, Wardrobe, Friends (Online Soon), Exit -->
@@ -154,9 +154,9 @@
         <button id="btn-upd-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
       </div>
       <div class="upd-vers">
-        <span class="upd-pill cur">الحالي: <strong id="upd-cur-ver">v1.5.2</strong></span>
+        <span class="upd-pill cur">الحالي: <strong id="upd-cur-ver">v1.5.3</strong></span>
         <span class="upd-arrow" id="upd-arrow">←</span>
-        <span class="upd-pill new" id="upd-new-pill">الجديد: <strong id="upd-new-ver">v1.5.2</strong></span>
+        <span class="upd-pill new" id="upd-new-pill">الجديد: <strong id="upd-new-ver">v1.5.3</strong></span>
         <span class="upd-size" id="upd-size"></span>
       </div>
       <div class="upd-title" id="upd-title"></div>
@@ -429,17 +429,16 @@
           <div id="tab-about" class="spanel hidden">
             <div class="about-box">
               <div class="about-row"><span data-i18n="game_label">اسم اللعبة:</span><strong data-i18n="game_title">جيفة القحل</strong></div>
-              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.5.2</strong></div>
+              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.5.3</strong></div>
               <div class="about-row"><span>التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm" data-i18n="check_updates">🔄 التحقق من التحديثات</button></div>
             </div>
-            <h3 class="changelog-title">⚡ أبرز التحديثات في إصدار v1.5.2:</h3>
+            <h3 class="changelog-title">⚡ أبرز التحديثات في إصدار v1.5.3:</h3>
             <ul class="changelog">
-              <li><strong>مصباح تكتيكي مثبّت على الصدر (FP &amp; TP):</strong> ضوء قوي ومركز ينطلق مباشرة من صدر اللاعب بدون أي عائق أو ظلال جسم في منظوري الشخص الأول والثالث!</li>
-              <li><strong>تقريب تلقائي ذكي لكاميرا الشخص الثالث تحت الأسقف:</strong> عند دخول أي منزل أو مبنى أو تحت درج أو كهف تتقرّب الكاميرا بسلاسة دون إظهار السقف من الخارج.</li>
-              <li><strong>إعادة هندسة مبنى الصندوق الأحمر والدرج بالكامل:</strong> درج احترافي بـ 12 درجة متصلة ودرابزين حقيقي بدون أي جدران وهمية، مع تصادم واقعي لارتفاع الرأس تحت الدرج (الوقوف ثم الانحناء ثم الانبطاح) وإصلاح جدار الغرفة العلوية فوق السطح وجميع الأعمدة!</li>
-              <li><strong>ثبات تام لمنظور الشخص الأول داخل السيارة + تسارع تدريجي حتى 90 كم/س:</strong> انطلاقة سلسة بدون اهتزاز، مع تقييد النظر لليمين واليسار فقط على محور السيارة حتى عند انقلابها.</li>
-              <li><strong>قفل المشي التلقائي على عصا الحركة (🔒) + زر ركض مخصص تحت الخريطة (🏃):</strong> اسحب عصا الحركة للأمام نحو القفل للمشي التلقائي، وخصّص زر الركض بحرية من محرر الأزرار!</li>
-              <li><strong>دعم كامل للكيبورد ويد تحكم Xbox و PlayStation:</strong> خانة جديدة في الإعدادات لتخصيص جميع أزرار الكيبورد والكنترولر مع كشف تلقائي لرموز Xbox/PS + إصلاح فتح قائمة التحديث المباشر من الشاشة الرئيسية!</li>
+              <li><strong>ثبات تام 100% لكاميرا السيارة بالمنظور الأول أثناء الانطلاق:</strong> إصلاح تراجع وابتعاد الكاميرا عند التسارع عبر مزامنة الكاميرا مباشرة مع مصفوفة المقصورة بعد الفيزياء (<code>0.00م</code> تأخير) من 0 حتى 90 كم/س!</li>
+              <li><strong>واجهة إعدادات احترافية بملء الشاشة + إصلاح جميع القوائم والزوايا:</strong> إعادة تصميم شاشة الإعدادات لتملأ الشاشة بالكامل بتمرير سلس للشريط الجانبي والمحتوى دون أي قصّ أو خروج للكلمات خارج الزوايا، مع تدقيق كامل لباقي النوافذ.</li>
+              <li><strong>تخصيص موقع وحجم قائمة الصحة والجوع والعطش والطاقة:</strong> يمكنك الآن تحريك وتكبير/تصغير وتعديل شفافية شريط الصحة والعطش والطاقة بحرية داخل محرر تخصيص الأزرار!</li>
+              <li><strong>شريط اسم اللاعب وعدد قتل الزومبي فوق عصا الحركة:</strong> يظهر على الجهة اليسرى فوق عصا الحركة ويتوهّج مع كل زومبي تقضي عليه (جاهز مستقبلاً لفريق من 6 لاعبين عند تفعيل الأونلاين).</li>
+              <li><strong>تحديث اللوبي ثلاثي الأبعاد:</strong> تكبير الدائرة تحت اللاعب لتتسع مستقبلاً لـ 6 لاعبين معاً، إضافة شجرة كريسماس مضيئة بألوان وأضواء متحركة خلف اللاعب، وحائط خلفي يحمل عبارة <strong>2027</strong> مع العدّاد المباشر لعدد الأيام المتبقية!</li>
             </ul>
           </div>
         </div>
@@ -473,7 +472,7 @@
       </div>
     </div>
 
-    <!-- Top-left: Quick buttons & vitals -->
+    <!-- Top-left: Quick buttons -->
     <div class="hud-tl">
       <div class="quick-btns">
         <button id="btn-open-pause" class="qbtn" title="إيقاف">⏸️</button>
@@ -481,13 +480,18 @@
         <button id="btn-flash" class="qbtn" title="الكشاف">🔦</button>
         <button id="btn-cam-view" class="qbtn" title="تبديل المنظور (أول/ثالث)">👁️</button>
       </div>
-      <div class="vitals">
-        <div class="vbar"><span>❤️</span><div class="track"><div id="bar-hp" class="fill hp"></div></div></div>
-        <div class="vbar"><span>🍖</span><div class="track"><div id="bar-food" class="fill food"></div></div></div>
-        <div class="vbar"><span>💧</span><div class="track"><div id="bar-water" class="fill water"></div></div></div>
-        <div class="vbar"><span>⚡</span><div class="track"><div id="bar-stam" class="fill stam"></div></div></div>
-      </div>
     </div>
+
+    <!-- Independently Customizable Vitals Panel (Health / Food / Water / Stamina) -->
+    <div id="vitals-box" class="vitals ctl-item" data-ctl="vitals-box" data-group="foot" data-label="الصحة والطعام والعطش والطاقة">
+      <div class="vbar"><span>❤️</span><div class="track"><div id="bar-hp" class="fill hp"></div></div></div>
+      <div class="vbar"><span>🍖</span><div class="track"><div id="bar-food" class="fill food"></div></div></div>
+      <div class="vbar"><span>💧</span><div class="track"><div id="bar-water" class="fill water"></div></div></div>
+      <div class="vbar"><span>⚡</span><div class="track"><div id="bar-stam" class="fill stam"></div></div></div>
+    </div>
+
+    <!-- Left-Side Player / Squad Zombie Kill Strip (positioned above Joystick; 6-player Online ready!) -->
+    <div id="squad-kill-bar" class="squad-kill-bar"></div>
 
     <!-- Center crosshair & prompts -->
     <div id="crosshair">

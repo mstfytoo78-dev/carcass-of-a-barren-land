@@ -2,6 +2,13 @@
 import * as THREE from 'three';
 import { buildWeaponMesh } from './weapons.js';
 import { buildTacticalHand, solveArmIK } from './utils.js';
+import { SQUAD_SLOTS_6 } from './coop.js';
+
+export function daysUntil2027(now = new Date()) {
+  const target = new Date(2027, 0, 1, 0, 0, 0, 0);
+  const diffMs = target.getTime() - now.getTime();
+  return diffMs <= 0 ? 0 : Math.ceil(diffMs / 86400000);
+}
 
 export const OUTFITS = [
   { id: 'ranger',  name: 'جندي الغابة',  icon: '🌲', jacket: 0x3b4f3a, vest: 0x262c28, pants: 0x2c343d, boots: 0x1d1b19, pack: 0x6b4e30, hair: 0x26201a, skin: 0xd2a37e },
@@ -55,63 +62,88 @@ export class LobbyStage {
     this.G = G;
     this.active = false;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0c131b);
-    this.scene.fog = new THREE.FogExp2(0x0c131b, 0.052);
+    this.scene.background = new THREE.Color(0x0b121b);
+    this.scene.fog = new THREE.FogExp2(0x0b121b, 0.026);
 
-    this.camera = new THREE.PerspectiveCamera(42, (window.innerWidth || 840) / (window.innerHeight || 390), 0.1, 80);
-    this.camera.position.set(0, 1.44, 3.65);
-    this.camera.lookAt(0, 1.05, 0);
+    // Wide cinematic 6-player squad framing showing the enlarged circular platform, Hero, Christmas tree & 2027 countdown wall!
+    this.camera = new THREE.PerspectiveCamera(47, (window.innerWidth || 840) / (window.innerHeight || 390), 0.1, 80);
+    this.camera.position.set(0, 1.68, 4.95);
+    this.camera.lookAt(0, 1.50, -0.50);
 
-    // Moody PUBG/COD Mobile style 3-point lighting + crisp front fill + warm campfire rim light
-    this.scene.add(new THREE.HemisphereLight(0x8db8eb, 0x2a1f16, 0.82));
+    // Moody PUBG/COD Mobile style 3-point lighting + crisp front fill + warm campfire & festive tree glow
+    this.scene.add(new THREE.HemisphereLight(0x95c0f0, 0x261d16, 0.88));
     const key = new THREE.DirectionalLight(0xfff1dc, 1.55);
-    key.position.set(3.5, 6.0, 4.5);
+    key.position.set(3.5, 6.2, 4.8);
     this.scene.add(key);
-    const fill = new THREE.DirectionalLight(0xd8e8ff, 0.62);
-    fill.position.set(0.3, 1.9, 5.2);
+    const fill = new THREE.DirectionalLight(0xd8e8ff, 0.65);
+    fill.position.set(0.3, 2.0, 5.4);
     this.scene.add(fill);
     const rim = new THREE.DirectionalLight(0x4895ef, 1.25);
-    rim.position.set(-4.0, 3.5, -3.5);
+    rim.position.set(-4.2, 3.8, -3.5);
     this.scene.add(rim);
-    this.fireLight = new THREE.PointLight(0xff7b29, 4.2, 11, 1.6);
-    this.fireLight.position.set(1.55, 0.75, 0.45);
+    this.fireLight = new THREE.PointLight(0xff7b29, 4.0, 12, 1.6);
+    this.fireLight.position.set(2.85, 0.85, 0.45);
     this.scene.add(this.fireLight);
 
-    // Survival Camp Ground & Stone Pedestal
+    // Survival Camp Ground
     const ground = new THREE.Mesh(
-      new THREE.CylinderGeometry(8.5, 9.5, 0.5, 24),
-      new THREE.MeshStandardMaterial({ color: 0x222922, roughness: 0.96 })
+      new THREE.CylinderGeometry(11.5, 12.5, 0.5, 32),
+      new THREE.MeshStandardMaterial({ color: 0x1e2521, roughness: 0.96 })
     );
     ground.position.y = -0.25;
     this.scene.add(ground);
 
+    // ENLARGED 6-Player Squad Circular Platform (radius 2.55m — ready for 6 players together!)
+    this.pedestalRadius = 2.55;
     const ped = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.95, 1.12, 0.18, 16),
-      new THREE.MeshStandardMaterial({ color: 0x3b3d40, roughness: 0.85, metalness: 0.2 })
+      new THREE.CylinderGeometry(2.55, 2.82, 0.20, 36),
+      new THREE.MeshStandardMaterial({ color: 0x35393e, roughness: 0.82, metalness: 0.24 })
     );
-    ped.position.y = 0.09;
+    ped.position.y = 0.10;
     this.scene.add(ped);
     const pedRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.98, 0.025, 8, 28),
+      new THREE.TorusGeometry(2.58, 0.036, 8, 48),
       new THREE.MeshBasicMaterial({ color: 0xf0761f })
     );
     pedRing.rotation.x = Math.PI / 2;
-    pedRing.position.y = 0.18;
+    pedRing.position.y = 0.205;
     this.scene.add(pedRing);
+    const innerRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.58, 0.016, 6, 36),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+    );
+    innerRing.rotation.x = Math.PI / 2;
+    innerRing.position.y = 0.203;
+    this.scene.add(innerRing);
 
-    // Background tactical crates & flickering campfire
+    // Subtle 6-player formation floor pads on the enlarged platform (dormant slots ready for Online Co-Op!)
+    this.squadPadMeshes = [];
+    const padHostMat = new THREE.MeshBasicMaterial({ color: 0xffb24c, transparent: true, opacity: 0.55 });
+    const padSlotMat = new THREE.MeshBasicMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.24 });
+    for (const sl of SQUAD_SLOTS_6) {
+      const pad = new THREE.Mesh(
+        new THREE.RingGeometry(0.28, 0.35, 20),
+        sl.slot === 0 ? padHostMat : padSlotMat
+      );
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(sl.x, 0.206, sl.z);
+      this.scene.add(pad);
+      this.squadPadMeshes.push(pad);
+    }
+
+    // Background tactical crates (flanking left of expanded circle) & flickering campfire (flanking right)
     const crateMat = new THREE.MeshStandardMaterial({ color: 0x3d5438, roughness: 0.85 });
     const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.65, 0.65), crateMat);
-    c1.position.set(-1.65, 0.32, -0.8); c1.rotation.y = 0.42;
+    c1.position.set(-2.95, 0.32, -0.75); c1.rotation.y = 0.42;
     const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.55, 0.55), new THREE.MeshStandardMaterial({ color: 0x6b4b30, roughness: 0.9 }));
-    c2.position.set(-1.35, 0.27, -1.55); c2.rotation.y = -0.3;
+    c2.position.set(-2.65, 0.27, -1.65); c2.rotation.y = -0.3;
     const c3 = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.42, 0.48), new THREE.MeshStandardMaterial({ color: 0x9c2824, roughness: 0.78 }));
-    c3.position.set(-1.65, 0.86, -0.8); c3.rotation.y = 0.18;
+    c3.position.set(-2.95, 0.86, -0.75); c3.rotation.y = 0.18;
     this.scene.add(c1, c2, c3);
 
-    // Flickering Campfire on the right
+    // Flickering Campfire flanking right of expanded circle
     const fireGroup = new THREE.Group();
-    fireGroup.position.set(1.55, 0, 0.45);
+    fireGroup.position.set(2.85, 0, 0.45);
     const stoneMat = new THREE.MeshStandardMaterial({ color: 0x5c5a55, roughness: 0.95 });
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
@@ -127,6 +159,14 @@ export class LobbyStage {
     fireGroup.add(this.flame);
     this.scene.add(fireGroup);
 
+    // Glowing Multi-Color 3D Christmas Tree behind the player + Illuminated 2027 Live Countdown Backdrop Wall!
+    this.treeBulbs = [];
+    this.treeStar = null;
+    this._countdownDays = -1;
+    this._countdownTick = 0;
+    this._buildChristmasTree();
+    this._build2027Wall();
+
     // Floating embers
     this.embers = [];
     const emGeo = new THREE.BoxGeometry(0.035, 0.035, 0.035);
@@ -134,9 +174,9 @@ export class LobbyStage {
     for (let i = 0; i < 18; i++) {
       const m = new THREE.Mesh(emGeo, emMat);
       m.position.set(
-        (Math.random() - 0.5) * 4.5,
+        2.85 + (Math.random() - 0.5) * 1.4,
         Math.random() * 2.5,
-        (Math.random() - 0.5) * 3.0 - 0.5
+        0.45 + (Math.random() - 0.5) * 1.4
       );
       m.userData = { vy: 0.25 + Math.random() * 0.45, ph: Math.random() * 6.28 };
       this.scene.add(m);
@@ -144,8 +184,8 @@ export class LobbyStage {
     }
 
     // Hero 3D Spec-Ops Operator on Pedestal + 10-second Warzone Idle Weapon Inspection
-    this.charYaw = 0.20;
-    this.targetYaw = 0.20;
+    this.charYaw = 0.18;
+    this.targetYaw = 0.18;
     this.t = 0;
     this.idleT = 0;
     this.inspectT = 0;
@@ -160,6 +200,188 @@ export class LobbyStage {
     this._poleL = new THREE.Vector3( 0.85, -0.45, -0.26);
     this._buildCharacter();
     this.applyOutfit(G.profile ? G.profile.outfit : 'ranger');
+  }
+
+  _buildChristmasTree() {
+    const grp = new THREE.Group();
+    grp.position.set(0, 0, -2.55);
+
+    // Sturdy pine trunk + festive red tree skirt
+    const trunk = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.22, 0.52, 8),
+      new THREE.MeshStandardMaterial({ color: 0x4e321e, roughness: 0.92 })
+    );
+    trunk.position.y = 0.26;
+    const skirt = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.85, 1.0, 0.06, 16),
+      new THREE.MeshStandardMaterial({ color: 0x8f1d24, roughness: 0.85 })
+    );
+    skirt.position.y = 0.03;
+    grp.add(trunk, skirt);
+
+    // 4 lush layered evergreen pine tiers with frost-dusted accents
+    const pineMat = new THREE.MeshStandardMaterial({ color: 0x125a30, roughness: 0.82 });
+    const pineDarkMat = new THREE.MeshStandardMaterial({ color: 0x0d4724, roughness: 0.84 });
+    const tiers = [
+      { y: 0.86, r: 1.24, h: 1.05, mat: pineDarkMat },
+      { y: 1.44, r: 0.98, h: 0.92, mat: pineMat },
+      { y: 1.94, r: 0.72, h: 0.78, mat: pineDarkMat },
+      { y: 2.38, r: 0.44, h: 0.62, mat: pineMat },
+    ];
+    for (const tr of tiers) {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(tr.r, tr.h, 12), tr.mat);
+      cone.position.y = tr.y;
+      grp.add(cone);
+    }
+
+    // 42 Twinkling Multi-Color Glowing Christmas Lights & Ornaments spiraled across all 4 tiers!
+    const palette = [0xff2e4c, 0xffd700, 0x00e5ff, 0x39ff14, 0xff44ee, 0xff9500, 0xffffff];
+    const bulbGeo = new THREE.SphereGeometry(0.052, 7, 7);
+    const bulbMats = palette.map(c => new THREE.MeshBasicMaterial({ color: c }));
+    const totalBulbs = 42;
+    for (let i = 0; i < totalBulbs; i++) {
+      const frac = i / (totalBulbs - 1);
+      const y = 0.46 + frac * 2.12;
+      const rad = (1.16 * (1 - frac * 0.76)) + 0.04;
+      const ang = frac * Math.PI * 11.5;
+      const b = new THREE.Mesh(bulbGeo, bulbMats[i % bulbMats.length]);
+      b.position.set(Math.cos(ang) * rad, y, Math.sin(ang) * rad);
+      b.userData = { phase: i * 0.65, speed: 2.8 + (i % 4) * 0.7 };
+      grp.add(b);
+      this.treeBulbs.push(b);
+    }
+
+    // Glowing 3D Golden Star Topper
+    const starGroup = new THREE.Group();
+    starGroup.position.y = 2.78;
+    const starMat = new THREE.MeshBasicMaterial({ color: 0xffe45e });
+    const s1 = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), starMat);
+    const s2 = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    s2.rotation.y = Math.PI / 4;
+    s2.rotation.z = Math.PI / 4;
+    starGroup.add(s1, s2);
+    grp.add(starGroup);
+    this.treeStar = starGroup;
+
+    // Wrapped festive gift boxes nestled around the tree base
+    const gifts = [
+      { x: -0.68, z:  0.48, w: 0.34, h: 0.28, d: 0.34, c: 0xd62828, r: 0xffd166 },
+      { x:  0.72, z:  0.42, w: 0.38, h: 0.26, d: 0.32, c: 0x1d4ed8, r: 0xf8fafc },
+      { x: -0.92, z: -0.08, w: 0.30, h: 0.32, d: 0.30, c: 0x15803d, r: 0xfef08a },
+      { x:  0.94, z: -0.10, w: 0.32, h: 0.24, d: 0.34, c: 0x9333ea, r: 0x38bdf8 },
+    ];
+    for (const g of gifts) {
+      const boxMesh = new THREE.Mesh(new THREE.BoxGeometry(g.w, g.h, g.d), new THREE.MeshStandardMaterial({ color: g.c, roughness: 0.65 }));
+      boxMesh.position.set(g.x, g.h / 2, g.z);
+      boxMesh.rotation.y = g.x * 0.7;
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(g.w + 0.02, g.h + 0.02, 0.055), new THREE.MeshBasicMaterial({ color: g.r }));
+      boxMesh.add(rib);
+      grp.add(boxMesh);
+    }
+
+    // Warm festive accent light illuminating the tree & platform rim
+    this.treeLight = new THREE.PointLight(0xffd27d, 3.2, 8.5, 1.5);
+    this.treeLight.position.set(0, 2.0, -1.65);
+    this.scene.add(this.treeLight);
+
+    this.scene.add(grp);
+    this.christmasTree = grp;
+  }
+
+  _build2027Wall() {
+    const wallGrp = new THREE.Group();
+    wallGrp.position.set(0, 0, -3.95);
+
+    // Tactical concrete/brick backdrop wall standing behind the Christmas tree
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x1b232d, roughness: 0.9, metalness: 0.12 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x2c3846, roughness: 0.72, metalness: 0.35 });
+    const wallSlab = new THREE.Mesh(new THREE.BoxGeometry(12.2, 5.8, 0.35), wallMat);
+    wallSlab.position.y = 2.9;
+    const topLedge = new THREE.Mesh(new THREE.BoxGeometry(12.4, 0.18, 0.46), trimMat);
+    topLedge.position.y = 5.75;
+    wallGrp.add(wallSlab, topLedge);
+
+    // Side structural pilasters framing the countdown wall
+    for (const px of [-3.1, 3.1]) {
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.36, 5.8, 0.48), trimMat);
+      pil.position.set(px, 2.9, 0.05);
+      wallGrp.add(pil);
+    }
+
+    // Illuminated 2027 + Live Days Countdown Billboard mounted high on the wall ABOVE the tree & Hero!
+    const frame = new THREE.Mesh(
+      new THREE.BoxGeometry(4.82, 1.62, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0x24303e, roughness: 0.45, metalness: 0.65 })
+    );
+    frame.position.set(0, 3.66, 0.18);
+    wallGrp.add(frame);
+
+    this._countdownCanvas = document.createElement('canvas');
+    this._countdownCanvas.width = 1024;
+    this._countdownCanvas.height = 340;
+    this._countdownTex = new THREE.CanvasTexture(this._countdownCanvas);
+    const signMat = new THREE.MeshBasicMaterial({ map: this._countdownTex });
+    const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(4.62, 1.46), signMat);
+    signMesh.position.set(0, 3.66, 0.26);
+    wallGrp.add(signMesh);
+
+    this.countdownWall = wallGrp;
+    this.countdownSign = signMesh;
+    this._refresh2027Countdown(true);
+    this.scene.add(wallGrp);
+  }
+
+  _refresh2027Countdown(force = false) {
+    const days = daysUntil2027();
+    if (!force && days === this._countdownDays) return;
+    this._countdownDays = days;
+    const cv = this._countdownCanvas;
+    if (!cv) return;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+
+    const W = cv.width, H = cv.height;
+    // Sleek dark midnight festive panel
+    const grad = ctx.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, '#0a1422');
+    grad.addColorStop(0.5, '#132236');
+    grad.addColorStop(1, '#0b1524');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Neon gold/amber festive border
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(10, 10, W - 20, H - 20);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(22, 22, W - 44, H - 44);
+
+    // Subtle festive sparkle dots on left & right flanks
+    const stars = [[90, 90, '#ffd700'], [145, 165, '#38bdf8'], [110, 245, '#ff4d6d'], [934, 90, '#ffd700'], [880, 165, '#38bdf8'], [915, 245, '#4ade80']];
+    for (const [sx, sy, col] of stars) {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Big bold glowing "2027"
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '900 150px system-ui, -apple-system, sans-serif';
+    ctx.fillText('2027', W / 2, 128);
+
+    // Live Days Countdown directly underneath 2027!
+    const subText = days > 0
+      ? `⏳ باقي ${days} ${days === 1 ? 'يوم' : days === 2 ? 'يومان' : days <= 10 ? 'أيام' : 'يوماً'} على عام 2027`
+      : '🎉 أهلاً بعام 2027 السعيد! 🎉';
+    ctx.fillStyle = '#7dd3fc';
+    ctx.font = '800 54px system-ui, -apple-system, sans-serif';
+    ctx.fillText(subText, W / 2, 258);
+
+    if (this._countdownTex) this._countdownTex.needsUpdate = true;
   }
 
   _buildCharacter() {
@@ -178,7 +400,7 @@ export class LobbyStage {
     const visorGlass = new THREE.MeshStandardMaterial({ color: 0x142b3c, roughness: 0.14, metalness: 0.85 });
 
     const root = new THREE.Group();
-    root.position.set(0, 0.18, 0);
+    root.position.set(SQUAD_SLOTS_6[0].x, 0.20, SQUAD_SLOTS_6[0].z);
 
     const body = new THREE.Group();
     root.add(body);
@@ -493,22 +715,45 @@ export class LobbyStage {
     this.charTorso.position.y = 0.86 + Math.sin(this.t * 2.1) * 0.011;
     this._applyPose(dt);
 
-    // Campfire flicker
-    this.fireLight.intensity = 3.8 + Math.sin(this.t * 14) * 0.55 + Math.cos(this.t * 23) * 0.3;
+    // Campfire flicker & embers
+    this.fireLight.intensity = 3.6 + Math.sin(this.t * 14) * 0.55 + Math.cos(this.t * 23) * 0.3;
     this.flame.scale.set(1 + Math.sin(this.t * 11) * 0.12, 1 + Math.cos(this.t * 15) * 0.18, 1);
     for (const em of this.embers) {
       em.position.y += em.userData.vy * dt;
       em.position.x += Math.sin(this.t * 1.8 + em.userData.ph) * 0.18 * dt;
       if (em.position.y > 2.7) {
         em.position.y = 0.15;
-        em.position.x = 1.55 + (Math.random() - 0.5) * 0.7;
+        em.position.x = 2.85 + (Math.random() - 0.5) * 0.7;
         em.position.z = 0.45 + (Math.random() - 0.5) * 0.7;
       }
     }
+
+    // Twinkling multi-color Christmas tree bulbs, golden star spin & festive glow
+    if (this.treeBulbs && this.treeBulbs.length) {
+      for (let i = 0; i < this.treeBulbs.length; i++) {
+        const b = this.treeBulbs[i];
+        const pulse = 0.72 + 0.52 * (0.5 + 0.5 * Math.sin(this.t * b.userData.speed + b.userData.phase));
+        b.scale.setScalar(pulse);
+      }
+    }
+    if (this.treeStar) {
+      this.treeStar.rotation.y = this.t * 1.1;
+      const stS = 0.94 + 0.12 * Math.sin(this.t * 4.2);
+      this.treeStar.scale.setScalar(stS);
+    }
+    if (this.treeLight) {
+      this.treeLight.intensity = 3.0 + Math.sin(this.t * 3.1) * 0.45;
+    }
+    this._countdownTick += dt;
+    if (this._countdownTick >= 30) {
+      this._countdownTick = 0;
+      this._refresh2027Countdown(false);
+    }
+
     this.G.renderer.render(this.scene, this.camera);
   }
 
-  // Free Lobby 3D scene GPU geometries & materials when entering the open world (RAM Pressure Relief)
+  // Free Lobby 3D scene GPU geometries, textures & materials when entering the open world (RAM Pressure Relief)
   dispose() {
     if (this._disposed) return;
     this._disposed = true;
@@ -527,7 +772,9 @@ export class LobbyStage {
     }
     for (const g of geos) { try { g.dispose(); } catch {} }
     for (const m of mats) { try { m.dispose(); } catch {} }
+    if (this._countdownTex) { try { this._countdownTex.dispose(); } catch {} this._countdownTex = null; }
     this.embers = [];
+    this.treeBulbs = [];
     this.mats = null;
   }
 }

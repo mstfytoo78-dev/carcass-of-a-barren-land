@@ -90,9 +90,9 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getAppVersion(): String {
             return try {
-                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.5.2"
+                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.5.3"
             } catch (_: Throwable) {
-                "1.5.2"
+                "1.5.3"
             }
         }
 
