@@ -320,6 +320,7 @@ export class Terrain {
       uniforms: this.waterUniforms,
       transparent: true,
       depthWrite: false,
+      side: THREE.DoubleSide,
       vertexShader: /* glsl */`
         uniform float uTime, uQuality;
         varying vec3 vWorldPos;
@@ -381,6 +382,22 @@ export class Terrain {
           float dist = length(toCam);
           vec3 V = toCam / max(dist, 0.0001);
           float distSmooth = smoothstep(18.0, 130.0, dist);
+          float skyLum = clamp(dot(uHorizon, vec3(0.3, 0.5, 0.2)), 0.08, 1.0);
+
+          // Underwater upward view: shimmering turquoise sunlit water surface overhead!
+          if (cameraPosition.y < vWorldPos.y - 0.02) {
+            vec3 uN = waveNormal(vWorldPos.xz, uTime, max(uQuality, 1.0), dist);
+            float upView = clamp(-V.y, 0.0, 1.0);
+            float ripple = clamp(dot(uN, vec3(0.0, 1.0, 0.0)), 0.0, 1.0);
+            vec3 underCol = mix(vec3(0.03, 0.28, 0.48), vec3(0.24, 0.76, 0.94), pow(upView, 0.65) * ripple);
+            float sunUp = smoothstep(-0.02, 0.16, uSunDir.y);
+            float sunShaft = pow(max(dot(normalize(-V), normalize(uSunDir)), 0.0), 18.0) * sunUp;
+            underCol = underCol * (0.45 + skyLum * 0.72) + uSunColor * sunShaft * 0.85;
+            gl_FragColor = vec4(underCol, mix(0.68, 0.34, upView));
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+            return;
+          }
 
           vec3 N = waveNormal(vWorldPos.xz, uTime, uQuality, dist);
           vec3 R = reflect(-V, N);
@@ -389,7 +406,6 @@ export class Terrain {
           fresnel = clamp(fresnel * (uQuality >= 2.5 ? 0.88 : (uQuality >= 1.5 ? 0.80 : 0.68)) + (uQuality >= 1.5 ? 0.12 : 0.06), 0.0, 1.0);
 
           // Rich crystal blue water palette (vivid cobalt/turquoise by day, deep sapphire at night!)
-          float skyLum = clamp(dot(uHorizon, vec3(0.3, 0.5, 0.2)), 0.08, 1.0);
           vec3 deepBlue = vec3(0.025, 0.22, 0.56) * (0.38 + skyLum * 0.92);
           vec3 shallowBlue = vec3(0.06, 0.48, 0.84) * (0.40 + skyLum * 0.88);
           float waveTint = clamp(vWaveH * 3.2 + 0.48, 0.0, 1.0);
@@ -449,7 +465,7 @@ export class Terrain {
           float fogF = smoothstep(uFogNear, uFogFar, dist);
           col = mix(col, uFogColor, fogF);
 
-          float alpha = uQuality >= 1.5 ? clamp(0.82 + fresnel * 0.16, 0.82, 0.97) : 0.86;
+          float alpha = uQuality >= 1.5 ? clamp(0.80 + fresnel * 0.16, 0.80, 0.96) : 0.84;
           gl_FragColor = vec4(col, alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

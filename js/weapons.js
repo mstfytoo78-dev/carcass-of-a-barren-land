@@ -1,37 +1,110 @@
 import * as THREE from 'three';
 import { ITEMS } from './items.js';
+import { WATER } from './terrain.js';
 import { part, mergeGeometries, rayCollider2D } from './utils.js';
 import { preloadWeaponGLB, cloneAlignedWeaponGLB } from './glb.js';
 
 const box = (w, h, d, c, o = {}) => part(new THREE.BoxGeometry(w, h, d), c, o);
 
+// Build a cylinder or tapered limb segment welded 100% seamlessly between exact 3D points A and B!
+function limbSeg(ax, ay, az, bx, by, bz, rA, rB, color, segs = 8) {
+  const va = new THREE.Vector3(ax, ay, az);
+  const vb = new THREE.Vector3(bx, by, bz);
+  const dir = vb.clone().sub(va);
+  const len = Math.max(0.005, dir.length());
+  const g = new THREE.CylinderGeometry(rB, rA, len, segs);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  const mid = va.add(vb).multiplyScalar(0.5);
+  const mat4 = new THREE.Matrix4().compose(mid, q, new THREE.Vector3(1, 1, 1));
+  g.applyMatrix4(mat4);
+  return part(g, color);
+}
+
 export function buildWeaponMesh(id, withHands = false) {
-  const skin = 0xd2a37e, sleeve = 0x3b4f3a, glove = 0x202328, knuckle = 0x525a64;
+  const skin = 0xd2a37e, sleeve = 0x3b4f3a, cuff = 0x2a372a, glove = 0x202328, knuckle = 0x4c545e;
   const wood = 0x6f4a2b, steel = 0x8f969c, dark = 0x222528, grip = 0x2d241e;
   const P = [];
-  // Sculpted 1st-person fingerless tactical glove with 4 curled fingers + visible skin fingertips + thumb!
-  const addHand = (x, y, z, rx = 0, ry = 0, rz = 0, side = 1) => {
-    const cY = Math.cos(ry), sY = Math.sin(ry);
-    const addLocal = (w, h, d, col, lx, ly, lz, lrx = 0, lry = 0, lrz = 0) => {
-      const wx = x + lx * cY + lz * sY;
-      const wz = z - lx * sY + lz * cY;
-      P.push(box(w, h, d, col, { x: wx, y: y + ly, z: wz, rx: rx + lrx, ry: ry + lry, rz: rz + lrz }));
-    };
-    // Armored glove back & wrist cuff
-    addLocal(0.068, 0.056, 0.066, glove, 0, -0.004, 0.012);
-    addLocal(0.072, 0.020, 0.022, knuckle, 0, 0.020, -0.008);
-    // 4 curled fingers with visible skin fingertips gripping the weapon tightly!
-    for (let i = 0; i < 4; i++) {
-      const fy = 0.022 - i * 0.017;
-      addLocal(0.022, 0.014, 0.032, glove, -side * 0.026, fy, -0.022, 0, side * 0.25, 0);
-      addLocal(0.028, 0.013, 0.018, skin,  -side * 0.010, fy, -0.036, 0, -side * 0.35, 0);
+
+  // Anatomically correct, 100% WRIST-WELDED 1st-person tactical hands & forearms!
+  // side = +1 => RIGHT hand/arm (thumb strictly on INNER -X side, connected to right shoulder)
+  // side = -1 => LEFT  hand/arm (thumb strictly on INNER +X side, connected to left shoulder)
+  // Remember Weapons.rig sits at (0.28, -0.26, -0.45), so camera center X = -0.28 in rig-local space.
+  const SH_R = [0.22, -0.34, 0.56];
+  const SH_L = [-0.66, -0.34, 0.52];
+
+  const addArm = (gx, gy, gz, side, style = 'trigger', shOverride = null) => {
+    const inX = -side;  // inward toward chest/gun (-1 for Right hand, +1 for Left hand)
+    const outX = side;  // outward back-of-hand (+1 for Right hand, -1 for Left hand)
+    const sh = shOverride || (side > 0 ? SH_R : SH_L);
+    let wx = gx + outX * 0.014, wy = gy - 0.016, wz = gz + 0.052;
+
+    if (style === 'fist') {
+      // Properly oriented combat guard fist: palm inward (inX), thumb on INNER top (inX), knuckles forward (-Z)!
+      P.push(box(0.056, 0.068, 0.072, glove, { x: gx, y: gy, z: gz })); // palm & back
+      P.push(box(0.060, 0.022, 0.024, knuckle, { x: gx + outX * 0.004, y: gy + 0.022, z: gz - 0.028 })); // knuckle armor
+      // 4 curled fingers wrapping across front (-Z) inward (inX)
+      for (let i = 0; i < 4; i++) {
+        const fy = gy + 0.022 - i * 0.0155;
+        P.push(box(0.022, 0.013, 0.028, glove, { x: gx + inX * 0.018, y: fy, z: gz - 0.032 }));
+        P.push(box(0.020, 0.012, 0.016, skin,  { x: gx + inX * 0.026, y: fy, z: gz - 0.018 }));
+      }
+      // Thumb tucked naturally on INNER-TOP (inX) — NEVER reversed!
+      P.push(box(0.024, 0.020, 0.036, glove, { x: gx + inX * 0.028, y: gy + 0.026, z: gz - 0.002 }));
+      P.push(box(0.020, 0.018, 0.024, skin,  { x: gx + inX * 0.024, y: gy + 0.030, z: gz - 0.024 }));
+      wx = gx + outX * 0.010; wy = gy - 0.018; wz = gz + 0.048;
+    } else if (style === 'forend') {
+      // Left support hand cradling the FRONT HANDGUARD / FOREND (مقدمة السلاح) from underneath & left!
+      P.push(box(0.062, 0.036, 0.072, glove, { x: gx + outX * 0.008, y: gy - 0.024, z: gz })); // palm cradle under handguard
+      P.push(box(0.022, 0.044, 0.068, glove, { x: gx + outX * 0.026, y: gy - 0.002, z: gz })); // outer side wall
+      P.push(box(0.024, 0.020, 0.052, knuckle, { x: gx + outX * 0.030, y: gy + 0.006, z: gz - 0.004 }));
+      // 4 fingers curling UP the opposite (+X) side of the handguard!
+      for (let i = 0; i < 4; i++) {
+        const fz = gz - 0.024 + i * 0.016;
+        P.push(box(0.022, 0.032, 0.013, glove, { x: gx + inX * 0.032, y: gy - 0.002, z: fz }));
+        P.push(box(0.018, 0.018, 0.012, skin,  { x: gx + inX * 0.030, y: gy + 0.018, z: fz }));
+      }
+      // Left thumb resting along the upper-left side of the handguard pointing forward (-Z)!
+      P.push(box(0.020, 0.020, 0.040, glove, { x: gx + outX * 0.028, y: gy + 0.022, z: gz - 0.012 }));
+      P.push(box(0.018, 0.016, 0.024, skin,  { x: gx + outX * 0.022, y: gy + 0.024, z: gz - 0.036 }));
+      wx = gx + outX * 0.032; wy = gy - 0.030; wz = gz + 0.044;
+    } else if (style === 'pistol_support') {
+      // Left hand wrapping tightly OVER & AROUND right hand on the pistol firing grip (اثنان يدان على مقبض الرمي)!
+      P.push(box(0.024, 0.064, 0.068, glove, { x: gx + outX * 0.022, y: gy, z: gz + 0.004 })); // left palm on left side of grip
+      P.push(box(0.026, 0.020, 0.046, knuckle, { x: gx + outX * 0.026, y: gy + 0.018, z: gz - 0.008 }));
+      // 4 left fingers wrapping directly across the front of the grip over right fingers
+      for (let i = 0; i < 4; i++) {
+        const fy = gy + 0.020 - i * 0.015;
+        P.push(box(0.036, 0.013, 0.020, glove, { x: gx + inX * 0.004, y: fy, z: gz - 0.032 }));
+        P.push(box(0.020, 0.012, 0.016, skin,  { x: gx + inX * 0.026, y: fy, z: gz - 0.026 }));
+      }
+      // Left thumb pointing forward along the left side of the pistol frame
+      P.push(box(0.018, 0.018, 0.044, glove, { x: gx + outX * 0.024, y: gy + 0.030, z: gz - 0.022 }));
+      P.push(box(0.016, 0.015, 0.026, skin,  { x: gx + outX * 0.020, y: gy + 0.032, z: gz - 0.048 }));
+      wx = gx + outX * 0.026; wy = gy - 0.020; wz = gz + 0.048;
+    } else {
+      // 'trigger' / 'handle': Right (or left) hand gripping pistol grip / vertical tool handle tightly!
+      P.push(box(0.024, 0.066, 0.064, glove, { x: gx + outX * 0.022, y: gy, z: gz + 0.006 })); // back of hand on outer side
+      P.push(box(0.028, 0.018, 0.044, knuckle, { x: gx + outX * 0.026, y: gy + 0.018, z: gz - 0.006 }));
+      // Index finger reaching forward to trigger guard (for trigger style) + 3 fingers wrapped around grip
+      for (let i = 0; i < 4; i++) {
+        const fy = gy + 0.022 - i * 0.0155;
+        const trigFwd = (style === 'trigger' && i === 0) ? -0.016 : 0;
+        P.push(box(0.028, 0.013, 0.026, glove, { x: gx + outX * 0.006, y: fy, z: gz - 0.024 + trigFwd }));
+        P.push(box(0.024, 0.012, 0.018, skin,  { x: gx + inX * 0.016, y: fy, z: gz - 0.026 + trigFwd }));
+      }
+      // Thumb wrapping around INNER side (inX) of the grip — 100% anatomically correct!
+      P.push(box(0.022, 0.020, 0.036, glove, { x: gx + inX * 0.022, y: gy + 0.026, z: gz + 0.002 }));
+      P.push(box(0.018, 0.018, 0.024, skin,  { x: gx + inX * 0.024, y: gy + 0.026, z: gz - 0.022 }));
+      wx = gx + outX * 0.020; wy = gy - 0.018; wz = gz + 0.044;
     }
-    // Opposing thumb with skin thumbtip locking the top/side of the grip!
-    addLocal(0.022, 0.020, 0.032, glove, side * 0.028, 0.022, -0.008, -0.2, -side * 0.3, 0);
-    addLocal(0.020, 0.018, 0.028, skin,  side * 0.014, 0.030, -0.028, -0.35, -side * 0.6, 0);
-  };
-  const addForearm = (x, y, z, rx = 0, ry = 0, rz = 0, len = 0.28) => {
-    P.push(box(0.084, 0.084, len, sleeve, { x, y, z, rx, ry, rz }));
+
+    // Weld wrist ball/cuff directly onto palm back (0.00mm gap!) and run forearm cleanly to off-screen shoulder!
+    const wristEndX = wx + (sh[0] - wx) * 0.14;
+    const wristEndY = wy + (sh[1] - wy) * 0.14;
+    const wristEndZ = wz + (sh[2] - wz) * 0.14;
+    P.push(limbSeg(gx + outX * 0.012, gy - 0.008, gz + 0.012, wx, wy, wz, 0.028, 0.032, glove, 8));
+    P.push(limbSeg(wx, wy, wz, wristEndX, wristEndY, wristEndZ, 0.033, 0.039, cuff, 8));
+    P.push(limbSeg(wristEndX, wristEndY, wristEndZ, sh[0], sh[1], sh[2], 0.040, 0.054, sleeve, 8));
   };
 
   // Unified real 3D GLB weapon mounter (instant when cached, seamless hot-swap while loading!)
@@ -39,8 +112,9 @@ export function buildWeaponMesh(id, withHands = false) {
     const grp = new THREE.Group();
     grp.name = `weapon_${glbId}_group`;
     if (withHands && P.length) {
-      const handMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0.2 });
+      const handMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0.16 });
       const handMesh = new THREE.Mesh(mergeGeometries(P), handMat);
+      handMesh.name = `${glbId}_hands_1p`;
       grp.add(handMesh);
     }
     const ready = cloneAlignedWeaponGLB(glbId);
@@ -68,18 +142,16 @@ export function buildWeaponMesh(id, withHands = false) {
 
   if (id === 'hands') {
     if (withHands) {
-      // Raised dual fists + forearms in combat stance
-      addHand(0.04, -0.02, -0.1, 0.15, -0.15, 0, 1);
-      addForearm(0.09, -0.09, 0.12, 0.22, -0.18, 0, 0.34);
-      addHand(-0.48, -0.05, -0.14, 0.18, 0.22, 0, -1);
-      addForearm(-0.56, -0.12, 0.08, 0.24, 0.24, 0, 0.34);
+      // Symmetric survival/boxing fists centered around camera center (x_rig = -0.28),
+      // both palms inward, both thumbs on inner side, forearms welded cleanly to shoulders!
+      addArm(-0.06, -0.02, -0.10,  1, 'fist', [ 0.16, -0.34, 0.52]);
+      addArm(-0.50, -0.02, -0.10, -1, 'fist', [-0.72, -0.34, 0.52]);
     } else {
       return new THREE.Group();
     }
   } else if (id === 'axe') {
     if (withHands) {
-      addHand(0, -0.08, 0.02, 0.1, 0, 0, 1);
-      addForearm(0.06, -0.16, 0.22, 0.25, -0.22, 0, 0.34);
+      addArm(0.008, -0.075, 0.012, 1, 'handle');
     }
     return mountGLB('axe', [
       part(new THREE.CylinderGeometry(0.021, 0.025, 0.62, 6), wood, { y: 0.12 }),
@@ -92,40 +164,55 @@ export function buildWeaponMesh(id, withHands = false) {
     P.push(box(0.074, 0.076, 0.055, 0xc2cbd2, { y: 0.36, z: -0.12 })); // striking face
     P.push(box(0.046, 0.032, 0.09, 0x6c737a, { y: 0.34, z: 0.11, rx: -0.35 })); // claw
     if (withHands) {
-      addHand(0, -0.07, 0.02, 0.1, 0, 0, 1);
-      addForearm(0.06, -0.15, 0.22, 0.25, -0.22, 0, 0.34);
+      addArm(0.008, -0.070, 0.010, 1, 'handle');
     }
   } else if (id === 'pickaxe') {
     P.push(part(new THREE.CylinderGeometry(0.022, 0.026, 0.65, 6), wood, { y: 0.12 }));
     P.push(box(0.05, 0.06, 0.42, steel, { y: 0.4, rx: 0.12 }));
     if (withHands) {
-      addHand(0, -0.08, 0.02, 0.1, 0, 0, 1);
-      addForearm(0.06, -0.16, 0.22, 0.25, -0.22, 0, 0.34);
+      addArm(0.008, -0.075, 0.012, 1, 'handle');
+    }
+  } else if (id === 'fishing_rod') {
+    // Detailed 3D Fishing Rod (سنارة صيد): cork handle + spinning reel + graphite rod + guides + bobber!
+    P.push(part(new THREE.CylinderGeometry(0.017, 0.020, 0.34, 8), 0x8b6238, { y: 0.01, z: 0.02, rx: -0.92 })); // cork grip
+    P.push(part(new THREE.CylinderGeometry(0.024, 0.024, 0.055, 8), 0x262c34, { y: 0.07, z: -0.08 })); // reel housing
+    P.push(part(new THREE.CylinderGeometry(0.022, 0.022, 0.045, 8), 0xb8c4d0, { x: -0.028, y: 0.045, z: -0.09, rz: Math.PI / 2 })); // metallic spool
+    P.push(part(new THREE.CylinderGeometry(0.004, 0.013, 1.18, 7), 0x254058, { y: 0.40, z: -0.50, rx: -0.92 })); // tapered rod blank
+    // Metallic line guide rings along the rod
+    for (let gi = 1; gi <= 4; gi++) {
+      const t = gi / 4;
+      P.push(part(new THREE.TorusGeometry(0.014 - t * 0.005, 0.0025, 5, 8), 0xd0d8e0, {
+        y: 0.14 + t * 0.58, z: -0.15 - t * 0.78,
+      }));
+    }
+    // Hanging fishing line + red/white bobber near rod tip
+    P.push(part(new THREE.CylinderGeometry(0.0018, 0.0018, 0.32, 4), 0xe8f4ff, { y: 0.58, z: -0.96 }));
+    P.push(part(new THREE.SphereGeometry(0.022, 7, 6), 0xe53935, { y: 0.43, z: -0.96 }));
+    P.push(part(new THREE.SphereGeometry(0.020, 7, 5), 0xf8fafc, { y: 0.41, z: -0.96 }));
+    if (withHands) {
+      addArm(0.010, -0.045, 0.065,  1, 'handle');
+      addArm(-0.042, 0.032, -0.085, -1, 'forend');
     }
   } else if (id === 'bat') {
     P.push(part(new THREE.CylinderGeometry(0.042, 0.02, 0.72, 8), 0x8a6036, { y: 0.22 }));
     P.push(part(new THREE.CylinderGeometry(0.024, 0.024, 0.2, 8), dark, { y: -0.08 }));
     if (withHands) {
-      addHand(0, -0.06, 0.02, 0, 0, 0, 1);
-      addHand(-0.02, -0.14, 0.02, 0, 0, 0, -1);
-      addForearm(0.06, -0.15, 0.22, 0.24, -0.2, 0, 0.34);
+      addArm(0.008, -0.045, 0.010,  1, 'handle');
+      addArm(-0.012, -0.125, 0.010, -1, 'handle');
     }
   } else if (id === 'spear') {
     P.push(part(new THREE.CylinderGeometry(0.018, 0.02, 1.1, 6), wood, { y: 0.1, rx: -1.1 }));
     P.push(part(new THREE.ConeGeometry(0.045, 0.24, 5), steel, { y: 0.37, z: -0.56, rx: -1.1 }));
     if (withHands) {
-      addHand(0.01, -0.02, 0.08, -0.3, 0, 0, 1);
-      addForearm(0.08, -0.11, 0.26, 0.22, -0.25, 0, 0.32);
-      addHand(-0.04, 0.12, -0.22, -0.2, 0.25, 0, -1);
-      addForearm(-0.26, 0.02, -0.05, 0.15, 0.65, 0, 0.32);
+      addArm(0.010, -0.020, 0.080,  1, 'handle');
+      addArm(-0.016, 0.115, -0.220, -1, 'forend');
     }
   } else if (id === 'machete') {
     P.push(box(0.03, 0.16, 0.04, grip, { y: -0.02 }));
     P.push(box(0.018, 0.46, 0.075, steel, { y: 0.28, z: -0.015 }));
     P.push(box(0.012, 0.44, 0.02, 0xd8dfe6, { y: 0.28, z: -0.05 }));
     if (withHands) {
-      addHand(0, -0.03, 0.02, 0, 0, 0, 1);
-      addForearm(0.06, -0.12, 0.22, 0.22, -0.2, 0, 0.34);
+      addArm(0.008, -0.030, 0.010, 1, 'handle');
     }
   } else if (id === 'bow') {
     P.push(box(0.035, 0.38, 0.04, wood, { y: 0.12 }));
@@ -134,18 +221,14 @@ export function buildWeaponMesh(id, withHands = false) {
     P.push(box(0.008, 0.84, 0.008, 0xd8d0b8, { y: 0.12, z: 0.16 }));
     P.push(part(new THREE.CylinderGeometry(0.01, 0.01, 0.65, 5), 0x8b6b42, { x: 0.03, y: 0.14, z: -0.1, rx: Math.PI / 2 }));
     if (withHands) {
-      addHand(-0.02, 0.1, 0.02, 0, 0, 0, -1); // grip hand on bow riser
-      addForearm(-0.18, 0.0, 0.22, 0.18, 0.45, 0, 0.32);
-      addHand(0.05, 0.14, 0.18, 0, 0, 0, 1); // draw hand on bowstring
-      addForearm(0.16, 0.04, 0.36, 0.18, -0.35, 0, 0.3);
+      addArm(-0.014, 0.10, 0.010, -1, 'handle');  // Left hand grips bow riser
+      addArm(0.042, 0.13, 0.165,  1, 'trigger');  // Right hand draws bowstring
     }
   } else if (id === 'pistol') {
     if (withHands) {
-      // Tactical two-handed Colt pistol grip
-      addHand(0.015, -0.01, 0.04, 0.15, -0.08, 0, 1);
-      addForearm(0.09, -0.09, 0.24, 0.2, -0.26, 0, 0.34);
-      addHand(-0.035, -0.02, 0.03, 0.15, 0.28, 0, -1);
-      addForearm(-0.22, -0.11, 0.2, 0.2, 0.58, 0, 0.34);
+      // Pistol ONLY: BOTH hands wrapped tightly together on the firing grip (اثنان يدان على مقبض الرمي)!
+      addArm(0.008, -0.008, 0.014,  1, 'trigger');
+      addArm(-0.010, -0.014, 0.006, -1, 'pistol_support');
     }
     return mountGLB('pistol', [
       box(0.046, 0.062, 0.25, dark, { y: 0.08, z: -0.08 }),
@@ -158,17 +241,15 @@ export function buildWeaponMesh(id, withHands = false) {
     P.push(part(new THREE.CylinderGeometry(0.018, 0.018, 0.42, 8), 0x3b3d40, { y: 0.038, z: -0.32, rx: Math.PI / 2 }));
     P.push(box(0.065, 0.06, 0.16, wood, { y: 0.03, z: -0.32 }));
     if (withHands) {
-      addHand(0.01, -0.02, 0.09, 0.1, 0, 0, 1);
-      addForearm(0.09, -0.11, 0.27, 0.2, -0.22, 0, 0.32);
-      addHand(-0.02, -0.01, -0.31, 0, 0.2, 0, -1); // pump-action forend hand
-      addForearm(-0.24, -0.1, -0.12, 0.18, 0.65, 0, 0.34);
+      // Right hand on trigger grip, Left hand on front pump wood forend!
+      addArm(0.010, -0.008, 0.088,  1, 'trigger');
+      addArm(-0.012, 0.012, -0.315, -1, 'forend');
     }
   } else if (id === 'rifle') {
     if (withHands) {
-      addHand(0.01, -0.06, 0.07, 0, 0, 0, 1);
-      addForearm(0.09, -0.14, 0.25, 0.2, -0.22, 0, 0.32);
-      addHand(-0.02, 0.0, -0.27, 0, 0.25, 0, -1);
-      addForearm(-0.24, -0.1, -0.08, 0.2, 0.68, 0, 0.34);
+      // AKM: Right hand on trigger grip, Left hand on front wooden handguard!
+      addArm(0.010, -0.052, 0.076,  1, 'trigger');
+      addArm(-0.012, 0.022, -0.312, -1, 'forend');
     }
     return mountGLB('rifle', [
       box(0.055, 0.09, 0.28, wood, { y: 0.01, z: 0.22 }),
@@ -177,10 +258,9 @@ export function buildWeaponMesh(id, withHands = false) {
     ]);
   } else if (id === 'm4') {
     if (withHands) {
-      addHand(0.01, -0.06, 0.08, 0, 0, 0, 1);
-      addForearm(0.09, -0.14, 0.26, 0.2, -0.22, 0, 0.32);
-      addHand(-0.02, 0.01, -0.28, 0, 0.25, 0, -1);
-      addForearm(-0.24, -0.09, -0.09, 0.18, 0.68, 0, 0.34);
+      // M4A1: Right hand on pistol/trigger grip, Left hand on front tactical handguard!
+      addArm(0.010, -0.052, 0.082,  1, 'trigger');
+      addArm(-0.012, 0.030, -0.292, -1, 'forend');
     }
     return mountGLB('m4', [
       box(0.052, 0.088, 0.25, 0x26292e, { y: 0.02, z: 0.24 }),
@@ -188,46 +268,37 @@ export function buildWeaponMesh(id, withHands = false) {
       box(0.062, 0.068, 0.25, 0x2d3138, { y: 0.048, z: -0.28 }),
     ]);
   } else if (id === 'm60') {
-    P.push(box(0.075, 0.11, 0.28, 0x242729, { y: 0.02, z: 0.24 }));
-    P.push(box(0.095, 0.115, 0.36, 0x202326, { y: 0.05, z: -0.04 }));
-    P.push(box(0.11, 0.12, 0.14, 0x45522c, { x: -0.09, y: -0.03, z: -0.08 }));
-    P.push(box(0.055, 0.025, 0.09, 0xd4a437, { x: -0.05, y: 0.055, z: -0.08 }));
-    P.push(box(0.044, 0.11, 0.05, grip, { y: -0.06, z: 0.06, rx: 0.22 }));
-    P.push(box(0.082, 0.082, 0.32, 0x34383d, { y: 0.055, z: -0.34 }));
-    P.push(part(new THREE.CylinderGeometry(0.02, 0.022, 0.38, 8), dark, { y: 0.06, z: -0.6, rx: Math.PI / 2 }));
-    P.push(box(0.02, 0.06, 0.14, 0x4a4e52, { y: 0.13, z: -0.18 }));
     if (withHands) {
-      addHand(0.01, -0.06, 0.08, 0, 0, 0, 1);
-      addForearm(0.1, -0.14, 0.27, 0.2, -0.22, 0, 0.32);
-      addHand(-0.03, -0.01, -0.33, 0, 0.22, 0, -1);
-      addForearm(-0.26, -0.11, -0.14, 0.2, 0.66, 0, 0.34);
+      // PKM (بيكيسي): Right hand on trigger grip, Left hand on front gas-tube forend!
+      addArm(0.010, -0.036, 0.074,  1, 'trigger');
+      addArm(-0.016, 0.016, -0.330, -1, 'forend');
     }
+    return mountGLB('m60', [
+      box(0.075, 0.11, 0.28, wood, { y: 0.02, z: 0.24 }),
+      box(0.095, 0.115, 0.36, dark, { y: 0.05, z: -0.04 }),
+      box(0.11, 0.12, 0.14, 0x45522c, { x: -0.09, y: -0.03, z: -0.08 }),
+      part(new THREE.CylinderGeometry(0.02, 0.022, 0.42, 8), dark, { y: 0.06, z: -0.58, rx: Math.PI / 2 }),
+    ]);
   } else if (id === 'sniper') {
-    P.push(box(0.054, 0.095, 0.3, 0x3d4a35, { y: 0.015, z: 0.23 }));
-    P.push(box(0.06, 0.085, 0.34, 0x3d4a35, { y: 0.042, z: -0.08 }));
-    P.push(box(0.042, 0.11, 0.052, dark, { y: -0.06, z: 0.07, rx: 0.25 }));
-    P.push(box(0.044, 0.1, 0.08, dark, { y: -0.04, z: -0.09 }));
-    P.push(part(new THREE.CylinderGeometry(0.016, 0.019, 0.62, 8), dark, { y: 0.062, z: -0.48, rx: Math.PI / 2 }));
-    P.push(box(0.02, 0.04, 0.02, dark, { y: 0.105, z: -0.02 }));
-    P.push(box(0.02, 0.04, 0.02, dark, { y: 0.105, z: -0.14 }));
-    P.push(part(new THREE.CylinderGeometry(0.024, 0.022, 0.3, 10), 0x1a1d20, { y: 0.135, z: -0.08, rx: Math.PI / 2 }));
-    P.push(part(new THREE.CylinderGeometry(0.03, 0.024, 0.08, 10), 0x1a1d20, { y: 0.135, z: -0.24, rx: Math.PI / 2 }));
-    P.push(part(new THREE.CylinderGeometry(0.026, 0.026, 0.01, 10), 0x2288bb, { y: 0.135, z: -0.28, rx: Math.PI / 2 }));
     if (withHands) {
-      addHand(0.01, -0.06, 0.08, 0, 0, 0, 1);
-      addForearm(0.09, -0.14, 0.26, 0.2, -0.22, 0, 0.32);
-      addHand(-0.02, 0.0, -0.25, 0, 0.24, 0, -1);
-      addForearm(-0.24, -0.1, -0.06, 0.18, 0.66, 0, 0.34);
+      // Sniper Rifle: Right hand on trigger grip, Left hand on front sniper handguard!
+      addArm(0.010, -0.040, 0.074,  1, 'trigger');
+      addArm(-0.012, 0.008, -0.245, -1, 'forend');
     }
+    return mountGLB('sniper', [
+      box(0.054, 0.095, 0.30, 0x3d4a35, { y: 0.015, z: 0.23 }),
+      box(0.060, 0.085, 0.34, 0x3d4a35, { y: 0.042, z: -0.08 }),
+      part(new THREE.CylinderGeometry(0.016, 0.019, 0.62, 8), dark, { y: 0.062, z: -0.48, rx: Math.PI / 2 }),
+      part(new THREE.CylinderGeometry(0.024, 0.022, 0.30, 10), 0x1a1d20, { y: 0.135, z: -0.08, rx: Math.PI / 2 }),
+    ]);
   } else {
     P.push(box(0.16, 0.14, 0.16, 0x7c5a38, { y: 0.02, z: -0.08 }));
     if (withHands) {
-      addHand(0.09, -0.02, -0.06, 0, 0, 0, 1);
-      addHand(-0.09, -0.02, -0.06, 0, 0, 0, -1);
-      addForearm(0.14, -0.11, 0.14, 0.2, -0.15, 0, 0.3);
+      addArm(0.085, -0.018, -0.060,  1, 'fist');
+      addArm(-0.085, -0.018, -0.060, -1, 'fist');
     }
   }
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25 });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.22 });
   const mesh = new THREE.Mesh(mergeGeometries(P), mat);
   return mesh;
 }
@@ -280,12 +351,153 @@ export class Weapons {
     this.inspectStyle = 0;
     this._inspectClick1 = false;
     this._inspectClick2 = false;
+    // Interactive 3D Fishing Rod state (سنارة صيد)
+    this.fishing = {
+      active: false,
+      state: 'idle', // 'idle' | 'waiting' | 'bite'
+      bobberPos: new THREE.Vector3(),
+      timer: 0,
+      biteWindow: 0,
+      bobberMesh: null,
+      lineMesh: null,
+      linePosAttr: null,
+    };
     this.equip('hands');
   }
 
   cancelInspect() {
     this.idleT = 0;
     this.inspectT = 0;
+  }
+
+  cancelFishing(silent = true) {
+    const f = this.fishing;
+    if (!f || !f.active) return;
+    f.active = false;
+    f.state = 'idle';
+    if (f.bobberMesh) f.bobberMesh.visible = false;
+    if (f.lineMesh) f.lineMesh.visible = false;
+    if (!silent && this.G.ui) this.G.ui.toast('🎣 تم سحب السنارة');
+  }
+
+  _ensureFishingVisuals() {
+    const f = this.fishing;
+    if (f.bobberMesh) return;
+    const grp = new THREE.Group();
+    const topHalf = new THREE.Mesh(
+      new THREE.SphereGeometry(0.085, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: 0xe53935, roughness: 0.35 })
+    );
+    const botHalf = new THREE.Mesh(
+      new THREE.SphereGeometry(0.085, 8, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 })
+    );
+    const pin = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.012, 0.012, 0.16, 6),
+      new THREE.MeshBasicMaterial({ color: 0xffee58 })
+    );
+    pin.position.y = 0.08;
+    grp.add(topHalf, botHalf, pin);
+    grp.visible = false;
+    this.G.scene.add(grp);
+    f.bobberMesh = grp;
+
+    const lineGeo = new THREE.BufferGeometry();
+    const arr = new Float32Array(6);
+    f.linePosAttr = new THREE.BufferAttribute(arr, 3);
+    lineGeo.setAttribute('position', f.linePosAttr);
+    f.lineMesh = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xdbeeff, transparent: true, opacity: 0.85 }));
+    f.lineMesh.frustumCulled = false;
+    f.lineMesh.visible = false;
+    this.G.scene.add(f.lineMesh);
+  }
+
+  _useFishingRod(d) {
+    const G = this.G;
+    const f = this.fishing;
+    this.cd = d.rate || 0.55;
+    this.swingT = 0.34;
+    this._ensureFishingVisuals();
+
+    // Case 1: Reel in if already cast!
+    if (f.active) {
+      if (f.state === 'bite') {
+        G.audio.pickup();
+        G.particles.burst(f.bobberPos.x, WATER + 0.15, f.bobberPos.z, 0x8be6ff, 14, 4.2, 10, 0.7, 0.45);
+        G.inv.add('raw_fish', 1);
+        G.ui.gainToast('raw_fish', 1);
+        // 22% chance to also haul up sunken iron, coal, or rare gold treasure!
+        const roll = Math.random();
+        if (roll < 0.07) {
+          G.inv.add('gold', 1);
+          G.ui.gainToast('gold', 1);
+          G.ui.toast('🎣🐟 اصطدت سمكة طازجة + 🪙 ذهب غارق!');
+        } else if (roll < 0.16) {
+          G.inv.add('iron', 1);
+          G.ui.gainToast('iron', 1);
+          G.ui.toast('🎣🐟 اصطدت سمكة طازجة + ⛓️ خام حديد!');
+        } else if (roll < 0.23) {
+          G.inv.add('coal', 1);
+          G.ui.gainToast('coal', 1);
+          G.ui.toast('🎣🐟 اصطدت سمكة طازجة + ⬛ فحم!');
+        } else {
+          G.ui.toast('🎣🐟 ممتاز! اصطدت سمكة طازجة!');
+        }
+        if (G.ach) G.ach.inc('fishCaught', 1);
+        this._wearCurrentTool();
+      } else {
+        G.audio.swing();
+        G.ui.toast('🎣 سحبت السنارة مبكراً — انتظر حتى تغطس العوّامة!');
+      }
+      this.cancelFishing(true);
+      return;
+    }
+
+    // Case 2: Cast fishing line into nearby water!
+    const origin = new THREE.Vector3();
+    const dir = new THREE.Vector3();
+    this.camera.getWorldPosition(origin);
+    this.camera.getWorldDirection(dir);
+    let target = null;
+    // Raycast forward onto water plane WATER = -3 (3..19m)
+    if (dir.y < -0.02) {
+      const tWater = (WATER - origin.y) / dir.y;
+      if (tWater > 1.8 && tWater < 20) {
+        const wx = origin.x + dir.x * tWater;
+        const wz = origin.z + dir.z * tWater;
+        if (G.terrain.getHeight(wx, wz) < WATER - 0.35) {
+          target = new THREE.Vector3(wx, WATER, wz);
+        }
+      }
+    }
+    // Fallback: search along player forward look direction (2..18m) for water
+    if (!target) {
+      const fx = -Math.sin(G.player.yaw), fz = -Math.cos(G.player.yaw);
+      for (let dist = 2; dist <= 18; dist += 1.5) {
+        const wx = G.player.pos.x + fx * dist;
+        const wz = G.player.pos.z + fz * dist;
+        if (G.terrain.getHeight(wx, wz) < WATER - 0.35) {
+          target = new THREE.Vector3(wx, WATER, wz);
+          break;
+        }
+      }
+    }
+    if (!target) {
+      G.audio.empty();
+      G.ui.toast('🌊 اقترب من الماء ووجّه السنارة نحو البحيرة للصيد!');
+      return;
+    }
+    f.active = true;
+    f.state = 'waiting';
+    f.bobberPos.copy(target);
+    f.timer = 2.8 + Math.random() * 3.4;
+    f.biteWindow = 0;
+    f.bobberMesh.position.copy(target);
+    f.bobberMesh.visible = true;
+    f.lineMesh.visible = true;
+    G.audio.swing();
+    G.particles.burst(target.x, WATER + 0.08, target.z, 0x99e6ff, 10, 2.8, 9, 0.55, 0.35);
+    G.ui.toast('🎣 تم رمي السنارة في الماء — انتظر حركة العوّامة...');
   }
 
   toggleFlashlight() {
@@ -311,6 +523,7 @@ export class Weapons {
   equip(id) {
     if (!ITEMS[id]) return;
     this.cancelInspect();
+    if (this.current === 'fishing_rod' && id !== 'fishing_rod') this.cancelFishing(true);
     if (this.scoped) this.toggleScope(false);
     if (this.mesh) this.rig.remove(this.mesh);
     if (!this.models[id]) this.models[id] = buildWeaponMesh(id, true);
@@ -399,7 +612,9 @@ export class Weapons {
     }
     if (this.cd > 0 || this.reloadT > 0) return;
 
-    if (d.type === 'melee') {
+    if (d.type === 'fishing') {
+      this._useFishingRod(d);
+    } else if (d.type === 'melee') {
       this._melee(d);
     } else if (d.type === 'bow') {
       this._shootBow(d);
@@ -475,13 +690,32 @@ export class Weapons {
       }
     }
 
-    // 2. Check trees & rocks for chopping / mining!
-    const list = G.grid.query(origin.x + dir.x * 1.6, origin.z + dir.z * 1.6, d.reach + 1.5);
-    let best = null, bestT = d.reach + 0.8;
+    // 1b. Check live underwater fish within reach when diving!
+    if (G.props && G.props.fish && (G.player.swimming || G.player.underwater || G.player.pos.y < WATER)) {
+      for (const f of G.props.fish) {
+        if (!f.alive) continue;
+        const dist3 = Math.hypot(f.x - origin.x, f.y - origin.y, f.z - origin.z);
+        if (dist3 < d.reach + 0.9) {
+          const res = G.props.catchFish(f);
+          if (res) {
+            G.particles.burst(f.x, f.y, f.z, 0x8be6ff, 10, 3.2, 4, 0.5, 0.3);
+            G.audio.pickup();
+            for (const [id, n] of Object.entries(res)) { G.inv.add(id, n); G.ui.gainToast(id, n); }
+            G.ui.toast('🐟 اصطدت سمكة طازجة تحت الماء!');
+            this._wearCurrentTool();
+            return;
+          }
+        }
+      }
+    }
+
+    // 2. Check trees, rocks & deep underwater ore veins (Iron, Gold, Coal) for chopping / mining!
+    const list = G.grid.query(origin.x + dir.x * 1.6, origin.z + dir.z * 1.6, d.reach + 1.8);
+    let best = null, bestT = d.reach + 0.95;
     const hLen = Math.hypot(dir.x, dir.z) || 0.001;
     const hdx = dir.x / hLen, hdz = dir.z / hLen;
     for (const c of list) {
-      if (!c.ref || (c.ref.kind !== 'tree' && c.ref.kind !== 'rock')) continue;
+      if (!c.ref || (c.ref.kind !== 'tree' && c.ref.kind !== 'rock' && c.ref.kind !== 'ore')) continue;
       const t2 = rayCollider2D(origin.x, origin.z, hdx, hdz, c);
       if (t2 < bestT) { bestT = t2; best = c.ref; }
     }
@@ -503,6 +737,18 @@ export class Weapons {
         const res = G.props.hitRock(best, d);
         if (res) {
           G.particles.stone(hp.x, hp.y, hp.z);
+          G.audio.mine();
+          for (const [id, n] of Object.entries(res.gained)) {
+            G.inv.add(id, n);
+            G.ui.gainToast(id, n);
+          }
+          this._wearCurrentTool();
+        }
+      } else if (best.kind === 'ore') {
+        const res = G.props.hitOre(best, d);
+        if (res) {
+          const pCol = best.type === 2 ? 0xffd54f : best.type === 1 ? 0xd0dae5 : 0x333840;
+          G.particles.burst(best.x, best.y + 0.5, best.z, pCol, 10, 3.2, 6, 0.55, 0.32);
           G.audio.mine();
           for (const [id, n] of Object.entries(res.gained)) {
             G.inv.add(id, n);
@@ -848,20 +1094,86 @@ export class Weapons {
     const swingPhase = Math.sin((this.swingT / 0.34) * Math.PI);
     const reloadDip = this.reloadT > 0 ? Math.sin((this.reloadT / (this.reloadTotal || 1)) * Math.PI) * 0.25 : 0;
 
+    // 1st-person swimming motion (rhythmic breaststroke/glide when swimming!)
+    const isSwim = !!(G.player && G.player.swimming);
+    const swimT = performance.now() * 0.0048;
+    const swX = isSwim && moving ? Math.sin(swimT) * (this.current === 'hands' ? 0.055 : 0.022) : 0;
+    const swY = isSwim ? Math.cos(swimT * (moving ? 2.0 : 0.8)) * (moving ? 0.032 : 0.012) - (this.current === 'hands' ? 0.04 : 0.06) : 0;
+    const swZ = isSwim && moving ? Math.sin(swimT) * (this.current === 'hands' ? 0.065 : 0.025) : 0;
+    const swRX = isSwim ? (moving ? Math.sin(swimT) * 0.24 - 0.14 : -0.10) : 0;
+    const swRZ = isSwim && moving ? Math.cos(swimT) * 0.16 : 0;
+
     const poseX = st === 'prone' ? 0.21 : st === 'crouch' ? 0.25 : 0.28;
     const poseY = st === 'prone' ? -0.21 : st === 'crouch' ? -0.28 : -0.26;
     const poseZ = st === 'prone' ? -0.49 : -0.45;
     const poseRoll = st === 'prone' ? (moving ? Math.sin(this.bobT) * 0.14 : 0.06) : st === 'crouch' ? 0.12 : 0;
 
     this.rig.position.set(
-      poseX + bx - swingPhase * 0.14 + ix,
-      poseY - by - reloadDip + iy,
-      poseZ + this.recoil * 0.14 - swingPhase * 0.12 + iz
+      poseX + bx - swingPhase * 0.14 + ix + swX,
+      poseY - by - reloadDip + iy + swY,
+      poseZ + this.recoil * 0.14 - swingPhase * 0.12 + iz + swZ
     );
     this.rig.rotation.set(
-      this.recoil * 0.45 - swingPhase * 1.15 - reloadDip * 1.2 + irx,
+      this.recoil * 0.45 - swingPhase * 1.15 - reloadDip * 1.2 + irx + swRX,
       swingPhase * 0.4 + iry,
-      swingPhase * 0.35 + poseRoll + irz
+      swingPhase * 0.35 + poseRoll + irz + swRZ
     );
+
+    this._updateFishing(dt);
+  }
+
+  _updateFishing(dt) {
+    const f = this.fishing;
+    if (!f || !f.active) return;
+    const G = this.G;
+    if (this.current !== 'fishing_rod' || G.player.vehicle || G.player.hp <= 0) {
+      this.cancelFishing(true);
+      return;
+    }
+    const dist = Math.hypot(f.bobberPos.x - G.player.pos.x, f.bobberPos.z - G.player.pos.z);
+    if (dist > 25) {
+      this.cancelFishing(false);
+      return;
+    }
+    const now = performance.now() * 0.001;
+    if (f.state === 'waiting') {
+      f.timer -= dt;
+      const bobY = WATER + Math.sin(now * 3.6) * 0.035;
+      if (f.bobberMesh) f.bobberMesh.position.set(f.bobberPos.x, bobY, f.bobberPos.z);
+      if (f.timer <= 0) {
+        f.state = 'bite';
+        f.biteWindow = 4.5;
+        G.audio.step(true);
+        G.particles.burst(f.bobberPos.x, WATER + 0.08, f.bobberPos.z, 0x99e6ff, 12, 3.2, 8, 0.55, 0.35);
+        G.ui.toast('🐟 سمكة علقت بالسنارة! اضغط زر الهجوم للسحب الآن!');
+      }
+    } else if (f.state === 'bite') {
+      f.biteWindow -= dt;
+      const plungeY = WATER - 0.16 + Math.sin(now * 24) * 0.07;
+      if (f.bobberMesh) f.bobberMesh.position.set(f.bobberPos.x, plungeY, f.bobberPos.z);
+      if (Math.random() < dt * 7) {
+        G.particles.burst(f.bobberPos.x, WATER + 0.06, f.bobberPos.z, 0xbbeeff, 3, 2.2, 6, 0.35, 0.22);
+      }
+      if (f.biteWindow <= 0) {
+        f.state = 'waiting';
+        f.timer = 2.6 + Math.random() * 3.0;
+        G.ui.toast('🐟 أفلتت السمكة! انتظر السمكة التالية...');
+      }
+    }
+
+    // Keep 3D fishing line taut from rod tip to bobber!
+    if (f.linePosAttr && f.bobberMesh) {
+      const tip = new THREE.Vector3(0.0, 0.72, -0.96);
+      if (this.rig) {
+        this.rig.updateMatrixWorld(false);
+        tip.applyMatrix4(this.rig.matrixWorld);
+      } else {
+        tip.set(G.player.pos.x, G.player.pos.y + 1.5, G.player.pos.z);
+      }
+      const bp = f.bobberMesh.position;
+      f.linePosAttr.setXYZ(0, tip.x, tip.y, tip.z);
+      f.linePosAttr.setXYZ(1, bp.x, bp.y + 0.04, bp.z);
+      f.linePosAttr.needsUpdate = true;
+    }
   }
 }

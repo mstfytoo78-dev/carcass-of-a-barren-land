@@ -29,6 +29,7 @@
     <div id="lf-r5" class="lf-ring lf-r5"></div>
   </div>
   <div id="sun-adapt-veil" class="sun-adapt-veil"></div>
+  <div id="underwater-veil" class="underwater-veil"></div>
 
   <!-- Live Achievement Unlocked / Level Up Banner (Lobby & In-Game) -->
   <div id="ach-banner" class="ach-banner hidden">
@@ -86,13 +87,13 @@
 
     <!-- TOP-CENTER: Compact Game Title & Version Crest -->
     <div class="lobby-crest">
-      <div class="badge" id="menu-badge">جيفة القحل 3D • v1.5.7</div>
+      <div class="badge" id="menu-badge">جيفة القحل 3D • v1.5.8</div>
     </div>
 
     <!-- TOP-RIGHT: Update Info / Available Update Badge -->
     <button id="btn-corner-update" class="corner-update" title="معلومات التحديث">
       <span class="upd-dot"></span>
-      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.5.7</span>
+      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.5.8</span>
     </button>
 
     <!-- RIGHT SIDE DOCK: Rankings, Settings, Wardrobe, Achievements, Friends (Online Very Soon), Exit -->
@@ -246,7 +247,7 @@
     </div>
   </div>
 
-  <!-- Full-Screen Live Real-Players Rankings Modal (Connected to Live Server — Real Players ONLY!) -->
+  <!-- Full-Screen Live Real-Players Rankings Modal (Side-by-Side: Right Categories Sidebar + Tall Left Players List!) -->
   <div id="rankings-modal" class="overlay hidden">
     <div class="card rank-screen">
       <div class="modal-head">
@@ -261,15 +262,26 @@
         </div>
       </div>
 
-      <div id="rank-tabs" class="rank-tabs">
-        <button class="rank-tab active" data-rcat="daily" type="button">🔥 الأكثر لعباً يومياً</button>
-        <button class="rank-tab" data-rcat="kills" type="button">☠️ أكثر قاتلي الزومبي</button>
-        <button class="rank-tab" data-rcat="online" type="button">⏱️ أطول مدة اتصال</button>
-      </div>
+      <div class="rank-body">
+        <!-- RIGHT SIDEBAR: 3 Category Tabs + Compact Personal Rank Card -->
+        <div class="rank-sidebar">
+          <div id="rank-tabs" class="rank-tabs">
+            <button class="rank-tab active" data-rcat="daily" type="button">🔥 الأكثر لعباً يومياً</button>
+            <button class="rank-tab" data-rcat="kills" type="button">☠️ أكثر قاتلي الزومبي</button>
+            <button class="rank-tab" data-rcat="online" type="button">⏱️ أطول مدة اتصال</button>
+          </div>
+          <div id="rank-my-bar" class="rank-my-bar"></div>
+        </div>
 
-      <div id="rank-podium" class="rank-podium"></div>
-      <div id="rank-list" class="scroll-list rank-list"></div>
-      <div id="rank-my-bar" class="rank-my-bar"></div>
+        <!-- LEFT TALL LIST: Full-height scrollable Real Players Leaderboard -->
+        <div class="rank-main">
+          <div class="rank-list-head">
+            <span id="rank-list-title">📋 قائمة اللاعبين — الأكثر لعباً يومياً</span>
+            <span id="rank-list-count">0 لاعب</span>
+          </div>
+          <div id="rank-list" class="scroll-list rank-list"></div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -647,14 +659,15 @@
             <div class="about-box">
               <div class="about-row"><span data-i18n="game_label">اسم اللعبة:</span><strong data-i18n="game_title">جيفة القحل</strong></div>
               <div class="about-row"><span data-i18n="dev_label">المطور:</span><strong id="about-dev">مصطفى</strong></div>
-              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.5.7</strong></div>
+              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.5.8</strong></div>
               <div class="about-row"><span>التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm" data-i18n="check_updates">🔄 التحقق من التحديثات</button></div>
             </div>
-            <h3 class="changelog-title">⚡ أبرز التحديثات في إصدار v1.5.7:</h3>
+            <h3 class="changelog-title">⚡ أبرز التحديثات في إصدار v1.5.8:</h3>
             <ul class="changelog">
-              <li><strong>🔫 تحديث 3 أسلحة نارية بمجسمات 3D حقيقية عالية التفاصيل:</strong> استبدال <b>المسدس (Colt)</b>، <b>بندقية M4A1</b>، و<b>رشاش AKM</b> بمجسمات ثلاثية الأبعاد احترافية مع رفع قوتها ومحاذاة دقيقة في اللوبي والمنظورين الأول والثالث!</li>
-              <li><strong>🌐 ربط قائمة «التصنيف» بالسيرفر الفعلي — اللاعبون الحقيقيون فقط:</strong> إزالة جميع اللاعبين الوهميين نهائياً وربط التصنيف بسيرفر حي يعرض فقط اللاعبين الحقيقيين الذين ثبّتوا اللعبة مع حالة الاتصال المباشرة (🟢 متصل الآن)، لعب اليوم، قتل الزومبي، ومدة الاتصال!</li>
-              <li><strong>👥 تحديث قائمة الأصدقاء:</strong> «قريباً جداً — سيقترب الوضع أونلاين!» مع تجهيز الربط السيرفري المباشر.</li>
+              <li><strong>🏊 السباحة والغوص الكامل + موارد الأعماق + 🎣 سنارة الصيد:</strong> ابدأ السباحة تلقائياً حين يصل الماء أعلى بطنك، انظر للأسفل للغوص بعمق واستخراج <b>الحديد والذهب والفحم</b> وصيد <b>الأسماك</b>، وانظر للأعلى للطفو، مع خروج سلس للشاطئ وسباحة أو غرق الزومبي في المياه العميقة!</li>
+              <li><strong>✋ إصلاح جذري لليدين ومسك الأسلحة:</strong> تصحيح اتجاه اليدين واتصال الذراعين، بحيث تمسك <b>اليد اليسرى بمقدمة السلاح</b> و<b>اليمنى بمقبض الرمي</b> على جميع البنادق، وبالمسدس تمسك <b>كلتا اليدين بمقبض الرمي</b>!</li>
+              <li><strong>🎯🔥 قناص 3D جديد + رشاش «بيكيسي PKM»:</strong> استبدال القناص والرشاش الثقيل بمجسمات ثلاثية الأبعاد واقعية عالية التفاصيل!</li>
+              <li><strong>🏅 إعادة تصميم واجهة التصنيف:</strong> إزالة المربع الكبير ونقل أقسام التصنيف الثلاثة إلى شريط مرتب على اليمين مع قائمة طويلة وواضحة بأسماء جميع اللاعبين الحقيقيين على اليسار!</li>
             </ul>
           </div>
         </div>
@@ -698,12 +711,13 @@
       </div>
     </div>
 
-    <!-- Independently Customizable Vitals Panel (Health / Food / Water / Stamina) -->
+    <!-- Independently Customizable Vitals Panel (Health / Food / Water / Stamina / Underwater Oxygen) -->
     <div id="vitals-box" class="vitals ctl-item" data-ctl="vitals-box" data-group="foot" data-label="الصحة والطعام والعطش والطاقة">
       <div class="vbar"><span>❤️</span><div class="track"><div id="bar-hp" class="fill hp"></div></div></div>
       <div class="vbar"><span>🍖</span><div class="track"><div id="bar-food" class="fill food"></div></div></div>
       <div class="vbar"><span>💧</span><div class="track"><div id="bar-water" class="fill water"></div></div></div>
       <div class="vbar"><span>⚡</span><div class="track"><div id="bar-stam" class="fill stam"></div></div></div>
+      <div id="o2-wrap" class="vbar hidden"><span>🫧</span><div class="track"><div id="bar-o2" class="fill o2"></div></div></div>
     </div>
 
     <!-- Left-Side Player / Squad Zombie Kill Strip (positioned above Joystick; 6-player Online ready!) -->

@@ -13,9 +13,10 @@ import { normalizeShadowLevel } from './sky.js';
 const $ = (id) => document.getElementById(id);
 
 const CURRENT_RELEASE_NOTES = [
-  '• 🔫 تحديث 3 أسلحة نارية بمجسمات 3D حقيقية عالية التفاصيل: المسدس (Colt) + بندقية M4A1 + رشاش AKM في اللوبي والمنظورين الأول والثالث!',
-  '• 🌐 ربط قائمة «🏅 التصنيف» بالسيرفر الفعلي لعرض اللاعبين الحقيقيين فقط الذين ثبّتوا اللعبة (بدون أي لاعبين وهميين) مع حالة الاتصال المباشرة!',
-  '• 👥 تحديث قائمة الأصدقاء: «قريباً جداً — سيقترب الوضع أونلاين!»',
+  '• 🏊 السباحة والغوص الكامل + موارد الأعماق (حديد وذهب وفحم وأسماك) + 🎣 سنارة الصيد + سباحة وغرق الزومبي!',
+  '• ✋ إصلاح جذري لاتجاه اليدين واتصال الذراعين ومسك الأسلحة (اليسرى بالمقدمة واليمنى بمقبض الرمي، وبالمسدس كلتا اليدين على المقبض)!',
+  '• 🎯🔥 تحديث شكل القناص بمجسم 3D جديد + استبدال الرشاش الثقيل برشاش «بيكيسي PKM» ثلاثي الأبعاد!',
+  '• 🏅 إعادة تصميم واجهة التصنيف: إزالة المربع الكبير ونقل الأقسام الثلاثة لليمين وقائمة اللاعبين الطويلة واضحة بالكامل على اليسار!',
 ].join('\n');
 
 const DEFAULT_FOOT = {
@@ -621,38 +622,11 @@ export class UI {
       return `🔥 ${formatDurationAr(e.dailySec)}`;
     };
 
-    // Adaptive Top-3 Podium for 1, 2, or 3+ Real Players (zero empty placeholder slots!)
-    const podium = $('rank-podium');
-    if (podium) {
-      podium.innerHTML = '';
-      const medals = ['🥇', '🥈', '🥉'];
-      const topCount = Math.min(3, board.list.length);
-      podium.style.gridTemplateColumns = topCount === 1
-        ? 'minmax(180px, 280px)'
-        : topCount === 2
-          ? 'repeat(2, minmax(150px, 240px))'
-          : 'repeat(3, 1fr)';
-      podium.style.justifyContent = topCount < 3 ? 'center' : 'stretch';
-      const order = topCount === 3
-        ? [board.list[1], board.list[0], board.list[2]]
-        : board.list.slice(0, topCount);
-      for (const e of order) {
-        if (!e) continue;
-        const cls = e.rank === 1 ? 'r1' : e.rank === 2 ? 'r2' : 'r3';
-        const card = document.createElement('div');
-        card.className = `rp-card ${cls}${e.isMe ? ' me' : ''}`;
-        const statusStr = e.online ? '🟢 متصل الآن' : `⚪ ${esc(e.lastSeenText || 'غير متصل')}`;
-        card.innerHTML = `
-          <div class="rp-medal">${medals[e.rank - 1] || `#${e.rank}`} #${e.rank}</div>
-          <div class="rp-av">${esc(e.avatar || '🪖')}</div>
-          <div class="rp-name">${esc(e.name)}${e.isMe ? ' (أنت)' : ''}</div>
-          <div class="rp-val">${primaryMetric(e)}</div>
-          <div class="rp-sub">Lv.${e.level} • ${statusStr}</div>`;
-        podium.appendChild(card);
-      }
-    }
+    // Header for tall left players list (#rank-list-title & #rank-list-count)
+    if ($('rank-list-title')) $('rank-list-title').textContent = `📋 قائمة اللاعبين — ${tabMeta.icon} ${tabMeta.label}`;
+    if ($('rank-list-count')) $('rank-list-count').textContent = `${board.totalPlayers} لاعب حقيقي • ${board.onlineCount} متصل`;
 
-    // Crystal-Clear Full List of ALL Real Players (#1 .. #N) with all 3 visible stat pills!
+    // Crystal-Clear Full-Height List of ALL Real Players (#1 .. #N) on LEFT side (zero blocking podium box!)
     const listEl = $('rank-list');
     if (listEl) {
       listEl.innerHTML = '';
@@ -661,7 +635,8 @@ export class UI {
       for (let i = 0; i < board.list.length; i++) {
         const e = board.list[i];
         const row = document.createElement('div');
-        row.className = 'rank-row' + (e.isMe ? ' me' : '');
+        const topCls = e.rank === 1 ? ' r1' : e.rank === 2 ? ' r2' : e.rank === 3 ? ' r3' : '';
+        row.className = `rank-row${topCls}${e.isMe ? ' me' : ''}`;
         const rankLabel = e.rank <= 3 ? `${medals[e.rank - 1]} #${e.rank}` : `#${e.rank}`;
         const statusHtml = e.online
           ? '<span class="rr-dot-on">🟢 متصل الآن</span>'
@@ -697,22 +672,23 @@ export class UI {
       const note = document.createElement('div');
       note.className = 'rank-real-note';
       note.textContent = board.totalPlayers <= 1
-        ? '🌐 يعرض التصنيف اللاعبين الحقيقيين فقط الذين ثبّتوا «جيفة القحل» — أنت حالياً في الصدارة! أي لاعب حقيقي آخر يفتح اللعبة سيظهر هنا تلقائياً عبر السيرفر المباشر.'
-        : `🌐 يعرض التصنيف ${board.totalPlayers} لاعب حقيقي فقط ثبّتوا «جيفة القحل» — تتحدث القائمة تلقائياً عبر السيرفر المباشر!`;
+        ? '🌐 يعرض التصنيف اللاعبين الحقيقيين فقط الذين ثبّتوا «جيفة القحل» — أنت حالياً في الصدارة! أي لاعب حقيقي آخر يفتح اللعبة سيظهر هنا تلقائياً.'
+        : `🌐 يعرض التصنيف ${board.totalPlayers} لاعب حقيقي فقط ثبّتوا «جيفة القحل» — تتحدث القائمة تلقائياً عبر السيرفر المباشر.`;
       frag.appendChild(note);
       listEl.appendChild(frag);
     }
 
-    // Sticky "Your Current Rank" Summary Footer
+    // Compact "Your Current Rank" Summary Card on RIGHT Sidebar
     const myBar = $('rank-my-bar');
     if (myBar && board.myEntry) {
       const me = board.myEntry;
       myBar.innerHTML = `
-        <div>🏅 ترتيبك في «${tabMeta.label}»: <b>#${board.myRank}</b> من ${board.totalPlayers} لاعب حقيقي — ${esc(me.name)}</div>
+        <div>🏅 ترتيبك: <b>#${board.myRank}</b> من ${board.totalPlayers}</div>
+        <div style="font-size:11.5px;color:#cbd5e1;">${esc(me.avatar || '🪖')} ${esc(me.name)}</div>
         <div class="rank-my-stats">
           <span>🔥 اليوم: ${formatDurationAr(me.dailySec)}</span>
           <span>☠️ الزومبي: ${me.kills.toLocaleString('en-US')}</span>
-          <span>⏱️ مدة اتصالك: ${formatDurationAr(me.onlineSec)}</span>
+          <span>⏱️ اتصالك: ${formatDurationAr(me.onlineSec)}</span>
         </div>`;
     }
   }
@@ -1703,7 +1679,7 @@ export class UI {
       row.className = 'inv-row';
       let action = '';
       if (def.type === 'food' || def.type === 'med') action = `<button class="btn-sm use-btn" data-id="${id}">استخدام</button>`;
-      else if (['melee', 'gun', 'bow', 'place', 'hammer'].includes(def.type)) action = `<button class="btn-sm eq-btn" data-id="${id}">تجهيز</button>`;
+      else if (['melee', 'gun', 'bow', 'place', 'hammer', 'fishing'].includes(def.type)) action = `<button class="btn-sm eq-btn" data-id="${id}">تجهيز</button>`;
       row.innerHTML = `<span class="ir-name">${def.icon} ${def.name} <b>×${n}</b></span>${action}`;
       invBox.appendChild(row);
     }
@@ -2452,10 +2428,16 @@ export class UI {
     }
 
     const hp = Math.round(p.hp), fd = Math.round(p.food), wt = Math.round(p.water), st = Math.round(p.stamina);
+    const o2 = Math.round(p.oxygen !== undefined ? p.oxygen : 100);
+    const showO2 = !!(p.swimming || p.underwater || o2 < 99);
+    const uw = !!p.underwater;
     if (C.hp !== hp) { C.hp = hp; $('bar-hp').style.width = `${hp}%`; }
     if (C.fd !== fd) { C.fd = fd; $('bar-food').style.width = `${fd}%`; }
     if (C.wt !== wt) { C.wt = wt; $('bar-water').style.width = `${wt}%`; }
     if (C.st !== st) { C.st = st; $('bar-stam').style.width = `${st}%`; }
+    if (C.o2 !== o2 && $('bar-o2')) { C.o2 = o2; $('bar-o2').style.width = `${o2}%`; }
+    if (C.showO2 !== showO2 && $('o2-wrap')) { C.showO2 = showO2; $('o2-wrap').classList.toggle('hidden', !showO2); }
+    if (C.uw !== uw && $('underwater-veil')) { C.uw = uw; $('underwater-veil').classList.toggle('active', uw); }
 
     const icon = G.sky.bloodMoon ? '🩸' : G.sky.isNight ? '🌙' : '☀️';
     const clk = `${icon} اليوم ${G.sky.day} • ${G.sky.clockString()}`;
@@ -2463,10 +2445,10 @@ export class UI {
     if (C.kills !== G.zombies.kills) { C.kills = G.zombies.kills; $('kill-count').textContent = `☠️ ${C.kills}`; this.renderSquadKillBar(false); }
     if (C.blood !== G.sky.bloodMoon) { C.blood = G.sky.bloodMoon; $('blood-alert').classList.toggle('hidden', !C.blood); }
 
-    const b = G.sky.inCave ? 'cave' : G.terrain.biomeAt(p.pos.x, p.pos.z);
+    const b = p.underwater ? 'underwater' : G.sky.inCave ? 'cave' : G.terrain.biomeAt(p.pos.x, p.pos.z);
     if (C.biome !== b) {
       C.biome = b;
-      $('biome-badge').textContent = b === 'cave' ? '🕳️ كهف مظلم' : b === 'snow' ? '❄️ ثلج' : b === 'desert' ? '🏜️ صحراء' : '🌲 الغابة';
+      $('biome-badge').textContent = b === 'underwater' ? '🌊 تحت الماء' : b === 'cave' ? '🕳️ كهف مظلم' : b === 'snow' ? '❄️ ثلج' : b === 'desert' ? '🏜️ صحراء' : '🌲 الغابة';
     }
 
     const canScope = !!(G.weapons && !p.vehicle && (G.weapons.def.scope || G.weapons.def.zoomFov));
@@ -2509,6 +2491,8 @@ export class UI {
             : '📦 فتح الصندوق';
         }
       } else if (t.kind === 'bush') pText = '🫐 قطف التوت والألياف';
+      else if (t.kind === 'ore') pText = `⛏️ تعدين ${t.label || 'خام مغمور'}`;
+      else if (t.kind === 'fish') pText = '🐟 اصطياد السمكة';
       else if (t.kind === 'bag') pText = t.label || '🎒 جمع الغنائم';
       else if (t.kind === 'corpse') pText = '💀 استعادة أغراضك من جثتك';
       else if (t.kind === 'structure' && t.type === 'workbench') pText = '🧰 استخدام طاولة التصنيع';

@@ -79,6 +79,39 @@ function rockGeo(v) {
     part(new THREE.IcosahedronGeometry(0.9, 0), 0x56703a, { y: 0.35, jit: 0.3, seed: 14, sx: 1.2, sy: 0.35, vary: 0.2 }),
   ]);
 }
+// Deep Underwater Resource Veins: 0 = Coal (فحم), 1 = Iron (حديد), 2 = Gold (ذهب)
+function underwaterOreGeo(kind) {
+  const baseCol = kind === 0 ? 0x3b3f44 : kind === 1 ? 0x5c646d : 0x5f5548;
+  const veinCol = kind === 0 ? 0x16181c : kind === 1 ? 0xc2ccd6 : 0xffcb38;
+  const p = [
+    part(new THREE.DodecahedronGeometry(0.95, 1), baseCol, { jit: 0.32, seed: 41 + kind, sx: 1.25, sy: 0.78, sz: 1.1, vary: 0.12 }),
+  ];
+  const crystals = [
+    [0.42, 0.46, 0.22, 0.26, 0.3, 0.2],
+    [-0.38, 0.50, -0.18, 0.24, -0.2, 0.3],
+    [0.10, 0.62, -0.32, 0.28, 0.1, -0.25],
+    [-0.18, 0.42, 0.44, 0.22, -0.3, -0.1],
+    [0.52, 0.25, -0.28, 0.20, 0.4, 0.2],
+  ];
+  for (let i = 0; i < crystals.length; i++) {
+    const [cx, cy, cz, r, rx, rz] = crystals[i];
+    p.push(part(new THREE.OctahedronGeometry(r, 0), veinCol, { x: cx, y: cy, z: cz, rx, rz, vary: 0.08, seed: 60 + i + kind * 7 }));
+  }
+  return mergeGeometries(p);
+}
+function fishBodyGeo(colorHex, finHex) {
+  return mergeGeometries([
+    // Streamlined tapered fish body along +Z -> -Z (head at -Z, tail at +Z)
+    part(new THREE.SphereGeometry(0.14, 8, 6), colorHex, { sx: 0.58, sy: 0.85, sz: 2.3 }),
+    part(new THREE.ConeGeometry(0.09, 0.22, 5), finHex, { y: 0.13, z: 0.02, rx: -0.45 }), // dorsal fin
+    part(new THREE.BoxGeometry(0.24, 0.02, 0.12), finHex, { y: -0.02, z: -0.05 }), // pectoral fins
+    part(new THREE.SphereGeometry(0.024, 5, 4), 0x111518, { x: -0.065, y: 0.03, z: -0.21 }), // eyes
+    part(new THREE.SphereGeometry(0.024, 5, 4), 0x111518, { x:  0.065, y: 0.03, z: -0.21 }),
+  ]);
+}
+function fishTailGeo(finHex) {
+  return part(new THREE.ConeGeometry(0.11, 0.24, 4), finHex, { z: 0.10, rx: -Math.PI / 2, sx: 0.22 });
+}
 function bushGeo() {
   const p = [];
   [[0, 0.5, 0, 0.65], [0.45, 0.4, 0.2, 0.5], [-0.4, 0.42, -0.15, 0.52], [0.05, 0.75, -0.3, 0.45]].forEach(([x, y, z, r], i) =>
@@ -549,8 +582,9 @@ export class Props {
         transformed.z += cos(uWind*1.1 + ip.y*0.2) * sw * 0.025;`);
     };
     this.plainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
-    this.trees = []; this.rocks = []; this.bushes = []; this.crates = []; this.bags = []; this.corpses = [];
-    this._choppedIds = new Set(); this._minedIds = new Set();
+    this.oreMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.48 });
+    this.trees = []; this.rocks = []; this.ores = []; this.fish = []; this.bushes = []; this.crates = []; this.bags = []; this.corpses = [];
+    this._choppedIds = new Set(); this._minedIds = new Set(); this._minedOreIds = new Set();
     this.sleepSpots = [];
     this.falling = [];
     this.cellMeshes = [];
@@ -563,6 +597,7 @@ export class Props {
     t.clearZones.push({ x: spawn.x, z: spawn.z, r: 6 });
     this.treeGeos = [pineGeo(1), oakGeo(2), birchGeo(3), deadGeo(4), snowPineGeo(5), cactusGeo(6)];
     this.rockGeos = [rockGeo(0), rockGeo(1), rockGeo(2)];
+    this.oreGeos = [underwaterOreGeo(0), underwaterOreGeo(1), underwaterOreGeo(2)];
     this.bushGeo = bushGeo();
     const valid = (x, z, roadM, clearM) => {
       if (Math.abs(x) > LIMIT || Math.abs(z) > LIMIT) return null;
@@ -611,16 +646,89 @@ export class Props {
       if (h === null || h > 40) continue;
       this.bushes.push({ kind: 'bush', id: this.bushes.length, x, z, y: h - 0.05, s: 0.8 + rng() * 0.5, rot: rng() * 6.28, harvested: -1 });
     }
+    // Deep Underwater Resources: Coal (0), Iron (1), and Gold (2) veins resting on deep lake/river beds!
+    const oreNames = ['coal', 'iron', 'gold'];
+    const oreLabels = ['⬛ فحم مغمور', '⛓️ خام الحديد المغمور', '🪙 خام الذهب المغمور'];
+    for (let i = 0; i < 6500 && this.ores.length < 300; i++) {
+      const x = (rng() - 0.5) * 2 * (LIMIT - 12);
+      const z = (rng() - 0.5) * 2 * (LIMIT - 12);
+      const h = t.getHeight(x, z);
+      const depth = WATER - h;
+      if (depth < 1.45 || depth > 18) continue;
+      // Deeper water spawns richer Iron & rare Gold veins!
+      const roll = rng();
+      let type = 0; // coal
+      if (depth >= 3.0 && roll > 0.62) type = 2;      // gold in deep water!
+      else if (depth >= 2.0 && roll > 0.30) type = 1; // iron in medium-deep water
+      else if (roll > 0.52) type = 1;
+      const s = 0.78 + rng() * 0.65;
+      this.ores.push({
+        kind: 'ore',
+        id: this.ores.length,
+        type,
+        oreItem: oreNames[type],
+        label: oreLabels[type],
+        x, z, y: h - 0.18 * s,
+        s, rot: rng() * 6.28,
+        hp: (type === 2 ? 95 : type === 1 ? 80 : 65) * s,
+        alive: true,
+      });
+    }
     if (save) {
       for (const id of save.chopped || []) if (this.trees[id]) { this.trees[id].alive = false; this._choppedIds.add(id); }
       for (const id of save.mined || []) if (this.rocks[id]) { this.rocks[id].alive = false; this._minedIds.add(id); }
+      for (const id of save.minedOres || []) if (this.ores[id]) { this.ores[id].alive = false; this._minedOreIds.add(id); }
     }
     this._instance(this.trees, this.treeGeos, this.mat, true);
     this._instance(this.rocks, this.rockGeos, this.plainMat, true);
+    this._instance(this.ores, this.oreGeos, this.oreMat, false);
     this._instance(this.bushes.map(b => (b.type = 0, b)), [this.bushGeo], this.mat, false);
     for (const tr of this.trees) if (tr.alive) tr.col = this.grid.add({ kind: 'circle', x: tr.x, z: tr.z, r: 0.32 * tr.s + 0.05, ref: tr });
     for (const r of this.rocks) if (r.alive) r.col = this.grid.add({ kind: 'circle', x: r.x, z: r.z, r: 0.92 * r.s, top: r.y + 0.92 * r.s, ref: r });
+    for (const o of this.ores) if (o.alive) o.col = this.grid.add({ kind: 'circle', x: o.x, z: o.z, r: 0.85 * o.s, minY: o.y - 0.2, top: o.y + 0.95 * o.s, ref: o });
     for (const b of this.bushes) b.col = this.grid.add({ kind: 'circle', x: b.x, z: b.z, r: 0.7, solid: false, ref: b });
+
+    // Live 3D Swimming Fish Schools in underwater basins!
+    const fishSpecs = [
+      { body: fishBodyGeo(0x52a8d8, 0x9cd8f5), tail: fishTailGeo(0x9cd8f5) }, // silver-blue river trout
+      { body: fishBodyGeo(0xf08c2b, 0xffd27a), tail: fishTailGeo(0xffd27a) }, // golden koi/carp
+      { body: fishBodyGeo(0x3ba886, 0x8be2c4), tail: fishTailGeo(0x8be2c4) }, // emerald bass
+    ];
+    const fishMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.18 });
+    const frng = mulberry32(seed + 4444);
+    for (let i = 0; i < 3200 && this.fish.length < 85; i++) {
+      const fx = (frng() - 0.5) * 2 * (LIMIT - 16);
+      const fz = (frng() - 0.5) * 2 * (LIMIT - 16);
+      const gh = t.getHeight(fx, fz);
+      const depth = WATER - gh;
+      if (depth < 1.8) continue;
+      const spec = fishSpecs[this.fish.length % fishSpecs.length];
+      const grp = new THREE.Group();
+      const bm = new THREE.Mesh(spec.body, fishMat);
+      const tm = new THREE.Mesh(spec.tail, fishMat);
+      tm.position.set(0, 0, 0.26);
+      grp.add(bm, tm);
+      const sc = 0.85 + frng() * 0.65;
+      grp.scale.setScalar(sc);
+      const fy = WATER - 0.65 - frng() * Math.min(depth - 1.15, 5.5);
+      grp.position.set(fx, fy, fz);
+      this.scene.add(grp);
+      this.fish.push({
+        kind: 'fish',
+        id: this.fish.length,
+        mesh: grp,
+        tail: tm,
+        homeX: fx, homeZ: fz,
+        x: fx, y: fy, z: fz,
+        baseY: fy,
+        ang: frng() * Math.PI * 2,
+        orbitR: 2.2 + frng() * 4.5,
+        spd: 0.42 + frng() * 0.45,
+        phase: frng() * Math.PI * 2,
+        alive: true,
+        respawnT: 0,
+      });
+    }
 
     // stumps
     this.stumps = new THREE.InstancedMesh(part(new THREE.CylinderGeometry(0.25, 0.32, 0.45, 7), 0x6b4c33, { y: 0.2 }), this.plainMat, 3000);
@@ -890,6 +998,35 @@ export class Props {
     return { gained, destroyed: false };
   }
 
+  // Mine deep underwater Coal, Iron & Gold ore veins!
+  hitOre(o, def) {
+    if (!o || !o.alive) return null;
+    const toolPow = def ? Math.max(0.8, def.stone || 0.8) : 1.0;
+    const dmg = (def ? def.dmg : 12) * toolPow * 0.72;
+    o.hp -= dmg;
+    const item = o.oreItem || 'iron';
+    const gained = { [item]: toolPow >= 2.5 ? 2 : 1 };
+    if (o.hp <= 0) {
+      o.alive = false;
+      this._minedOreIds.add(o.id);
+      o.mesh.setMatrixAt(o.idx, this._zero);
+      o.mesh.instanceMatrix.needsUpdate = true;
+      if (o.col) this.grid.remove(o.col);
+      gained[item] += o.type === 2 ? 2 : 3;
+      gained.stone = 2;
+      return { gained, destroyed: true };
+    }
+    return { gained, destroyed: false };
+  }
+
+  catchFish(f) {
+    if (!f || !f.alive) return null;
+    f.alive = false;
+    f.respawnT = 75;
+    if (f.mesh) f.mesh.visible = false;
+    return { raw_fish: 1 };
+  }
+
   // Vehicle rammed a tree or desert cactus: knock it down & spawn collectible fallen wood logs or cactus interior loot!
   knockDownByVehicle(tr, fromX, fromZ) {
     if (!tr || !tr.alive) return null;
@@ -1077,6 +1214,33 @@ export class Props {
       const pulse = 1 + Math.sin(cp.t * 3.5) * 0.14;
       cp.ring.scale.setScalar(pulse);
     }
+    // Animate live 3D underwater swimming fish schools!
+    for (let i = 0; i < this.fish.length; i++) {
+      const f = this.fish[i];
+      if (!f.alive) {
+        f.respawnT -= dt;
+        if (f.respawnT <= 0) { f.alive = true; if (f.mesh) f.mesh.visible = true; }
+        continue;
+      }
+      const dx = f.homeX - cam.x, dz = f.homeZ - cam.z;
+      const near = (dx * dx + dz * dz) < 55 * 55;
+      if (f.mesh) f.mesh.visible = near;
+      if (!near) continue;
+      f.ang += dt * f.spd;
+      const nx = f.homeX + Math.cos(f.ang) * f.orbitR;
+      const nz = f.homeZ + Math.sin(f.ang) * f.orbitR;
+      const gh = this.terrain.getHeight(nx, nz);
+      const ny = Math.max(gh + 0.45, Math.min(WATER - 0.45, f.baseY + Math.sin(f.ang * 2.2 + f.phase) * 0.35));
+      const yaw = Math.atan2(f.x - nx, f.z - nz);
+      f.x = nx; f.y = ny; f.z = nz;
+      if (f.mesh) {
+        f.mesh.position.set(nx, ny, nz);
+        f.mesh.rotation.y = yaw;
+      }
+      if (f.tail) {
+        f.tail.rotation.y = Math.sin(this.wind.value * 9.5 + f.phase) * 0.45;
+      }
+    }
     // bushes regrow after 2 days
     this._bt = (this._bt || 0) + dt;
     if (this._bt > 5) {
@@ -1101,6 +1265,7 @@ export class Props {
     return {
       chopped: Array.from(this._choppedIds),
       mined: Array.from(this._minedIds),
+      minedOres: Array.from(this._minedOreIds),
       lootedT: this.crates.filter(c => c.looted).map(c => [c.id, Math.max(1, Math.round(c.respawnT))]),
       bushes: this.bushes.filter(b => b.harvested >= 0).map(b => [b.id, b.harvested]),
       corpses: this.corpses.map(c => ({ x: c.x, y: c.y, z: c.z, yaw: c.yaw, items: c.items, mag: c.mag, dur: c.dur || {} })),

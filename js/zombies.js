@@ -162,6 +162,10 @@ export class Zombies {
       rig.body.position.y = 0.22;
     }
 
+    const canSwim = type === 'brute'
+      ? false
+      : (opts.canSwim !== undefined ? !!opts.canSwim : Math.random() < (type === 'runner' ? 0.72 : 0.52));
+
     const zmb = {
       kind: 'zombie',
       type,
@@ -178,6 +182,10 @@ export class Zombies {
       wakeT: 0,
       persistent: sleeping,
       deathT: 0,
+      canSwim,
+      swimming: false,
+      drowning: false,
+      bubbleCd: 0,
       alert: false,
       alertPos: new THREE.Vector3(),
       canSee: false,
@@ -520,8 +528,16 @@ export class Zombies {
       }
 
       z.yaw = angleLerp(z.yaw, targetYaw, Math.min(1, dt * 6));
-      const inWater = z.pos.y < WATER + 0.1;
-      const effSpd = moveSpd * (inWater ? 0.45 : 1);
+      const curGround = this.terrain.getHeight(z.pos.x, z.pos.z);
+      const curWaterDepth = WATER - curGround;
+      const inDeepWater = curWaterDepth > 1.15;
+      const inWater = curWaterDepth > 0.15;
+      let effSpd = moveSpd;
+      if (inDeepWater) {
+        effSpd = z.canSwim ? moveSpd * 0.56 : moveSpd * 0.20;
+      } else if (inWater) {
+        effSpd = moveSpd * 0.62;
+      }
 
       // knockback decay + movement
       z.vel.x *= Math.max(0, 1 - dt * 6);
@@ -571,11 +587,49 @@ export class Zombies {
           if (fc.top > zh) zh = fc.top;
         }
       }
-      z.pos.y = zh;
+
+      // Swimming vs Drowning Zombies in deep water!
+      const waterDepth = WATER - zh;
+      if (waterDepth > 1.15) {
+        if (z.canSwim) {
+          z.swimming = true;
+          z.drowning = false;
+          // Buoyant zombie floats & swims near water surface (chasing swimmers!)
+          const swimY = WATER - 1.24 * z.spec.scale;
+          z.pos.y = Math.max(zh, swimY);
+          z.bubbleCd -= dt;
+          if (z.bubbleCd <= 0 && dist < 48) {
+            z.bubbleCd = 0.45 + Math.random() * 0.35;
+            if (G.particles) G.particles.burst(z.pos.x, WATER + 0.04, z.pos.z, 0xbbeeff, 3, 1.6, 5, 0.35, 0.25);
+          }
+        } else {
+          // Non-swimming zombie sinks to seabed, flails with bubbles, and DROWNS!
+          z.swimming = false;
+          z.drowning = true;
+          z.pos.y = zh;
+          z.hp -= 22 * dt;
+          z.bubbleCd -= dt;
+          if (z.bubbleCd <= 0 && dist < 48) {
+            z.bubbleCd = 0.28 + Math.random() * 0.22;
+            if (G.particles) G.particles.burst(z.pos.x, Math.min(WATER - 0.1, z.pos.y + 1.3 * z.spec.scale), z.pos.z, 0x99e6ff, 5, 1.8, -2.5, 0.45, 0.3);
+          }
+          if (z.hp <= 0) {
+            z.alive = false;
+            z.deathT = 0;
+            if (G.particles) G.particles.burst(z.pos.x, Math.min(WATER, z.pos.y + 1.1), z.pos.z, 0x99e6ff, 12, 2.5, -2.0, 0.6, 0.4);
+            if (dist < 28 && G.audio) G.audio.step(true);
+            continue;
+          }
+        }
+      } else {
+        z.swimming = false;
+        z.drowning = false;
+        z.pos.y = zh;
+      }
 
       // melee attack player (IMMEDIATE wall-tight LOS check so zombies can NEVER hit through walls!)
       const reach = (p.vehicle ? 2.6 : 1.75) * (z.type === 'brute' ? 1.25 : 1);
-      if (dist < reach && dy < 1.75 && z.atkCd <= 0 && p.hp > 0
+      if (dist < reach && dy < 1.85 && z.atkCd <= 0 && p.hp > 0 && !z.drowning
           && this.hasLOS(z.pos.x, z.pos.z, p.pos.x, p.pos.z, z.pos.y + 1.0, p.pos.y + 1.0)) {
         z.atkCd = z.type === 'runner' ? 0.8 : 1.15;
         G.audio.zombieAttack(0.68, this._voicePitch(z));
@@ -588,15 +642,35 @@ export class Zombies {
         }
       }
 
-      // limb animation
-      z.animT += dt * (effSpd * 1.9 + 1.5);
+      // limb animation (Walking / Swimming / Drowning flail!)
+      z.animT += dt * (z.swimming ? 6.8 : z.drowning ? 11.0 : (effSpd * 1.9 + 1.5));
       const sw = Math.sin(z.animT);
-      z.rig.legL.rotation.x = sw * 0.65;
-      z.rig.legR.rotation.x = -sw * 0.65;
-      const atkSwing = z.atkCd > 0.7 ? Math.sin((z.atkCd - 0.7) * 10) * 0.7 : 0;
-      z.rig.armL.rotation.x = -1.35 + sw * 0.2 - atkSwing;
-      z.rig.armR.rotation.x = -1.35 - sw * 0.2 - atkSwing;
-      z.rig.body.rotation.z = Math.sin(z.animT * 0.5) * 0.06;
+      if (z.swimming) {
+        // Horizontal swimming zombie stroke!
+        z.rig.body.rotation.x = 1.18;
+        z.rig.body.position.y = 0.82;
+        z.rig.body.rotation.z = sw * 0.14;
+        z.rig.armL.rotation.x = -2.35 + sw * 0.95;
+        z.rig.armR.rotation.x = -2.35 - sw * 0.95;
+        z.rig.legL.rotation.x = sw * 0.55;
+        z.rig.legR.rotation.x = -sw * 0.55;
+      } else if (z.drowning) {
+        // Panicked sinking / drowning flail!
+        z.rig.body.rotation.x = -0.18 + Math.sin(z.animT * 0.7) * 0.16;
+        z.rig.body.position.y = 0;
+        z.rig.body.rotation.z = sw * 0.22;
+        z.rig.armL.rotation.x = -2.65 + sw * 0.65;
+        z.rig.armR.rotation.x = -2.65 - sw * 0.65;
+        z.rig.legL.rotation.x = sw * 0.4;
+        z.rig.legR.rotation.x = -sw * 0.4;
+      } else {
+        z.rig.legL.rotation.x = sw * 0.65;
+        z.rig.legR.rotation.x = -sw * 0.65;
+        const atkSwing = z.atkCd > 0.7 ? Math.sin((z.atkCd - 0.7) * 10) * 0.7 : 0;
+        z.rig.armL.rotation.x = -1.35 + sw * 0.2 - atkSwing;
+        z.rig.armR.rotation.x = -1.35 - sw * 0.2 - atkSwing;
+        z.rig.body.rotation.z = Math.sin(z.animT * 0.5) * 0.06;
+      }
       z.rig.root.position.copy(z.pos);
       z.rig.root.rotation.y = z.yaw;
     }

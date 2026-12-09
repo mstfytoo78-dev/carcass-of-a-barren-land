@@ -2743,131 +2743,145 @@ body.editing-hud #vitals-box {
   max-height: 100dvh;
   border-radius: 0;
   border: none;
-  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   overflow: hidden;
   background: linear-gradient(155deg, rgba(9, 15, 24, 0.98), rgba(15, 23, 38, 0.98));
 }
 .rank-sub {
   margin: 2px 0 0;
-  font-size: 11.5px;
+  font-size: 11px;
   color: #9fb7ce;
 }
-.rank-tabs {
+/* Clean Side-by-Side Rankings Layout (RTL):
+   RIGHT = Compact sidebar with the 3 category tabs + Your Live Rank summary
+   LEFT  = Full-height tall scrollable Real Players List (no giant podium blocking players!) */
+.rank-body {
+  flex: 1;
+  min-height: 0;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: minmax(195px, 245px) 1fr;
+  gap: 12px;
+  overflow: hidden;
+}
+.rank-sidebar {
+  display: flex;
+  flex-direction: column;
   gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-inline-end: 2px;
+}
+.rank-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
   flex-shrink: 0;
 }
 .rank-tab {
-  padding: 9px 10px;
-  border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  width: 100%;
+  text-align: right;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.13);
   background: rgba(255, 255, 255, 0.05);
   color: #cbd5e1;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 800;
   cursor: pointer;
-  transition: transform 0.12s ease, background 0.15s ease;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
 }
 .rank-tab.active {
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.32), rgba(56, 189, 248, 0.26));
-  border-color: rgba(251, 191, 36, 0.7);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.34), rgba(56, 189, 248, 0.28));
+  border-color: rgba(251, 191, 36, 0.78);
   color: #fff;
-  box-shadow: 0 3px 14px rgba(245, 158, 11, 0.22);
+  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.24);
 }
-.rank-podium {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  flex-shrink: 0;
-}
-.rp-card {
-  border-radius: 14px;
-  padding: 10px 10px 9px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1.5px solid rgba(255, 255, 255, 0.14);
+.rank-main {
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  gap: 7px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  padding: 9px 10px;
+}
+.rank-list-head {
+  display: flex;
   align-items: center;
-  gap: 3px;
-  text-align: center;
-  position: relative;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  font-size: 12px;
+  font-weight: 800;
+  color: #cbd5e1;
+  flex-shrink: 0;
 }
-.rp-card.r1 {
-  background: linear-gradient(155deg, rgba(245, 158, 11, 0.26), rgba(30, 41, 59, 0.72));
-  border-color: rgba(251, 191, 36, 0.75);
-}
-.rp-card.r2 {
-  background: linear-gradient(155deg, rgba(148, 163, 184, 0.24), rgba(30, 41, 59, 0.72));
-  border-color: rgba(203, 213, 225, 0.58);
-}
-.rp-card.r3 {
-  background: linear-gradient(155deg, rgba(180, 83, 9, 0.24), rgba(30, 41, 59, 0.72));
-  border-color: rgba(217, 119, 6, 0.62);
-}
-.rp-card.me {
-  box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.75);
-}
-.rp-medal { font-size: 18px; line-height: 1; }
-.rp-av { font-size: 24px; line-height: 1.1; }
-.rp-name {
-  font-size: 12.5px;
-  font-weight: 900;
-  color: #fff;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.rp-val { font-size: 13px; font-weight: 900; color: #fde68a; }
-.rp-sub { font-size: 10.5px; color: #94a3b8; }
 .rank-list {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
+  overflow-y: auto;
 }
 .rank-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 12px;
-  border-radius: 11px;
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  flex-shrink: 0;
+}
+.rank-row.r1 {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(30, 41, 59, 0.65));
+  border-color: rgba(251, 191, 36, 0.62);
+}
+.rank-row.r2 {
+  background: linear-gradient(135deg, rgba(148, 163, 184, 0.20), rgba(30, 41, 59, 0.65));
+  border-color: rgba(203, 213, 225, 0.50);
+}
+.rank-row.r3 {
+  background: linear-gradient(135deg, rgba(180, 83, 9, 0.20), rgba(30, 41, 59, 0.65));
+  border-color: rgba(217, 119, 6, 0.54);
 }
 .rank-row.me {
-  background: linear-gradient(135deg, rgba(34, 197, 94, 0.22), rgba(14, 116, 144, 0.22));
-  border-color: rgba(74, 222, 128, 0.65);
+  background: linear-gradient(135deg, rgba(34, 197, 94, 0.24), rgba(14, 116, 144, 0.26));
+  border-color: rgba(74, 222, 128, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.3);
 }
 .rr-left {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   min-width: 0;
 }
 .rr-num {
-  min-width: 30px;
+  min-width: 44px;
   text-align: center;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 900;
-  color: #93c5fd;
+  color: #fde68a;
+  flex-shrink: 0;
 }
-.rr-av { font-size: 20px; flex-shrink: 0; }
+.rr-av { font-size: 22px; flex-shrink: 0; }
 .rr-info {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 .rr-name {
-  font-size: 13px;
-  font-weight: 800;
+  font-size: 13.5px;
+  font-weight: 900;
   color: #f8fafc;
   display: flex;
   align-items: center;
@@ -2898,7 +2912,7 @@ body.editing-hud #vitals-box {
   flex-wrap: wrap;
 }
 .rr-dot-on { color: #4ade80; font-weight: 700; }
-.rr-dot-off { color: #64748b; }
+.rr-dot-off { color: #94a3b8; }
 .rr-right {
   text-align: left;
   flex-shrink: 0;
@@ -2908,7 +2922,7 @@ body.editing-hud #vitals-box {
   gap: 2px;
 }
 .rr-score {
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 900;
   color: #fde68a;
 }
@@ -2919,24 +2933,22 @@ body.editing-hud #vitals-box {
 .rank-my-bar {
   flex-shrink: 0;
   border-radius: 12px;
-  padding: 9px 14px;
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(16, 185, 129, 0.20));
-  border: 1.5px solid rgba(251, 191, 36, 0.60);
+  padding: 10px 12px;
+  background: linear-gradient(155deg, rgba(245, 158, 11, 0.22), rgba(16, 185, 129, 0.18));
+  border: 1.5px solid rgba(251, 191, 36, 0.58);
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-size: 12.5px;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
   font-weight: 800;
   color: #fff;
 }
 .rank-my-stats {
   display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 4px;
   color: #fde68a;
-  font-size: 12px;
+  font-size: 11.5px;
 }
 .rank-head-acts {
   display: flex;
@@ -2968,7 +2980,7 @@ body.editing-hud #vitals-box {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
-  margin-top: 3px;
+  margin-top: 2px;
 }
 .rr-pill {
   padding: 2px 7px;
@@ -2980,20 +2992,38 @@ body.editing-hud #vitals-box {
   color: #e2e8f0;
 }
 .rr-pill.hi {
-  background: rgba(245, 158, 11, 0.20);
-  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(251, 191, 36, 0.58);
   color: #fef08a;
 }
 .rank-real-note {
-  padding: 10px 14px;
+  padding: 9px 12px;
   border-radius: 11px;
   background: rgba(56, 189, 248, 0.10);
-  border: 1px dashed rgba(56, 189, 248, 0.38);
+  border: 1px dashed rgba(56, 189, 248, 0.36);
   color: #bae6fd;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   text-align: center;
-  line-height: 1.5;
+  line-height: 1.45;
+  flex-shrink: 0;
+}
+
+/* Underwater Deep-Dive Screen Tint & Oxygen Bar */
+.underwater-veil {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+  background: radial-gradient(circle at 50% 42%, rgba(14, 116, 168, 0.22), rgba(4, 52, 86, 0.58) 85%);
+}
+.underwater-veil.active {
+  opacity: 1;
+}
+.fill.o2 {
+  background: linear-gradient(90deg, #06b6d4, #67e8f9);
 }
 
 

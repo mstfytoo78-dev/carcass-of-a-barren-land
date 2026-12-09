@@ -119,24 +119,38 @@ export function parseGLB(arrayBuffer) {
     let roughness = pbr.roughnessFactor !== undefined ? pbr.roughnessFactor : 0.72;
     let metalness = pbr.metallicFactor !== undefined ? pbr.metallicFactor : 0.2;
 
-    // Enhance untextured FBX-exported firearm materials (e.g. M4A1 & AKM) so dark gunmetal & satin wood
-    // catch crisp sunlit highlights instead of appearing flat black!
+    // Enhance untextured FBX-exported firearm materials (e.g. M4A1, AKM, Sniper & PKM) so dark gunmetal,
+    // satin wood, scope glass & brass/copper ammo links catch crisp sunlit highlights instead of flat black!
     if (!map && !orm && !pbr.baseColorTexture) {
+      const mName = String(mDef.name || '').toLowerCase();
       const r = bcf[0], g = bcf[1], b = bcf[2];
       const chroma = Math.max(r, g, b) - Math.min(r, g, b);
       const lum = r * 0.3 + g * 0.59 + b * 0.11;
-      if (chroma < 0.02 && lum < 0.28) {
-        roughness = Math.min(roughness, 0.46);
-        metalness = Math.max(metalness, 0.44);
-        color.multiplyScalar(1.42);
-      } else if (r > b + 0.02) {
-        // Warm varnished wood furniture (AKM buttstock & handguard)
-        roughness = Math.min(roughness, 0.62);
+      if (mName.includes('glass')) {
+        color.setRGB(0.14, 0.34, 0.52);
+        roughness = 0.12;
+        metalness = 0.85;
+      } else if (mName.includes('copper') || mName.includes('brass')) {
+        roughness = 0.32;
+        metalness = 0.78;
+        color.setRGB(Math.min(1, r * 2.2 + 0.16), Math.min(1, g * 2.1 + 0.12), Math.min(1, b * 1.4 + 0.04));
+      } else if (mName.includes('wood') || (r > b + 0.03 && r > g + 0.01)) {
+        // Warm varnished wood furniture (AKM & PKM buttstock/handguard)
+        roughness = Math.min(roughness, 0.56);
         metalness = Math.max(metalness, 0.06);
-        color.multiplyScalar(1.28);
-      } else {
+        color.setRGB(Math.min(1, r * 2.0 + 0.08), Math.min(1, g * 2.2 + 0.06), Math.min(1, b * 1.6 + 0.02));
+      } else if (mName.includes('green') || (g > r + 0.01 && g > b + 0.01)) {
+        // Olive drab / tactical green chassis or PKM ammo box
         roughness = Math.min(roughness, 0.52);
-        metalness = Math.max(metalness, 0.25);
+        metalness = Math.max(metalness, 0.22);
+        color.setRGB(Math.min(1, r * 2.1 + 0.05), Math.min(1, g * 2.1 + 0.08), Math.min(1, b * 1.8 + 0.04));
+      } else if (chroma < 0.025 && lum < 0.28) {
+        roughness = Math.min(roughness, 0.42);
+        metalness = Math.max(metalness, 0.48);
+        color.setRGB(Math.min(1, r * 2.0 + 0.055), Math.min(1, g * 2.0 + 0.058), Math.min(1, b * 2.0 + 0.064));
+      } else {
+        roughness = Math.min(roughness, 0.50);
+        metalness = Math.max(metalness, 0.28);
       }
     }
 
@@ -160,11 +174,9 @@ export function parseGLB(arrayBuffer) {
     return mat;
   });
 
-  const root = new THREE.Group();
-  root.name = 'glb_root';
-  const meshes = gltf.meshes || [];
-  for (let mi = 0; mi < meshes.length; mi++) {
-    const mDef = meshes[mi];
+  // Pre-build BufferGeometry primitives once per mesh index (shared cleanly if instanced across nodes)
+  const builtMeshes = (gltf.meshes || []).map((mDef) => {
+    const prims = [];
     for (const prim of mDef.primitives || []) {
       const geo = new THREE.BufferGeometry();
       const attrs = prim.attributes || {};
@@ -188,12 +200,64 @@ export function parseGLB(arrayBuffer) {
       if (!geo.attributes.normal) geo.computeVertexNormals();
       geo.computeBoundingBox();
       geo.computeBoundingSphere();
-
       const mat = materials[prim.material !== undefined ? prim.material : 0] || materials[0];
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      root.add(mesh);
+      prims.push({ geo, mat });
+    }
+    return prims;
+  });
+
+  const root = new THREE.Group();
+  root.name = 'glb_root';
+  const hasSkins = Array.isArray(gltf.skins) && gltf.skins.length > 0;
+  const nodes = gltf.nodes || [];
+  const scenes = gltf.scenes || [];
+
+  // Rigid glTF 2.0 models (Sniper, PKM, Colt, Hatchet) use true hierarchical node matrices/TRS.
+  // Skinned FBX-exported models (M4A1, AKM) use bind-pose vertex space per glTF 2.0 spec when unskinned.
+  if (!hasSkins && nodes.length > 0 && scenes.length > 0) {
+    const sceneDef = scenes[gltf.scene || 0] || scenes[0];
+    const tmpMat = new THREE.Matrix4();
+    const buildNode = (ni) => {
+      const nDef = nodes[ni];
+      if (!nDef) return null;
+      const grp = new THREE.Group();
+      if (nDef.name) grp.name = nDef.name;
+      if (Array.isArray(nDef.matrix) && nDef.matrix.length === 16) {
+        tmpMat.fromArray(nDef.matrix);
+        tmpMat.decompose(grp.position, grp.quaternion, grp.scale);
+      } else {
+        if (nDef.translation) grp.position.set(nDef.translation[0], nDef.translation[1], nDef.translation[2]);
+        if (nDef.rotation) grp.quaternion.set(nDef.rotation[0], nDef.rotation[1], nDef.rotation[2], nDef.rotation[3]);
+        if (nDef.scale) grp.scale.set(nDef.scale[0], nDef.scale[1], nDef.scale[2]);
+      }
+      if (nDef.mesh !== undefined && builtMeshes[nDef.mesh]) {
+        for (const { geo, mat } of builtMeshes[nDef.mesh]) {
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          grp.add(mesh);
+        }
+      }
+      if (Array.isArray(nDef.children)) {
+        for (const ch of nDef.children) {
+          const childObj = buildNode(ch);
+          if (childObj) grp.add(childObj);
+        }
+      }
+      return grp;
+    };
+    for (const rootIdx of sceneDef.nodes || []) {
+      const obj = buildNode(rootIdx);
+      if (obj) root.add(obj);
+    }
+  } else {
+    for (const prims of builtMeshes) {
+      for (const { geo, mat } of prims) {
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        root.add(mesh);
+      }
     }
   }
   return root;
@@ -218,9 +282,9 @@ export function loadGLB(url) {
   return p;
 }
 
-// Exact millimeter-measured alignments for all 4 real 3D GLB weapon models:
+// Exact millimeter-measured alignments for all 6 real 3D GLB weapon models:
 // Every model is aligned so its barrel / cutting blade faces forward (-Z), UP is +Y,
-// and its pistol grip / handle sits dead-center inside the player's fingers in 1st-person, 3rd-person & Lobby!
+// and its rear pistol grip & front handguard sit dead-center inside the player's hands in 1P, 3P & Lobby!
 export const WEAPON_GLB_CONFIG = {
   axe: {
     url: './assets/camping-hatchet.glb',
@@ -249,6 +313,20 @@ export const WEAPON_GLB_CONFIG = {
     rotY: Math.PI / 2,
     scale: 0.00425,
     pos: [0, -0.009, -0.119],
+  },
+  sniper: {
+    url: './assets/sniper.glb',
+    name: 'sniper_rifle_3d',
+    rotY: Math.PI / 2,
+    scale: 0.145,
+    pos: [0, -0.015, 0.045],
+  },
+  m60: {
+    url: './assets/pkm.glb',
+    name: 'pkm_lmg_3d',
+    rotY: Math.PI,
+    scale: 0.92,
+    pos: [0, 0.042, -0.175],
   },
 };
 

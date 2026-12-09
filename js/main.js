@@ -534,10 +534,14 @@ class Game {
     this.player.food = 85;
     this.player.water = 85;
     this.player.stamina = 100;
+    this.player.oxygen = 100;
+    this.player.swimming = false;
+    this.player.underwater = false;
     this.player.stance = 'stand';
     if (this.ui.syncStanceUI) this.ui.syncStanceUI();
     if (this.weapons) {
       this.weapons.toggleScope(false);
+      this.weapons.cancelFishing(true);
       this.weapons.rig.visible = this.player.viewMode === 'fp';
     }
     const spot = this._randomSafeSpot();
@@ -622,6 +626,12 @@ class Game {
     if (this.rankings) this.rankings.tick(dt);
     this.terrain.update(dt, this.sky, this.settings.quality, this.settings.hdr);
     this.player.update(dt);
+    // Atmospheric underwater deep-blue fog when player's eyes dive below water surface
+    if (this.player.underwater && this.scene.fog) {
+      this.scene.fog.color.setHex(this.sky.isNight ? 0x062033 : 0x0d5c82);
+      this.scene.fog.near = 2;
+      this.scene.fog.far = 38;
+    }
     // Extra safety guarantee: weapon hand/model NEVER renders while driving
     if (this.player.vehicle && this.weapons) this.weapons.rig.visible = false;
     this.vehicles.update(dt);

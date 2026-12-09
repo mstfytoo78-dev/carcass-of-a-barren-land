@@ -6,11 +6,16 @@ export const ITEMS = {
   stone: { name: 'حجر', icon: '🪨', type: 'res' },
   fiber: { name: 'ألياف', icon: '🌿', type: 'res' },
   scrap: { name: 'خردة معدنية', icon: '🔩', type: 'res' },
+  iron: { name: 'خام الحديد', icon: '⛓️', type: 'res' },
+  gold: { name: 'ذهب خالص', icon: '🪙', type: 'res' },
+  coal: { name: 'فحم حجري', icon: '⬛', type: 'res' },
   cloth: { name: 'قماش', icon: '🧵', type: 'res' },
   fuel: { name: 'جالون وقود', icon: '⛽', type: 'res' },
   repair_kit: { name: 'عدة إصلاح', icon: '🧰', type: 'res' },
   // consumables
   berries: { name: 'توت بري', icon: '🫐', type: 'food', food: 12, water: 4 },
+  raw_fish: { name: 'سمك طازج', icon: '🐟', type: 'food', food: 18, water: 6 },
+  cooked_fish: { name: 'سمك مشوي', icon: '🍣', type: 'food', food: 55, water: 12, heal: 18, stamina: 25 },
   canned: { name: 'طعام معلّب', icon: '🥫', type: 'food', food: 35, water: 5 },
   water_bottle: { name: 'زجاجة ماء', icon: '🧴', type: 'food', water: 40 },
   soda: { name: 'مشروب غازي', icon: '🥤', type: 'food', water: 25, food: 5, stamina: 50 },
@@ -27,6 +32,7 @@ export const ITEMS = {
   hands: { name: 'اليدين', icon: '✊', type: 'melee', dmg: 9, rate: 0.5, reach: 2.0, wood: 1, stone: 0.6 },
   axe: { name: 'فأس', icon: '🪓', type: 'melee', dmg: 24, rate: 0.65, reach: 2.4, wood: 3, stone: 1, maxDur: 45 },
   pickaxe: { name: 'معول', icon: '⛏️', type: 'melee', dmg: 20, rate: 0.75, reach: 2.4, wood: 1, stone: 3, maxDur: 55 },
+  fishing_rod: { name: 'سنارة صيد', icon: '🎣', type: 'fishing', rate: 0.55, maxDur: 45 },
   spear: { name: 'رمح', icon: '🔱', type: 'melee', dmg: 32, rate: 0.7, reach: 3.2, wood: 1, stone: 0.5, maxDur: 40 },
   bat: { name: 'مضرب بيسبول', icon: '🏏', type: 'melee', dmg: 34, rate: 0.6, reach: 2.5, wood: 1, stone: 0.5, maxDur: 45 },
   machete: { name: 'ساطور', icon: '🔪', type: 'melee', dmg: 48, rate: 0.5, reach: 2.4, wood: 2, stone: 0.5, maxDur: 60 },
@@ -35,8 +41,8 @@ export const ITEMS = {
   shotgun: { name: 'بندقية خرطوش', icon: '💥', type: 'gun', dmg: 18, rate: 0.85, mag: 6, reload: 2.4, spread: 0.07, pellets: 9, ammo: 'ammo_shell', auto: false, range: 45, loud: 90, heatPerShot: 22 },
   rifle: { name: 'رشاش AKM', icon: '🔫', type: 'gun', dmg: 45, rate: 0.098, mag: 30, reload: 2.15, spread: 0.019, pellets: 1, ammo: 'ammo_762', auto: true, range: 210, loud: 95, heatPerShot: 9.5 },
   m4: { name: 'بندقية M4', icon: '🪖', type: 'gun', dmg: 42, rate: 0.082, mag: 30, reload: 1.85, spread: 0.010, pellets: 1, ammo: 'ammo_556', auto: true, range: 230, loud: 90, zoomFov: 50, heatPerShot: 8.0 },
-  m60: { name: 'رشاش ثقيل M60', icon: '🔥', type: 'gun', dmg: 46, rate: 0.095, mag: 100, reload: 3.4, spread: 0.024, pellets: 1, ammo: 'ammo_762', auto: true, range: 230, loud: 115, zoomFov: 54, heatPerShot: 6.5 },
-  sniper: { name: 'قناص', icon: '🎯', type: 'gun', dmg: 120, rate: 1.25, mag: 5, reload: 2.5, spread: 0.0015, pellets: 1, ammo: 'ammo_sniper', auto: false, range: 320, loud: 115, scope: true, zoomFov: 20, heatPerShot: 0 },
+  m60: { name: 'بيكيسي PKM', icon: '🔥', type: 'gun', dmg: 52, rate: 0.092, mag: 100, reload: 3.4, spread: 0.022, pellets: 1, ammo: 'ammo_762', auto: true, range: 240, loud: 115, zoomFov: 54, heatPerShot: 6.2 },
+  sniper: { name: 'قناص', icon: '🎯', type: 'gun', dmg: 135, rate: 1.25, mag: 5, reload: 2.5, spread: 0.0012, pellets: 1, ammo: 'ammo_sniper', auto: false, range: 340, loud: 115, scope: true, zoomFov: 20, heatPerShot: 0 },
   // free-build tool (crafted in hand — no workbench needed!)
   hammer: { name: 'مطرقة البناء', icon: '🔨', type: 'hammer' },
   // placeables
@@ -69,10 +75,14 @@ export const RECIPES = [
   { id: 'workbench', out: 1, need: { wood: 4, stone: 2 }, cat: 'أساسي (باليد)', reqBench: false },
   { id: 'hammer', out: 1, need: { wood: 3, stone: 2 }, cat: 'بناء (باليد)', reqBench: false },
   { id: 'axe', out: 1, need: { wood: 3, stone: 2 }, cat: 'أدوات (باليد)', reqBench: false },
+  { id: 'fishing_rod', out: 1, need: { wood: 3, fiber: 3, stone: 1 }, cat: 'صيد (باليد)', reqBench: false },
+  { id: 'cooked_fish', out: 1, need: { raw_fish: 1, coal: 1 }, cat: 'طعام (باليد)', reqBench: false },
+  { id: 'cooked_fish', out: 1, need: { raw_fish: 1, wood: 1 }, cat: 'طعام (باليد)', alt: true, reqBench: false },
   { id: 'campfire', out: 1, need: { wood: 5, stone: 3 }, cat: 'بقاء (باليد)', reqBench: false },
   { id: 'bandage', out: 1, need: { fiber: 3 }, cat: 'طب (باليد)', reqBench: false },
   // Requires standing near a placed 🧰 Workbench (reqBench: true)
   { id: 'pickaxe', out: 1, need: { wood: 3, stone: 3 }, cat: 'أدوات', reqBench: true },
+  { id: 'scrap', out: 4, need: { iron: 2, coal: 1 }, cat: 'صهر معادن', reqBench: true },
   { id: 'spear', out: 1, need: { wood: 4, stone: 1, fiber: 2 }, cat: 'أسلحة', reqBench: true },
   { id: 'bow', out: 1, need: { wood: 5, fiber: 6 }, cat: 'أسلحة', reqBench: true },
   { id: 'arrow', out: 6, need: { wood: 2, stone: 1, fiber: 1 }, cat: 'ذخيرة', reqBench: true },
@@ -84,9 +94,12 @@ export const RECIPES = [
   { id: 'ammo_shell', out: 6, need: { scrap: 4, fiber: 1 }, cat: 'ذخيرة', reqBench: true },
   { id: 'ammo_556', out: 20, need: { scrap: 5 }, cat: 'ذخيرة', reqBench: true },
   { id: 'ammo_762', out: 20, need: { scrap: 6 }, cat: 'ذخيرة', reqBench: true },
+  { id: 'ammo_762', out: 40, need: { iron: 2, coal: 2 }, cat: 'ذخيرة', alt: true, reqBench: true },
   { id: 'ammo_sniper', out: 8, need: { scrap: 5, stone: 1 }, cat: 'ذخيرة', reqBench: true },
+  { id: 'ammo_sniper', out: 16, need: { iron: 2, gold: 1 }, cat: 'ذخيرة', alt: true, reqBench: true },
   { id: 'bandage', out: 2, need: { cloth: 2 }, cat: 'طب', alt: true, reqBench: true },
   { id: 'medkit', out: 1, need: { bandage: 2, cloth: 2, scrap: 1 }, cat: 'طب', reqBench: true },
+  { id: 'medkit', out: 2, need: { gold: 1, bandage: 1 }, cat: 'طب', alt: true, reqBench: true },
   { id: 'wall', out: 1, need: { wood: 6 }, cat: 'دفاع', reqBench: true },
   { id: 'spikes', out: 1, need: { wood: 4, stone: 2 }, cat: 'دفاع', reqBench: true },
   { id: 'torch_post', out: 1, need: { wood: 3, fiber: 2, cloth: 1 }, cat: 'إضاءة', reqBench: true },
@@ -94,7 +107,7 @@ export const RECIPES = [
 ];
 
 export const HOTBAR_ORDER = [
-  'hands', 'axe', 'hammer', 'pickaxe', 'machete', 'bat', 'spear', 'bow',
+  'hands', 'axe', 'hammer', 'pickaxe', 'fishing_rod', 'machete', 'bat', 'spear', 'bow',
   'pistol', 'shotgun', 'rifle', 'm4', 'm60', 'sniper',
   'workbench', 'campfire', 'wall', 'spikes', 'torch_post',
 ];
@@ -104,12 +117,12 @@ export const LOOT = {
   green: [
     ['canned', 1, 2, 3], ['water_bottle', 1, 2, 3], ['soda', 1, 2, 2], ['bandage', 1, 2, 2.5], ['cloth', 1, 3, 2.5],
     ['scrap', 2, 5, 2.5], ['ammo_9mm', 8, 16, 2.4], ['ammo_shell', 4, 8, 1.8], ['ammo_556', 10, 20, 1.5],
-    ['fuel', 1, 1, 1.2], ['repair_kit', 1, 1, 0.8], ['pistol', 1, 1, 0.8], ['shotgun', 1, 1, 0.7], ['bat', 1, 1, 0.6], ['medkit', 1, 1, 0.7],
+    ['fuel', 1, 1, 1.2], ['repair_kit', 1, 1, 0.8], ['pistol', 1, 1, 0.8], ['shotgun', 1, 1, 0.7], ['bat', 1, 1, 0.6], ['medkit', 1, 1, 0.7], ['fishing_rod', 1, 1, 0.6],
   ],
   red: [
     ['sniper', 1, 1, 2.4], ['m4', 1, 1, 2.5], ['m60', 1, 1, 2.2], ['rifle', 1, 1, 1.5],
     ['ammo_sniper', 8, 16, 3.2], ['ammo_556', 30, 60, 3.5], ['ammo_762', 45, 90, 3.5],
-    ['medkit', 1, 3, 3.0], ['repair_kit', 1, 2, 1.8], ['fuel', 1, 2, 1.5], ['scrap', 6, 12, 1.5],
+    ['medkit', 1, 3, 3.0], ['repair_kit', 1, 2, 1.8], ['fuel', 1, 2, 1.5], ['scrap', 6, 12, 1.5], ['gold', 1, 3, 1.2],
   ],
   car: [
     ['scrap', 2, 5, 5], ['fuel', 1, 1, 1.5], ['cloth', 1, 2, 2], ['water_bottle', 1, 1, 1.5], ['soda', 1, 1, 1.5],

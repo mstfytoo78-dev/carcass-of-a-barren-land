@@ -29,10 +29,17 @@ export class Player {
     this.sprintToggle = false;
     this.autoWalk = false;
 
-    // Stance ('stand' | 'crouch' | 'prone') & Perspective ('fp' | 'tp')
+    // Stance ('stand' | 'crouch' | 'prone'), Swimming & Perspective ('fp' | 'tp')
     this.stance = 'stand';
     this.eyeH = EYE_H.stand;
     this.viewMode = 'fp';
+    this.swimming = false;
+    this.underwater = false;
+    this.oxygen = 100;
+    this._swimBlend = 0;
+    this._swimPitch = 0;
+    this._swimSplashCd = 0;
+    this._drownWarnCd = 0;
     this.animT = 0;
     this.driverLookYaw = 0;
     this.driverLookPitch = 0;
@@ -323,33 +330,36 @@ export class Player {
       const mesh = buildWeaponMesh(id, false);
       // Seat each weapon's exact pistol grip / handle DEAD CENTER inside right hand's curled fingers!
       const gripOffsets = {
-        m4:      [0,  0.064, -0.074],
-        rifle:   [0,  0.062, -0.065],
-        sniper:  [0,  0.062, -0.072],
-        m60:     [0,  0.062, -0.065],
-        shotgun: [0,  0.005, -0.095],
-        pistol:  [0,  0.015, -0.022],
-        axe:     [0,  0.075,  0.0],
-        hammer:  [0,  0.070,  0.0],
-        pickaxe: [0,  0.075,  0.0],
-        bat:     [0,  0.075,  0.0],
-        machete: [0,  0.025,  0.0],
-        spear:   [0,  0.020, -0.080],
-        bow:     [0, -0.100, -0.020],
+        m4:          [0,  0.056, -0.080],
+        rifle:       [0,  0.056, -0.075],
+        sniper:      [0,  0.044, -0.072],
+        m60:         [0,  0.040, -0.072],
+        shotgun:     [0,  0.008, -0.090],
+        pistol:      [0,  0.012, -0.015],
+        axe:         [0,  0.075,  0.0],
+        hammer:      [0,  0.070,  0.0],
+        pickaxe:     [0,  0.075,  0.0],
+        fishing_rod: [0,  0.045, -0.060],
+        bat:         [0,  0.075,  0.0],
+        machete:     [0,  0.025,  0.0],
+        spear:       [0,  0.020, -0.080],
+        bow:         [0, -0.100, -0.020],
       };
       const off = gripOffsets[id];
       if (off) mesh.position.set(off[0], off[1], off[2]);
       holder.add(mesh);
 
       // Attach exact Left Support Handguard / Forend IK anchor sockets for every two-handed weapon!
+      // Pistol ONLY: both hands locked tightly together on the firing grip!
       const supportAnchors = {
-        m4:      { pos: [0, 0.020, -0.27], palm: [0.22, 0.25, -0.27] },
-        rifle:   { pos: [0, 0.012, -0.26], palm: [0.22, 0.25, -0.26] },
-        sniper:  { pos: [0, 0.012, -0.25], palm: [0.22, 0.25, -0.25] },
-        m60:     { pos: [0, 0.012, -0.33], palm: [0.22, 0.25, -0.33] },
-        shotgun: { pos: [0, 0.000, -0.31], palm: [0.22, 0.25, -0.31] },
-        pistol:  { pos: [-0.02, -0.020, 0.015], palm: [0.22, -0.02, -0.15] },
-        spear:   { pos: [0, 0.13, -0.24], palm: [0.20, 0.30, -0.24] },
+        m4:          { pos: [0,  0.028, -0.292], palm: [0.22, 0.25, -0.292] },
+        rifle:       { pos: [0,  0.020, -0.312], palm: [0.22, 0.25, -0.312] },
+        sniper:      { pos: [0,  0.008, -0.245], palm: [0.22, 0.25, -0.245] },
+        m60:         { pos: [0,  0.014, -0.330], palm: [0.22, 0.25, -0.330] },
+        shotgun:     { pos: [0,  0.008, -0.315], palm: [0.22, 0.25, -0.315] },
+        pistol:      { pos: [-0.015, -0.010, 0.008], palm: [0.22, -0.01, -0.15] },
+        fishing_rod: { pos: [-0.032,  0.032, -0.085], palm: [0.22, 0.20, -0.085] },
+        spear:       { pos: [0,  0.115, -0.220], palm: [0.20, 0.30, -0.220] },
       };
       const sup = supportAnchors[id];
       if (sup) {
@@ -478,6 +488,11 @@ export class Player {
 
   jump() {
     if (this.vehicle || this.hp <= 0) return;
+    if (this.swimming) {
+      // Smooth upward breaststroke kick toward water surface!
+      this.vel.y = 3.8;
+      return;
+    }
     if (this.stance === 'prone') { this.setStance('crouch'); return; }
     if (this.stance === 'crouch') { this.setStance('stand'); return; }
     if (this.onGround && this.stamina > 8) {
@@ -520,6 +535,8 @@ export class Player {
     if (this.vehicle) return;
     this.vehicle = v;
     this.stance = 'stand';
+    this.swimming = false;
+    this.underwater = false;
     this.sprinting = false;
     this.sprintToggle = false;
     this.autoWalk = false;
@@ -579,6 +596,23 @@ export class Player {
       if (loot) {
         G.audio.pickup();
         for (const [id, n] of Object.entries(loot)) { G.inv.add(id, n); G.ui.gainToast(id, n); }
+      }
+    } else if (t.kind === 'ore') {
+      const toolDef = G.weapons ? G.weapons.def : ITEMS.hands;
+      const res = G.props.hitOre(t, toolDef);
+      if (res) {
+        const pCol = t.type === 2 ? 0xffd54f : t.type === 1 ? 0xd0dae5 : 0x333840;
+        G.particles.burst(t.x, t.y + 0.5, t.z, pCol, 10, 3.0, 4, 0.5, 0.3);
+        G.audio.mine();
+        for (const [id, n] of Object.entries(res.gained)) { G.inv.add(id, n); G.ui.gainToast(id, n); }
+      }
+    } else if (t.kind === 'fish') {
+      const res = G.props.catchFish(t);
+      if (res) {
+        G.particles.burst(t.x, t.y, t.z, 0x8be6ff, 10, 3.0, 4, 0.5, 0.3);
+        G.audio.pickup();
+        for (const [id, n] of Object.entries(res)) { G.inv.add(id, n); G.ui.gainToast(id, n); }
+        G.ui.toast('🐟 اصطدت سمكة طازجة تحت الماء!');
       }
     } else if (t.kind === 'bag') {
       const loot = G.props.takeBag(t);
@@ -641,21 +675,30 @@ export class Player {
       if (seen.has(r)) continue;
       seen.add(r);
       if (r.kind === 'bush' && r.harvested >= 0) continue;
+      if (r.kind === 'ore' && !r.alive) continue;
       const isWorkbench = r.kind === 'structure' && r.type === 'workbench';
-      if (!isWorkbench && !['crate', 'bush', 'bag', 'corpse', 'vehicle'].includes(r.kind)) continue;
+      if (!isWorkbench && !['crate', 'bush', 'bag', 'corpse', 'vehicle', 'ore'].includes(r.kind)) continue;
       const tx = r.kind === 'vehicle' ? r.pos.x : (r.x !== undefined ? r.x : c.x);
       const tz = r.kind === 'vehicle' ? r.pos.z : (r.z !== undefined ? r.z : c.z);
       const ty = r.kind === 'vehicle' ? r.pos.y : (r.y !== undefined ? r.y : this.pos.y);
-      if (Math.abs(ty - this.pos.y) > 2.2) continue;
+      if (Math.abs(ty - this.pos.y) > (r.kind === 'ore' ? 2.8 : 2.2)) continue;
       const d = Math.hypot(tx - this.pos.x, tz - this.pos.z);
-      const maxD = r.kind === 'vehicle' ? 4.2 : r.kind === 'corpse' ? 3.4 : isWorkbench ? 3.4 : 2.9;
+      const maxD = r.kind === 'vehicle' ? 4.2 : r.kind === 'corpse' ? 3.4 : isWorkbench ? 3.4 : r.kind === 'ore' ? 3.3 : 2.9;
       if (d > maxD) continue;
       const dot = ((tx - this.pos.x) * fx + (tz - this.pos.z) * fz) / (d || 1);
       if (dot < 0.05 && d > 1.7) continue;
       // Strict Line-of-Sight check: NEVER allow opening crates/bags/vehicles through solid walls!
-      if (!hasLineOfSight(this.G.grid, this.pos.x, this.pos.z, tx, tz, eyeY, ty + 0.55, r)) continue;
+      if (r.kind !== 'ore' && !hasLineOfSight(this.G.grid, this.pos.x, this.pos.z, tx, tz, eyeY, ty + 0.55, r)) continue;
       const score = d - dot * 0.8 - (r.kind === 'corpse' ? 0.5 : 0);
       if (score < bestScore) { bestScore = score; best = r; }
+    }
+    // Underwater close fish catching via interact button too!
+    if ((this.swimming || this.underwater) && this.G.props && this.G.props.fish) {
+      for (const f of this.G.props.fish) {
+        if (!f.alive) continue;
+        const d3 = Math.hypot(f.x - this.pos.x, f.y - eyeY, f.z - this.pos.z);
+        if (d3 < 2.6 && d3 < bestScore) { bestScore = d3; best = f; }
+      }
     }
     return best;
   }
@@ -676,13 +719,16 @@ export class Player {
     const rate = Math.min(1, dt * 14);
     const isTwoHandGun = ['shotgun', 'rifle', 'm4', 'm60', 'sniper'].includes(wid);
     const isProne = st === 'prone';
+    const isSwim = this.swimming;
 
-    if (moving) {
+    if (isSwim) {
+      this.animT += dt * (moving ? (sprinting ? 9.5 : 7.0) : 3.2);
+    } else if (moving) {
       const animRate = isProne ? 5.2 : st === 'crouch' ? 7.0 : (sprinting ? 12.5 : 8.5);
       this.animT += dt * animRate;
     }
-    const sw = moving ? Math.sin(this.animT) : 0;
-    const cw = moving ? Math.cos(this.animT) : 0;
+    const sw = (moving || isSwim) ? Math.sin(this.animT) : 0;
+    const cw = (moving || isSwim) ? Math.cos(this.animT) : 0;
     const breathe = Math.sin(performance.now() * 0.0024);
 
     // Default target joint angles
@@ -696,8 +742,35 @@ export class Player {
     let mountRX = isProne ? -Math.PI / 2 - 0.15 : -Math.PI / 2;
     let mountRY = 0, mountRZ = 0;
 
-    // 1. Stance & Locomotion (Pro Tactical Bladed Combat Stance, Crouch Walk & Prone Belly Crawl!)
-    if (st === 'stand') {
+    // 1. Stance & Locomotion (Swimming/Diving, Bladed Combat Stance, Crouch Walk & Prone Belly Crawl!)
+    if (isSwim) {
+      if (moving) {
+        // Horizontal freestyle / diving posture tilting smoothly with look dive angle!
+        const diveTilt = clamp(this._swimPitch, -0.85, 0.72);
+        pelY = 0.92 + Math.sin(this.animT * 0.5) * 0.04;
+        pelRX = -1.36 + diveTilt * 0.85; // pitches head-down when diving, tilts up when rising to surface!
+        pelRZ = sw * 0.14;
+        torsoRX = 0.12;
+        torsoRY = sw * 0.16;
+        headRX = 0.92 - diveTilt * 0.35;
+        // Continuous rhythmic flutter kicks
+        const kick = Math.sin(this.animT * 1.85);
+        legLRX = kick * 0.44 - 0.12;
+        legRRX = -kick * 0.44 - 0.12;
+        shinLRX = -Math.max(0, -kick) * 0.55 - 0.14;
+        shinRRX = -Math.max(0, kick) * 0.55 - 0.14;
+      } else {
+        // Treading water upright near surface (gentle scissor kicks & floating bob!)
+        pelY = 0.88 + breathe * 0.05;
+        pelRX = -0.24;
+        torsoRX = -0.10;
+        const tread = Math.sin(this.animT);
+        legLRX = 0.25 + tread * 0.36;
+        legRRX = 0.25 - tread * 0.36;
+        shinLRX = -0.52 - Math.max(0, -tread) * 0.28;
+        shinRRX = -0.52 - Math.max(0, tread) * 0.28;
+      }
+    } else if (st === 'stand') {
       if (!this.onGround) {
         pelY = 0.88;
         torsoRX = -0.08;
@@ -762,10 +835,25 @@ export class Player {
       }
     }
 
-    // 2. Pro Tactical Weapon-Holding Poses across Standing, Crouching, AND Prone!
+    // 2. Pro Tactical Weapon-Holding Poses across Swimming, Standing, Crouching, AND Prone!
     const aimP = clamp(this.pitch, -0.85, 0.85);
 
-    if (isProne) {
+    if (isSwim) {
+      if (moving) {
+        // Real alternating freestyle / breaststroke swimming arm strokes!
+        armRRX = 1.95 + sw * 1.15;
+        armRRZ = 0.28 + Math.max(0, cw) * 0.45;
+        foreRRX = 0.35 + Math.max(0, -sw) * 0.55;
+        armLRX = 1.95 - sw * 1.15;
+        armLRZ = -0.28 - Math.max(0, -cw) * 0.45;
+        foreLRX = 0.35 + Math.max(0, sw) * 0.55;
+        if (swing > 0) { armRRX = 2.1 + swing * 0.65; foreRRX = 0.25; }
+      } else {
+        // Gentle treading-water sculling strokes with both arms
+        armRRX = 0.55 + sw * 0.32; armRRZ = 0.48 + cw * 0.22; foreRRX = 0.55;
+        armLRX = 0.55 - sw * 0.32; armLRZ = -0.48 - cw * 0.22; foreLRX = 0.55;
+      }
+    } else if (isProne) {
       const crawlL = moving ? sw * 0.42 : 0;
       const crawlR = moving ? -sw * 0.32 : 0;
       if (wid === 'hands') {
@@ -897,7 +985,7 @@ export class Player {
 
     // Exact 2-Bone Arm IK for Left Support Hand on ALL two-handed weapons (locked directly onto handguard/forend!)
     const supSock = this._tpWeaponMesh && this._tpWeaponMesh.userData && this._tpWeaponMesh.userData.supportSocket;
-    if (supSock && !(isProne && moving)) {
+    if (supSock && !(isProne && moving) && !isSwim) {
       this.bodyRoot.updateMatrixWorld(true);
       supSock.getWorldPosition(this._ikTargetL);
       R.torso.worldToLocal(this._ikTargetL);
@@ -1024,7 +1112,24 @@ export class Player {
     if (len > 1) { mx /= len; mz /= len; }
 
     const moving = len > 0.08;
-    const inWater = this.pos.y < WATER - 0.1;
+    const cInfoPre = G.caves ? G.caves.floorInfoAt(this.pos.x, this.pos.z, this.pos.y) : null;
+    const preFloor = this._floorHeight(this.pos.x, this.pos.z);
+    const preWaterDepth = cInfoPre ? 0 : (WATER - preFloor);
+    const SWIM_ENTER_DEPTH = 1.12; // Begins swimming once water rises slightly above the stomach!
+    const SWIM_EXIT_DEPTH  = 0.92; // Reaches shallow shore edge -> places feet cleanly on ground & walks!
+    const SURFACE_Y = WATER - 1.26; // Floating cruise height (shoulders submerged, head cleanly above surface)
+
+    if (!cInfoPre && !this.swimming && preWaterDepth >= SWIM_ENTER_DEPTH && (WATER - this.pos.y) >= SWIM_ENTER_DEPTH - 0.04) {
+      this.swimming = true;
+      this.onGround = false;
+      this.stance = 'stand';
+      this.vel.y = Math.max(this.vel.y * 0.25, -1.2);
+      if (G.particles) G.particles.burst(this.pos.x, WATER + 0.06, this.pos.z, 0x99e6ff, 12, 3.2, 8, 0.55, 0.35);
+      if (G.audio) G.audio.step(true);
+      if (G.ui && G.ui.syncStanceUI) G.ui.syncStanceUI();
+    }
+
+    const inWater = !cInfoPre && (this.swimming || (WATER - this.pos.y) > 0.12);
     // Auto-stand if wading into water while prone
     if (inWater && this.stance === 'prone') this.setStance('stand');
 
@@ -1037,50 +1142,152 @@ export class Player {
     if (wantSprint && (keySprint || this.touchSprint) && this.stance !== 'stand') {
       this.setStance('stand');
     }
-    const sprinting = this.stance === 'stand' && moving && wantSprint && this.stamina > 2 && !inWater;
+    const sprinting = this.stance === 'stand' && moving && wantSprint && this.stamina > 2 && (!inWater || this.swimming);
     this.sprinting = sprinting;
 
     // v1.2.1: Stamina improved by 40% — sprint drains 40% slower and recovers 40% faster
-    if (sprinting) this.stamina = Math.max(0, this.stamina - dt * 9.6);
+    if (sprinting) this.stamina = Math.max(0, this.stamina - dt * (this.swimming ? 6.8 : 9.6));
     else this.stamina = Math.min(100, this.stamina + dt * (moving ? 12.6 : 23.8));
 
-    const baseSpd = this.stance === 'prone' ? 1.45 : this.stance === 'crouch' ? 2.75 : (sprinting ? 8.0 : 4.7);
-    const speed = baseSpd * (inWater ? 0.55 : 1);
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
 
-    const stepX = (fx * mz + rx * mx) * speed * dt;
-    const stepZ = (fz * mz + rz * mx) * speed * dt;
-    this.pos.x = clamp(this.pos.x + stepX, -LIMIT, LIMIT);
-    this.pos.z = clamp(this.pos.z + stepZ, -LIMIT, LIMIT);
-    // True 3D Stance-Aware 2-Pass Collision (stand 1.72m / crouch 1.08m / prone 0.44m under stairs & roofs!)
-    const bodyH = BODY_H[this.stance] || BODY_H.stand;
-    resolveCollisions(G.grid, this.pos, 0.44, null, null, this.pos.y, bodyH, 0.38);
+    let stepX = 0, stepZ = 0, speed = 0;
+    if (this.swimming) {
+      // 3D Look-Driven Swimming & Diving:
+      // Look DOWN while moving forward -> dives deep underwater; Look UP -> climbs smoothly to surface!
+      speed = sprinting ? 5.6 : 3.8;
+      const diveSin = Math.sin(this.pitch);
+      const diveCos = Math.max(0.32, Math.cos(this.pitch));
+      const horizFwd = mz * diveCos;
+      stepX = (fx * horizFwd + rx * mx * 0.8) * speed * dt;
+      stepZ = (fz * horizFwd + rz * mx * 0.8) * speed * dt;
+      this.pos.x = clamp(this.pos.x + stepX, -LIMIT, LIMIT);
+      this.pos.z = clamp(this.pos.z + stepZ, -LIMIT, LIMIT);
+      const bodyH = BODY_H.stand;
+      resolveCollisions(G.grid, this.pos, 0.44, null, null, this.pos.y, bodyH, 0.38);
 
-    // Gravity, solid floor & smooth cave ramp / ceiling clamping
-    const floor = this._floorHeight(this.pos.x, this.pos.z);
-    if (!this.onGround || this.pos.y > floor + 0.26) {
-      this.vel.y -= 20 * dt;
+      const floor = this._floorHeight(this.pos.x, this.pos.z);
+      const waterDepth = WATER - floor;
+
+      // Vertical diving / rising thrust driven directly by camera pitch!
+      let targetVy = 0;
+      if (moving && mz > 0.1 && Math.abs(this.pitch) > 0.14) {
+        // Looking down (pitch < 0) -> negative vy (dive deep!); Looking up (pitch > 0) -> positive vy (surface!)
+        targetVy = diveSin * speed * mz * 1.15;
+        this._swimPitch = lerp(this._swimPitch, this.pitch, Math.min(1, dt * 8));
+      } else {
+        this._swimPitch = lerp(this._swimPitch, 0, Math.min(1, dt * 6));
+        if (this.pos.y >= SURFACE_Y - 0.55) {
+          // Gentle surface buoyancy keeps head cleanly above water when cruising or treading at the surface
+          targetVy = (SURFACE_Y - this.pos.y) * 3.8;
+        } else {
+          // Deep underwater neutral buoyancy (very gentle natural rise so you can easily mine Gold/Iron/Coal!)
+          targetVy = 0.22;
+        }
+      }
+      // Jump button adds an immediate upward swim kick toward the surface
+      if (this.vel.y > targetVy) {
+        this.vel.y = lerp(this.vel.y, targetVy, Math.min(1, dt * 4.5));
+      } else {
+        this.vel.y = lerp(this.vel.y, targetVy, Math.min(1, dt * 7.0));
+      }
       this.pos.y += this.vel.y * dt;
-      if (this.pos.y <= floor) {
+
+      // Clamp between seabed and water surface (prevent leaping out like a dolphin)
+      const minSwimY = floor + 0.08;
+      if (this.pos.y < minSwimY) {
+        this.pos.y = minSwimY;
+        if (this.vel.y < 0) this.vel.y = 0;
+      }
+      if (this.pos.y > SURFACE_Y + 0.08) {
+        this.pos.y = SURFACE_Y + 0.08;
+        if (this.vel.y > 0) this.vel.y = 0;
+      }
+      this.onGround = false;
+
+      // Smooth Shore Exit: once swimmer reaches shallow bank edge (< SWIM_EXIT_DEPTH), place feet on ground & walk!
+      if (waterDepth < SWIM_EXIT_DEPTH && (this.pos.y <= floor + 0.52 || waterDepth < 0.65)) {
+        this.swimming = false;
+        this.pos.y = floor;
+        this.vel.y = 0;
+        this.onGround = true;
+        this._swimPitch = 0;
+        if (G.audio) G.audio.step(true);
+      }
+
+      // Swimming water splash / bubble particles & subtle water stroke sound
+      this._swimSplashCd -= dt;
+      if (moving && this._swimSplashCd <= 0) {
+        this._swimSplashCd = sprinting ? 0.34 : 0.52;
+        const pY = this.pos.y + 1.35 < WATER - 0.15 ? (this.pos.y + 1.35) : (WATER + 0.05);
+        if (G.particles) G.particles.burst(this.pos.x, pY, this.pos.z, 0xa8ecff, 4, 1.8, this.underwater ? -2.2 : 5.5, 0.35, 0.28);
+        if (!this.underwater && G.audio) G.audio.step(true);
+      }
+    } else {
+      const baseSpd = this.stance === 'prone' ? 1.45 : this.stance === 'crouch' ? 2.75 : (sprinting ? 8.0 : 4.7);
+      speed = baseSpd * (inWater ? 0.68 : 1);
+      stepX = (fx * mz + rx * mx) * speed * dt;
+      stepZ = (fz * mz + rz * mx) * speed * dt;
+      this.pos.x = clamp(this.pos.x + stepX, -LIMIT, LIMIT);
+      this.pos.z = clamp(this.pos.z + stepZ, -LIMIT, LIMIT);
+      // True 3D Stance-Aware 2-Pass Collision (stand 1.72m / crouch 1.08m / prone 0.44m under stairs & roofs!)
+      const bodyH = BODY_H[this.stance] || BODY_H.stand;
+      resolveCollisions(G.grid, this.pos, 0.44, null, null, this.pos.y, bodyH, 0.38);
+
+      // Gravity, solid floor & smooth cave ramp / ceiling clamping
+      const floor = this._floorHeight(this.pos.x, this.pos.z);
+      if (!this.onGround || this.pos.y > floor + 0.26) {
+        this.vel.y -= 20 * dt;
+        this.pos.y += this.vel.y * dt;
+        if (this.pos.y <= floor) {
+          this.pos.y = floor;
+          this.vel.y = 0;
+          this.onGround = true;
+        }
+      } else {
         this.pos.y = floor;
         this.vel.y = 0;
         this.onGround = true;
       }
-    } else {
-      this.pos.y = floor;
-      this.vel.y = 0;
-      this.onGround = true;
+
+      // Check post-step water depth so walking smoothly off a ledge/slope enters swim at exact chest/stomach height!
+      if (!cInfoPre && (WATER - floor) >= SWIM_ENTER_DEPTH && (WATER - this.pos.y) >= SWIM_ENTER_DEPTH) {
+        this.swimming = true;
+        this.onGround = false;
+        this.stance = 'stand';
+        this.vel.y = 0;
+      }
     }
 
     // Enforce solid overhead ceilings (buildings, roofs, stairs, free-build & caves) when jumping!
     const cInfo = G.caves ? G.caves.floorInfoAt(this.pos.x, this.pos.z, this.pos.y) : null;
+    const floorNow = this._floorHeight(this.pos.x, this.pos.z);
+    const bodyHNow = BODY_H[this.stance] || BODY_H.stand;
     const structCeil = ceilingHeightAt(G.grid, this.pos.x, this.pos.z, this.pos.y, 0.22);
     let maxHeadY = structCeil - 0.04;
     if (cInfo && cInfo.ceilY - 0.18 < maxHeadY) maxHeadY = cInfo.ceilY - 0.18;
-    if (this.pos.y + bodyH > maxHeadY && maxHeadY > floor + 0.4) {
-      this.pos.y = Math.max(floor, maxHeadY - bodyH);
+    if (this.pos.y + bodyHNow > maxHeadY && maxHeadY > floorNow + 0.4) {
+      this.pos.y = Math.max(floorNow, maxHeadY - bodyHNow);
       if (this.vel.y > 0) this.vel.y = 0;
+    }
+
+    // Underwater Oxygen / Breath Management (drains gently underwater, refills fast upon surfacing!)
+    const targetEyeH = this.swimming ? 1.46 : (EYE_H[this.stance] || EYE_H.stand);
+    this.eyeH = lerp(this.eyeH, targetEyeH, Math.min(1, dt * 11));
+    this.underwater = !cInfo && (this.pos.y + this.eyeH < WATER - 0.06);
+    if (this.underwater) {
+      this.oxygen = Math.max(0, this.oxygen - dt * 4.2);
+      if (this.oxygen <= 0) {
+        this.damage(dt * 7.5, 'الغرق');
+        this._drownWarnCd -= dt;
+        if (this._drownWarnCd <= 0) {
+          this._drownWarnCd = 2.4;
+          if (G.ui) G.ui.toast('🫧 نفد الأكسجين! انظر للأعلى للطفو والتنفس!');
+        }
+      }
+    } else {
+      this.oxygen = Math.min(100, this.oxygen + dt * 32);
     }
 
     // Footstep sound (silent when crouching/prone — stealth!) + Walking distance achievement
@@ -1101,9 +1308,6 @@ export class Player {
         if (this.stance === 'stand') G.audio.step(inWater);
       }
     }
-
-    // Smooth eye height interpolation (1.65 stand / 1.05 crouch / 0.42 prone)
-    this.eyeH = lerp(this.eyeH, EYE_H[this.stance] || EYE_H.stand, Math.min(1, dt * 11));
 
     // Animate 3rd-person Spec-Ops operator character
     this._animateBody(dt, moving, sprinting, speed);
