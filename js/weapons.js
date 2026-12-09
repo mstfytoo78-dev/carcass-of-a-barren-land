@@ -500,6 +500,7 @@ export class Weapons {
     this.camera.getWorldDirection(dir);
     origin.addScaledVector(dir, 0.5);
     G.particles.shootArrow(origin, dir, d.dmg);
+    if (G.ach) G.ach.inc('shots', 1);
     G.ui.updateAmmo();
   }
 
@@ -537,6 +538,7 @@ export class Weapons {
       return;
     }
     G.inv.mag[id] = loaded - 1;
+    if (G.ach) G.ach.inc('shots', 1);
     this.cd = d.rate;
     this.recoil = id === 'sniper' ? 0.55 : id === 'shotgun' ? 0.5 : id === 'm60' ? 0.22 : id === 'm4' ? 0.16 : 0.26;
     this.muzzleT = 0.055;

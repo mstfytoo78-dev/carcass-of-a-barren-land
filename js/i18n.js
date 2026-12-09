@@ -104,6 +104,14 @@ export const DICT = {
     dev_label: 'المطور:',
     ver_label: 'الإصدار:',
     game_label: 'اسم اللعبة:',
+    achievements: '🏆 الإنجازات',
+    ach_modal_title: '🏆 الإنجازات ومستوى الحساب',
+    auth_title: '🔐 تسجيل الدخول وربط الحساب',
+    auth_desc: 'اربط حسابك عبر Google أو Discord أو GitHub لحفظ مستواك وإنجازاتك واستعادتها بالكامل عند حذف اللعبة وإعادة تثبيتها!',
+    continue_guest: 'متابعة كزائر (لاحقاً)',
+    account_link_btn: '🔗 ربط / استعادة الحساب (Google / Discord / GitHub)',
+    account_status: '🔐 ربط الحساب واستعادة التقدم',
+    account_manage: '🔗 إدارة الحساب',
   },
   en: {
     game_title: 'Carcass of a Barren Land',
@@ -197,6 +205,14 @@ export const DICT = {
     dev_label: 'Developer:',
     ver_label: 'Version:',
     game_label: 'Game:',
+    achievements: '🏆 Achievements',
+    ach_modal_title: '🏆 Achievements & Account Level',
+    auth_title: '🔐 Sign In & Link Account',
+    auth_desc: 'Link Google, Discord, or GitHub to save your Level & 1,000 achievements and restore them after reinstalling!',
+    continue_guest: 'Continue as Guest (Later)',
+    account_link_btn: '🔗 Link / Restore Account (Google / Discord / GitHub)',
+    account_status: '🔐 Account Link & Cloud Restore',
+    account_manage: '🔗 Manage Account',
   },
   tr: {
     game_title: 'Çorak Toprağın Leşi',
@@ -252,6 +268,7 @@ export const DICT = {
     create_go: '⚔️ Oluştur', craft_btn: '🎒 Üretim', craft_title: '🎒 Çanta & Üretim', inventory: 'Envanter', crafting: 'Üretim',
     pause_title: '⏸️ Duraklatıldı', resume: '▶ Devam Et', save_world: '💾 Kaydet', back_lobby: '🏠 Lobiye Dön', exit_game: '🚪 Çıkış',
     build_guide_title: '🔨 Serbest İnşa Rehberi', check_updates: '🔄 Güncellemeleri Kontrol Et', dev_label: 'Geliştirici:', ver_label: 'Sürüm:', game_label: 'Oyun:',
+    achievements: '🏆 Başarımlar', ach_modal_title: '🏆 Başarımlar ve Hesap Seviyesi', auth_title: '🔐 Giriş Yap & Hesap Bağla', continue_guest: 'Misafir Olarak Devam Et', account_link_btn: '🔗 Hesap Bağla / Geri Yükle', account_status: '🔐 Hesap Bağlantısı', account_manage: '🔗 Hesabı Yönet',
   },
   fr: {
     game_title: 'Carcasse Aride',
@@ -281,6 +298,7 @@ export const DICT = {
     create_go: '⚔️ Créer', craft_btn: '🎒 Artisanat', craft_title: '🎒 Inventaire & Artisanat', inventory: 'Inventaire', crafting: 'Artisanat',
     pause_title: '⏸️ Pause', resume: '▶ Reprendre', save_world: '💾 Sauvegarder', back_lobby: '🏠 Retour au lobby', exit_game: '🚪 Quitter',
     build_guide_title: '🔨 Guide de construction', check_updates: '🔄 Vérifier mises à jour', dev_label: 'Développeur:', ver_label: 'Version:', game_label: 'Jeu:',
+    achievements: '🏆 Succès', ach_modal_title: '🏆 Succès & Niveau du compte', auth_title: '🔐 Connexion & Lier le compte', continue_guest: 'Continuer en invité', account_link_btn: '🔗 Lier / Restaurer le compte', account_status: '🔐 Liaison du compte', account_manage: '🔗 Gérer le compte',
   },
   es: {
     game_title: 'Carroña del Yermo',
@@ -310,6 +328,7 @@ export const DICT = {
     create_go: '⚔️ Crear', craft_btn: '🎒 Craftear', craft_title: '🎒 Inventario y Crafteo', inventory: 'Inventario', crafting: 'Crafteo',
     pause_title: '⏸️ Pausa', resume: '▶ Continuar', save_world: '💾 Guardar', back_lobby: '🏠 Volver al lobby', exit_game: '🚪 Salir',
     build_guide_title: '🔨 Guía de construcción', check_updates: '🔄 Buscar actualizaciones', dev_label: 'Desarrollador:', ver_label: 'Versión:', game_label: 'Juego:',
+    achievements: '🏆 Logros', ach_modal_title: '🏆 Logros y Nivel de cuenta', auth_title: '🔐 Iniciar sesión y vincular', continue_guest: 'Seguir como invitado', account_link_btn: '🔗 Vincular / Restaurar cuenta', account_status: '🔐 Cuenta vinculada', account_manage: '🔗 Gestionar cuenta',
   },
   de: {
     game_title: 'Ödland-Überleben',
@@ -339,6 +358,7 @@ export const DICT = {
     create_go: '⚔️ Erstellen', craft_btn: '🎒 Handwerk', craft_title: '🎒 Inventar & Handwerk', inventory: 'Inventar', crafting: 'Handwerk',
     pause_title: '⏸️ Pause', resume: '▶ Weiter', save_world: '💾 Speichern', back_lobby: '🏠 Zur Lobby', exit_game: '🚪 Beenden',
     build_guide_title: '🔨 Bau-Anleitung', check_updates: '🔄 Nach Updates suchen', dev_label: 'Entwickler:', ver_label: 'Version:', game_label: 'Spiel:',
+    achievements: '🏆 Erfolge', ach_modal_title: '🏆 Erfolge & Kontostufe', auth_title: '🔐 Anmelden & Konto verknüpfen', continue_guest: 'Als Gast fortfahren', account_link_btn: '🔗 Konto verknüpfen / wiederherstellen', account_status: '🔐 Kontoverknüpfung', account_manage: '🔗 Konto verwalten',
   },
   ru: {
     game_title: 'Падаль Пустоши',
@@ -368,6 +388,7 @@ export const DICT = {
     create_go: '⚔️ Создать', craft_btn: '🎒 Крафт', craft_title: '🎒 Инвентарь и крафт', inventory: 'Инвентарь', crafting: 'Крафт',
     pause_title: '⏸️ Пауза', resume: '▶ Продолжить', save_world: '💾 Сохранить', back_lobby: '🏠 В лобби', exit_game: '🚪 Выход',
     build_guide_title: '🔨 Гайд по стройке', check_updates: '🔄 Проверить обновления', dev_label: 'Разработчик:', ver_label: 'Версия:', game_label: 'Игра:',
+    achievements: '🏆 Достижения', ach_modal_title: '🏆 Достижения и Уровень', auth_title: '🔐 Вход и привязка аккаунта', continue_guest: 'Продолжить как гость', account_link_btn: '🔗 Привязать / Восстановить аккаунт', account_status: '🔐 Привязка аккаунта', account_manage: '🔗 Управление аккаунтом',
   },
   fa: {
     game_title: 'لاشه‌ی برهوت',
@@ -397,6 +418,7 @@ export const DICT = {
     create_go: '⚔️ ساخت جهان', craft_btn: '🎒 ساخت', craft_title: '🎒 کوله‌پشتی و ساخت', inventory: 'وسایل', crafting: 'ساخت‌وساز',
     pause_title: '⏸️ توقف', resume: '▶ ادامه', save_world: '💾 ذخیره', back_lobby: '🏠 بازگشت به لابی', exit_game: '🚪 خروج',
     build_guide_title: '🔨 راهنمای ساخت‌وساز', check_updates: '🔄 بررسی آپدیت', dev_label: 'توسعه‌دهنده:', ver_label: 'نسخه:', game_label: 'بازی:',
+    achievements: '🏆 دستاوردها', ach_modal_title: '🏆 دستاوردها و سطح حساب', auth_title: '🔐 ورود و اتصال حساب', continue_guest: 'ادامه به عنوان مهمان', account_link_btn: '🔗 اتصال / بازیابی حساب', account_status: '🔐 اتصال حساب کاربری', account_manage: '🔗 مدیریت حساب',
   },
 };
 

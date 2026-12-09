@@ -501,6 +501,11 @@ export class Structures {
     this.G.inv.remove(placedType, 1);
     this.place(placedType, this.ghostPos.x, this.ghostPos.z, this.ghostRot);
     this.G.audio.place();
+    if (this.G.ach) {
+      if (placedType === 'workbench') this.G.ach.inc('workbenchPlaced', 1);
+      else if (placedType === 'campfire' || placedType === 'torch_post') this.G.ach.inc('campfirePlaced', 1);
+      else this.G.ach.inc('built', 1);
+    }
     if (placedType === 'workbench') {
       this.G.ui.toast('🧰 وضعت طاولة التصنيع! اقترب منها لصنع الأسلحة والذخيرة والأدوات');
     } else {
@@ -525,6 +530,7 @@ export class Structures {
     }
     this.G.inv.remove(mDef.res, pDef.cost);
     this.placeFreeBuild(this.buildPiece, this.buildMat, this.ghostPos.x, this.ghostPos.y, this.ghostPos.z, this.ghostRot);
+    if (this.G.ach) this.G.ach.inc('built', 1);
     this.G.audio.hammerBuild(this.buildMat);
     if (this.buildMat === 'wood') this.G.particles.wood(this.ghostPos.x, this.ghostPos.y + 0.8, this.ghostPos.z);
     else this.G.particles.stone(this.ghostPos.x, this.ghostPos.y + 0.8, this.ghostPos.z);

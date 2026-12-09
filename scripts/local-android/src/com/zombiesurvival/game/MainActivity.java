@@ -95,9 +95,121 @@ public class MainActivity extends Activity {
         public String getAppVersion() {
             try {
                 PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
-                return pi.versionName != null ? pi.versionName : "1.5.3";
+                return pi.versionName != null ? pi.versionName : "1.5.4";
             } catch (Throwable e) {
-                return "1.5.3";
+                return "1.5.4";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean saveAccountBackup(final String key, final String json) {
+            if (key == null || json == null) return false;
+            String safeKey = key.replaceAll("[^a-zA-Z0-9_-]", "");
+            if (safeKey.isEmpty()) return false;
+            boolean ok = false;
+            try {
+                getSharedPreferences("jeefat_accounts", MODE_PRIVATE)
+                        .edit().putString(safeKey, json).apply();
+                ok = true;
+            } catch (Throwable ignored) {}
+            try {
+                File dir = new File(getFilesDir(), "accounts");
+                if (!dir.exists()) dir.mkdirs();
+                FileOutputStream fos = new FileOutputStream(new File(dir, safeKey + ".json"));
+                fos.write(json.getBytes(StandardCharsets.UTF_8));
+                fos.close();
+                ok = true;
+            } catch (Throwable ignored) {}
+            try {
+                File docs = android.os.Environment.getExternalStoragePublicDirectory(
+                        android.os.Environment.DIRECTORY_DOCUMENTS);
+                File pubDir = new File(new File(docs, "JeefatAlQahl"), "accounts");
+                if (!pubDir.exists()) pubDir.mkdirs();
+                FileOutputStream fos = new FileOutputStream(new File(pubDir, safeKey + ".json"));
+                fos.write(json.getBytes(StandardCharsets.UTF_8));
+                fos.close();
+                ok = true;
+            } catch (Throwable ignored) {}
+            return ok;
+        }
+
+        @JavascriptInterface
+        public String loadAccountBackup(final String key) {
+            if (key == null) return "";
+            String safeKey = key.replaceAll("[^a-zA-Z0-9_-]", "");
+            if (safeKey.isEmpty()) return "";
+            String best = "";
+            long bestXp = -1;
+            long bestTs = -1;
+            String[] candidates = new String[3];
+            try {
+                candidates[0] = getSharedPreferences("jeefat_accounts", MODE_PRIVATE).getString(safeKey, "");
+            } catch (Throwable ignored) {}
+            try {
+                File f = new File(new File(getFilesDir(), "accounts"), safeKey + ".json");
+                if (f.isFile()) candidates[1] = readStreamUtf8(new FileInputStream(f));
+            } catch (Throwable ignored) {}
+            try {
+                File docs = android.os.Environment.getExternalStoragePublicDirectory(
+                        android.os.Environment.DIRECTORY_DOCUMENTS);
+                File f = new File(new File(new File(docs, "JeefatAlQahl"), "accounts"), safeKey + ".json");
+                if (f.isFile()) candidates[2] = readStreamUtf8(new FileInputStream(f));
+            } catch (Throwable ignored) {}
+            for (String c : candidates) {
+                if (c == null || !c.trim().startsWith("{")) continue;
+                try {
+                    JSONObject obj = new JSONObject(c);
+                    JSONObject ach = obj.optJSONObject("achievements");
+                    long xp = ach != null ? ach.optLong("xp", 0) : 0;
+                    long ts = obj.optLong("updatedAt", 0);
+                    if (best.isEmpty() || xp > bestXp || (xp == bestXp && ts > bestTs)) {
+                        best = c;
+                        bestXp = xp;
+                        bestTs = ts;
+                    }
+                } catch (Throwable ignored) {}
+            }
+            return best;
+        }
+
+        @JavascriptInterface
+        public String cloudSyncRequest(final String apiUrl, final String method,
+                                       final String token, final String body) {
+            if (apiUrl == null || !apiUrl.startsWith("https://api.github.com/")) return "";
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(apiUrl);
+                conn = (HttpURLConnection) url.openConnection();
+                String m = (method != null && !method.isEmpty()) ? method.toUpperCase() : "GET";
+                try {
+                    conn.setRequestMethod(m);
+                } catch (Throwable patchErr) {
+                    conn.setRequestMethod("POST");
+                    conn.setRequestProperty("X-HTTP-Method-Override", m);
+                }
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(10000);
+                conn.setRequestProperty("Accept", "application/vnd.github+json");
+                conn.setRequestProperty("User-Agent", "JeefatAlQahl-Android/" + getAppVersion());
+                if (token != null && !token.isEmpty()) {
+                    conn.setRequestProperty("Authorization", "Bearer " + token);
+                }
+                if (body != null && !body.isEmpty() && !"GET".equals(m)) {
+                    conn.setDoOutput(true);
+                    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                    byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+                    conn.getOutputStream().write(bytes);
+                    conn.getOutputStream().flush();
+                }
+                int code = conn.getResponseCode();
+                if (code >= 200 && code < 300) {
+                    return readStreamUtf8(conn.getInputStream());
+                }
+                return "";
+            } catch (Throwable ignored) {
+                return "";
+            } finally {
+                if (conn != null) conn.disconnect();
             }
         }
 

@@ -543,6 +543,7 @@ export class Vehicles {
     this.G.inv.remove('fuel', 1);
     v.fuel = Math.min(100, v.fuel + 55);
     this.G.audio.drink();
+    if (this.G.ach) this.G.ach.inc('vehService', 1);
     this.G.ui.toast(`تم تعبئة الوقود (${Math.round(v.fuel)}%)`);
     return true;
   }
@@ -553,6 +554,7 @@ export class Vehicles {
     this.G.inv.remove('repair_kit', 1);
     v.hp = Math.min(v.maxHp, v.hp + v.maxHp * 0.65);
     this.G.audio.craft();
+    if (this.G.ach) this.G.ach.inc('vehService', 1);
     this.G.ui.toast(`تم إصلاح المركبة (${Math.round((v.hp / v.maxHp) * 100)}%)`);
     return true;
   }
@@ -805,7 +807,16 @@ export class Vehicles {
       v.suspY = clamp(v.suspY + v.suspVel * dt, -0.35, 0.35);
 
       // Collisions with trees (ram to knock down!), cacti (smash & drop interior loot!), buildings & rocks
-      if (Math.hypot(v.pos.x - prevX, v.pos.z - prevZ) > 0.005) {
+      const stepDistV = Math.hypot(v.pos.x - prevX, v.pos.z - prevZ);
+      if (v.driver && stepDistV > 0.01 && G.ach) {
+        this._driveAcc = (this._driveAcc || 0) + stepDistV;
+        if (this._driveAcc >= 20) {
+          const addM = Math.floor(this._driveAcc);
+          this._driveAcc -= addM;
+          G.ach.inc('driveMeters', addM);
+        }
+      }
+      if (stepDistV > 0.005) {
         if (hSpd > 2.8 && G.props && G.props.knockDownByVehicle) {
           const cosY = Math.cos(v.yaw), sinY = Math.sin(v.yaw);
           const halfW = 1.15, halfL = v.type === 'jeep' ? 2.25 : 2.55;
@@ -860,6 +871,7 @@ export class Vehicles {
               const kx = (z.pos.x - v.pos.x) / (d || 1) + fx * 0.8;
               const kz = (z.pos.z - v.pos.z) / (d || 1) + fz * 0.8;
               G.zombies.damage(z, dmg, false, kx * hSpd * 0.5, kz * hSpd * 0.5);
+              if (!z.alive && G.ach) G.ach.inc('vehicleKills', 1);
               v.hp = Math.max(10, v.hp - 3);
               v.vel.x *= 0.88; v.vel.z *= 0.88;
               G.audio.carHit();
@@ -874,6 +886,7 @@ export class Vehicles {
                 const kx = (dw.pos.x - v.pos.x) / (d || 1) + fx * 0.8;
                 const kz = (dw.pos.z - v.pos.z) / (d || 1) + fz * 0.8;
                 G.caves.damage(dw, dmg, false, kx * hSpd * 0.5, kz * hSpd * 0.5);
+                if (!dw.alive && G.ach) G.ach.inc('vehicleKills', 1);
                 v.hp = Math.max(10, v.hp - 2.5);
                 v.vel.x *= 0.9; v.vel.z *= 0.9;
                 G.audio.carHit();

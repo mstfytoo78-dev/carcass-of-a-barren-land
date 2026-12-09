@@ -19,6 +19,16 @@
   <!-- Damage / low HP vignette -->
   <div id="vignette"></div>
 
+  <!-- Live Achievement Unlocked / Level Up Banner (Lobby & In-Game) -->
+  <div id="ach-banner" class="ach-banner hidden">
+    <div id="ach-b-ico" class="ach-b-ico">🏆</div>
+    <div class="ach-b-body">
+      <div id="ach-b-kicker" class="ach-b-kicker">إنجاز جديد!</div>
+      <div id="ach-b-title" class="ach-b-title"></div>
+    </div>
+    <div id="ach-b-xp" class="ach-b-xp">+20 XP</div>
+  </div>
+
   <!-- Sniper Telescopic Scope Overlay -->
   <div id="scope-overlay" class="hidden">
     <div class="scope-ring">
@@ -42,7 +52,7 @@
     <!-- Open center drag pad to rotate the live 3D character 360° -->
     <div id="lobby-rotate-pad" title="اسحب لتدوير الشخصية"></div>
 
-    <!-- TOP-LEFT: Customizable Player Profile (Avatar/Photo + Editable Name) -->
+    <!-- TOP-LEFT: Customizable Player Profile + Account Level & XP Bar -->
     <button id="lobby-profile" class="lobby-profile" title="تخصيص الملف الشخصي">
       <div class="lp-avatar">
         <span id="lobby-avatar-emoji">🪖</span>
@@ -51,7 +61,13 @@
       <div class="lp-meta">
         <div class="lp-name-row">
           <span id="lobby-player-name">أسم لاعب</span>
+          <span id="lobby-lvl-badge" class="lp-lvl">Lv.1</span>
+          <span id="lobby-acct-badge" class="lp-acct">زائر</span>
           <span class="lp-edit">✏️</span>
+        </div>
+        <div class="lp-xp-wrap">
+          <div class="lp-xp-track"><div id="lobby-xp-fill"></div></div>
+          <span id="lobby-xp-txt">0 / 100 XP</span>
         </div>
         <div class="lp-id" id="lobby-player-id">ID: JQ-100001</div>
       </div>
@@ -59,19 +75,20 @@
 
     <!-- TOP-CENTER: Compact Game Title & Version Crest -->
     <div class="lobby-crest">
-      <div class="badge" id="menu-badge">جيفة القحل 3D • v1.5.3</div>
+      <div class="badge" id="menu-badge">جيفة القحل 3D • v1.5.4</div>
     </div>
 
     <!-- TOP-RIGHT: Update Info / Available Update Badge -->
     <button id="btn-corner-update" class="corner-update" title="معلومات التحديث">
       <span class="upd-dot"></span>
-      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.5.3</span>
+      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.5.4</span>
     </button>
 
-    <!-- RIGHT SIDE DOCK: Settings, Wardrobe, Friends (Online Soon), Exit -->
+    <!-- RIGHT SIDE DOCK: Settings, Wardrobe, Achievements, Friends (Online Soon), Exit -->
     <div class="lobby-dock">
       <button id="btn-menu-settings" class="dock-btn" data-i18n="settings">⚙️ الإعدادات</button>
       <button id="btn-wardrobe" class="dock-btn" data-i18n="wardrobe">🧥 الملابس</button>
+      <button id="btn-achievements" class="dock-btn dock-ach" data-i18n="achievements">🏆 الإنجازات</button>
       <button id="btn-friends" class="dock-btn dock-friends">
         <span data-i18n="friends">👥 الأصدقاء</span>
         <span class="soon-tag">قريباً</span>
@@ -86,6 +103,113 @@
 
     <!-- BOTTOM-LEFT: Prominent PUBG/COD Style PLAY Button -->
     <button id="btn-play" class="lobby-play-btn" data-i18n="play_now">▶ العب الآن</button>
+  </div>
+
+  <!-- First-Run Step 1: One-Time Language Picker Modal (shows ONLY on first launch!) -->
+  <div id="onboard-lang-modal" class="overlay hidden">
+    <div class="card onboard-card">
+      <div class="onboard-head">
+        <div class="onboard-step">1 / 2</div>
+        <h2>🌐 اختر لغتك / Choose Language</h2>
+        <p class="onboard-sub">اختر لغتك المفضلة للمتابعة (يمكنك تغييرها لاحقاً من الإعدادات)</p>
+      </div>
+      <div id="onboard-lang-grid" class="lang-grid"></div>
+    </div>
+  </div>
+
+  <!-- First-Run Step 2 & Anytime Account Linking / Progress Restore Modal (Google / Discord / GitHub) -->
+  <div id="auth-modal" class="overlay hidden">
+    <div class="card auth-card">
+      <div class="modal-head">
+        <div>
+          <span id="auth-step-pill" class="onboard-step hidden">2 / 2</span>
+          <h2 id="auth-modal-title" data-i18n="auth_title">🔐 تسجيل الدخول وربط الحساب</h2>
+        </div>
+        <button id="btn-auth-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
+      </div>
+      <p class="auth-sub" data-i18n="auth_desc">اربط حسابك عبر Google أو Discord أو GitHub لحفظ مستواك وإنجازاتك واستعادتها بالكامل عند حذف اللعبة وإعادة تثبيتها!</p>
+
+      <!-- Active Linked Account Summary (when already linked) -->
+      <div id="auth-linked-box" class="auth-linked-box hidden">
+        <div id="auth-linked-info" class="auth-linked-info"></div>
+        <div class="auth-linked-acts">
+          <button id="btn-auth-sync" class="btn-sm save-sm" type="button">☁️ مزامنة وحفظ الآن</button>
+          <button id="btn-auth-switch" class="btn-sm accent-sm" type="button">🔄 تبديل الحساب</button>
+          <button id="btn-auth-signout" class="btn-sm del-sm" type="button">🚪 تسجيل خروج</button>
+        </div>
+      </div>
+
+      <!-- Provider Picker + Sign-In Form -->
+      <div id="auth-form-wrap">
+        <div class="auth-provs">
+          <button id="auth-prov-google" class="auth-prov google active" data-prov="google" type="button">
+            <span class="ap-icon">G</span><span>Google</span>
+          </button>
+          <button id="auth-prov-discord" class="auth-prov discord" data-prov="discord" type="button">
+            <span class="ap-icon">💬</span><span>Discord</span>
+          </button>
+          <button id="auth-prov-github" class="auth-prov github" data-prov="github" type="button">
+            <span class="ap-icon">🐙</span><span>GitHub</span>
+          </button>
+        </div>
+
+        <div class="form-col" style="margin-top:8px;">
+          <div id="auth-hint" class="auth-hint">أدخل بريدك الإلكتروني في Google (Gmail)</div>
+          <input type="text" id="inp-auth-id" class="tinput" autocomplete="off" placeholder="example@gmail.com" />
+          <input type="text" id="inp-auth-name" class="tinput" maxlength="20" placeholder="اسم اللاعب (اختياري)" />
+          <div id="auth-gh-wrap" class="hidden">
+            <input type="password" id="inp-auth-token" class="tinput" autocomplete="off" placeholder="GitHub Token (اختياري للمزامنة السحابية بين الأجهزة)" />
+          </div>
+          <div id="auth-msg" class="auth-msg hidden"></div>
+          <button id="btn-auth-submit" class="btn primary" type="button">🔗 تسجيل الدخول / ربط الحساب</button>
+        </div>
+      </div>
+
+      <div class="auth-footer">
+        <div class="auth-backup-row">
+          <button id="btn-auth-export" class="btn-sm" type="button">💾 تصدير نسخة احتياطية</button>
+          <label class="btn-sm photo-btn">
+            <span>📂 استعادة من ملف</span>
+            <input type="file" id="inp-auth-import" accept=".json,application/json" class="hidden" />
+          </label>
+        </div>
+        <button id="btn-auth-skip" class="btn" type="button" data-i18n="continue_guest">متابعة كزائر (لاحقاً)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-Screen Achievements & Account Level Modal (1,000 Achievements + XP Bar) -->
+  <div id="achievements-modal" class="overlay hidden">
+    <div class="card ach-screen">
+      <div class="modal-head">
+        <h2 data-i18n="ach_modal_title">🏆 الإنجازات ومستوى الحساب</h2>
+        <button id="btn-ach-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
+      </div>
+
+      <div class="ach-hero">
+        <div class="ach-lvl-circle">
+          <span class="ach-lvl-lbl">LV</span>
+          <strong id="ach-level-num">1</strong>
+        </div>
+        <div class="ach-hero-info">
+          <div class="ach-hero-top">
+            <strong id="ach-rank-title">ناجٍ مبتدئ</strong>
+            <span id="ach-done-count" class="ach-done-pill">0 / 1000 إنجاز</span>
+          </div>
+          <div class="ach-xp-track"><div id="ach-xp-fill"></div></div>
+          <div class="ach-hero-sub">
+            <span id="ach-xp-label">0 / 100 XP للمستوى التالي</span>
+            <span id="ach-total-xp">إجمالي الخبرة: 0 XP</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="ach-cats" class="ach-cats"></div>
+      <div id="ach-list" class="scroll-list ach-list"></div>
+      <div class="ach-more-wrap">
+        <button id="btn-ach-more" class="btn-sm accent-sm hidden" type="button">⬇️ عرض المزيد من الإنجازات</button>
+      </div>
+    </div>
   </div>
 
   <!-- Player Profile Customization Modal -->
@@ -110,7 +234,8 @@
           <div id="avatar-grid" class="avatar-grid"></div>
         </div>
       </div>
-      <div class="upd-actions" style="margin-top:12px;">
+      <button id="btn-profile-auth" class="btn" type="button" style="margin-top:10px;width:100%;" data-i18n="account_link_btn">🔗 ربط / استعادة الحساب (Google / Discord / GitHub)</button>
+      <div class="upd-actions" style="margin-top:10px;">
         <button id="btn-profile-save" class="btn primary" data-i18n="save">💾 حفظ</button>
       </div>
     </div>
@@ -154,9 +279,9 @@
         <button id="btn-upd-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
       </div>
       <div class="upd-vers">
-        <span class="upd-pill cur">الحالي: <strong id="upd-cur-ver">v1.5.3</strong></span>
+        <span class="upd-pill cur">الحالي: <strong id="upd-cur-ver">v1.5.4</strong></span>
         <span class="upd-arrow" id="upd-arrow">←</span>
-        <span class="upd-pill new" id="upd-new-pill">الجديد: <strong id="upd-new-ver">v1.5.3</strong></span>
+        <span class="upd-pill new" id="upd-new-pill">الجديد: <strong id="upd-new-ver">v1.5.4</strong></span>
         <span class="upd-size" id="upd-size"></span>
       </div>
       <div class="upd-title" id="upd-title"></div>
@@ -279,6 +404,10 @@
                 <button data-notify="0" data-i18n="off">إيقاف</button>
                 <button data-notify="1" class="active" data-i18n="enable">تفعيل</button>
               </div>
+            </div>
+            <div class="srow">
+              <div class="slabel" id="settings-acct-label" data-i18n="account_status">🔐 ربط الحساب واستعادة التقدم</div>
+              <button id="btn-settings-auth" class="btn-sm save-sm" data-i18n="account_manage">🔗 إدارة الحساب</button>
             </div>
           </div>
 
@@ -429,16 +558,14 @@
           <div id="tab-about" class="spanel hidden">
             <div class="about-box">
               <div class="about-row"><span data-i18n="game_label">اسم اللعبة:</span><strong data-i18n="game_title">جيفة القحل</strong></div>
-              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.5.3</strong></div>
+              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.5.4</strong></div>
               <div class="about-row"><span>التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm" data-i18n="check_updates">🔄 التحقق من التحديثات</button></div>
             </div>
-            <h3 class="changelog-title">⚡ أبرز التحديثات في إصدار v1.5.3:</h3>
+            <h3 class="changelog-title">⚡ أبرز التحديثات في إصدار v1.5.4:</h3>
             <ul class="changelog">
-              <li><strong>ثبات تام 100% لكاميرا السيارة بالمنظور الأول أثناء الانطلاق:</strong> إصلاح تراجع وابتعاد الكاميرا عند التسارع عبر مزامنة الكاميرا مباشرة مع مصفوفة المقصورة بعد الفيزياء (<code>0.00م</code> تأخير) من 0 حتى 90 كم/س!</li>
-              <li><strong>واجهة إعدادات احترافية بملء الشاشة + إصلاح جميع القوائم والزوايا:</strong> إعادة تصميم شاشة الإعدادات لتملأ الشاشة بالكامل بتمرير سلس للشريط الجانبي والمحتوى دون أي قصّ أو خروج للكلمات خارج الزوايا، مع تدقيق كامل لباقي النوافذ.</li>
-              <li><strong>تخصيص موقع وحجم قائمة الصحة والجوع والعطش والطاقة:</strong> يمكنك الآن تحريك وتكبير/تصغير وتعديل شفافية شريط الصحة والعطش والطاقة بحرية داخل محرر تخصيص الأزرار!</li>
-              <li><strong>شريط اسم اللاعب وعدد قتل الزومبي فوق عصا الحركة:</strong> يظهر على الجهة اليسرى فوق عصا الحركة ويتوهّج مع كل زومبي تقضي عليه (جاهز مستقبلاً لفريق من 6 لاعبين عند تفعيل الأونلاين).</li>
-              <li><strong>تحديث اللوبي ثلاثي الأبعاد:</strong> تكبير الدائرة تحت اللاعب لتتسع مستقبلاً لـ 6 لاعبين معاً، إضافة شجرة كريسماس مضيئة بألوان وأضواء متحركة خلف اللاعب، وحائط خلفي يحمل عبارة <strong>2027</strong> مع العدّاد المباشر لعدد الأيام المتبقية!</li>
+              <li><strong>🏆 نظام 1,000 إنجاز حقيقي + مستوى الحساب وشريط الخبرة (XP):</strong> أكثر من 1,000 إنجاز مقسمة على 10 فئات (القتال، التصويب على الرأس، الكهوف، الجمع، البناء، الصناعة، النهب، المركبات، البقاء، النخبة) بمكافآت خبرة متدرجة (20 XP، 100 XP، حتى 2000 XP) لرفع مستوى حسابك مباشرة مع شريط XP في اللوبي ولافتات إنجاز حية وقابلية التوسعة مستقبلاً!</li>
+              <li><strong>🌐 معالج التشغيل الأول (مرة واحدة فقط):</strong> عند تشغيل اللعبة لأول مرة فقط تظهر شاشة اختيار اللغة بالأعلام، وبعد اختيار اللغة تختفي تلقائياً وتظهر شاشة تسجيل الدخول وربط الحساب.</li>
+              <li><strong>🔐 ربط الحساب عبر Google و Discord و GitHub واستعادة التقدم بعد الحذف:</strong> عزل كامل لكل حساب واستعادة تلقائية للمستوى والخبرة والإنجازات والملف الشخصي عند حذف اللعبة وإعادة تثبيتها والعودة إلى حسابك القديم (مع مزامنة GitHub السحابية والنسخ الاحتياطي المحلي وتصدير/استيراد JSON).</li>
             </ul>
           </div>
         </div>

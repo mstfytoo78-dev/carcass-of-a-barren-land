@@ -90,9 +90,110 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getAppVersion(): String {
             return try {
-                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.5.3"
+                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.5.4"
             } catch (_: Throwable) {
-                "1.5.3"
+                "1.5.4"
+            }
+        }
+
+        @JavascriptInterface
+        fun saveAccountBackup(key: String?, json: String?): Boolean {
+            if (key == null || json == null) return false
+            val safeKey = key.replace(Regex("[^a-zA-Z0-9_-]"), "")
+            if (safeKey.isEmpty()) return false
+            var ok = false
+            try {
+                getSharedPreferences("jeefat_accounts", MODE_PRIVATE).edit().putString(safeKey, json).apply()
+                ok = true
+            } catch (_: Throwable) {}
+            try {
+                val dir = File(filesDir, "accounts").apply { if (!exists()) mkdirs() }
+                File(dir, "$safeKey.json").writeText(json, StandardCharsets.UTF_8)
+                ok = true
+            } catch (_: Throwable) {}
+            try {
+                @Suppress("DEPRECATION")
+                val docs = android.os.Environment.getExternalStoragePublicDirectory(
+                    android.os.Environment.DIRECTORY_DOCUMENTS
+                )
+                val pubDir = File(File(docs, "JeefatAlQahl"), "accounts").apply { if (!exists()) mkdirs() }
+                File(pubDir, "$safeKey.json").writeText(json, StandardCharsets.UTF_8)
+                ok = true
+            } catch (_: Throwable) {}
+            return ok
+        }
+
+        @JavascriptInterface
+        fun loadAccountBackup(key: String?): String {
+            if (key == null) return ""
+            val safeKey = key.replace(Regex("[^a-zA-Z0-9_-]"), "")
+            if (safeKey.isEmpty()) return ""
+            val candidates = mutableListOf<String>()
+            try {
+                getSharedPreferences("jeefat_accounts", MODE_PRIVATE).getString(safeKey, null)?.let { candidates.add(it) }
+            } catch (_: Throwable) {}
+            try {
+                val f = File(File(filesDir, "accounts"), "$safeKey.json")
+                if (f.isFile) candidates.add(f.readText(StandardCharsets.UTF_8))
+            } catch (_: Throwable) {}
+            try {
+                @Suppress("DEPRECATION")
+                val docs = android.os.Environment.getExternalStoragePublicDirectory(
+                    android.os.Environment.DIRECTORY_DOCUMENTS
+                )
+                val f = File(File(File(docs, "JeefatAlQahl"), "accounts"), "$safeKey.json")
+                if (f.isFile) candidates.add(f.readText(StandardCharsets.UTF_8))
+            } catch (_: Throwable) {}
+            var best = ""
+            var bestXp = -1L
+            var bestTs = -1L
+            for (c in candidates) {
+                if (!c.trim().startsWith("{")) continue
+                try {
+                    val obj = JSONObject(c)
+                    val ach = obj.optJSONObject("achievements")
+                    val xp = ach?.optLong("xp", 0L) ?: 0L
+                    val ts = obj.optLong("updatedAt", 0L)
+                    if (best.isEmpty() || xp > bestXp || (xp == bestXp && ts > bestTs)) {
+                        best = c
+                        bestXp = xp
+                        bestTs = ts
+                    }
+                } catch (_: Throwable) {}
+            }
+            return best
+        }
+
+        @JavascriptInterface
+        fun cloudSyncRequest(apiUrl: String?, method: String?, token: String?, body: String?): String {
+            if (apiUrl == null || !apiUrl.startsWith("https://api.github.com/")) return ""
+            var conn: HttpURLConnection? = null
+            return try {
+                conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                    val m = (method ?: "GET").uppercase()
+                    try {
+                        requestMethod = m
+                    } catch (_: Throwable) {
+                        requestMethod = "POST"
+                        setRequestProperty("X-HTTP-Method-Override", m)
+                    }
+                    connectTimeout = 8000
+                    readTimeout = 10000
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("User-Agent", "JeefatAlQahl-Android/${getAppVersion()}")
+                    if (!token.isNullOrEmpty()) setRequestProperty("Authorization", "Bearer $token")
+                    if (!body.isNullOrEmpty() && m != "GET") {
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                        outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
+                    }
+                }
+                val code = conn.responseCode
+                if (code in 200..299) readStreamUtf8(conn.inputStream) else ""
+            } catch (_: Throwable) {
+                ""
+            } finally {
+                conn?.disconnect()
             }
         }
 

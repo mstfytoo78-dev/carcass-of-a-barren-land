@@ -794,6 +794,10 @@ export class Props {
   lootCrate(c) {
     if (c.looted) return null;
     this._markLooted(c);
+    if (this.G.ach) {
+      this.G.ach.inc('crates', 1);
+      if (c.table === 'red') this.G.ach.inc('redCrates', 1);
+    }
     const rolls = c.table === 'red' ? 5 : c.table === 'green' ? 3 : 3;
     return rollLoot(c.table, rolls);
   }
@@ -807,6 +811,7 @@ export class Props {
   harvestBush(b) {
     if (b.harvested >= 0) return null;
     this._setBush(b, false, this.G.sky.day);
+    if (this.G.ach) this.G.ach.inc('bushes', 1);
     return { berries: 2 + Math.floor(Math.random() * 3), fiber: 1 + Math.floor(Math.random() * 3) };
   }
 
@@ -831,6 +836,7 @@ export class Props {
       tr.mesh.instanceMatrix.needsUpdate = true;
       this.grid.remove(tr.col);
       this._addStump(tr);
+      if (this.G.ach) this.G.ach.inc(tr.type === 5 ? 'cacti' : 'trees', 1);
       gained.wood += 3 + Math.floor(tr.s * 2);
       if (Math.random() < 0.5) gained.fiber = 1 + Math.floor(Math.random() * 2);
       const fm = new THREE.Mesh(this.treeGeos[tr.type], this.mat);
@@ -887,6 +893,7 @@ export class Props {
       const dropX = tr.x + fx * 1.6, dropZ = tr.z + fz * 1.6;
       const items = { water_bottle: 1, berries: 2 + Math.floor(Math.random() * 2), fiber: 2, wood: 1 };
       this.dropCactusLoot(dropX, dropZ, items);
+      if (this.G.ach) this.G.ach.inc('cacti', 1);
       return { kind: 'cactus', items };
     }
 
@@ -911,6 +918,7 @@ export class Props {
     const dropX = tr.x + fx * 2.4, dropZ = tr.z + fz * 2.4;
     const items = { wood: 4 + Math.floor(tr.s * 3), fiber: 1 + Math.floor(Math.random() * 2) };
     this.dropWoodLogs(dropX, dropZ, items);
+    if (this.G.ach) this.G.ach.inc('trees', 1);
     return { kind: 'tree', items };
   }
 

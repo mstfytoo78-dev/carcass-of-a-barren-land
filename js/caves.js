@@ -543,6 +543,11 @@ export class Caves {
       d.torchIntensity = 0;
       d.rig.torchLight.intensity = 0;
       if (this.G.zombies) this.G.zombies.kills++;
+      if (this.G.ach) {
+        this.G.ach.inc('caveKills', 1);
+        this.G.ach.inc('kills', 1);
+        if (head) this.G.ach.inc('headshots', 1);
+      }
       if (this.G.audio) this.G.audio.goblinDeath(vol);
       if (this.G.ui) this.G.ui.onKill('عفريت الكهف 👺', head);
       if (this.G.props) {

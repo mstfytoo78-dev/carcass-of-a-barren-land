@@ -522,4 +522,17 @@ export class Audio {
     this._goblinSyllable(now + 0.17, 510, 0.22, cVol * 0.72, 28, 110, 1300);
     this._goblinSyllable(now + 0.36, 310, 0.34, cVol * 0.58, 18, 70, 820);
   }
+
+  achievement() {
+    this._tone(587.3, 0.12, 'triangle', 0.24, 0, 0, 'craft');
+    this._tone(880.0, 0.16, 'triangle', 0.26, 0, 0.09, 'craft');
+    this._tone(1174.7, 0.24, 'sine', 0.24, 0, 0.18, 'craft');
+  }
+
+  levelUp() {
+    this._tone(523.3, 0.12, 'triangle', 0.28, 0, 0, 'craft');
+    this._tone(659.3, 0.12, 'triangle', 0.28, 0, 0.09, 'craft');
+    this._tone(784.0, 0.14, 'triangle', 0.30, 0, 0.18, 'craft');
+    this._tone(1046.5, 0.32, 'sine', 0.32, 0, 0.27, 'craft');
+  }
 }

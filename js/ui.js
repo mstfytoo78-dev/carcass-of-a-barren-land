@@ -5,15 +5,15 @@ import { OUTFITS, AVATARS, DEFAULT_PLAYER_NAME } from './lobby.js';
 import { LANGUAGES, applyLanguage } from './i18n.js';
 import { DEFAULT_AUDIO } from './audio.js';
 import { INPUT_ACTIONS, formatKeyCode, formatPadButton } from './input.js';
+import { ACHIEVEMENT_CATEGORIES } from './achievements.js';
+import { ACCOUNT_PROVIDERS } from './account.js';
 
 const $ = (id) => document.getElementById(id);
 
 const CURRENT_RELEASE_NOTES = [
-  '• ثبات تام 100% لكاميرا السيارة بالمنظور الأول أثناء الانطلاق: إصلاح تراجع الكاميرا عند التسارع عبر مزامنة الكاميرا مباشرة مع مصفوفة المقصورة بعد الفيزياء (0.00م تأخير) من 0 حتى 90 كم/س!',
-  '• واجهة إعدادات احترافية بملء الشاشة + إصلاح جميع القوائم والزوايا: شاشة إعدادات كاملة بتمرير سلس للشريط الجانبي والمحتوى دون أي قصّ أو خروج للنصوص.',
-  '• تخصيص موقع وحجم قائمة الصحة والجوع والعطش والطاقة (❤️/🍖/💧/⚡) بحرية كاملة من محرر تخصيص الأزرار!',
-  '• شريط اسم اللاعب وعدد قتل الزومبي فوق عصا الحركة على الجهة اليسرى (يتوهج مع كل زومبي وجاهز مستقبلاً لفريق من 6 لاعبين عند تفعيل الأونلاين).',
-  '• تحديث اللوبي 3D: تكبير الدائرة تحت اللاعب لتتسع لـ 6 لاعبين، شجرة كريسماس مضيئة بألوان وأضواء متحركة خلف اللاعب، وحائط 2027 مع العدّاد المباشر للأيام المتبقية!',
+  '• 🏆 نظام 1,000 إنجاز حقيقي + مستوى الحساب وشريط الخبرة (XP): 10 فئات متنوعة بمكافآت من 20 XP و 100 XP حتى 2000 XP لرفع مستواك تلقائياً مع لافتات إنجاز حية وشريط مستوى في اللوبي!',
+  '• 🌐 معالج التشغيل الأول (مرة واحدة فقط): اختيار اللغة بالأعلام عند أول تشغيل ثم الانتقال المباشر لقائمة تسجيل الدخول وربط الحساب.',
+  '• 🔐 ربط الحساب واستعادة التقدم (Google / Discord / GitHub): حفظ معزول لكل حساب واستعادة المستوى والإنجازات والملف الشخصي عند حذف اللعبة وإعادة تثبيتها والعودة لحسابك القديم!',
 ].join('\n');
 
 const DEFAULT_FOOT = {
@@ -53,11 +53,20 @@ export class UI {
     this._cache = {};
     this._fpsFrames = 0;
     this._fpsTime = 0;
+    this._achQueue = [];
+    this._achBannerBusy = false;
+    this._achCat = 'all';
+    this._achLimit = 60;
+    this._authProv = 'google';
+    this._authFirstRun = false;
+    this._authSwitching = false;
     this.mapCv = $('minimap');
     this.mapCtx = this.mapCv ? this.mapCv.getContext('2d') : null;
 
     this._bindButtons();
     this._bindLobby();
+    this._bindAuth();
+    this._bindAchievements();
     this._bindBuildBar();
     this._bindSettings();
     this._bindEditor();
@@ -74,9 +83,9 @@ export class UI {
   }
 
   // Finger drag-to-scroll fallback for every scrollable panel (inventory, crafting,
-  // full-screen settings tabs & content, worlds, profile, pause).
+  // full-screen settings tabs & content, achievements, auth, worlds, profile, pause).
   _enableDragScroll() {
-    const els = document.querySelectorAll('.scroll-list, .settings-content, .settings-tabs, .pause-card, .profile-card, .friends-card');
+    const els = document.querySelectorAll('.scroll-list, .settings-content, .settings-tabs, .pause-card, .profile-card, .friends-card, .auth-card, .onboard-card');
     els.forEach(el => {
       let pid = null, lastY = 0, moved = 0, vel = 0, lastT = 0, raf = 0;
       el.addEventListener('pointerdown', (e) => {
@@ -135,6 +144,9 @@ export class UI {
     if ($('profile-modal')) $('profile-modal').classList.add('hidden');
     if ($('friends-modal')) $('friends-modal').classList.add('hidden');
     if ($('wardrobe-modal')) $('wardrobe-modal').classList.add('hidden');
+    if ($('achievements-modal')) $('achievements-modal').classList.add('hidden');
+    if ($('auth-modal')) $('auth-modal').classList.add('hidden');
+    if ($('onboard-lang-modal')) $('onboard-lang-modal').classList.add('hidden');
     $('hud').classList.remove('hidden');
   }
 
@@ -162,8 +174,13 @@ export class UI {
 
     if ($('lobby-profile')) $('lobby-profile').onclick = () => this.openProfileModal();
     if ($('btn-profile-close')) $('btn-profile-close').onclick = () => $('profile-modal').classList.add('hidden');
+    if ($('btn-profile-auth')) $('btn-profile-auth').onclick = () => {
+      $('profile-modal').classList.add('hidden');
+      this.openAuthModal(false);
+    };
     if ($('btn-wardrobe')) $('btn-wardrobe').onclick = () => this.openWardrobeModal();
     if ($('btn-wardrobe-close')) $('btn-wardrobe-close').onclick = () => $('wardrobe-modal').classList.add('hidden');
+    if ($('btn-achievements')) $('btn-achievements').onclick = () => this.openAchievementsModal();
     if ($('btn-friends')) $('btn-friends').onclick = () => this.openFriendsModal();
     if ($('btn-friends-close')) $('btn-friends-close').onclick = () => $('friends-modal').classList.add('hidden');
 
@@ -212,12 +229,52 @@ export class UI {
     }
   }
 
+  _rankTitleForLevel(lv) {
+    if (lv >= 100) return '👑 إمبراطور القحل الأسطوري';
+    if (lv >= 60)  return '🔥 أسطورة البقاء';
+    if (lv >= 35)  return '⚔️ قائد النخبة';
+    if (lv >= 18)  return '🎯 صائد الزومبي المحترف';
+    if (lv >= 8)   return '🛡️ مقاتل البرية';
+    if (lv >= 3)   return '🧭 ناجٍ متمرّس';
+    return '🪖 ناجٍ مبتدئ';
+  }
+
   syncProfileUI() {
     const p = this.G.profile;
     if (!p) return;
     if ($('lobby-player-name')) $('lobby-player-name').textContent = p.name || DEFAULT_PLAYER_NAME;
     if ($('lobby-player-id')) $('lobby-player-id').textContent = `ID: ${p.id || 'JQ-100001'}`;
     if ($('friends-my-id')) $('friends-my-id').textContent = p.id || 'JQ-100001';
+
+    // Sync Account Level & XP Bar in Lobby Profile Card
+    const info = this.G.ach ? this.G.ach.getLevelInfo() : { level: 1, curXp: 0, nextXp: 100, pct: 0, totalXp: 0, rankTitle: 'ناجٍ مبتدئ' };
+    if ($('lobby-lvl-badge')) $('lobby-lvl-badge').textContent = `Lv.${info.level}`;
+    if ($('lobby-xp-fill')) $('lobby-xp-fill').style.width = `${Math.round(info.pct || 0)}%`;
+    if ($('lobby-xp-txt')) $('lobby-xp-txt').textContent = `${info.curXp} / ${info.nextXp} XP`;
+
+    // Sync Linked Account Badge (Guest vs Google / Discord / GitHub)
+    const acct = this.G.account;
+    const badge = $('lobby-acct-badge');
+    if (badge) {
+      if (acct && acct.isLinked()) {
+        const prov = acct.getProviderInfo();
+        badge.textContent = prov ? prov.name : 'مربوط';
+        badge.classList.add('linked');
+      } else {
+        badge.textContent = 'زائر';
+        badge.classList.remove('linked');
+      }
+    }
+    const setLbl = $('settings-acct-label');
+    if (setLbl && acct) {
+      if (acct.isLinked()) {
+        const prov = acct.getProviderInfo();
+        setLbl.textContent = `✅ مربوط (${prov ? prov.name : acct.current.provider}: ${acct.current.identifier})`;
+      } else {
+        setLbl.textContent = '🔐 ربط الحساب واستعادة التقدم';
+      }
+    }
+
     const imgEl = $('lobby-avatar-img');
     const emEl = $('lobby-avatar-emoji');
     if (imgEl && emEl) {
@@ -231,6 +288,353 @@ export class UI {
         emEl.classList.remove('hidden');
       }
     }
+  }
+
+  // ----- First-Run One-Time Onboarding (Step 1: Language Picker -> Step 2: Account Sign-In/Link) -----
+  startFirstRunOnboarding() {
+    const modal = $('onboard-lang-modal');
+    const grid = $('onboard-lang-grid');
+    if (!modal || !grid) return;
+    grid.innerHTML = '';
+    const curLang = (this.G.settings && this.G.settings.lang) || 'ar';
+    for (const lang of LANGUAGES) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'lang-btn' + (lang.code === curLang ? ' active' : '');
+      b.innerHTML = `<span class="lflag">${lang.flag}</span><span>${lang.name}</span>`;
+      b.onclick = () => {
+        this.G.settings.lang = lang.code;
+        this.G.saveSettings();
+        applyLanguage(lang.code);
+        this._renderLanguages();
+        this.syncVersionLabels();
+        this.syncProfileUI();
+        modal.classList.add('hidden');
+        // Immediately open Step 2: Account Sign-In / Linking modal!
+        this.openAuthModal(true);
+      };
+      grid.appendChild(b);
+    }
+    modal.classList.remove('hidden');
+  }
+
+  // ----- Account Linking & Cross-Reinstall Restore (Google / Discord / GitHub) -----
+  _bindAuth() {
+    const setProv = (prov) => {
+      if (!ACCOUNT_PROVIDERS[prov]) return;
+      this._authProv = prov;
+      const info = ACCOUNT_PROVIDERS[prov];
+      document.querySelectorAll('.auth-prov').forEach(b => b.classList.toggle('active', b.dataset.prov === prov));
+      if ($('auth-hint')) $('auth-hint').textContent = info.hint;
+      if ($('inp-auth-id')) $('inp-auth-id').placeholder = info.placeholder;
+      if ($('auth-gh-wrap')) $('auth-gh-wrap').classList.toggle('hidden', prov !== 'github');
+      if ($('auth-msg')) $('auth-msg').classList.add('hidden');
+    };
+    document.querySelectorAll('.auth-prov').forEach(b => {
+      b.onclick = () => setProv(b.dataset.prov);
+    });
+    setProv('google');
+
+    const closeAuth = () => {
+      if (this.G.account) this.G.account.markOnboardDone();
+      if ($('auth-modal')) $('auth-modal').classList.add('hidden');
+    };
+    if ($('btn-auth-close')) $('btn-auth-close').onclick = closeAuth;
+    if ($('btn-auth-skip')) $('btn-auth-skip').onclick = () => {
+      if (this._authFirstRun) this.toast('يمكنك ربط حسابك لاحقاً في أي وقت من الملف الشخصي أو الإعدادات');
+      closeAuth();
+    };
+
+    if ($('btn-auth-switch')) {
+      $('btn-auth-switch').onclick = () => {
+        this._authSwitching = true;
+        if ($('auth-form-wrap')) $('auth-form-wrap').classList.remove('hidden');
+      };
+    }
+
+    if ($('btn-auth-sync')) {
+      $('btn-auth-sync').onclick = async () => {
+        if (!this.G.account) return;
+        const ok = await this.G.account.syncNow();
+        this.toast(ok ? '☁️ تم حفظ ومزامنة مستواك وإنجازاتك بنجاح!' : 'يرجى ربط حساب أولاً');
+      };
+    }
+
+    if ($('btn-auth-signout')) {
+      $('btn-auth-signout').onclick = async () => {
+        if (!this.G.account) return;
+        await this.G.account.signOutToGuest();
+        this._authSwitching = false;
+        this.openAuthModal(false);
+        this.toast('🚪 تم تسجيل الخروج — بيانات حسابك القديم محفوظة ويمكنك استعادتها لاحقاً');
+      };
+    }
+
+    if ($('btn-auth-submit')) {
+      $('btn-auth-submit').onclick = async () => {
+        if (!this.G.account) return;
+        const idVal = ($('inp-auth-id') && $('inp-auth-id').value) || '';
+        const nameVal = ($('inp-auth-name') && $('inp-auth-name').value) || '';
+        const tokVal = ($('inp-auth-token') && $('inp-auth-token').value) || '';
+        const msgEl = $('auth-msg');
+        const btn = $('btn-auth-submit');
+        btn.disabled = true;
+        btn.textContent = '⏳ جاري التحقق واستعادة التقدم...';
+        const res = await this.G.account.linkAccount(this._authProv, idVal, {
+          displayName: nameVal,
+          ghToken: tokVal,
+        });
+        btn.disabled = false;
+        btn.textContent = '🔗 تسجيل الدخول / ربط الحساب';
+        if (!res.ok) {
+          if (msgEl) {
+            msgEl.textContent = res.error || 'تعذّر ربط الحساب';
+            msgEl.className = 'auth-msg';
+            msgEl.classList.remove('hidden');
+          }
+          return;
+        }
+        if (msgEl) msgEl.classList.add('hidden');
+        this.syncProfileUI();
+        if ($('auth-modal')) $('auth-modal').classList.add('hidden');
+        if (res.restored) {
+          if (this.G.audio) this.G.audio.levelUp();
+          this.toast(`🎉 مرحباً بعودتك! تم استعادة المستوى ${res.level} (${res.unlockedCount} إنجاز)`);
+        } else {
+          if (this.G.audio) this.G.audio.achievement();
+          this.toast(`✅ تم ربط حساب ${ACCOUNT_PROVIDERS[res.provider].name} بنجاح وحفظ تقدمك!`);
+        }
+      };
+    }
+
+    if ($('btn-auth-export')) {
+      $('btn-auth-export').onclick = () => {
+        if (!this.G.account) return;
+        const json = this.G.account.exportBackupJSON();
+        try {
+          const blob = new Blob([json], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `jeefat-account-backup.json`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          this.toast('💾 تم تصدير ملف النسخة الاحتياطية لحسابك!');
+        } catch {
+          this.toast('تعذّر تصدير الملف على هذا الجهاز');
+        }
+      };
+    }
+
+    if ($('inp-auth-import')) {
+      $('inp-auth-import').onchange = (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file || !this.G.account) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const res = this.G.account.importBackupJSON(reader.result);
+          if (res.ok) {
+            if (this.G.audio) this.G.audio.levelUp();
+            this.syncProfileUI();
+            if ($('auth-modal')) $('auth-modal').classList.add('hidden');
+            this.toast(`🎉 تم استعادة النسخة الاحتياطية بنجاح! (المستوى ${res.level})`);
+          } else {
+            this.toast(`❌ ${res.error || 'ملف غير صالح'}`);
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      };
+    }
+  }
+
+  openAuthModal(isFirstRun = false) {
+    this._authFirstRun = !!isFirstRun;
+    this._authSwitching = false;
+    const modal = $('auth-modal');
+    if (!modal) return;
+    const acct = this.G.account;
+    const linked = !!(acct && acct.isLinked());
+
+    if ($('auth-step-pill')) $('auth-step-pill').classList.toggle('hidden', !isFirstRun);
+    if ($('btn-auth-skip')) $('btn-auth-skip').textContent = isFirstRun ? 'متابعة كزائر (لاحقاً)' : '✕ إغلاق';
+    if ($('auth-msg')) $('auth-msg').classList.add('hidden');
+    if ($('inp-auth-id')) $('inp-auth-id').value = '';
+    if ($('inp-auth-name')) $('inp-auth-name').value = (this.G.profile && this.G.profile.name && this.G.profile.name !== DEFAULT_PLAYER_NAME) ? this.G.profile.name : '';
+    if ($('inp-auth-token')) $('inp-auth-token').value = '';
+
+    if (linked) {
+      const prov = acct.getProviderInfo();
+      const lvl = this.G.ach ? this.G.ach.getLevelInfo() : { level: 1, totalXp: 0 };
+      const done = this.G.ach ? this.G.ach.unlocked.size : 0;
+      if ($('auth-linked-info')) {
+        $('auth-linked-info').innerHTML =
+          `✅ <b>حسابك مربوط بنجاح عبر ${prov ? prov.name : acct.current.provider}</b><br>` +
+          `📧 المعرّف: <b>${acct.current.identifier}</b><br>` +
+          `⭐ المستوى: <b>Lv.${lvl.level}</b> • الخبرة: <b>${lvl.totalXp.toLocaleString('en-US')} XP</b> • الإنجازات: <b>${done}</b>`;
+      }
+      if ($('auth-linked-box')) $('auth-linked-box').classList.remove('hidden');
+      if ($('auth-form-wrap')) $('auth-form-wrap').classList.add('hidden');
+    } else {
+      if ($('auth-linked-box')) $('auth-linked-box').classList.add('hidden');
+      if ($('auth-form-wrap')) $('auth-form-wrap').classList.remove('hidden');
+    }
+
+    modal.classList.remove('hidden');
+  }
+
+  // ----- Full-Screen 1,000 Achievements Modal + Live Unlock / Level Up Banners -----
+  _bindAchievements() {
+    if ($('btn-ach-close')) $('btn-ach-close').onclick = () => $('achievements-modal').classList.add('hidden');
+    if ($('btn-ach-more')) {
+      $('btn-ach-more').onclick = () => {
+        this._achLimit += 80;
+        this.renderAchievements(this._achCat, false);
+      };
+    }
+  }
+
+  openAchievementsModal() {
+    this._achCat = 'all';
+    this._achLimit = 60;
+    this.renderAchievements('all', true);
+    if ($('achievements-modal')) $('achievements-modal').classList.remove('hidden');
+  }
+
+  renderAchievements(cat = 'all', resetLimit = true) {
+    const ach = this.G.ach;
+    if (!ach) return;
+    this._achCat = cat;
+    if (resetLimit) this._achLimit = 60;
+
+    const info = ach.getLevelInfo();
+    const totalCount = ach.getTotalCount();
+    const doneCount = ach.unlocked.size;
+
+    if ($('ach-level-num')) $('ach-level-num').textContent = String(info.level);
+    if ($('ach-rank-title')) $('ach-rank-title').textContent = info.rankTitle || this._rankTitleForLevel(info.level);
+    if ($('ach-done-count')) $('ach-done-count').textContent = `${doneCount} / ${totalCount} إنجاز`;
+    if ($('ach-xp-fill')) $('ach-xp-fill').style.width = `${Math.round(info.pct || 0)}%`;
+    if ($('ach-xp-label')) $('ach-xp-label').textContent = `${(info.curXp || 0).toLocaleString('en-US')} / ${(info.nextXp || 100).toLocaleString('en-US')} XP للمستوى التالي`;
+    if ($('ach-total-xp')) $('ach-total-xp').textContent = `إجمالي الخبرة: ${(info.totalXp || 0).toLocaleString('en-US')} XP`;
+
+    // Category filter chips (uses ACHIEVEMENT_CATEGORIES directly: all, done + 10 survival categories)
+    const catsBox = $('ach-cats');
+    if (catsBox) {
+      catsBox.innerHTML = '';
+      for (const c of ACHIEVEMENT_CATEGORIES) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'ach-cat-btn' + (c.id === cat ? ' active' : '');
+        const suffix = c.id === 'all' ? ` (${totalCount})` : (c.id === 'done' ? ` (${doneCount})` : '');
+        b.textContent = `${c.icon} ${c.name}${suffix}`;
+        b.onclick = () => this.renderAchievements(c.id, true);
+        catsBox.appendChild(b);
+      }
+    }
+
+    // Filtered list with ultra-fast paginated rendering (60 cards per batch -> <15ms!)
+    const allList = ach.getAll();
+    const filtered = allList.filter(a => {
+      if (cat === 'all') return true;
+      if (cat === 'done') return ach.unlocked.has(a.id);
+      return a.cat === cat;
+    });
+
+    const listEl = $('ach-list');
+    if (listEl) {
+      listEl.innerHTML = '';
+      if (!filtered.length) {
+        listEl.innerHTML = '<div class="empty">لا توجد إنجازات مكتملة بعد في هذا القسم — ابدأ اللعب لفتح أول إنجاز وكسب XP!</div>';
+      } else {
+        const frag = document.createDocumentFragment();
+        const slice = filtered.slice(0, this._achLimit);
+        for (const a of slice) {
+          const done = ach.unlocked.has(a.id);
+          const prog = ach.getProgress(a);
+          const pct = Math.round(prog.pct * 100);
+          const card = document.createElement('div');
+          card.className = 'ach-card' + (done ? ' done' : '');
+          card.innerHTML = `
+            <div class="ach-c-ico">${done ? '✅' : a.icon}</div>
+            <div class="ach-c-body">
+              <div class="ach-c-top">
+                <span class="ach-c-title">${a.title}</span>
+                <span class="ach-xp-pill">+${a.xp} XP</span>
+              </div>
+              <div class="ach-c-desc">${a.desc}</div>
+              <div class="ach-prog-row">
+                <div class="ach-prog-track"><div class="ach-prog-fill" style="width:${pct}%"></div></div>
+                <span class="ach-prog-txt">${prog.cur.toLocaleString('en-US')} / ${prog.target.toLocaleString('en-US')}</span>
+              </div>
+            </div>`;
+          frag.appendChild(card);
+        }
+        listEl.appendChild(frag);
+      }
+    }
+
+    const moreBtn = $('btn-ach-more');
+    if (moreBtn) {
+      const rem = filtered.length - this._achLimit;
+      if (rem > 0) {
+        moreBtn.classList.remove('hidden');
+        moreBtn.textContent = `⬇️ عرض المزيد (متبقي ${rem} إنجاز)`;
+      } else {
+        moreBtn.classList.add('hidden');
+      }
+    }
+  }
+
+  showAchievementUnlock(unlockedList, levelUpInfo = null) {
+    if (Array.isArray(unlockedList)) {
+      for (const a of unlockedList.slice(0, 4)) {
+        this._achQueue.push({ kind: 'ach', icon: a.icon || '🏆', kicker: '🏆 تم إتمام إنجاز!', title: a.title, xp: `+${a.xp} XP` });
+      }
+      if (unlockedList.length > 4) {
+        const restXp = unlockedList.slice(4).reduce((s, x) => s + (x.xp || 0), 0);
+        this._achQueue.push({ kind: 'ach', icon: '🌟', kicker: '🏆 إنجازات متعددة!', title: `+${unlockedList.length - 4} إنجازات إضافية`, xp: `+${restXp} XP` });
+      }
+    }
+    if (levelUpInfo && levelUpInfo.to > levelUpInfo.from) {
+      this._achQueue.push({
+        kind: 'lvl',
+        icon: '⬆️',
+        kicker: '🎉 ارتفع مستوى حسابك!',
+        title: `المستوى ${levelUpInfo.to} — ${this._rankTitleForLevel(levelUpInfo.to)}`,
+        xp: `LV.${levelUpInfo.to}`,
+      });
+    }
+    this.syncProfileUI();
+    if ($('achievements-modal') && !$('achievements-modal').classList.contains('hidden')) {
+      this.renderAchievements(this._achCat, false);
+    }
+    this._pumpAchBanner();
+  }
+
+  _pumpAchBanner() {
+    if (this._achBannerBusy || !this._achQueue.length) return;
+    const banner = $('ach-banner');
+    if (!banner) { this._achQueue.length = 0; return; }
+    this._achBannerBusy = true;
+    const item = this._achQueue.shift();
+    if ($('ach-b-ico')) $('ach-b-ico').textContent = item.icon;
+    if ($('ach-b-kicker')) $('ach-b-kicker').textContent = item.kicker;
+    if ($('ach-b-title')) $('ach-b-title').textContent = item.title;
+    if ($('ach-b-xp')) $('ach-b-xp').textContent = item.xp;
+    banner.classList.toggle('level-up', item.kind === 'lvl');
+    banner.classList.remove('hidden');
+    if (this.G.audio) {
+      if (item.kind === 'lvl') this.G.audio.levelUp();
+      else this.G.audio.achievement();
+    }
+    setTimeout(() => {
+      banner.classList.add('hidden');
+      this._achBannerBusy = false;
+      if (this._achQueue.length) setTimeout(() => this._pumpAchBanner(), 140);
+    }, 2600);
   }
 
   openProfileModal() {
@@ -265,6 +669,7 @@ export class UI {
   selectOutfit(outfitId) {
     this.G.profile.outfit = outfitId;
     this.G.saveProfile();
+    if (this.G.ach) this.G.ach.inc('outfitsChanged', 1);
     this.renderLobbyWardrobe();
     const o = OUTFITS.find(x => x.id === outfitId);
     if (o) this.toast(`🧥 تم ارتداء: ${o.icon} ${o.name}`);
@@ -1084,6 +1489,7 @@ export class UI {
       card.querySelector('.craft-btn').onclick = () => {
         if (inv.craft(r, hasBench)) {
           this.G.audio.craft();
+          if (this.G.ach) this.G.ach.inc('crafted', 1);
           if (r.id === 'workbench') this.toast('🧰 صنعت طاولة التصنيع! جهّزها وضعها على الأرض لصنع الأسلحة');
           else if (r.id === 'hammer') this.toast('🔨 صنعت مطرقة البناء! جهّزها لبناء منزلك بحرية');
           else this.toast(`صنعت ${def.icon} ${def.name}`);
@@ -1163,6 +1569,7 @@ export class UI {
     // Basic settings
     $('btn-edit-foot').onclick = () => this.openEditor('foot');
     $('btn-edit-drive').onclick = () => this.openEditor('drive');
+    if ($('btn-settings-auth')) $('btn-settings-auth').onclick = () => this.openAuthModal(false);
 
     $('rng-sens').oninput = (e) => {
       const pct = Number(e.target.value);

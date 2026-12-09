@@ -19,6 +19,8 @@ import { applyLanguage } from './i18n.js';
 import { LightPool, GraphicsEngine } from './engine.js';
 import { InputManager, DEFAULT_KEYBINDS, DEFAULT_PADBINDS } from './input.js';
 import { CoopManager } from './coop.js';
+import { AchievementManager } from './achievements.js';
+import { AccountManager } from './account.js';
 import { UI } from './ui.js';
 
 export const QUALITY = {
@@ -70,6 +72,8 @@ class Game {
     this.updater = new Updater(this);
     this.input = new InputManager(this);
     this.coop = new CoopManager(this);
+    this.ach = new AchievementManager(this);
+    this.account = new AccountManager(this);
     this.lobby = new LobbyStage(this);
     this.ui = new UI(this);
 
@@ -86,6 +90,9 @@ class Game {
     this.ui.hideLoading();
     this.ui.showMenu();
     this._startLobby();
+    if (this.account.isFirstRun() && this.ui.startFirstRunOnboarding) {
+      this.ui.startFirstRunOnboarding();
+    }
     if (this.settings.updateNotify !== false) this.updater.requestNotificationPermission();
     this.updater.check(true);
   }
@@ -104,6 +111,7 @@ class Game {
       }
     }
     if (this.ui && this.ui.renderSquadKillBar) this.ui.renderSquadKillBar();
+    if (this.account) this.account.scheduleSync();
   }
 
   _startLobby() {
@@ -169,6 +177,7 @@ class Game {
     list.unshift(meta);
     this._saveWorldsIndex(list);
     this.activeWorld = meta;
+    if (this.ach) this.ach.inc('worldsCreated', 1);
     await this._boot(null, seed);
     this.save(); // Auto-save immediately like Minecraft!
   }
@@ -548,6 +557,16 @@ class Game {
 
     const caveDark = this.caves ? this.caves.darknessAt(this.player.pos.x, this.player.pos.z, this.player.pos.y) : 0;
     this.sky.update(dt, this.player.pos, caveDark);
+    if (this.ach) {
+      this.ach.setMax('days', this.sky.day);
+      const inBloodMoon = !!this.sky.bloodMoon;
+      if (inBloodMoon && !this._wasBloodMoon) this.ach.inc('bloodMoons', 1);
+      this._wasBloodMoon = inBloodMoon;
+      const inDeepCave = caveDark > 0.55;
+      if (inDeepCave && !this._wasInCave) this.ach.inc('cavesEntered', 1);
+      this._wasInCave = inDeepCave;
+      this.ach.tick(dt);
+    }
     this.terrain.update(dt);
     this.player.update(dt);
     // Extra safety guarantee: weapon hand/model NEVER renders while driving

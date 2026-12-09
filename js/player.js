@@ -457,6 +457,7 @@ export class Player {
       this.vel.y = 8.0;
       this.onGround = false;
       this.stamina = Math.max(0, this.stamina - 8);
+      if (this.G.ach) this.G.ach.inc('jumps', 1);
     }
   }
 
@@ -482,6 +483,7 @@ export class Player {
     if (def.stamina) this.stamina = Math.min(100, this.stamina + def.stamina);
     if (def.water && !def.food) this.G.audio.drink();
     else this.G.audio.eat();
+    if (this.G.ach) this.G.ach.inc('consumed', 1);
     this.G.ui.toast(`استخدمت ${def.name}`);
     return true;
   }
@@ -570,6 +572,7 @@ export class Player {
         }
         G.ui.updateHotbar();
         G.save();
+        if (G.ach) G.ach.inc('corpsesRecovered', 1);
         G.ui.toast('💀 استعدت جميع أغراضك من جثتك!');
       }
     } else if (t.kind === 'vehicle') {
@@ -1052,9 +1055,18 @@ export class Player {
       if (this.vel.y > 0) this.vel.y = 0;
     }
 
-    // Footstep sound (silent when crouching/prone — stealth!)
+    // Footstep sound (silent when crouching/prone — stealth!) + Walking distance achievement
     if (moving && this.onGround) {
-      this.stepDist += Math.hypot(stepX, stepZ);
+      const moveD = Math.hypot(stepX, stepZ);
+      this.stepDist += moveD;
+      if (G.ach) {
+        this._walkAcc = (this._walkAcc || 0) + moveD;
+        if (this._walkAcc >= 10) {
+          const addM = Math.floor(this._walkAcc);
+          this._walkAcc -= addM;
+          G.ach.inc('walkMeters', addM);
+        }
+      }
       const stride = this.stance === 'prone' ? 1.3 : this.stance === 'crouch' ? 1.85 : (sprinting ? 2.6 : 2.1);
       if (this.stepDist > stride) {
         this.stepDist = 0;

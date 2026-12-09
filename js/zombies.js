@@ -315,6 +315,10 @@ export class Zombies {
       z.deathT = 0;
       this.kills++;
       if (head) this.headshots++;
+      if (this.G.ach) {
+        this.G.ach.inc('kills', 1);
+        if (head) this.G.ach.inc('headshots', 1);
+      }
       this.G.audio.zombieDeath(vVol, this._voicePitch(z));
       this.G.ui.onKill(z.spec.name, head);
       // drop loot bag occasionally (guaranteed for brutes/screamers)
