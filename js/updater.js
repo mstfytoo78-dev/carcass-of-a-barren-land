@@ -2,7 +2,7 @@
 // Checks https://api.github.com/repos/mstfytoo78-dev/carcass-of-a-barren-land/releases/latest
 // Shows corner update badge ONLY when a newer version is published, downloads & installs APK in-app.
 
-export const APP_VERSION = '1.5.8';
+export const APP_VERSION = '1.6.0';
 export const GITHUB_OWNER = 'mstfytoo78-dev';
 export const GITHUB_REPO = 'carcass-of-a-barren-land';
 export const RELEASES_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
@@ -156,6 +156,7 @@ export class Updater {
       notes: (data.body || 'تحسينات وإضافات جديدة في لعبة جيفة القحل.').trim(),
       publishedAt: data.published_at || '',
       apkUrl: apkAsset ? apkAsset.browser_download_url : null,
+      apkApiUrl: apkAsset ? (apkAsset.url || '') : '',
       apkSize: apkAsset ? (apkAsset.size || 0) : 0,
       apkName: apkAsset ? apkAsset.name : '',
       htmlUrl: data.html_url || RELEASES_PAGE,
@@ -170,12 +171,17 @@ export class Updater {
     if (!this.available || this.downloading) return;
     const u = this.available;
 
-    // Native Android in-app download + installer
-    if (u.apkUrl && window.AndroidBridge && typeof window.AndroidBridge.downloadAndInstallUpdate === 'function') {
+    // Native Android multi-route in-app download + installer (API CDN bypass + direct fallback + retries!)
+    const br = typeof window !== 'undefined' && window.AndroidBridge;
+    if ((u.apkUrl || u.apkApiUrl) && br && (typeof br.downloadAndInstallUpdateWithApi === 'function' || typeof br.downloadAndInstallUpdate === 'function')) {
       this.downloading = true;
-      this.G.ui?.setUpdateProgress(0, 0, u.apkSize, 'downloading', 'جاري بدء التنزيل...');
+      this.G.ui?.setUpdateProgress(0, 0, u.apkSize, 'downloading', 'جاري الاتصال عبر المسار السريع...');
       try {
-        window.AndroidBridge.downloadAndInstallUpdate(u.apkUrl, u.version);
+        if (typeof br.downloadAndInstallUpdateWithApi === 'function') {
+          br.downloadAndInstallUpdateWithApi(u.apkUrl || '', u.version, u.apkApiUrl || '');
+        } else {
+          br.downloadAndInstallUpdate(u.apkUrl, u.version);
+        }
       } catch {
         this.downloading = false;
         this.G.ui?.setUpdateProgress(0, 0, 0, 'error', 'تعذّر بدء التنزيل');
@@ -183,14 +189,19 @@ export class Updater {
       return;
     }
 
-    // Fallback if release has no APK asset attached yet or running in regular browser
-    const targetUrl = u.apkUrl || u.htmlUrl || RELEASES_PAGE;
-    if (window.AndroidBridge && typeof window.AndroidBridge.openExternalUrl === 'function') {
-      window.AndroidBridge.openExternalUrl(targetUrl);
-    } else {
-      window.open?.(targetUrl, '_blank');
+    this.openBrowserDownload();
+  }
+
+  openBrowserDownload() {
+    const u = this.available;
+    const targetUrl = (u && (u.apkUrl || u.htmlUrl)) || RELEASES_PAGE;
+    const br = typeof window !== 'undefined' && window.AndroidBridge;
+    if (br && typeof br.openExternalUrl === 'function') {
+      br.openExternalUrl(targetUrl);
+    } else if (typeof window !== 'undefined' && window.open) {
+      window.open(targetUrl, '_blank');
     }
-    this.G.ui?.toast('🌐 جاري فتح رابط التحديث...');
+    this.G.ui?.toast('🌐 جاري فتح رابط التنزيل المباشر في المتصفح...');
   }
 
   cancelDownload() {

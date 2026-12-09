@@ -9,6 +9,8 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -28,6 +30,7 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -52,7 +55,9 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public class MainActivity extends Activity {
@@ -60,12 +65,16 @@ public class MainActivity extends Activity {
     private static final String UPDATE_CHANNEL_ID = "jeefat_updates";
     private static final int FILE_CHOOSER_REQ = 902;
     private static final int GOOGLE_PICK_REQ = 903;
+    private static final int VOICE_PERM_REQ = 904;
     private WebView webView;
     private Dialog authDialog = null;
     private volatile boolean downloadCancelled = false;
     private volatile boolean downloadActive = false;
     private File pendingInstallApk = null;
     private ValueCallback<Uri[]> fileChooserCallback = null;
+    private LanVoiceEngine lanVoice = null;
+    private volatile String pendingJoinUrl = "";
+    private volatile boolean pendingMicStart = false;
 
     private class AndroidBridge {
         @JavascriptInterface
@@ -107,9 +116,9 @@ public class MainActivity extends Activity {
         public String getAppVersion() {
             try {
                 PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
-                return pi.versionName != null ? pi.versionName : "1.5.8";
+                return pi.versionName != null ? pi.versionName : "1.6.0";
             } catch (Throwable e) {
-                return "1.5.8";
+                return "1.6.0";
             }
         }
 
@@ -320,18 +329,33 @@ public class MainActivity extends Activity {
             }, "github-update-check").start();
         }
 
+        private boolean isTrustedApkUrl(String u) {
+            return u != null && (u.startsWith("https://github.com/")
+                    || u.startsWith("https://api.github.com/repos/mstfytoo78-dev/")
+                    || u.startsWith("https://objects.githubusercontent.com/")
+                    || u.startsWith("https://release-assets.githubusercontent.com/"));
+        }
+
         @JavascriptInterface
         public void downloadAndInstallUpdate(final String apkUrl, final String versionName) {
+            downloadAndInstallUpdateWithApi(apkUrl, versionName, "");
+        }
+
+        @JavascriptInterface
+        public void downloadAndInstallUpdateWithApi(final String apkUrl, final String versionName, final String apiAssetUrl) {
             if (downloadActive) return;
-            if (apkUrl == null || !(apkUrl.startsWith("https://github.com/")
-                    || apkUrl.startsWith("https://objects.githubusercontent.com/")
-                    || apkUrl.startsWith("https://release-assets.githubusercontent.com/"))) {
+            final List<String> routes = new ArrayList<>();
+            // Route 1: GitHub API Asset endpoint (api.github.com -> release-assets CDN), bypasses ISP throttling on github.com/140.82.121.4!
+            if (isTrustedApkUrl(apiAssetUrl)) routes.add(apiAssetUrl);
+            // Route 2: Standard GitHub release download URL
+            if (isTrustedApkUrl(apkUrl) && !routes.contains(apkUrl)) routes.add(apkUrl);
+            if (routes.isEmpty()) {
                 emitUpdateProgress(0, 0, 0, "error", "رابط التنزيل غير موثوق");
                 return;
             }
             downloadCancelled = false;
             downloadActive = true;
-            new Thread(() -> runApkDownload(apkUrl, versionName), "github-apk-download").start();
+            new Thread(() -> runApkDownload(routes, versionName), "github-apk-download").start();
         }
 
         @JavascriptInterface
@@ -347,6 +371,208 @@ public class MainActivity extends Activity {
                     startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
                 } catch (Throwable ignored) {}
             });
+        }
+
+        // ---------- Native Android Share, Clipboard, Network Info & Deep Link Join ----------
+
+        @JavascriptInterface
+        public boolean copyToClipboard(final String text) {
+            if (text == null) return false;
+            try {
+                runOnUiThread(() -> {
+                    try {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("جيفة القحل", text));
+                        }
+                    } catch (Throwable ignored) {}
+                });
+                return true;
+            } catch (Throwable e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void shareText(final String title, final String text) {
+            if (text == null || text.trim().isEmpty()) return;
+            runOnUiThread(() -> {
+                try {
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("text/plain");
+                    send.putExtra(Intent.EXTRA_SUBJECT, title != null ? title : "جيفة القحل");
+                    send.putExtra(Intent.EXTRA_TEXT, text);
+                    startActivity(Intent.createChooser(send, title != null && !title.isEmpty() ? title : "مشاركة دعوة جيفة القحل"));
+                } catch (Throwable ignored) {}
+            });
+        }
+
+        @JavascriptInterface
+        public String getNetworkInfo() {
+            ensureLanVoiceEngine();
+            return lanVoice != null ? lanVoice.getNetworkInfoJson() : "{\"online\":true,\"wifi\":false,\"hotspot\":false,\"localIp\":\"\"}";
+        }
+
+        @JavascriptInterface
+        public String consumePendingJoinLink() {
+            String u = pendingJoinUrl;
+            pendingJoinUrl = "";
+            return u != null ? u : "";
+        }
+
+        // ---------- Native Zero-Internet LAN Multiplayer (Wi-Fi Router & Phone Hotspot) ----------
+
+        @JavascriptInterface
+        public void setLocalPlayerId(final String id) {
+            ensureLanVoiceEngine();
+            if (lanVoice != null) lanVoice.setLocalPlayerId(id);
+        }
+
+        @JavascriptInterface
+        public void lanStart(final String beaconJson) {
+            ensureLanVoiceEngine();
+            if (lanVoice != null) lanVoice.startLan(beaconJson);
+        }
+
+        @JavascriptInterface
+        public void lanUpdateBeacon(final String beaconJson) {
+            ensureLanVoiceEngine();
+            if (lanVoice != null) lanVoice.updateBeacon(beaconJson);
+        }
+
+        @JavascriptInterface
+        public void lanSend(final String targetIp, final String packetJson) {
+            ensureLanVoiceEngine();
+            if (lanVoice != null) lanVoice.sendLanPacket(targetIp, packetJson);
+        }
+
+        @JavascriptInterface
+        public void lanBroadcast(final String ipsCsv, final String packetJson) {
+            ensureLanVoiceEngine();
+            if (lanVoice != null) lanVoice.broadcastLanPacket(ipsCsv, packetJson);
+        }
+
+        @JavascriptInterface
+        public void lanStop() {
+            if (lanVoice != null) lanVoice.stopLan();
+        }
+
+        // ---------- Native Real-Time Voice Chat (Microphone + Speaker, LAN UDP + Online) ----------
+
+        @JavascriptInterface
+        public void voiceSetTargets(final String lanIpsCsv, final boolean sendOnline) {
+            ensureLanVoiceEngine();
+            if (lanVoice != null) lanVoice.setVoiceTargets(lanIpsCsv, sendOnline);
+        }
+
+        @JavascriptInterface
+        public void voiceSetSpeaker(final boolean enabled) {
+            ensureLanVoiceEngine();
+            if (lanVoice != null) lanVoice.setSpeakerEnabled(enabled);
+        }
+
+        @JavascriptInterface
+        public void voicePlayChunk(final String senderId, final String b64Mulaw) {
+            ensureLanVoiceEngine();
+            if (lanVoice != null) lanVoice.playBase64Mulaw(senderId, b64Mulaw);
+        }
+
+        @JavascriptInterface
+        public boolean voiceSetMic(final boolean enabled) {
+            ensureLanVoiceEngine();
+            if (!enabled) {
+                pendingMicStart = false;
+                if (lanVoice != null) lanVoice.stopMic();
+                emitVoiceMicState(false, "");
+                return false;
+            }
+            if (checkSelfPermission("android.permission.RECORD_AUDIO") != PackageManager.PERMISSION_GRANTED) {
+                pendingMicStart = true;
+                runOnUiThread(() -> {
+                    try {
+                        requestPermissions(new String[]{"android.permission.RECORD_AUDIO"}, VOICE_PERM_REQ);
+                    } catch (Throwable ignored) {}
+                });
+                return false;
+            }
+            boolean started = lanVoice != null && lanVoice.startMic();
+            emitVoiceMicState(started, started ? "" : "تعذّر فتح الميكروفون");
+            return started;
+        }
+    }
+
+    private synchronized void ensureLanVoiceEngine() {
+        if (lanVoice != null) return;
+        lanVoice = new LanVoiceEngine(this, new LanVoiceEngine.Listener() {
+            @Override
+            public void onLanPeer(final String ip, final String beaconJson) {
+                final String js = "if(window.__onLanPeer){window.__onLanPeer("
+                        + JSONObject.quote(ip) + "," + JSONObject.quote(beaconJson) + ");}";
+                runOnUiThread(() -> {
+                    if (webView != null) webView.evaluateJavascript(js, null);
+                });
+            }
+
+            @Override
+            public void onLanPacket(final String ip, final String packetJson) {
+                final String js = "if(window.__onLanPacket){window.__onLanPacket("
+                        + JSONObject.quote(ip) + "," + JSONObject.quote(packetJson) + ");}";
+                runOnUiThread(() -> {
+                    if (webView != null) webView.evaluateJavascript(js, null);
+                });
+            }
+
+            @Override
+            public void onLocalVoiceChunk(final String b64Mulaw, final int level) {
+                final String js = "if(window.__onLocalVoiceChunk){window.__onLocalVoiceChunk("
+                        + JSONObject.quote(b64Mulaw != null ? b64Mulaw : "") + "," + level + ");}";
+                runOnUiThread(() -> {
+                    if (webView != null) webView.evaluateJavascript(js, null);
+                });
+            }
+
+            @Override
+            public void onPeerSpeaking(final String senderId) {
+                final String js = "if(window.__onPeerSpeaking){window.__onPeerSpeaking("
+                        + JSONObject.quote(senderId != null ? senderId : "") + ");}";
+                runOnUiThread(() -> {
+                    if (webView != null) webView.evaluateJavascript(js, null);
+                });
+            }
+        });
+    }
+
+    private void emitVoiceMicState(final boolean active, final String errMsg) {
+        final String js = "if(window.__onVoiceMicState){window.__onVoiceMicState("
+                + active + "," + JSONObject.quote(errMsg != null ? errMsg : "") + ");}";
+        runOnUiThread(() -> {
+            if (webView != null) webView.evaluateJavascript(js, null);
+        });
+    }
+
+    private void emitDeepLinkJoin(final String urlStr) {
+        final String js = "if(window.__onDeepLinkJoin){window.__onDeepLinkJoin("
+                + JSONObject.quote(urlStr != null ? urlStr : "") + ");}";
+        runOnUiThread(() -> {
+            if (webView != null) webView.evaluateJavascript(js, null);
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == VOICE_PERM_REQ) {
+            boolean granted = grantResults != null && grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (granted && pendingMicStart) {
+                pendingMicStart = false;
+                ensureLanVoiceEngine();
+                boolean started = lanVoice != null && lanVoice.startMic();
+                emitVoiceMicState(started, started ? "" : "تعذّر تشغيل الميكروفون");
+            } else {
+                pendingMicStart = false;
+                emitVoiceMicState(false, "تم رفض إذن الميكروفون");
+            }
         }
     }
 
@@ -435,88 +661,123 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {}
     }
 
-    private void runApkDownload(String startUrl, String versionName) {
-        HttpURLConnection conn = null;
+    private void runApkDownload(List<String> routes, String versionName) {
         File outFile = null;
-        try {
-            emitUpdateProgress(0, 0, 0, "downloading", "جاري الاتصال بخادم GitHub...");
-            String curUrl = startUrl;
-            int redirects = 0;
-            int code;
-            while (true) {
-                URL u = new URL(curUrl);
-                conn = (HttpURLConnection) u.openConnection();
-                conn.setInstanceFollowRedirects(false);
-                conn.setConnectTimeout(15000);
-                conn.setReadTimeout(20000);
-                conn.setRequestProperty("User-Agent", "JeefatAlQahl-Android");
-                code = conn.getResponseCode();
-                if ((code == 301 || code == 302 || code == 303 || code == 307 || code == 308) && redirects < 8) {
-                    String loc = conn.getHeaderField("Location");
-                    conn.disconnect();
-                    if (loc == null || loc.isEmpty()) throw new IOException("Redirect without Location");
-                    curUrl = new URL(u, loc).toString();
-                    redirects++;
-                    continue;
-                }
-                break;
-            }
-            if (code < 200 || code >= 300) {
-                throw new IOException("HTTP " + code);
-            }
+        String lastErr = "خطأ في الاتصال";
+        // Build up to 3 resilient attempts cycling across API CDN route & direct GitHub route!
+        List<String> plan = new ArrayList<>();
+        for (String r : routes) plan.add(r);
+        if (plan.size() == 1) plan.add(routes.get(0));
+        if (plan.size() < 3) plan.add(routes.get(0));
 
-            long total = conn.getContentLengthLong();
+        try {
             File dir = new File(getCacheDir(), "updates");
             if (!dir.exists()) dir.mkdirs();
             cleanOldUpdates();
-
             String safeVer = (versionName != null ? versionName : "latest").replaceAll("[^0-9A-Za-z._-]", "");
             if (safeVer.isEmpty()) safeVer = "latest";
             outFile = new File(dir, "JeefatAlQahl-" + safeVer + ".apk");
 
-            InputStream in = new BufferedInputStream(conn.getInputStream(), 16384);
-            FileOutputStream fos = new FileOutputStream(outFile);
-            byte[] buf = new byte[16384];
-            long done = 0;
-            long lastEmit = 0;
-            int n;
-            while ((n = in.read(buf)) != -1) {
+            for (int attempt = 0; attempt < plan.size(); attempt++) {
                 if (downloadCancelled) {
-                    fos.close();
-                    in.close();
-                    outFile.delete();
-                    emitUpdateProgress(0, 0, total, "cancelled", "تم إلغاء التنزيل");
+                    emitUpdateProgress(0, 0, 0, "cancelled", "تم إلغاء التنزيل");
                     return;
                 }
-                fos.write(buf, 0, n);
-                done += n;
-                long now = System.currentTimeMillis();
-                if (now - lastEmit >= 120) {
-                    lastEmit = now;
-                    int pct = (total > 0) ? (int) Math.min(99, (done * 100L) / total) : 50;
-                    emitUpdateProgress(pct, done, total, "downloading", "جاري التنزيل...");
+                String startUrl = plan.get(attempt);
+                boolean isApiRoute = startUrl.startsWith("https://api.github.com/");
+                emitUpdateProgress(0, 0, 0, "downloading",
+                        isApiRoute
+                                ? ("جاري الاتصال عبر المسار السريع (محاولة " + (attempt + 1) + "/" + plan.size() + ")...")
+                                : ("جاري الاتصال بخادم التحميل البديل (محاولة " + (attempt + 1) + "/" + plan.size() + ")..."));
+
+                HttpURLConnection conn = null;
+                try {
+                    String curUrl = startUrl;
+                    int redirects = 0;
+                    int code;
+                    while (true) {
+                        URL u = new URL(curUrl);
+                        conn = (HttpURLConnection) u.openConnection();
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setConnectTimeout(25000);
+                        conn.setReadTimeout(45000);
+                        conn.setRequestProperty("User-Agent", "JeefatAlQahl-Android/1.6.0");
+                        if (curUrl.startsWith("https://api.github.com/")) {
+                            conn.setRequestProperty("Accept", "application/octet-stream");
+                        } else {
+                            conn.setRequestProperty("Accept", "*/*");
+                        }
+                        code = conn.getResponseCode();
+                        if ((code == 301 || code == 302 || code == 303 || code == 307 || code == 308) && redirects < 10) {
+                            String loc = conn.getHeaderField("Location");
+                            conn.disconnect();
+                            if (loc == null || loc.isEmpty()) throw new IOException("Redirect without Location");
+                            curUrl = new URL(u, loc).toString();
+                            redirects++;
+                            continue;
+                        }
+                        break;
+                    }
+                    if (code < 200 || code >= 300) {
+                        throw new IOException("HTTP " + code);
+                    }
+
+                    long total = conn.getContentLengthLong();
+                    InputStream in = new BufferedInputStream(conn.getInputStream(), 32768);
+                    FileOutputStream fos = new FileOutputStream(outFile);
+                    byte[] buf = new byte[32768];
+                    long done = 0;
+                    long lastEmit = 0;
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        if (downloadCancelled) {
+                            fos.close();
+                            in.close();
+                            outFile.delete();
+                            emitUpdateProgress(0, 0, total, "cancelled", "تم إلغاء التنزيل");
+                            return;
+                        }
+                        fos.write(buf, 0, n);
+                        done += n;
+                        long now = System.currentTimeMillis();
+                        if (now - lastEmit >= 120) {
+                            lastEmit = now;
+                            int pct = (total > 0) ? (int) Math.min(99, (done * 100L) / total) : 50;
+                            emitUpdateProgress(pct, done, total, "downloading", "جاري التنزيل...");
+                        }
+                    }
+                    fos.flush();
+                    fos.close();
+                    in.close();
+                    conn.disconnect();
+                    conn = null;
+
+                    // Verify APK ZIP magic header (PK\x03\x04)
+                    byte[] magic = new byte[4];
+                    try (FileInputStream fis = new FileInputStream(outFile)) {
+                        if (fis.read(magic) != 4 || magic[0] != 0x50 || magic[1] != 0x4B || magic[2] != 0x03 || magic[3] != 0x04) {
+                            throw new IOException("ملف التحديث غير صالح");
+                        }
+                    }
+
+                    emitUpdateProgress(100, done, total > 0 ? total : done, "installing", "اكتمل التنزيل! جاري فتح المثبّت...");
+                    final File readyApk = outFile;
+                    runOnUiThread(() -> requestInstallApk(readyApk));
+                    return;
+                } catch (Throwable e) {
+                    if (conn != null) {
+                        try { conn.disconnect(); } catch (Throwable ignored) {}
+                    }
+                    if (outFile.exists()) outFile.delete();
+                    lastErr = e.getMessage() != null ? e.getMessage() : "تعذّر الاتصال بالخادم";
+                    if (attempt + 1 < plan.size() && !downloadCancelled) {
+                        emitUpdateProgress(0, 0, 0, "downloading", "تعذّر المسار الأول — جاري التبديل تلقائياً لمسار آخر...");
+                        try { Thread.sleep(600); } catch (InterruptedException ignored) {}
+                    }
                 }
             }
-            fos.flush();
-            fos.close();
-            in.close();
-
-            // Verify APK ZIP magic header (PK\x03\x04)
-            byte[] magic = new byte[4];
-            try (FileInputStream fis = new FileInputStream(outFile)) {
-                if (fis.read(magic) != 4 || magic[0] != 0x50 || magic[1] != 0x4B || magic[2] != 0x03 || magic[3] != 0x04) {
-                    throw new IOException("ملف التحديث غير صالح");
-                }
-            }
-
-            emitUpdateProgress(100, done, total > 0 ? total : done, "installing", "اكتمل التنزيل! جاري فتح المثبّت...");
-            final File readyApk = outFile;
-            runOnUiThread(() -> requestInstallApk(readyApk));
-        } catch (Throwable e) {
-            if (outFile != null && outFile.exists()) outFile.delete();
-            emitUpdateProgress(0, 0, 0, "error", "فشل تنزيل التحديث: " + (e.getMessage() != null ? e.getMessage() : "خطأ في الاتصال"));
+            emitUpdateProgress(0, 0, 0, "error", "فشل تنزيل التحديث (جرّب زر التنزيل عبر المتصفح بالأسفل): " + lastErr);
         } finally {
-            if (conn != null) conn.disconnect();
             downloadActive = false;
         }
     }
@@ -621,7 +882,22 @@ public class MainActivity extends Activity {
         s.setDisplayZoomControls(false);
 
         webView.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
+        if (getIntent() != null && getIntent().getData() != null) {
+            Uri initUri = getIntent().getData();
+            if ("jeefatalqahl".equalsIgnoreCase(initUri.getScheme()) && "join".equalsIgnoreCase(initUri.getHost())) {
+                pendingJoinUrl = initUri.toString();
+            }
+        }
         webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(() -> {
+                    try {
+                        request.grant(request.getResources());
+                    } catch (Throwable ignored) {}
+                });
+            }
+
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
                 if (fileChooserCallback != null) fileChooserCallback.onReceiveValue(null);
@@ -987,6 +1263,11 @@ public class MainActivity extends Activity {
 
     private void handleAuthDeepLinkUri(Uri u) {
         if (u == null || !"jeefatalqahl".equalsIgnoreCase(u.getScheme())) return;
+        if ("join".equalsIgnoreCase(u.getHost())) {
+            pendingJoinUrl = u.toString();
+            emitDeepLinkJoin(u.toString());
+            return;
+        }
         String prov = u.getQueryParameter("provider");
         String id = u.getQueryParameter("id");
         String name = u.getQueryParameter("name");
@@ -1104,6 +1385,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         downloadCancelled = true;
+        if (lanVoice != null) {
+            lanVoice.releaseAll();
+            lanVoice = null;
+        }
         if (webView != null) webView.destroy();
         super.onDestroy();
     }

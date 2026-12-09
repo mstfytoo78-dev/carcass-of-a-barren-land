@@ -1,7 +1,6 @@
-// Dormant 6-Player Co-Op & Shared World Persistence Foundation (ONLINE_COOP_ENABLED = false)
-// Ready to activate whenever the developer requests turning Online Multiplayer ON.
+// Active 6-Player Co-Op (Online + Offline LAN) & Shared World Persistence Foundation!
 
-export const ONLINE_COOP_ENABLED = false;
+export const ONLINE_COOP_ENABLED = true;
 export const MAX_SQUAD_PLAYERS = 6;
 
 // 6-Player Tactical Semi-Circle Formation on the Enlarged Lobby Platform (Host at slot 0 center-front!)
@@ -19,7 +18,7 @@ const COOP_MIRROR_PREFIX = 'zs_coop_mirror_';
 export class CoopManager {
   constructor(G) {
     this.G = G;
-    this.enabled = ONLINE_COOP_ENABLED; // strictly OFF & hidden until explicitly enabled!
+    this.enabled = ONLINE_COOP_ENABLED;
     this.maxPlayers = MAX_SQUAD_PLAYERS;
     this.roomCode = null;
     this.hostId = null;
@@ -54,21 +53,20 @@ export class CoopManager {
     }
   }
 
-  // Returns live squad members for the HUD Kill Strip above the joystick (offline = local player only; online = up to 6 players!)
+  // Returns live squad members for the HUD Kill Strip above the joystick (up to 6 players!)
   getSquadKillFeed() {
     this._syncLocalMember();
     if (!this.enabled) {
       return this.members.filter(m => m.isLocal).slice(0, 1);
     }
-    return this.members.slice(0, this.maxPlayers);
+    return this.members.filter(m => m.connected !== false).slice(0, this.maxPlayers);
   }
 
-  // ----- Dormant Online Room & Shared-World Mirroring API (inactive while ONLINE_COOP_ENABLED === false) -----
-  createRoom(worldMeta) {
+  createRoom(worldMeta, forcedCode = null) {
     if (!this.enabled) return null;
     this._syncLocalMember();
     const host = this.members.find(m => m.isLocal);
-    this.roomCode = 'SQ-' + Math.random().toString(36).slice(2, 7).toUpperCase();
+    this.roomCode = forcedCode || ('SQ-' + Math.random().toString(36).slice(2, 7).toUpperCase());
     this.hostId = host ? host.id : null;
     this.sharedWorldId = (worldMeta && worldMeta.id) || (this.G.activeWorld && this.G.activeWorld.id) || null;
     return { roomCode: this.roomCode, hostId: this.hostId, maxPlayers: this.maxPlayers, sharedWorldId: this.sharedWorldId };
@@ -76,7 +74,16 @@ export class CoopManager {
 
   addMember(member) {
     if (!this.enabled || !member || !member.id) return false;
-    if (this.members.some(m => m.id === member.id)) return true;
+    const existing = this.members.find(m => m.id === member.id);
+    if (existing) {
+      if (member.name) existing.name = member.name;
+      if (member.avatar) existing.avatar = member.avatar;
+      if (member.outfit) existing.outfit = member.outfit;
+      if (member.kills !== undefined) existing.kills = Number(member.kills) || 0;
+      if (member.isHost !== undefined) existing.isHost = !!member.isHost;
+      existing.connected = true;
+      return true;
+    }
     if (this.members.length >= this.maxPlayers) return false;
     this.members.push({
       id: member.id,
@@ -85,10 +92,23 @@ export class CoopManager {
       outfit: member.outfit || 'ranger',
       kills: Number(member.kills) || 0,
       isLocal: false,
-      isHost: false,
+      isHost: !!member.isHost,
       connected: true,
     });
     return true;
+  }
+
+  removeMember(id) {
+    if (!id) return;
+    this.members = this.members.filter(m => m.isLocal || m.id !== id);
+  }
+
+  clearRemoteMembers() {
+    this.members = this.members.filter(m => m.isLocal);
+    const local = this.members.find(m => m.isLocal);
+    if (local) local.isHost = true;
+    this.roomCode = null;
+    this.hostId = local ? local.id : null;
   }
 
   // Builds a complete portable world snapshot (structures, chests, vehicles, day, kills, squad ledger)

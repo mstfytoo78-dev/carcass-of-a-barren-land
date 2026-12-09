@@ -19,6 +19,7 @@ import { applyLanguage } from './i18n.js';
 import { LightPool, GraphicsEngine } from './engine.js';
 import { InputManager, DEFAULT_KEYBINDS, DEFAULT_PADBINDS } from './input.js';
 import { CoopManager } from './coop.js';
+import { MultiplayerManager } from './multiplayer.js';
 import { AchievementManager } from './achievements.js';
 import { AccountManager } from './account.js';
 import { RankingsManager } from './rankings.js';
@@ -40,13 +41,14 @@ const isTouchDevice = () => ('ontouchstart' in window) || navigator.maxTouchPoin
 class Game {
   constructor() {
     this.started = false;
+    this._loopGen = 0;
     this.activeWorld = null;
     this.profile = loadProfile();
     this.settings = this._loadSettings();
     this.quality = this._resolvedQuality();
     this.viewDist = VIEW_MAP[this.settings.viewDist] || 265;
     this._migrateLegacySave();
-    // Preload all 4 real 3D GLB weapons (Hatchet, Colt Pistol, M4A1, AKM) in background!
+    // Preload all 6 real 3D GLB weapons in background!
     preloadAllWeaponGLBs();
 
     this.renderer = new THREE.WebGLRenderer({
@@ -79,6 +81,7 @@ class Game {
     this.ach = new AchievementManager(this);
     this.rankings = new RankingsManager(this);
     this.account = new AccountManager(this);
+    this.mp = new MultiplayerManager(this);
     this.lobby = new LobbyStage(this);
     this.ui = new UI(this);
 
@@ -102,6 +105,7 @@ class Game {
     this.updater.check(true);
     // Connect immediately to the live real-players Rankings server on startup!
     this.rankings.syncWithServer(true);
+    if (this.ui.syncMultiplayerUI) this.ui.syncMultiplayerUI();
   }
 
   saveProfile() {
@@ -120,6 +124,7 @@ class Game {
     if (this.ui && this.ui.renderSquadKillBar) this.ui.renderSquadKillBar();
     if (this.account) this.account.scheduleSync();
     if (this.rankings) this.rankings.pushToServer(true);
+    if (this.mp) this.mp.updateLanBeacon();
   }
 
   _startLobby() {
@@ -133,6 +138,7 @@ class Game {
       this._lobbyLast = now || performance.now();
       if (this.input) this.input.update(dt);
       if (this.rankings) this.rankings.tick(dt);
+      if (this.mp) this.mp.update(dt);
       this.lobby.render(dt);
     };
     requestAnimationFrame(tick);
@@ -370,8 +376,49 @@ class Game {
     this.ui.toast('يمكنك إغلاق نافذة المتصفح للخروج من اللعبة');
   }
 
-  async _boot(save, forcedSeed) {
+  // Seamless Join into Friend's World (triggered on clicking ✅ قبول on top-right Invite Banner!)
+  async joinCoopWorld(inv) {
+    if (!inv) return;
+    if (this.started && this.activeWorld) this.save();
+    const seed = Number(inv.worldSeed) || 123456;
+    const worldName = inv.worldName || `عالم ${inv.fromName || 'صديق'}`;
+    const meta = {
+      id: `coop_${inv.roomCode || Date.now()}`,
+      name: worldName,
+      seed,
+      keepInventory: true,
+      day: Number(inv.worldDay) || 1,
+      kills: 0,
+      coopRoom: inv.roomCode || '',
+      hostName: inv.fromName || '',
+      updatedAt: Date.now(),
+    };
+    this.activeWorld = meta;
+    // Load any mirrored local save for this shared co-op world if we played in it before
+    const mirror = this.coop ? this.coop.loadMirroredWorld(meta.id) : null;
+    await this._boot(mirror, seed, {
+      loadingBanner: `🌐 جاري الانضمام إلى عالم «${inv.fromName || 'صديقك'}» (${worldName})...`,
+      spawnNear: inv.hostPos || null,
+      worldDay: Number(inv.worldDay) || 0,
+      worldTime: inv.worldTime !== undefined ? Number(inv.worldTime) : null,
+    });
+    if (this.ui) this.ui.toast(`🎮 دخلت عالم «${inv.fromName || 'صديقك'}» بنجاح — العبا معاً الآن!`);
+  }
+
+  async _boot(save, forcedSeed, coopOpts = null) {
     try {
+      // Cancel any previous gameplay RAF loop & clear old world scene cleanly (supports Lobby -> World AND World -> Friend's World!)
+      this._loopGen++;
+      const myGen = this._loopGen;
+      if (this.started) {
+        this.started = false;
+        while (this.scene.children.length > 0) this.scene.remove(this.scene.children[0]);
+        this.scene.add(this.camera);
+        this.grid = new ColliderGrid(8);
+        this.inv = new Inventory();
+        this.lightPool = new LightPool(this.scene);
+      }
+
       // Strictly stop Lobby 3D stage AND Lobby background music the moment gameplay starts!
       if (this.lobby) this.lobby.active = false;
       this.audio.enterGameplay();
@@ -389,18 +436,21 @@ class Game {
 
       document.getElementById('loading').classList.remove('hidden');
       this.ui.hideMenu();
-      this.ui.setLoading(0.1, 'جاري توليد الغابة والمنطقة الثلجية والصحراء...');
+      this.ui.setLoading(0.1, (coopOpts && coopOpts.loadingBanner) || 'جاري توليد الغابة والمنطقة الثلجية والصحراء...');
       await nextFrame();
 
       this.seed = (save && save.seed) || forcedSeed || Math.floor(Math.random() * 900000 + 100000);
       this.terrain = new Terrain(this.seed);
       this.terrain.build(this.scene);
 
-      // Find safe dry spawn near main road A
+      // Find safe dry spawn near main road A (or right next to friend if joining a co-op world!)
       this.spawnPoint = { x: 0, z: this.terrain.fA(0) + 10 };
       for (let x = 0; x < 300; x += 12) {
         const z = this.terrain.fA(x) + 10;
         if (this.terrain.getHeight(x, z) > WATER + 2) { this.spawnPoint = { x, z }; break; }
+      }
+      if (coopOpts && coopOpts.spawnNear && Number.isFinite(coopOpts.spawnNear.x) && Number.isFinite(coopOpts.spawnNear.z)) {
+        this.spawnPoint = { x: coopOpts.spawnNear.x + 2.2, z: coopOpts.spawnNear.z + 2.2 };
       }
 
       this.ui.setLoading(0.28, 'جاري بناء السماء والشمس والقمر...');
@@ -410,6 +460,8 @@ class Game {
         this.sky.time = save.sky.time;
         this.sky.day = save.sky.day;
       }
+      if (coopOpts && coopOpts.worldDay) this.sky.day = coopOpts.worldDay;
+      if (coopOpts && coopOpts.worldTime !== null && Number.isFinite(coopOpts.worldTime)) this.sky.time = coopOpts.worldTime;
 
       this.ui.setLoading(0.46, 'جاري بناء المباني الضخمة والصناديق الخضراء والحمراء...');
       await nextFrame();
@@ -438,7 +490,7 @@ class Game {
       this.player = new Player(this);
       this.weapons = new Weapons(this);
 
-      if (save) {
+      if (save && save.player) {
         this.inv.load(save.inv || {});
         this.player.load(save.player);
         this.weapons.equip(this.inv.hotbar()[0] || 'hands');
@@ -469,6 +521,7 @@ class Game {
         this.engine.prewarm();
         this.engine.trimMemory(true); // Disposes Lobby 3D GPU resources immediately!
       }
+      if (this.mp) this.mp.onEnterWorld();
 
       this.inv.onChange(() => this.ui.updateHotbar());
       this.ui.updateHotbar();
@@ -479,12 +532,14 @@ class Game {
       this.ui.setLoading(1.0, 'جاهز للبقاء!');
       await nextFrame();
       this.ui.hideLoading();
-      this.ui.toast('🪓 اصنع «🧰 طاولة التصنيع» لصنع الأسلحة، و«🔨 المطرقة» لبناء منزلك!');
+      if (!coopOpts) {
+        this.ui.toast('🪓 اصنع «🧰 طاولة التصنيع» لصنع الأسلحة، و«🔨 المطرقة» لبناء منزلك!');
+      }
 
       this.lastTime = performance.now();
       this.saveTimer = 0;
       this.ambTimer = 4;
-      this._loop();
+      this._loop(performance.now(), myGen);
     } catch (err) {
       console.error('Boot error:', err);
       this.ui.setLoading(0, 'حدث خطأ أثناء التحميل: ' + (err && err.message ? err.message : String(err)));
@@ -592,8 +647,9 @@ class Game {
     } catch {}
   }
 
-  _loop(now) {
-    requestAnimationFrame((t) => this._loop(t));
+  _loop(now, gen = this._loopGen) {
+    if (gen !== this._loopGen || !this.started) return;
+    requestAnimationFrame((t) => this._loop(t, gen));
     if (!now) now = performance.now();
     const cap = Number(this.settings.fpsLimit) || 0;
     if (cap > 0) {
@@ -605,6 +661,7 @@ class Game {
     this.lastTime = now;
 
     if (this.input) this.input.update(dt);
+    if (this.mp) this.mp.update(dt);
 
     if (this.ui.pauseOpen || this.ui.settingsOpen || this.ui.editorMode) {
       this.renderer.render(this.scene, this.camera);

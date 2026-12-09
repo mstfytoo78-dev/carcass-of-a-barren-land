@@ -901,6 +901,48 @@ export class LobbyStage {
     this.G.renderer.render(this.scene, this.camera);
   }
 
+  // Display up to 5 joined friends standing on SQUAD_SLOTS_6 slots 1..5 right next to the player on the 3D Lobby platform!
+  syncSquadMembers(remotes = []) {
+    if (this._disposed || !this.scene) return;
+    if (!this.squadMeshes) this.squadMeshes = [];
+    for (const m of this.squadMeshes) this.scene.remove(m);
+    this.squadMeshes = [];
+
+    const list = Array.isArray(remotes) ? remotes.slice(0, 5) : [];
+    for (let i = 0; i < list.length; i++) {
+      const sl = SQUAD_SLOTS_6[i + 1];
+      if (!sl) break;
+      const o = getOutfit(list[i].outfit || 'ranger');
+      const g = new THREE.Group();
+      const skin = new THREE.MeshStandardMaterial({ color: o.skin, roughness: 0.72 });
+      const jacket = new THREE.MeshStandardMaterial({ color: o.jacket, roughness: 0.82 });
+      const vest = new THREE.MeshStandardMaterial({ color: o.vest, roughness: 0.75 });
+      const pants = new THREE.MeshStandardMaterial({ color: o.pants, roughness: 0.85 });
+      const boots = new THREE.MeshStandardMaterial({ color: o.boots, roughness: 0.88 });
+      const hair = new THREE.MeshStandardMaterial({ color: o.hair, roughness: 0.88 });
+
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.54, 0.24), jacket);
+      torso.position.y = 1.15; torso.castShadow = true;
+      const armor = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.36, 0.26), vest);
+      armor.position.y = 1.17;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.26, 0.24), skin);
+      head.position.y = 1.58; head.castShadow = true;
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.10, 0.26), hair);
+      cap.position.y = 1.70;
+      const legL = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.72, 0.16), pants); legL.position.set(-0.11, 0.50, 0);
+      const legR = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.72, 0.16), pants); legR.position.set(0.11, 0.50, 0);
+      const bootL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.20), boots); bootL.position.set(-0.11, 0.08, 0.02);
+      const bootR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.20), boots); bootR.position.set(0.11, 0.08, 0.02);
+      const armL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.52, 0.12), jacket); armL.position.set(-0.28, 1.12, 0.06); armL.rotation.x = -0.25;
+      const armR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.52, 0.12), jacket); armR.position.set(0.28, 1.12, 0.06); armR.rotation.x = -0.35;
+      g.add(torso, armor, head, cap, legL, legR, bootL, bootR, armL, armR);
+      g.position.set(sl.x, 0.20, sl.z);
+      g.rotation.y = sl.yaw;
+      this.scene.add(g);
+      this.squadMeshes.push(g);
+    }
+  }
+
   // Free Lobby 3D scene GPU geometries, textures & materials when entering the open world (RAM Pressure Relief)
   dispose() {
     if (this._disposed) return;
@@ -924,6 +966,7 @@ export class LobbyStage {
     this.embers = [];
     this.sparkles = [];
     this.treeBulbs = [];
+    this.squadMeshes = [];
     this.mats = null;
   }
 }

@@ -41,6 +41,56 @@
     <div id="ach-b-xp" class="ach-b-xp">+20 XP</div>
   </div>
 
+  <!-- Top-Right Live Friend Game Invite Bar (Lobby & In-Game!) -->
+  <div id="invite-banner" class="invite-banner hidden">
+    <div class="inv-top">
+      <span id="inv-avatar" class="inv-av">🪖</span>
+      <div class="inv-info">
+        <div class="inv-head">
+          <strong id="inv-sender-name">صديق</strong>
+          <span id="inv-net-tag" class="inv-tag">🌐 أونلاين</span>
+        </div>
+        <div id="inv-prompt-txt" class="inv-prompt">هل تريد الانضمام إلى التجربة معه في عالمه؟</div>
+        <div id="inv-world-meta" class="inv-world"></div>
+      </div>
+    </div>
+    <div class="inv-acts">
+      <button id="btn-inv-accept" class="btn-sm save-sm" type="button">✅ قبول</button>
+      <button id="btn-inv-decline" class="btn-sm del-sm" type="button">✕ رفض</button>
+    </div>
+  </div>
+
+  <!-- Persistent Comms Dock: Live Text Chat + Microphone + Speaker + Ping (Lobby & World!) -->
+  <div id="comms-dock" class="comms-dock hidden">
+    <button id="btn-chat-toggle" class="comms-btn" type="button" title="الدردشة النصية">
+      <span>💬</span>
+      <span id="chat-unread" class="chat-unread hidden">0</span>
+    </button>
+    <button id="btn-mic-toggle" class="comms-btn" type="button" title="تشغيل / كتم الميكروفون">🎤</button>
+    <button id="btn-spk-toggle" class="comms-btn spk-on" type="button" title="صوت الأصدقاء">🔊</button>
+    <button id="btn-comms-invite" class="comms-btn" type="button" title="الأصدقاء ودعوة لاعب">👥</button>
+    <div id="net-ping-pill" class="net-ping-pill">🟢 متصل</div>
+  </div>
+
+  <!-- Collapsible Live Chat Drawer (Lobby & World!) -->
+  <div id="chat-panel" class="chat-panel hidden">
+    <div class="chat-head">
+      <span id="chat-head-title">💬 الدردشة الجماعية</span>
+      <button id="btn-chat-close" class="btn-sm" type="button">✕</button>
+    </div>
+    <div id="chat-messages" class="chat-messages scroll-list"></div>
+    <div class="chat-quick">
+      <button class="chat-q" data-q="اتبعني!" type="button">اتبعني!</button>
+      <button class="chat-q" data-q="زومبي هنا!" type="button">زومبي هنا!</button>
+      <button class="chat-q" data-q="أحتاج علاج!" type="button">أحتاج علاج!</button>
+      <button class="chat-q" data-q="ممتاز!" type="button">ممتاز!</button>
+    </div>
+    <div class="chat-input-row">
+      <input type="text" id="inp-chat" class="tinput" maxlength="140" placeholder="اكتب رسالة لأصدقائك..." autocomplete="off" />
+      <button id="btn-chat-send" class="btn-sm save-sm" type="button">إرسال</button>
+    </div>
+  </div>
+
   <!-- Sniper Telescopic Scope Overlay -->
   <div id="scope-overlay" class="hidden">
     <div class="scope-ring">
@@ -87,16 +137,16 @@
 
     <!-- TOP-CENTER: Compact Game Title & Version Crest -->
     <div class="lobby-crest">
-      <div class="badge" id="menu-badge">جيفة القحل 3D • v1.5.8</div>
+      <div class="badge" id="menu-badge">جيفة القحل 3D • v1.6.0</div>
     </div>
 
     <!-- TOP-RIGHT: Update Info / Available Update Badge -->
     <button id="btn-corner-update" class="corner-update" title="معلومات التحديث">
       <span class="upd-dot"></span>
-      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.5.8</span>
+      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.6.0</span>
     </button>
 
-    <!-- RIGHT SIDE DOCK: Rankings, Settings, Wardrobe, Achievements, Friends (Online Very Soon), Exit -->
+    <!-- RIGHT SIDE DOCK: Rankings, Settings, Wardrobe, Achievements, Friends (Online + LAN Live!), Exit -->
     <div class="lobby-dock">
       <button id="btn-rankings" class="dock-btn dock-rank" data-i18n="rankings">🏅 التصنيف</button>
       <button id="btn-menu-settings" class="dock-btn" data-i18n="settings">⚙️ الإعدادات</button>
@@ -104,7 +154,7 @@
       <button id="btn-achievements" class="dock-btn dock-ach" data-i18n="achievements">🏆 الإنجازات</button>
       <button id="btn-friends" class="dock-btn dock-friends">
         <span data-i18n="friends">👥 الأصدقاء</span>
-        <span class="soon-tag" data-i18n="soon_badge">قريباً جداً</span>
+        <span id="friends-online-pill" class="online-live-tag">🟢 أونلاين</span>
       </button>
       <button id="btn-exit" class="dock-btn dock-exit" data-i18n="exit">🚪 خروج</button>
     </div>
@@ -293,9 +343,11 @@
         <button id="btn-profile-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
       </div>
       <div class="form-col">
-        <label class="flabel"><span data-i18n="player_name">اسم اللاعب:</span>
-          <input type="text" id="inp-profile-name" class="tinput" maxlength="20" placeholder="اكتب اسمك هنا..." />
+        <label class="flabel"><span data-i18n="player_name">اسم اللاعب (فريد بدون تكرار):</span>
+          <input type="text" id="inp-profile-name" class="tinput" maxlength="20" placeholder="اكتب اسمك الفريد هنا..." />
         </label>
+        <div id="profile-name-err" class="profile-name-err hidden"></div>
+        <div id="profile-name-sugs" class="profile-name-sugs hidden"></div>
         <div class="flabel"><span data-i18n="choose_avatar">اختر صورة أو ارفع صورة من جهازك:</span>
           <div class="photo-row">
             <label class="btn-sm accent-sm photo-btn">
@@ -314,21 +366,128 @@
     </div>
   </div>
 
-  <!-- Friends List Modal (Online Very Soon!) -->
+  <!-- Full-Screen Online + Offline LAN Friends & Co-Op Hub -->
   <div id="friends-modal" class="overlay hidden">
-    <div class="card pause-card friends-card">
+    <div class="card friends-screen">
       <div class="modal-head">
-        <h2 data-i18n="friends_title">👥 قائمة الأصدقاء</h2>
-        <button id="btn-friends-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
+        <div>
+          <h2 data-i18n="friends_title">👥 الأصدقاء واللعب الجماعي (أونلاين + واي فاي محلي)</h2>
+          <p class="rank-sub">العب مع أصدقائك عن بُعد عبر الإنترنت (للحسابات المربوطة) أو على نفس الواي فاي / نقطة الاتصال بدون إنترنت!</p>
+        </div>
+        <div class="rank-head-acts">
+          <span id="friends-net-pill" class="rank-srv-pill online">🟢 متصل</span>
+          <button id="btn-friends-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
+        </div>
       </div>
-      <div class="online-soon-box">
-        <div class="os-icon">🌐</div>
-        <h3 data-i18n="online_soon_title">🌐 قريباً جداً — سيقترب الوضع أونلاين!</h3>
-        <p data-i18n="online_soon_desc">قريباً جداً سيقترب تفعيل الوضع أونلاين واللعب الجماعي مع أصدقائك في عالم واحد! تم ربط اللعبة بالسيرفر الفعلي الآن لعرض تصنيف اللاعبين الحقيقيين.</p>
+
+      <!-- Identity, Copy ID & Native Share Strip -->
+      <div class="friends-id-bar">
+        <div class="fid-left">
+          <span class="fid-lbl">👤 اسم المعرّف:</span>
+          <strong id="friends-my-name">أسم لاعب</strong>
+          <span class="fid-sep">•</span>
+          <span class="fid-lbl" data-i18n="your_id">المعرّف (ID):</span>
+          <strong id="friends-my-id" class="fid-code">JQ-100001</strong>
+        </div>
+        <div class="fid-acts">
+          <button id="btn-copy-my-id" class="btn-sm accent-sm" type="button">📋 نسخ المعرّف</button>
+          <button id="btn-share-invite" class="btn-sm save-sm" type="button">📤 مشاركة دعوة</button>
+        </div>
       </div>
-      <div class="id-strip">
-        <span data-i18n="your_id">معرّفك (Player ID):</span>
-        <strong id="friends-my-id">JQ-100001</strong>
+
+      <!-- Friends Navigation Tabs -->
+      <div class="friends-tabs">
+        <button class="ftab active" data-ftab="friends" type="button">👥 أصدقائي والفرقة <span id="ftab-req-badge" class="ftab-badge hidden">0</span></button>
+        <button class="ftab" data-ftab="add" type="button">➕ إضافة صديق (رابط / ID)</button>
+        <button class="ftab" data-ftab="lan" type="button">📶 واي فاي محلي (بدون إنترنت) <span id="ftab-lan-badge" class="ftab-badge hidden">0</span></button>
+      </div>
+
+      <!-- TAB 1: My Friends, Active Room & Incoming Requests -->
+      <div id="fpanel-friends" class="fpanel">
+        <div id="friends-room-box" class="friends-room-box hidden">
+          <div class="frb-info">
+            <strong id="friends-room-title">🏠 غرفة جماعية نشطة</strong>
+            <span id="friends-room-meta"></span>
+          </div>
+          <div class="frb-acts">
+            <button id="btn-room-share" class="btn-sm accent-sm" type="button">📤 مشاركة الغرفة</button>
+            <button id="btn-leave-room" class="btn-sm del-sm" type="button">🚪 مغادرة الغرفة</button>
+          </div>
+        </div>
+
+        <div id="friends-req-wrap" class="friends-req-wrap hidden">
+          <div class="fsec-title">🔔 طلبات صداقة واردة</div>
+          <div id="friends-req-list" class="friends-list"></div>
+        </div>
+
+        <div class="fsec-head">
+          <span class="fsec-title">📋 قائمة أصدقائك</span>
+          <span id="friends-count-lbl" class="fsec-sub">0 صديق</span>
+        </div>
+        <div id="friends-list" class="scroll-list friends-list"></div>
+      </div>
+
+      <!-- TAB 2: Add Friend (BOTH Link & Player ID / Username!) -->
+      <div id="fpanel-add" class="fpanel hidden">
+        <div id="friends-guest-warn" class="friends-guest-warn hidden">
+          <div>
+            <strong>🔒 اللعب عن بُعد (أونلاين) يتطلب ربط حساب + اسم فريد</strong>
+            <p>اربط حسابك بـ Google أو Discord أو GitHub للعب عن بُعد مع أي صديق بالعالم. (أو استخدم تبويب <b>📶 واي فاي محلي</b> للعب مع من حولك بدون ربط حساب!)</p>
+          </div>
+          <button id="btn-friends-link-acct" class="btn-sm save-sm" type="button">🔗 ربط حسابي الآن</button>
+        </div>
+
+        <div class="fadd-grid">
+          <!-- Box 1: Add Friend via Join Link -->
+          <div class="fadd-card">
+            <h3>🔗 إضافة صديق عن طريق رابط انضمام</h3>
+            <p class="fadd-hint">انسخ رابطك وأرسله لصديقك، أو الصق رابط الانضمام الذي أرسله لك صديقك هنا:</p>
+            <div class="fadd-my-link">
+              <input type="text" id="my-join-link" class="tinput" readonly value="jeefatalqahl://join?id=JQ-100001" />
+              <div class="fadd-row">
+                <button id="btn-copy-join-link" class="btn-sm accent-sm" type="button">📋 نسخ الرابط</button>
+                <button id="btn-share-join-link" class="btn-sm save-sm" type="button">📤 إرسال الرابط</button>
+              </div>
+            </div>
+            <div class="fadd-paste">
+              <input type="text" id="inp-join-link" class="tinput" autocomplete="off" placeholder="الصق رابط الانضمام هنا (jeefatalqahl://join?id=...)" />
+              <button id="btn-add-by-link" class="btn primary" type="button">🔗 إضافة / انضمام عبر الرابط</button>
+            </div>
+          </div>
+
+          <!-- Box 2: Add Friend via Player ID or Username -->
+          <div class="fadd-card">
+            <h3>🆔 إضافة صديق عن طريق الـ ID أو اسم المعرّف</h3>
+            <p class="fadd-hint">أدخل معرّف اللاعب (مثل <b>JQ-123456</b>) أو <b>اسم المعرّف</b> الفريد الخاص بصديقك:</p>
+            <div class="fadd-paste">
+              <input type="text" id="inp-add-friend-id" class="tinput" autocomplete="off" placeholder="مثال: JQ-482910 أو اسم اللاعب..." />
+              <button id="btn-add-by-id" class="btn primary" type="button">➕ إضافة صديق بالمعرّف / ID</button>
+            </div>
+            <div id="add-friend-msg" class="auth-msg hidden"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: Local Wi-Fi / Hotspot LAN (ZERO Internet Required, Linked OR Guest!) -->
+      <div id="fpanel-lan" class="fpanel hidden">
+        <div class="lan-banner">
+          <div>
+            <strong>📶 اللعب المحلي عبر نفس الراوتر أو نقطة الاتصال (بدون إنترنت!)</strong>
+            <p>يعمل مع <b>الحسابات المربوطة والزوار</b>، سواء كان الواي فاي متصلاً بالإنترنت أو بدون إنترنت — بأقل بنق وتأخير (2–15ms)!</p>
+          </div>
+          <div class="lan-ip-pill">IP جهازك: <strong id="lan-my-ip">جاري الفحص...</strong></div>
+        </div>
+
+        <div class="lan-manual-row">
+          <input type="text" id="inp-lan-ip" class="tinput" autocomplete="off" placeholder="اتصال مباشر برقم IP صديقك على نفس الواي فاي (مثال: 192.168.1.5)" />
+          <button id="btn-lan-connect" class="btn-sm save-sm" type="button">📶 اتصال محلي</button>
+        </div>
+
+        <div class="fsec-head">
+          <span class="fsec-title">📡 اللاعبون القريبون على نفس الواي فاي / نقطة الاتصال</span>
+          <span id="lan-count-lbl" class="fsec-sub">جاري البحث...</span>
+        </div>
+        <div id="lan-peers-list" class="scroll-list friends-list"></div>
       </div>
     </div>
   </div>
@@ -344,7 +503,7 @@
     </div>
   </div>
 
-  <!-- In-Game GitHub Update Info & Downloader Modal -->
+  <!-- In-Game GitHub Update Info & Multi-Route Downloader Modal -->
   <div id="update-modal" class="overlay hidden">
     <div class="card update-card">
       <div class="modal-head">
@@ -352,9 +511,9 @@
         <button id="btn-upd-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
       </div>
       <div class="upd-vers">
-        <span class="upd-pill cur">الحالي: <strong id="upd-cur-ver">v1.5.5</strong></span>
+        <span class="upd-pill cur">الحالي: <strong id="upd-cur-ver">v1.6.0</strong></span>
         <span class="upd-arrow" id="upd-arrow">←</span>
-        <span class="upd-pill new" id="upd-new-pill">الجديد: <strong id="upd-new-ver">v1.5.5</strong></span>
+        <span class="upd-pill new" id="upd-new-pill">الجديد: <strong id="upd-new-ver">v1.6.0</strong></span>
         <span class="upd-size" id="upd-size"></span>
       </div>
       <div class="upd-title" id="upd-title"></div>
@@ -370,6 +529,7 @@
       </div>
       <div class="upd-actions">
         <button id="btn-upd-download" class="btn primary">🔄 التحقق من وجود تحديث جديد</button>
+        <button id="btn-upd-browser" class="btn accent hidden" type="button">🌐 تنزيل عبر المتصفح</button>
         <button id="btn-upd-later" class="btn" data-i18n="close">✕ إغلاق</button>
       </div>
     </div>
@@ -659,15 +819,15 @@
             <div class="about-box">
               <div class="about-row"><span data-i18n="game_label">اسم اللعبة:</span><strong data-i18n="game_title">جيفة القحل</strong></div>
               <div class="about-row"><span data-i18n="dev_label">المطور:</span><strong id="about-dev">مصطفى</strong></div>
-              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.5.8</strong></div>
+              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.6.0</strong></div>
               <div class="about-row"><span>التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm" data-i18n="check_updates">🔄 التحقق من التحديثات</button></div>
             </div>
-            <h3 class="changelog-title">⚡ أبرز التحديثات في إصدار v1.5.8:</h3>
+            <h3 class="changelog-title">⚡ أبرز التحديثات في إصدار v1.6.0:</h3>
             <ul class="changelog">
-              <li><strong>🏊 السباحة والغوص الكامل + موارد الأعماق + 🎣 سنارة الصيد:</strong> ابدأ السباحة تلقائياً حين يصل الماء أعلى بطنك، انظر للأسفل للغوص بعمق واستخراج <b>الحديد والذهب والفحم</b> وصيد <b>الأسماك</b>، وانظر للأعلى للطفو، مع خروج سلس للشاطئ وسباحة أو غرق الزومبي في المياه العميقة!</li>
-              <li><strong>✋ إصلاح جذري لليدين ومسك الأسلحة:</strong> تصحيح اتجاه اليدين واتصال الذراعين، بحيث تمسك <b>اليد اليسرى بمقدمة السلاح</b> و<b>اليمنى بمقبض الرمي</b> على جميع البنادق، وبالمسدس تمسك <b>كلتا اليدين بمقبض الرمي</b>!</li>
-              <li><strong>🎯🔥 قناص 3D جديد + رشاش «بيكيسي PKM»:</strong> استبدال القناص والرشاش الثقيل بمجسمات ثلاثية الأبعاد واقعية عالية التفاصيل!</li>
-              <li><strong>🏅 إعادة تصميم واجهة التصنيف:</strong> إزالة المربع الكبير ونقل أقسام التصنيف الثلاثة إلى شريط مرتب على اليمين مع قائمة طويلة وواضحة بأسماء جميع اللاعبين الحقيقيين على اليسار!</li>
+              <li><strong>🌐📶 فتح طور الأونلاين + الواي فاي المحلي (بدون إنترنت!):</strong> العب مع أصدقائك عن بُعد عبر الإنترنت (للحسابات المربوطة) بأقل بنق عبر WebRTC P2P، أو عبر نفس الراوتر/نقطة الاتصال حتى بدون إنترنت (للمربوطين والزوار)!</li>
+              <li><strong>👥 قائمة الأصدقاء الكاملة + دعوات العالم:</strong> انسخ معرّفك (ID)، شارك رابط الانضمام، أضف أصدقاءك بالرابط أو بالـ ID/اسم المعرّف، وأرسل دعوة من داخل عالمك لتصل صديقك أعلى اليمين (قبول/رفض) فينتقل بشريط التحميل مباشرة إلى عالمك!</li>
+              <li><strong>💬🎤 شات وميكروفون حقيقي في اللوبي والعالم:</strong> دردشة نصية فورية وصوت ميكروفون حي بتقنية إلغاء الصدى في اللوبي وأثناء اللعب معاً!</li>
+              <li><strong>🛡️ منع تكرار أسماء اللاعبين + إصلاح فشل تنزيل التحديثات:</strong> رفض تلقائي للأسماء المكررة حتى تغيّر الاسم أو تضيف أرقاماً، ونظام تحديث متعدد المسارات يتجاوز حظر/بطء <code>github.com</code> مع زر تنزيل عبر المتصفح!</li>
             </ul>
           </div>
         </div>
@@ -840,6 +1000,7 @@
       <h2 data-i18n="pause_title">⏸️ إيقاف مؤقت</h2>
       <div class="menu-btns">
         <button id="btn-resume" class="btn primary" data-i18n="resume">▶ متابعة</button>
+        <button id="btn-pause-friends" class="btn accent" type="button">👥 دعوة أصدقاء إلى عالمك</button>
         <button id="btn-pause-settings" class="btn" data-i18n="settings">⚙️ الإعدادات</button>
         <button id="btn-save" class="btn" data-i18n="save_world">💾 حفظ العالم</button>
         <button id="btn-to-worlds" class="btn" data-i18n="back_lobby">🏠 حفظ والعودة للوبي</button>

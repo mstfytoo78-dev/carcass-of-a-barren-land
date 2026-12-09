@@ -506,6 +506,7 @@ export class Structures {
     const placedType = this.ghostType;
     this.G.inv.remove(placedType, 1);
     this.place(placedType, this.ghostPos.x, this.ghostPos.z, this.ghostRot);
+    if (this.G.mp) this.G.mp.broadcastStructurePlace(placedType, this.ghostPos.x, this.ghostPos.y, this.ghostPos.z, this.ghostRot, 'place');
     this.G.audio.place();
     if (this.G.ach) {
       if (placedType === 'workbench') this.G.ach.inc('workbenchPlaced', 1);
@@ -536,6 +537,7 @@ export class Structures {
     }
     this.G.inv.remove(mDef.res, pDef.cost);
     this.placeFreeBuild(this.buildPiece, this.buildMat, this.ghostPos.x, this.ghostPos.y, this.ghostPos.z, this.ghostRot);
+    if (this.G.mp) this.G.mp.broadcastStructurePlace(this.buildPiece, this.ghostPos.x, this.ghostPos.y, this.ghostPos.z, this.ghostRot, this.buildMat);
     if (this.G.ach) this.G.ach.inc('built', 1);
     this.G.audio.hammerBuild(this.buildMat);
     if (this.buildMat === 'wood') this.G.particles.wood(this.ghostPos.x, this.ghostPos.y + 0.8, this.ghostPos.z);
@@ -543,6 +545,17 @@ export class Structures {
     if (this.G.ui && this.G.ui.syncBuildBar) this.G.ui.syncBuildBar();
     this.G.ui.toast(`🔨 بنيت ${pDef.icon} ${pDef.name} (${mDef.name})`);
     return true;
+  }
+
+  spawnRemotePiece(type, x, y, z, yaw, mat) {
+    try {
+      if (mat === 'place') {
+        this.place(type, x, z, yaw);
+      } else {
+        this.placeFreeBuild(type, mat || 'wood', x, y, z, yaw);
+      }
+      if (this.G.audio) this.G.audio.place();
+    } catch {}
   }
 
   update(dt) {

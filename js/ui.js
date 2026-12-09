@@ -13,10 +13,10 @@ import { normalizeShadowLevel } from './sky.js';
 const $ = (id) => document.getElementById(id);
 
 const CURRENT_RELEASE_NOTES = [
-  '• 🏊 السباحة والغوص الكامل + موارد الأعماق (حديد وذهب وفحم وأسماك) + 🎣 سنارة الصيد + سباحة وغرق الزومبي!',
-  '• ✋ إصلاح جذري لاتجاه اليدين واتصال الذراعين ومسك الأسلحة (اليسرى بالمقدمة واليمنى بمقبض الرمي، وبالمسدس كلتا اليدين على المقبض)!',
-  '• 🎯🔥 تحديث شكل القناص بمجسم 3D جديد + استبدال الرشاش الثقيل برشاش «بيكيسي PKM» ثلاثي الأبعاد!',
-  '• 🏅 إعادة تصميم واجهة التصنيف: إزالة المربع الكبير ونقل الأقسام الثلاثة لليمين وقائمة اللاعبين الطويلة واضحة بالكامل على اليسار!',
+  '• 🌐📶 فتح طور الأونلاين والواي فاي المحلي: العب مع أصدقائك عن بُعد عبر الإنترنت (للحسابات المربوطة) بأقل بنق عبر WebRTC P2P، أو عبر نفس الراوتر/نقطة الاتصال حتى بدون إنترنت (للمربوطين والزوار)!',
+  '• 👥 قائمة الأصدقاء الكاملة + دعوات العالم: انسخ معرّفك (ID)، شارك رابط الانضمام، أضف أصدقاءك بالرابط أو بالـ ID/اسم المعرّف، وأرسل دعوة من عالمك لتصل صديقك أعلى اليمين (قبول/رفض) فينتقل بشريط التحميل مباشرة إلى عالمك!',
+  '• 💬🎤 شات وميكروفون حقيقي في اللوبي والعالم: دردشة نصية فورية وميكروفون صوتي حي بتقنية إلغاء الصدى في اللوبي وأثناء اللعب!',
+  '• 🛡️ منع تكرار أسماء اللاعبين + إصلاح فشل تنزيل التحديثات (مسار API السريع + إعادة محاولة تلقائية + تنزيل عبر المتصفح)!',
 ].join('\n');
 
 const DEFAULT_FOOT = {
@@ -63,11 +63,13 @@ export class UI {
     this._authProv = 'google';
     this._authFirstRun = false;
     this._authSwitching = false;
+    this._friendsTab = 'friends';
     this.mapCv = $('minimap');
     this.mapCtx = this.mapCv ? this.mapCv.getContext('2d') : null;
 
     this._bindButtons();
     this._bindLobby();
+    this._bindMultiplayer();
     this._bindAuth();
     this._bindAchievements();
     this._bindBuildBar();
@@ -81,14 +83,15 @@ export class UI {
     this.renderLobbyWardrobe();
     this._renderLanguages();
     this.syncVersionLabels();
+    this.syncMultiplayerUI();
     this.applyTouchVisibility();
     this.applyTouchLayouts();
   }
 
   // Finger drag-to-scroll fallback for every scrollable panel (inventory, crafting,
-  // full-screen settings tabs & content, achievements, auth, worlds, create-world, profile, pause).
+  // full-screen settings tabs & content, achievements, auth, worlds, create-world, profile, pause, friends, chat).
   _enableDragScroll() {
-    const els = document.querySelectorAll('.scroll-list, .settings-content, .settings-tabs, .pause-card, .profile-card, .friends-card, .auth-card, .onboard-card, .cw-body');
+    const els = document.querySelectorAll('.scroll-list, .settings-content, .settings-tabs, .pause-card, .profile-card, .friends-screen, .fpanel, .chat-messages, .auth-card, .onboard-card, .cw-body');
     els.forEach(el => {
       let pid = null, lastY = 0, moved = 0, vel = 0, lastT = 0, raf = 0;
       el.addEventListener('pointerdown', (e) => {
@@ -116,7 +119,7 @@ export class UI {
         const step = () => {
           if (Math.abs(v) < 0.4) return;
           el.scrollTop -= v;
-          v *= 0.92;
+          v *= 0.91;
           raf = requestAnimationFrame(step);
         };
         if (moved > 8) raf = requestAnimationFrame(step);
@@ -138,6 +141,10 @@ export class UI {
   showMenu() {
     $('menu').classList.remove('hidden');
     $('hud').classList.add('hidden');
+    if ($('comms-dock')) {
+      $('comms-dock').classList.remove('hidden');
+      $('comms-dock').classList.remove('in-world');
+    }
   }
   hideMenu() {
     $('menu').classList.add('hidden');
@@ -152,6 +159,10 @@ export class UI {
     if ($('auth-modal')) $('auth-modal').classList.add('hidden');
     if ($('onboard-lang-modal')) $('onboard-lang-modal').classList.add('hidden');
     $('hud').classList.remove('hidden');
+    if ($('comms-dock')) {
+      $('comms-dock').classList.remove('hidden');
+      $('comms-dock').classList.add('in-world');
+    }
   }
 
   // ----- PUBG/COD Mobile 3D Lobby Profile, Wardrobe, Rankings, Friends & Rotation -----
@@ -237,7 +248,40 @@ export class UI {
     if ($('btn-profile-save')) {
       $('btn-profile-save').onclick = () => {
         const nm = ($('inp-profile-name').value || '').trim();
-        this.G.profile.name = nm || DEFAULT_PLAYER_NAME;
+        const errBox = $('profile-name-err');
+        const sugsBox = $('profile-name-sugs');
+        if (errBox) errBox.classList.add('hidden');
+        if (sugsBox) { sugsBox.classList.add('hidden'); sugsBox.innerHTML = ''; }
+
+        const candidate = nm || DEFAULT_PLAYER_NAME;
+        if (this.G.mp && typeof this.G.mp.validateName === 'function') {
+          const check = this.G.mp.validateName(candidate, false);
+          if (!check.ok) {
+            if (errBox) {
+              errBox.textContent = check.message;
+              errBox.classList.remove('hidden');
+            }
+            if (sugsBox && Array.isArray(check.suggestions) && check.suggestions.length) {
+              for (const s of check.suggestions) {
+                const chip = document.createElement('button');
+                chip.type = 'button';
+                chip.className = 'name-sug-chip';
+                chip.textContent = s;
+                chip.onclick = () => {
+                  $('inp-profile-name').value = s;
+                  if (errBox) errBox.classList.add('hidden');
+                  sugsBox.classList.add('hidden');
+                };
+                sugsBox.appendChild(chip);
+              }
+              sugsBox.classList.remove('hidden');
+            }
+            this.toast(check.message);
+            return;
+          }
+        }
+
+        this.G.profile.name = candidate;
         if (this._draftAvatar) this.G.profile.avatar = this._draftAvatar;
         if (this._draftPhoto !== undefined) this.G.profile.photo = this._draftPhoto;
         this.G.saveProfile();
@@ -264,6 +308,8 @@ export class UI {
     if ($('lobby-player-name')) $('lobby-player-name').textContent = p.name || DEFAULT_PLAYER_NAME;
     if ($('lobby-player-id')) $('lobby-player-id').textContent = `ID: ${p.id || 'JQ-100001'}`;
     if ($('friends-my-id')) $('friends-my-id').textContent = p.id || 'JQ-100001';
+    if ($('friends-my-name')) $('friends-my-name').textContent = p.name || DEFAULT_PLAYER_NAME;
+    if ($('my-join-link') && this.G.mp) $('my-join-link').value = this.G.mp.getShareLink();
 
     // Sync Account Level & XP Bar in Lobby Profile Card
     const info = this.G.ach ? this.G.ach.getLevelInfo() : { level: 1, curXp: 0, nextXp: 100, pct: 0, totalXp: 0, rankTitle: 'ناجٍ مبتدئ' };
@@ -872,6 +918,8 @@ export class UI {
     this._draftAvatar = p.avatar || '🪖';
     this._draftPhoto = p.photo || '';
     $('inp-profile-name').value = p.name || DEFAULT_PLAYER_NAME;
+    if ($('profile-name-err')) $('profile-name-err').classList.add('hidden');
+    if ($('profile-name-sugs')) $('profile-name-sugs').classList.add('hidden');
     if ($('btn-profile-clear-photo')) $('btn-profile-clear-photo').classList.toggle('hidden', !p.photo);
     const grid = $('avatar-grid');
     grid.innerHTML = '';
@@ -891,9 +939,411 @@ export class UI {
     $('profile-modal').classList.remove('hidden');
   }
 
-  openFriendsModal() {
+  // ----- v1.6.0 Full Online + Offline LAN Friends, Invites, Chat & Voice UI -----
+  _bindMultiplayer() {
+    const G = this.G;
+
+    // Top-Right Live Game Invite Bar (Accept -> Loading Screen -> Friend's World | Decline -> Hide!)
+    if ($('btn-inv-accept')) {
+      $('btn-inv-accept').onclick = () => { if (G.mp) G.mp.acceptInvite(); };
+    }
+    if ($('btn-inv-decline')) {
+      $('btn-inv-decline').onclick = () => { if (G.mp) G.mp.declineInvite(); };
+    }
+
+    // Persistent Comms Dock (Lobby & Inside World!)
+    if ($('btn-chat-toggle')) {
+      $('btn-chat-toggle').onclick = () => {
+        const panel = $('chat-panel');
+        if (!panel) return;
+        const willOpen = panel.classList.contains('hidden');
+        panel.classList.toggle('hidden', !willOpen);
+        if (G.mp) G.mp.setChatOpen(willOpen);
+      };
+    }
+    if ($('btn-chat-close')) {
+      $('btn-chat-close').onclick = () => {
+        if ($('chat-panel')) $('chat-panel').classList.add('hidden');
+        if (G.mp) G.mp.setChatOpen(false);
+      };
+    }
+    if ($('btn-chat-send')) {
+      const doSend = () => {
+        const inp = $('inp-chat');
+        if (!inp || !G.mp) return;
+        if (G.mp.sendChat(inp.value)) inp.value = '';
+      };
+      $('btn-chat-send').onclick = doSend;
+      if ($('inp-chat')) {
+        $('inp-chat').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') { e.preventDefault(); doSend(); }
+        });
+      }
+    }
+    document.querySelectorAll('.chat-q').forEach(btn => {
+      btn.onclick = () => { if (G.mp) G.mp.sendChat(btn.dataset.q || btn.textContent); };
+    });
+
+    if ($('btn-mic-toggle')) {
+      $('btn-mic-toggle').onclick = () => { if (G.mp) G.mp.toggleMic(); };
+    }
+    if ($('btn-spk-toggle')) {
+      $('btn-spk-toggle').onclick = () => { if (G.mp) G.mp.toggleSpeaker(); };
+    }
+    if ($('btn-comms-invite')) {
+      $('btn-comms-invite').onclick = () => this.openFriendsModal('friends');
+    }
+
+    // Friends Hub Tabs & Actions
+    document.querySelectorAll('.ftab').forEach(btn => {
+      btn.onclick = () => this._selectFriendsTab(btn.dataset.ftab || 'friends');
+    });
+    if ($('btn-copy-my-id')) $('btn-copy-my-id').onclick = () => { if (G.mp) G.mp.copyMyId(); };
+    if ($('btn-share-invite')) $('btn-share-invite').onclick = () => { if (G.mp) G.mp.shareInvite(); };
+    if ($('btn-room-share')) $('btn-room-share').onclick = () => { if (G.mp) G.mp.shareInvite(); };
+    if ($('btn-leave-room')) $('btn-leave-room').onclick = () => { if (G.mp) G.mp.leaveRoom(); };
+    if ($('btn-copy-join-link')) $('btn-copy-join-link').onclick = () => { if (G.mp) G.mp.copyJoinLink(); };
+    if ($('btn-share-join-link')) $('btn-share-join-link').onclick = () => { if (G.mp) G.mp.shareInvite(); };
+    if ($('btn-friends-link-acct')) {
+      $('btn-friends-link-acct').onclick = () => {
+        $('friends-modal').classList.add('hidden');
+        this.openAuthModal(false);
+      };
+    }
+
+    const showAddMsg = (msg, ok) => {
+      const box = $('add-friend-msg');
+      if (!box) return;
+      box.textContent = msg;
+      box.classList.remove('hidden', 'ok', 'err');
+      box.classList.add(ok ? 'ok' : 'err');
+    };
+
+    // Add Friend #1: By Join Link
+    if ($('btn-add-by-link')) {
+      $('btn-add-by-link').onclick = async () => {
+        if (!G.mp) return;
+        const inp = $('inp-join-link');
+        const res = await G.mp.addFriendFromLink(inp ? inp.value : '');
+        showAddMsg(res.message || '', !!res.ok);
+        this.toast(res.message || '');
+        if (res.ok && inp) {
+          inp.value = '';
+          this.syncMultiplayerUI();
+        }
+      };
+    }
+
+    // Add Friend #2: By Player ID or Username
+    if ($('btn-add-by-id')) {
+      $('btn-add-by-id').onclick = async () => {
+        if (!G.mp) return;
+        const inp = $('inp-add-friend-id');
+        const res = await G.mp.addFriendByIdOrName(inp ? inp.value : '');
+        showAddMsg(res.message || '', !!res.ok);
+        this.toast(res.message || '');
+        if (res.ok && inp) {
+          inp.value = '';
+          this.syncMultiplayerUI();
+        }
+      };
+    }
+
+    // Offline / Local Wi-Fi Manual IP Connect
+    if ($('btn-lan-connect')) {
+      $('btn-lan-connect').onclick = () => {
+        if (!G.mp) return;
+        const inp = $('inp-lan-ip');
+        const res = G.mp.connectLanByIp(inp ? inp.value : '');
+        this.toast(res.message || '');
+        if (res.ok && inp) inp.value = '';
+      };
+    }
+  }
+
+  _selectFriendsTab(tab = 'friends') {
+    this._friendsTab = tab;
+    document.querySelectorAll('.ftab').forEach(b => b.classList.toggle('active', b.dataset.ftab === tab));
+    ['friends', 'add', 'lan'].forEach(k => {
+      const el = $(`fpanel-${k}`);
+      if (el) el.classList.toggle('hidden', k !== tab);
+    });
+    this.syncMultiplayerUI();
+  }
+
+  openFriendsModal(tab = 'friends') {
     this.syncProfileUI();
+    if (this.G.rankings) this.G.rankings.syncWithServer(false);
+    this._selectFriendsTab(tab || this._friendsTab || 'friends');
     $('friends-modal').classList.remove('hidden');
+  }
+
+  showInviteBanner(inv) {
+    const bar = $('invite-banner');
+    if (!bar || !inv) return;
+    if ($('inv-avatar')) $('inv-avatar').textContent = inv.fromAvatar || '🪖';
+    if ($('inv-sender-name')) $('inv-sender-name').textContent = inv.fromName || 'صديق';
+    if ($('inv-net-tag')) {
+      $('inv-net-tag').textContent = inv.transport === 'lan' ? '📶 واي فاي محلي' : '🌐 أونلاين';
+    }
+    if ($('inv-prompt-txt')) {
+      $('inv-prompt-txt').textContent = inv.inWorld
+        ? 'هل تريد الانضمام إلى التجربة معه في عالمه؟'
+        : 'هل تريد الانضمام إلى التجربة معه في فرقته؟';
+    }
+    if ($('inv-world-meta')) {
+      $('inv-world-meta').textContent = inv.inWorld
+        ? `🌍 ${inv.worldName || 'عالم صديقك'} • غرفة ${inv.roomCode || ''}`
+        : `🏠 اللوبي الجماعي • غرفة ${inv.roomCode || ''}`;
+    }
+    bar.classList.remove('hidden');
+  }
+
+  hideInviteBanner() {
+    if ($('invite-banner')) $('invite-banner').classList.add('hidden');
+  }
+
+  syncMultiplayerUI() {
+    const mp = this.G.mp;
+    if (!mp) return;
+    const st = mp.getStatusSummary();
+
+    // Sync Comms Dock Mic, Speaker, Ping & Unread Badge
+    const micBtn = $('btn-mic-toggle');
+    if (micBtn) {
+      micBtn.classList.toggle('mic-live', !!st.micActive);
+      micBtn.textContent = st.micActive ? '🎙️' : '🎤';
+    }
+    const spkBtn = $('btn-spk-toggle');
+    if (spkBtn) {
+      spkBtn.classList.toggle('spk-off', !st.speakerEnabled);
+      spkBtn.textContent = st.speakerEnabled ? '🔊' : '🔇';
+    }
+    const pingEl = $('net-ping-pill');
+    if (pingEl) {
+      pingEl.classList.remove('good', 'lan');
+      if (st.roomCode) {
+        if (st.mode === 'lan') {
+          pingEl.classList.add('lan');
+          pingEl.textContent = `📶 LAN ${st.pingMs || 4}ms • 👥 ${st.squadCount}/6`;
+        } else if (st.mode === 'p2p') {
+          pingEl.classList.add('good');
+          pingEl.textContent = `⚡ P2P ${st.pingMs || 35}ms • 👥 ${st.squadCount}/6`;
+        } else {
+          pingEl.classList.add('good');
+          pingEl.textContent = `🌐 ${st.pingMs ? st.pingMs + 'ms' : 'أونلاين'} • 👥 ${st.squadCount}/6`;
+        }
+      } else {
+        pingEl.textContent = st.online
+          ? (st.lanPeersCount > 0 ? `🟢 أونلاين • 📶 ${st.lanPeersCount}` : '🟢 أونلاين')
+          : `📶 محلي (${st.lanPeersCount})`;
+      }
+    }
+
+    const friendsNet = $('friends-net-pill');
+    if (friendsNet) {
+      friendsNet.textContent = st.roomCode
+        ? (st.mode === 'lan' ? `📶 واي فاي محلي • ${st.pingMs || 4}ms` : `🌐 غرفة ${st.roomCode} • ${st.squadCount}/6`)
+        : (st.online ? '🟢 متصل أونلاين + محلي' : '📶 وضع الواي فاي المحلي (بدون إنترنت)');
+    }
+    if ($('friends-online-pill')) {
+      $('friends-online-pill').textContent = st.requestsCount > 0
+        ? `🔔 ${st.requestsCount}`
+        : (st.lanPeersCount > 0 ? `📶 ${st.lanPeersCount}` : '🟢 أونلاين');
+    }
+    if ($('ftab-req-badge')) {
+      $('ftab-req-badge').textContent = String(st.requestsCount);
+      $('ftab-req-badge').classList.toggle('hidden', st.requestsCount <= 0);
+    }
+    if ($('ftab-lan-badge')) {
+      $('ftab-lan-badge').textContent = String(st.lanPeersCount);
+      $('ftab-lan-badge').classList.toggle('hidden', st.lanPeersCount <= 0);
+    }
+    if ($('my-join-link')) $('my-join-link').value = mp.getShareLink();
+    if ($('lan-my-ip')) $('lan-my-ip').textContent = st.localIp || 'واي فاي محلي نشط';
+
+    // Guest Online Eligibility Warning Banner inside Add Friend tab
+    const guestWarn = $('friends-guest-warn');
+    if (guestWarn) {
+      const elig = mp.checkOnlineEligibility();
+      guestWarn.classList.toggle('hidden', elig.ok);
+    }
+
+    // Active Squad Room Box
+    const roomBox = $('friends-room-box');
+    if (roomBox) {
+      if (st.roomCode) {
+        roomBox.classList.remove('hidden');
+        if ($('friends-room-title')) $('friends-room-title').textContent = `🏠 غرفة ${st.roomCode} (${st.squadCount} / 6 لاعبين)`;
+        if ($('friends-room-meta')) {
+          $('friends-room-meta').textContent = st.mode === 'lan'
+            ? `📶 اتصال محلي مباشر • بنق ${st.pingMs || 4}ms`
+            : `🌐 اتصال أونلاين • ${st.pingMs ? 'بنق ' + st.pingMs + 'ms' : 'جاهز للعب'}`;
+        }
+      } else {
+        roomBox.classList.add('hidden');
+      }
+    }
+
+    this.renderFriendsList();
+    this.renderLanPeers();
+    this.renderChatMessages();
+  }
+
+  renderFriendsList() {
+    const mp = this.G.mp;
+    if (!mp) return;
+
+    // Incoming Friend Requests
+    const reqWrap = $('friends-req-wrap');
+    const reqList = $('friends-req-list');
+    if (reqWrap && reqList) {
+      reqWrap.classList.toggle('hidden', mp.friendRequests.length === 0);
+      reqList.innerHTML = '';
+      for (const r of mp.friendRequests) {
+        const row = document.createElement('div');
+        row.className = 'friend-row';
+        row.innerHTML = `<div class="fr-left"><span class="fr-av">${r.avatar || '🪖'}</span><div class="fr-meta"><span class="fr-name">${r.name}</span><span class="fr-sub">ID: ${r.id} • Lv.${r.level || 1}</span></div></div>`;
+        const acts = document.createElement('div');
+        acts.className = 'fr-acts';
+        const acc = document.createElement('button');
+        acc.className = 'btn-sm save-sm';
+        acc.textContent = '✅ قبول';
+        acc.onclick = () => mp.acceptFriendRequest(r.id);
+        const dec = document.createElement('button');
+        dec.className = 'btn-sm del-sm';
+        dec.textContent = '✕';
+        dec.onclick = () => mp.declineFriendRequest(r.id);
+        acts.append(acc, dec);
+        row.appendChild(acts);
+        reqList.appendChild(row);
+      }
+    }
+
+    const list = $('friends-list');
+    if (!list) return;
+    if ($('friends-count-lbl')) $('friends-count-lbl').textContent = `${mp.friends.length} صديق`;
+    list.innerHTML = '';
+    if (mp.friends.length === 0) {
+      list.innerHTML = '<div class="rank-real-note">👥 لا يوجد أصدقاء مضافون بعد — افتح تبويب «➕ إضافة صديق» لإضافة صديق بالرابط أو المعرّف (ID)، أو «📶 واي فاي محلي» للعب مع من حولك فوراً!</div>';
+      return;
+    }
+
+    for (const f of mp.friends) {
+      const lanMatch = [...mp.lanPeers.values()].find(lp => lp.id === f.id);
+      const rkPeer = this.G.rankings && this.G.rankings.peers ? this.G.rankings.peers.get(f.id) : null;
+      const inSquad = mp.remotePlayers.has(f.id);
+      const statusTxt = inSquad
+        ? '🎮 معك في نفس الغرفة الآن!'
+        : lanMatch
+          ? `📶 على نفس الواي فاي${lanMatch.inWorld ? ` • 🌍 ${lanMatch.worldName}` : ''}`
+          : (rkPeer ? `🟢 متصل أونلاين • Lv.${rkPeer.level || 1}` : `ID: ${f.id}`);
+
+      const row = document.createElement('div');
+      row.className = 'friend-row';
+      row.innerHTML = `<div class="fr-left"><span class="fr-av">${f.avatar || '🪖'}</span><div class="fr-meta"><span class="fr-name">${f.name}</span><span class="fr-sub">${statusTxt}</span></div></div>`;
+      const acts = document.createElement('div');
+      acts.className = 'fr-acts';
+
+      const invBtn = document.createElement('button');
+      invBtn.className = 'btn-sm save-sm';
+      invBtn.textContent = this.G.started ? '📩 دعوة لعالمي' : '📩 دعوة للعب';
+      invBtn.onclick = async () => {
+        const res = await mp.sendGameInvite(f, !!lanMatch);
+        this.toast(res.message || '');
+      };
+
+      const rmBtn = document.createElement('button');
+      rmBtn.className = 'btn-sm del-sm';
+      rmBtn.textContent = '🗑️';
+      rmBtn.onclick = () => mp.removeFriend(f.id);
+
+      acts.append(invBtn, rmBtn);
+      row.appendChild(acts);
+      list.appendChild(row);
+    }
+  }
+
+  renderLanPeers() {
+    const mp = this.G.mp;
+    const list = $('lan-peers-list');
+    if (!mp || !list) return;
+    const peers = [...mp.lanPeers.values()];
+    if ($('lan-count-lbl')) {
+      $('lan-count-lbl').textContent = peers.length > 0 ? `${peers.length} لاعب على نفس الشبكة` : 'جاري البحث التلقائي...';
+    }
+    list.innerHTML = '';
+    if (peers.length === 0) {
+      list.innerHTML = '<div class="rank-real-note">📡 افتح اللعبة على جهاز صديقك المتصل بنفس الراوتر أو نقطة الاتصال (حتى بدون إنترنت) وسيظهر هنا تلقائياً خلال ثانية واحدة!</div>';
+      return;
+    }
+
+    for (const lp of peers) {
+      const row = document.createElement('div');
+      row.className = 'friend-row';
+      const sub = `${lp.inWorld ? `🌍 في عالمه (${lp.worldName || 'عالم'})` : '🏠 في اللوبي'} • 📶 ${lp.ip} • ID: ${lp.id}`;
+      row.innerHTML = `<div class="fr-left"><span class="fr-av">${lp.avatar || '🪖'}</span><div class="fr-meta"><span class="fr-name">${lp.name}</span><span class="fr-sub">${sub}</span></div></div>`;
+      const acts = document.createElement('div');
+      acts.className = 'fr-acts';
+
+      const invBtn = document.createElement('button');
+      invBtn.className = 'btn-sm save-sm';
+      invBtn.textContent = this.G.started ? '📩 دعوة لعالمي' : '📩 دعوة';
+      invBtn.onclick = async () => {
+        const res = await mp.sendGameInvite({ id: lp.id, name: lp.name, lanIp: lp.ip }, true);
+        this.toast(res.message || '');
+      };
+      acts.appendChild(invBtn);
+
+      if (lp.roomCode && lp.inWorld) {
+        const joinBtn = document.createElement('button');
+        joinBtn.className = 'btn-sm accent-sm';
+        joinBtn.textContent = '🚪 انضمام لعالمه';
+        joinBtn.onclick = () => {
+          $('friends-modal').classList.add('hidden');
+          mp.acceptInvite({
+            fromId: lp.id, fromName: lp.name, fromAvatar: lp.avatar, fromOutfit: lp.outfit,
+            roomCode: lp.roomCode, inWorld: true, worldName: lp.worldName, worldSeed: lp.worldSeed,
+            lanIp: lp.ip, transport: 'lan',
+          });
+        };
+        acts.appendChild(joinBtn);
+      }
+
+      row.appendChild(acts);
+      list.appendChild(row);
+    }
+  }
+
+  renderChatMessages() {
+    const mp = this.G.mp;
+    if (!mp) return;
+    const badge = $('chat-unread');
+    if (badge) {
+      badge.textContent = String(mp.unreadChat);
+      badge.classList.toggle('hidden', mp.unreadChat <= 0);
+    }
+    const box = $('chat-messages');
+    if (!box) return;
+    box.innerHTML = '';
+    if (mp.chatMessages.length === 0) {
+      box.innerHTML = '<div class="chat-line sys">💬 الدردشة جاهزة — أرسل رسالة لأصدقائك هنا!</div>';
+      return;
+    }
+    for (const m of mp.chatMessages) {
+      const div = document.createElement('div');
+      div.className = 'chat-line' + (m.system ? ' sys' : '');
+      if (m.system) {
+        div.textContent = m.text;
+      } else {
+        const strong = document.createElement('strong');
+        strong.textContent = `${m.avatar || '🪖'} ${m.name}:`;
+        div.appendChild(strong);
+        div.appendChild(document.createTextNode(' ' + m.text));
+      }
+      box.appendChild(div);
+    }
+    box.scrollTop = box.scrollHeight;
   }
 
   selectOutfit(outfitId) {
@@ -1010,6 +1460,7 @@ export class UI {
     const cur = (this.G.updater && this.G.updater.currentVersion) || APP_VERSION;
     $('upd-cur-ver').textContent = `v${cur}`;
     const dlBtn = $('btn-upd-download');
+    const brBtn = $('btn-upd-browser');
     if (!u) {
       // Show current update info & release highlights + immediately check GitHub in background!
       $('upd-modal-head').textContent = `ℹ️ معلومات التحديث v${cur}`;
@@ -1019,6 +1470,7 @@ export class UI {
       $('upd-notes').textContent = CURRENT_RELEASE_NOTES;
       dlBtn.disabled = false;
       dlBtn.textContent = '🔄 التحقق من وجود تحديث جديد';
+      if (brBtn) brBtn.classList.add('hidden');
       $('upd-prog-wrap').classList.add('hidden');
       $('update-modal').classList.remove('hidden');
       if (this.G.updater && !this.G.updater.checking) {
@@ -1036,6 +1488,7 @@ export class UI {
 
     dlBtn.disabled = !!this.G.updater.downloading;
     dlBtn.textContent = u.apkUrl ? '⬇️ تنزيل وتثبيت التحديث' : '🌐 فتح صفحة التحديث';
+    if (brBtn) brBtn.classList.toggle('hidden', !u.apkUrl);
     if (!this.G.updater.downloading) {
       $('upd-prog-wrap').classList.add('hidden');
       $('upd-prog-fill').style.width = '0%';
@@ -1057,6 +1510,7 @@ export class UI {
     const pctEl = $('upd-pct');
     const stEl = $('upd-status');
     const dlBtn = $('btn-upd-download');
+    const brBtn = $('btn-upd-browser');
 
     wrap.classList.remove('hidden');
     const p = clamp(Math.round(pct || 0), 0, 100);
@@ -1083,6 +1537,7 @@ export class UI {
     } else if (state === 'error' || state === 'cancelled') {
       dlBtn.disabled = false;
       dlBtn.textContent = '🔄 إعادة المحاولة';
+      if (brBtn) brBtn.classList.remove('hidden');
       if (state === 'error' && msg) this.toast(msg);
     }
   }
@@ -1751,6 +2206,11 @@ export class UI {
       if (this.G.updater.available) this.G.updater.startDownload();
       else this.G.updater.check(false);
     };
+    if ($('btn-upd-browser')) {
+      $('btn-upd-browser').onclick = () => {
+        if (this.G.updater) this.G.updater.openBrowserDownload();
+      };
+    }
     $('btn-check-update').onclick = () => { if (this.G.updater) this.G.updater.check(false); };
 
     // Worlds modal & Create New World full-screen modal (with Live Preview + Keep Inventory on Death!)
@@ -1792,6 +2252,12 @@ export class UI {
     $('btn-respawn').onclick = () => this.G.respawn();
     $('btn-craft-close').onclick = () => this.toggleCraft(false);
     $('btn-resume').onclick = () => this.togglePause(false);
+    if ($('btn-pause-friends')) {
+      $('btn-pause-friends').onclick = () => {
+        this.togglePause(false);
+        this.openFriendsModal('friends');
+      };
+    }
     $('btn-pause-settings').onclick = () => this.openSettings('basic');
     $('btn-save').onclick = () => { this.G.save(); this.toast('💾 تم حفظ العالم'); };
     $('btn-to-worlds').onclick = () => { this.G.save(); location.reload(); };
