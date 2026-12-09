@@ -13,14 +13,15 @@ import { normalizeShadowLevel } from './sky.js';
 const $ = (id) => document.getElementById(id);
 
 const CURRENT_RELEASE_NOTES = [
-  '• 🌐📶 فتح طور الأونلاين والواي فاي المحلي: العب مع أصدقائك عن بُعد عبر الإنترنت (للحسابات المربوطة) بأقل بنق عبر WebRTC P2P، أو عبر نفس الراوتر/نقطة الاتصال حتى بدون إنترنت (للمربوطين والزوار)!',
-  '• 👥 قائمة الأصدقاء الكاملة + دعوات العالم: انسخ معرّفك (ID)، شارك رابط الانضمام، أضف أصدقاءك بالرابط أو بالـ ID/اسم المعرّف، وأرسل دعوة من عالمك لتصل صديقك أعلى اليمين (قبول/رفض) فينتقل بشريط التحميل مباشرة إلى عالمك!',
-  '• 💬🎤 شات وميكروفون حقيقي في اللوبي والعالم: دردشة نصية فورية وميكروفون صوتي حي بتقنية إلغاء الصدى في اللوبي وأثناء اللعب!',
-  '• 🛡️ منع تكرار أسماء اللاعبين + إصلاح فشل تنزيل التحديثات (مسار API السريع + إعادة محاولة تلقائية + تنزيل عبر المتصفح)!',
+  '• 👥 إصلاح كامل للأونلاين والظهور المتبادل + المايك والشات: يظهر صديقك بشخصية المقاتل الكاملة وتفاصيلها في اللوبي والعالم مع تحديث الملابس الفوري بالاتجاهين وإصلاح وصول صوت المايك والدردشة!',
+  '• ⏸️ قائمة توقف مطوّرة + حفظ تلقائي + عالم مستمر في الجماعي: أزرار التحكم على اليسار وقائمة الأصدقاء المتصلين على اليمين للدعوة السريعة، وحفظ تلقائي بدون زر يدوي، والعالم لا يتوقف عند وجود صديق معك!',
+  '• 🎒 مخزون ملء الشاشة بشفافية 40% + صناعة اليد (3 أدوات فقط): راقب الزومبي خلف الحقيبة، واصنع الفأس والمطرقة وصندوق المعدات باليد وباقي الأسلحة والعلاج والأدوات بصندوق المعدات!',
+  '• 🛠️ تخصيص الشات والمايك قرب الخارطة + شريط تخصيص قابل للتحريك + قائمة الأصدقاء التجريبية (BETA) بملء الشاشة!',
 ].join('\n');
 
 const DEFAULT_FOOT = {
   'vitals-box': { x: 11, y: 22, s: 1.0, o: 0.94 },
+  'comms-dock': { x: 74, y: 12, s: 0.94, o: 0.92 },
   'joy-zone':   { x: 14, y: 74, s: 1.0, o: 0.9 },
   't-sprint':   { x: 92, y: 36, s: 0.96, o: 0.92 },
   't-fire':     { x: 89, y: 77, s: 1.0, o: 0.92 },
@@ -91,7 +92,7 @@ export class UI {
   // Finger drag-to-scroll fallback for every scrollable panel (inventory, crafting,
   // full-screen settings tabs & content, achievements, auth, worlds, create-world, profile, pause, friends, chat).
   _enableDragScroll() {
-    const els = document.querySelectorAll('.scroll-list, .settings-content, .settings-tabs, .pause-card, .profile-card, .friends-screen, .fpanel, .chat-messages, .auth-card, .onboard-card, .cw-body');
+    const els = document.querySelectorAll('.scroll-list, .settings-content, .settings-tabs, .pause-left, .profile-card, .friends-sidebar, .fpanel, .chat-messages, .auth-card, .onboard-card, .cw-body');
     els.forEach(el => {
       let pid = null, lastY = 0, moved = 0, vel = 0, lastT = 0, raf = 0;
       el.addEventListener('pointerdown', (e) => {
@@ -951,9 +952,10 @@ export class UI {
       $('btn-inv-decline').onclick = () => { if (G.mp) G.mp.declineInvite(); };
     }
 
-    // Persistent Comms Dock (Lobby & Inside World!)
+    // Persistent Customizable Comms Dock (Lobby & Inside World!)
     if ($('btn-chat-toggle')) {
       $('btn-chat-toggle').onclick = () => {
+        if (this.editorMode) return;
         const panel = $('chat-panel');
         if (!panel) return;
         const willOpen = panel.classList.contains('hidden');
@@ -985,13 +987,16 @@ export class UI {
     });
 
     if ($('btn-mic-toggle')) {
-      $('btn-mic-toggle').onclick = () => { if (G.mp) G.mp.toggleMic(); };
+      $('btn-mic-toggle').onclick = () => {
+        if (this.editorMode) return;
+        if (G.mp) G.mp.toggleMic();
+      };
     }
     if ($('btn-spk-toggle')) {
-      $('btn-spk-toggle').onclick = () => { if (G.mp) G.mp.toggleSpeaker(); };
-    }
-    if ($('btn-comms-invite')) {
-      $('btn-comms-invite').onclick = () => this.openFriendsModal('friends');
+      $('btn-spk-toggle').onclick = () => {
+        if (this.editorMode) return;
+        if (G.mp) G.mp.toggleSpeaker();
+      };
     }
 
     // Friends Hub Tabs & Actions
@@ -1108,7 +1113,7 @@ export class UI {
     if (!mp) return;
     const st = mp.getStatusSummary();
 
-    // Sync Comms Dock Mic, Speaker, Ping & Unread Badge
+    // Sync Comms Dock Mic, Speaker & Unread Badge
     const micBtn = $('btn-mic-toggle');
     if (micBtn) {
       micBtn.classList.toggle('mic-live', !!st.micActive);
@@ -1118,26 +1123,6 @@ export class UI {
     if (spkBtn) {
       spkBtn.classList.toggle('spk-off', !st.speakerEnabled);
       spkBtn.textContent = st.speakerEnabled ? '🔊' : '🔇';
-    }
-    const pingEl = $('net-ping-pill');
-    if (pingEl) {
-      pingEl.classList.remove('good', 'lan');
-      if (st.roomCode) {
-        if (st.mode === 'lan') {
-          pingEl.classList.add('lan');
-          pingEl.textContent = `📶 LAN ${st.pingMs || 4}ms • 👥 ${st.squadCount}/6`;
-        } else if (st.mode === 'p2p') {
-          pingEl.classList.add('good');
-          pingEl.textContent = `⚡ P2P ${st.pingMs || 35}ms • 👥 ${st.squadCount}/6`;
-        } else {
-          pingEl.classList.add('good');
-          pingEl.textContent = `🌐 ${st.pingMs ? st.pingMs + 'ms' : 'أونلاين'} • 👥 ${st.squadCount}/6`;
-        }
-      } else {
-        pingEl.textContent = st.online
-          ? (st.lanPeersCount > 0 ? `🟢 أونلاين • 📶 ${st.lanPeersCount}` : '🟢 أونلاين')
-          : `📶 محلي (${st.lanPeersCount})`;
-      }
     }
 
     const friendsNet = $('friends-net-pill');
@@ -1188,6 +1173,7 @@ export class UI {
     this.renderFriendsList();
     this.renderLanPeers();
     this.renderChatMessages();
+    if (this.pauseOpen) this.renderPauseFriends();
   }
 
   renderFriendsList() {
@@ -1310,6 +1296,91 @@ export class UI {
         acts.appendChild(joinBtn);
       }
 
+      row.appendChild(acts);
+      list.appendChild(row);
+    }
+  }
+
+  renderPauseFriends() {
+    const mp = this.G.mp;
+    const pill = $('pause-mode-pill');
+    const coopLive = !!(mp && typeof mp.hasActiveCoopTeammates === 'function' && mp.hasActiveCoopTeammates());
+    if (pill) {
+      pill.classList.toggle('coop-live', coopLive);
+      pill.textContent = coopLive
+        ? '🌐 صديقك معك — العالم مستمر بدون توقف!'
+        : '⏸️ تم الإيقاف والحفظ التلقائي ✅';
+    }
+
+    const list = $('pause-friends-list');
+    if (!list) return;
+    list.innerHTML = '';
+    if (!mp) return;
+
+    const seen = new Set();
+    const entries = [];
+
+    // 1. Teammates currently inside our world right now
+    for (const rp of mp.remotePlayers.values()) {
+      seen.add(rp.id);
+      entries.push({
+        id: rp.id, name: rp.name, avatar: rp.avatar || '🪖',
+        sub: '🎮 معك في العالم الآن', inSquad: true, isLan: rp.transport === 'lan', lanIp: rp.lanIp || '',
+      });
+    }
+    // 2. Nearby local Wi-Fi / Hotspot LAN players (instant 1-tap invite!)
+    for (const lp of mp.lanPeers.values()) {
+      if (seen.has(lp.id)) continue;
+      seen.add(lp.id);
+      entries.push({
+        id: lp.id, name: lp.name, avatar: lp.avatar || '🪖',
+        sub: `📶 متصل على نفس الواي فاي (${lp.ip})`, inSquad: false, isLan: true, lanIp: lp.ip,
+      });
+    }
+    // 3. Saved Friends (highlight currently online ones first!)
+    const rkPeers = (this.G.rankings && this.G.rankings.peers) ? this.G.rankings.peers : null;
+    const sortedFriends = [...mp.friends].sort((a, b) => {
+      const aOn = rkPeers && rkPeers.has(a.id) ? 1 : 0;
+      const bOn = rkPeers && rkPeers.has(b.id) ? 1 : 0;
+      return bOn - aOn;
+    });
+    for (const f of sortedFriends) {
+      if (seen.has(f.id)) continue;
+      seen.add(f.id);
+      const rk = rkPeers ? rkPeers.get(f.id) : null;
+      entries.push({
+        id: f.id, name: f.name, avatar: f.avatar || '🪖',
+        sub: rk ? `🟢 متصل أونلاين • Lv.${rk.level || 1}` : `🌐 صديق محفوظ • ${f.id}`,
+        inSquad: false, isLan: false, lanIp: f.lanIp || '',
+      });
+    }
+
+    if (entries.length === 0) {
+      list.innerHTML = '<div class="rank-real-note">👥 لا يوجد أصدقاء متصلون الآن — اضغط «➕ الأصدقاء» لإضافة صديق أو الاتصال عبر الواي فاي المحلي ودعوته لعالمك!</div>';
+      return;
+    }
+
+    for (const e of entries) {
+      const row = document.createElement('div');
+      row.className = 'friend-row';
+      row.innerHTML = `<div class="fr-left"><span class="fr-av">${e.avatar}</span><div class="fr-meta"><span class="fr-name">${e.name}</span><span class="fr-sub">${e.sub}</span></div></div>`;
+      const acts = document.createElement('div');
+      acts.className = 'fr-acts';
+      if (e.inSquad) {
+        const tag = document.createElement('span');
+        tag.className = 'online-live-tag';
+        tag.textContent = '✅ في عالمك';
+        acts.appendChild(tag);
+      } else {
+        const btn = document.createElement('button');
+        btn.className = 'btn-sm save-sm';
+        btn.textContent = '📩 دعوة لعالمي';
+        btn.onclick = async () => {
+          const res = await mp.sendGameInvite({ id: e.id, name: e.name, lanIp: e.lanIp }, e.isLan);
+          this.toast(res.message || '');
+        };
+        acts.appendChild(btn);
+      }
       row.appendChild(acts);
       list.appendChild(row);
     }
@@ -1809,6 +1880,9 @@ export class UI {
     if (next) {
       if (this.G.weapons) this.G.weapons.triggerDown = false;
       if (document.pointerLockElement) document.exitPointerLock();
+      // Auto-save world automatically when pausing (no manual save button needed!)
+      if (typeof this.G.save === 'function') this.G.save();
+      this.renderPauseFriends();
     }
   }
 
@@ -2022,13 +2096,20 @@ export class UI {
       $('t-scope').classList.remove('hidden');
       $('t-interact').classList.remove('hidden');
       $('t-service').classList.remove('hidden');
+      if ($('comms-dock')) $('comms-dock').classList.remove('hidden');
     }
 
     document.body.classList.add('editing-hud');
     $('hud-editor').classList.remove('hidden');
+    const bar = $('ed-bar');
+    if (bar) {
+      bar.classList.remove('ed-bar-moved', 'ed-dragging');
+      bar.style.left = '';
+      bar.style.top = '';
+    }
     $('ed-title').textContent = group === 'drive'
       ? '🚗 تخصيص أزرار المركبة — اسحب أي زر'
-      : '🎮 تخصيص أزرار اللاعب — اسحب أي زر';
+      : '🎮 تخصيص أزرار اللاعب والشات والمايك — اسحب أي زر';
 
     this._applyGroupLayout(group, this.editorDraft);
     const firstId = Object.keys(this.editorDraft)[0];
@@ -2147,19 +2228,21 @@ export class UI {
       this.toggleCraft(false);
     });
 
-    // Workbench proximity check: weapons, ammo & advanced gear REQUIRE a placed 🧰 Workbench!
+    // Workbench proximity check: ONLY 3 tools (🪓 فأس، 🔨 مطرقة، 🧰 صندوق المعدات) are craftable in hand;
+    // ALL weapons, meds, ammo, fishing rod, food & defenses are crafted inside the placed Workbench!
     const hasBench = !!(this.G.structures && this.G.player && this.G.structures.hasWorkbenchNear(this.G.player.pos.x, this.G.player.pos.z));
     const banner = $('bench-status');
     if (banner) {
       banner.className = 'bench-banner ' + (hasBench ? 'ok' : 'locked');
       banner.textContent = hasBench
-        ? '🟢 متصل بطاولة التصنيع (🧰) — جميع الأسلحة والذخيرة والأدوات مفتوحة!'
-        : '🔒 اصنع «🧰 طاولة التصنيع» وضعها على الأرض واقترب منها لفتح الأسلحة والذخيرة! (المطرقة 🔨 تُصنع باليد)';
+        ? '🟢 داخل صندوق المعدات (🧰) — جميع الأسلحة والذخيرة والعلاج والأدوات مفتوحة!'
+        : '✋ صناعة اليد: الفأس 🪓 والمطرقة 🔨 وصندوق المعدات 🧰 فقط — ضع صندوق المعدات واقترب منه لصنع الأسلحة والعلاج وباقي الأدوات!';
     }
 
     const recBox = $('craft-list');
     recBox.innerHTML = '';
-    for (const r of RECIPES) {
+    const visibleRecipes = hasBench ? RECIPES : RECIPES.filter(r => !r.reqBench);
+    for (const r of visibleRecipes) {
       const def = ITEMS[r.id];
       const lockedByBench = !!(r.reqBench && !hasBench);
       const ok = inv.canCraft(r, hasBench);
@@ -2170,16 +2253,16 @@ export class UI {
         const have = inv.count(nid);
         return `<span class="${have >= nn ? 'ok' : 'no'}">${nd.icon}${have}/${nn}</span>`;
       }).join(' ');
-      const lockBadge = lockedByBench ? '<span class="rc-lock">🔒 يتطلب طاولة تصنيع 🧰</span>' : '';
+      const lockBadge = lockedByBench ? '<span class="rc-lock">🔒 يتطلب صندوق المعدات 🧰</span>' : '';
       card.innerHTML = `
         <div class="rc-top"><span>${def.icon} <b>${def.name}</b>${r.out > 1 ? ` ×${r.out}` : ''}</span><span class="rc-cat">${r.cat}</span></div>
         <div class="rc-need">${needs} ${lockBadge}</div>
-        <button class="btn-sm craft-btn" ${ok ? '' : 'disabled'}>${lockedByBench ? '🔒 يلزم طاولة تصنيع' : 'صناعة'}</button>`;
+        <button class="btn-sm craft-btn" ${ok ? '' : 'disabled'}>${lockedByBench ? '🔒 يلزم صندوق المعدات' : 'صناعة'}</button>`;
       card.querySelector('.craft-btn').onclick = () => {
         if (inv.craft(r, hasBench)) {
           this.G.audio.craft();
           if (this.G.ach) this.G.ach.inc('crafted', 1);
-          if (r.id === 'workbench') this.toast('🧰 صنعت طاولة التصنيع! جهّزها وضعها على الأرض لصنع الأسلحة');
+          if (r.id === 'workbench') this.toast('🧰 صنعت صندوق المعدات! جهّزه وضعه على الأرض لصنع الأسلحة والعلاج والأدوات');
           else if (r.id === 'hammer') this.toast('🔨 صنعت مطرقة البناء! جهّزها لبناء منزلك بحرية');
           else this.toast(`صنعت ${def.icon} ${def.name}`);
           this.updateHotbar();
@@ -2188,6 +2271,12 @@ export class UI {
         }
       };
       recBox.appendChild(card);
+    }
+    if (!hasBench) {
+      const hint = document.createElement('div');
+      hint.className = 'rank-real-note';
+      hint.textContent = '🧰 باقي الأسلحة والعلاج والذخيرة والسنارة والأدوات تُصنع عند وضع «صندوق المعدات» والاقتراب منه!';
+      recBox.appendChild(hint);
     }
   }
 
@@ -2248,18 +2337,16 @@ export class UI {
       this.G.createWorld(name, seed, this._createKeepInv);
     };
 
-    // Modals & Pause
+    // Modals & Pause (Automatic World Save — no manual Save button!)
     $('btn-respawn').onclick = () => this.G.respawn();
     $('btn-craft-close').onclick = () => this.toggleCraft(false);
     $('btn-resume').onclick = () => this.togglePause(false);
     if ($('btn-pause-friends')) {
       $('btn-pause-friends').onclick = () => {
-        this.togglePause(false);
         this.openFriendsModal('friends');
       };
     }
     $('btn-pause-settings').onclick = () => this.openSettings('basic');
-    $('btn-save').onclick = () => { this.G.save(); this.toast('💾 تم حفظ العالم'); };
     $('btn-to-worlds').onclick = () => { this.G.save(); location.reload(); };
     $('btn-pause-exit').onclick = () => this.G.exitGame();
 
@@ -2468,6 +2555,49 @@ export class UI {
       const el = $(this.editorSelected);
       if (el) el.style.setProperty('--ctl-o', String(cfg.o));
     };
+
+    // Make the Editor Top Toolbar (#ed-bar) freely draggable anywhere on screen so players can move it away from controls behind it!
+    const edBar = $('ed-bar');
+    const dragTriggers = [$('ed-drag-handle'), $('ed-title')].filter(Boolean);
+    if (edBar && dragTriggers.length) {
+      let barPid = null, bStartX = 0, bStartY = 0, bOrigL = 0, bOrigT = 0;
+      const onBarDown = (e) => {
+        if (!this.editorMode) return;
+        e.preventDefault();
+        e.stopPropagation();
+        barPid = e.pointerId;
+        const rect = edBar.getBoundingClientRect();
+        edBar.classList.add('ed-bar-moved', 'ed-dragging');
+        edBar.style.left = `${Math.round(rect.left)}px`;
+        edBar.style.top = `${Math.round(rect.top)}px`;
+        bStartX = e.clientX;
+        bStartY = e.clientY;
+        bOrigL = rect.left;
+        bOrigT = rect.top;
+        try { e.currentTarget.setPointerCapture(barPid); } catch {}
+      };
+      const onBarMove = (e) => {
+        if (e.pointerId !== barPid) return;
+        e.preventDefault();
+        const maxL = Math.max(8, window.innerWidth - edBar.offsetWidth - 8);
+        const maxT = Math.max(8, window.innerHeight - edBar.offsetHeight - 8);
+        const nl = clamp(bOrigL + (e.clientX - bStartX), 8, maxL);
+        const nt = clamp(bOrigT + (e.clientY - bStartY), 8, maxT);
+        edBar.style.left = `${Math.round(nl)}px`;
+        edBar.style.top = `${Math.round(nt)}px`;
+      };
+      const onBarEnd = (e) => {
+        if (e.pointerId !== barPid) return;
+        barPid = null;
+        edBar.classList.remove('ed-dragging');
+      };
+      for (const trg of dragTriggers) {
+        trg.addEventListener('pointerdown', onBarDown);
+        trg.addEventListener('pointermove', onBarMove);
+        trg.addEventListener('pointerup', onBarEnd);
+        trg.addEventListener('pointercancel', onBarEnd);
+      }
+    }
 
     // Drag-to-move on every customizable control while editorMode is active
     document.querySelectorAll('.ctl-item').forEach(el => {
@@ -2834,6 +2964,25 @@ export class UI {
         if (Math.abs(dw.pos.x - px) > 115 || Math.abs(dw.pos.z - pz) > 115) continue;
         const [mx, my] = toMap(dw.pos.x, dw.pos.z);
         ctx.beginPath(); ctx.arc(mx, my, 2.8, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // Co-Op Teammates (bright sky-blue dot clamped to radar rim so friends always locate each other!)
+    if (G.mp && G.mp.remotePlayers && G.mp.remotePlayers.size > 0) {
+      for (const rp of G.mp.remotePlayers.values()) {
+        if (!rp || !rp.pos) continue;
+        let [mx, my] = toMap(rp.pos.x, rp.pos.z);
+        const vx = mx - R, vy = my - R;
+        const vd = Math.hypot(vx, vy);
+        if (vd > R - 9) {
+          mx = R + (vx / vd) * (R - 9);
+          my = R + (vy / vd) * (R - 9);
+        }
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath(); ctx.arc(mx, my, 4.6, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
       }
     }
 

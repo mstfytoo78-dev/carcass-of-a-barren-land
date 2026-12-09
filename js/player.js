@@ -1061,25 +1061,27 @@ export class Player {
       this.hp = Math.min(100, this.hp + dt * 0.715);
     }
 
+    const uiBlockingInput = !!(G.ui && (G.ui.pauseOpen || G.ui.settingsOpen || G.ui.editorMode));
+
     if (this.vehicle) {
       this.bodyRoot.visible = false;
       const k = this.keys;
       const inp = G.input;
-      let thr = inp
+      let thr = uiBlockingInput ? 0 : (inp
         ? ((inp.isKeyDown('vehGas') ? 1 : 0) - (inp.isKeyDown('vehRev') ? 1 : 0))
-        : ((k['KeyW'] || k['ArrowUp'] ? 1 : 0) - (k['KeyS'] || k['ArrowDown'] ? 1 : 0));
-      let str = inp
+        : ((k['KeyW'] || k['ArrowUp'] ? 1 : 0) - (k['KeyS'] || k['ArrowDown'] ? 1 : 0)));
+      let str = uiBlockingInput ? 0 : (inp
         ? ((inp.isKeyDown('vehLeft') ? 1 : 0) - (inp.isKeyDown('vehRight') ? 1 : 0))
-        : ((k['KeyA'] || k['ArrowLeft'] ? 1 : 0) - (k['KeyD'] || k['ArrowRight'] ? 1 : 0));
-      if (inp && Math.abs(inp.padDrive.throttle) > 0.05) thr = inp.padDrive.throttle;
-      if (inp && Math.abs(inp.padDrive.steer) > 0.05) str = inp.padDrive.steer;
-      if (Math.abs(this.touchDrive.throttle) > 0.05) thr = this.touchDrive.throttle;
-      if (Math.abs(this.touchDrive.steer) > 0.05) str = this.touchDrive.steer;
-      if (Math.abs(this.joy.y) > 0.15 && Math.abs(thr) < 0.05) thr = this.joy.y;
-      if (Math.abs(this.joy.x) > 0.15 && Math.abs(str) < 0.05) str = -this.joy.x;
+        : ((k['KeyA'] || k['ArrowLeft'] ? 1 : 0) - (k['KeyD'] || k['ArrowRight'] ? 1 : 0)));
+      if (!uiBlockingInput && inp && Math.abs(inp.padDrive.throttle) > 0.05) thr = inp.padDrive.throttle;
+      if (!uiBlockingInput && inp && Math.abs(inp.padDrive.steer) > 0.05) str = inp.padDrive.steer;
+      if (!uiBlockingInput && Math.abs(this.touchDrive.throttle) > 0.05) thr = this.touchDrive.throttle;
+      if (!uiBlockingInput && Math.abs(this.touchDrive.steer) > 0.05) str = this.touchDrive.steer;
+      if (!uiBlockingInput && Math.abs(this.joy.y) > 0.15 && Math.abs(thr) < 0.05) thr = this.joy.y;
+      if (!uiBlockingInput && Math.abs(this.joy.x) > 0.15 && Math.abs(str) < 0.05) str = -this.joy.x;
       this.driveInput.throttle = clamp(thr, -1, 1);
       this.driveInput.steer = clamp(str, -1, 1);
-      this.driveInput.brake = (inp ? (inp.isKeyDown('vehBrake') || inp.padDrive.brake) : !!k['Space']) || this.touchDrive.brake;
+      this.driveInput.brake = uiBlockingInput ? true : ((inp ? (inp.isKeyDown('vehBrake') || inp.padDrive.brake) : !!k['Space']) || this.touchDrive.brake);
 
       const v = this.vehicle;
       this.pos.copy(v.pos);
@@ -1092,20 +1094,20 @@ export class Player {
     // On-foot movement (Customizable Keyboard + Xbox/PS Controller + Touch Joystick + Auto-Walk Lock!)
     const k = this.keys;
     const inp = G.input;
-    let mx = inp
+    let mx = uiBlockingInput ? 0 : (inp
       ? ((inp.isKeyDown('moveRight') ? 1 : 0) - (inp.isKeyDown('moveLeft') ? 1 : 0))
-      : ((k['KeyD'] || k['ArrowRight'] ? 1 : 0) - (k['KeyA'] || k['ArrowLeft'] ? 1 : 0));
-    let mz = inp
+      : ((k['KeyD'] || k['ArrowRight'] ? 1 : 0) - (k['KeyA'] || k['ArrowLeft'] ? 1 : 0)));
+    let mz = uiBlockingInput ? 0 : (inp
       ? ((inp.isKeyDown('moveForward') ? 1 : 0) - (inp.isKeyDown('moveBack') ? 1 : 0))
-      : ((k['KeyW'] || k['ArrowUp'] ? 1 : 0) - (k['KeyS'] || k['ArrowDown'] ? 1 : 0));
-    if (inp && Math.hypot(inp.padMove.x, inp.padMove.y) > 0.05) {
+      : ((k['KeyW'] || k['ArrowUp'] ? 1 : 0) - (k['KeyS'] || k['ArrowDown'] ? 1 : 0)));
+    if (!uiBlockingInput && inp && Math.hypot(inp.padMove.x, inp.padMove.y) > 0.05) {
       mx = inp.padMove.x;
       mz = inp.padMove.y;
     }
-    if (Math.hypot(this.joy.x, this.joy.y) > 0.05) { mx = this.joy.x; mz = this.joy.y; }
+    if (!uiBlockingInput && Math.hypot(this.joy.x, this.joy.y) > 0.05) { mx = this.joy.x; mz = this.joy.y; }
     // Cancel auto-walk if player pulls backward manually
     if (this.autoWalk && mz < -0.2) this.setAutoWalk(false);
-    if (this.autoWalk && Math.hypot(mx, mz) < 0.08) {
+    if (!uiBlockingInput && this.autoWalk && Math.hypot(mx, mz) < 0.08) {
       mz = 1.0;
     }
     const len = Math.hypot(mx, mz);

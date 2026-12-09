@@ -307,17 +307,24 @@ public class LanVoiceEngine {
             int minBuf = AudioRecord.getMinBufferSize(
                     VOICE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             int bufSize = Math.max(minBuf, VOICE_FRAME_SAMPLES * 4);
-            AudioRecord rec = new AudioRecord(
+            AudioRecord rec = null;
+            int[] sources = new int[]{
                     MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                    VOICE_RATE,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    bufSize
-            );
-            if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
-                rec.release();
-                return false;
+                    MediaRecorder.AudioSource.MIC
+            };
+            for (int src : sources) {
+                try {
+                    AudioRecord cand = new AudioRecord(
+                            src, VOICE_RATE,
+                            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufSize);
+                    if (cand.getState() == AudioRecord.STATE_INITIALIZED) {
+                        rec = cand;
+                        break;
+                    }
+                    cand.release();
+                } catch (Throwable ignored) {}
             }
+            if (rec == null) return false;
             try {
                 if (AcousticEchoCanceler.isAvailable()) {
                     echoCanceler = AcousticEchoCanceler.create(rec.getAudioSessionId());
@@ -358,7 +365,8 @@ public class LanVoiceEngine {
     private void runMicCaptureLoop() {
         short[] pcm = new short[VOICE_FRAME_SAMPLES];
         byte[] mulaw = new byte[VOICE_FRAME_SAMPLES];
-        byte[] onlineBatch = new byte[VOICE_FRAME_SAMPLES * 2];
+        // 320ms smooth batch for Online/WebRTC/Relay (~2.5KB u-law -> zero gaps, crystal clear!)
+        byte[] onlineBatch = new byte[VOICE_FRAME_SAMPLES * 8];
         int batchFill = 0;
         int silentFrames = 0;
 
@@ -373,17 +381,21 @@ public class LanVoiceEngine {
 
             long sumSq = 0;
             for (int i = 0; i < read; i++) {
-                int s = pcm[i];
+                // Gentle 2.2x voice clarity boost with safe 16-bit clamp
+                int boosted = (int) (pcm[i] * 2.2f);
+                if (boosted > 32767) boosted = 32767;
+                else if (boosted < -32768) boosted = -32768;
+                short s = (short) boosted;
                 sumSq += (long) s * s;
-                mulaw[i] = linearToMulaw(pcm[i]);
+                mulaw[i] = linearToMulaw(s);
             }
-            int rms = (int) Math.min(100, Math.sqrt((double) sumSq / read) / 140.0);
-            boolean activeSpeech = rms >= 2;
+            int rms = (int) Math.min(100, Math.sqrt((double) sumSq / read) / 85.0);
+            boolean activeSpeech = rms >= 1;
             if (activeSpeech) silentFrames = 0;
             else silentFrames++;
 
-            // Keep 2 trailing frames after speech ends for natural tail without clipping words!
-            boolean shouldTransmit = activeSpeech || silentFrames <= 2;
+            // Keep 6 trailing frames (240ms) after speech ends so words NEVER clip!
+            boolean shouldTransmit = activeSpeech || silentFrames <= 6;
 
             if (shouldTransmit && !voiceLanTargets.isEmpty()) {
                 byte[] idBytes = localPlayerId.getBytes(StandardCharsets.UTF_8);
@@ -407,7 +419,12 @@ public class LanVoiceEngine {
                     batchFill = 0;
                     if (listener != null) listener.onLocalVoiceChunk(b64, rms);
                 }
-            } else if (listener != null && (silentFrames == 3 || (activeSpeech && batchFill == 0 && !voiceSendOnline))) {
+            } else if (voiceSendOnline && batchFill > 0 && silentFrames == 7) {
+                // Flush remaining speech tail cleanly
+                String b64 = Base64.encodeToString(onlineBatch, 0, batchFill, Base64.NO_WRAP);
+                batchFill = 0;
+                if (listener != null) listener.onLocalVoiceChunk(b64, rms);
+            } else if (listener != null && activeSpeech && !voiceSendOnline && (silentFrames == 0)) {
                 listener.onLocalVoiceChunk("", rms);
             }
         }
@@ -443,8 +460,9 @@ public class LanVoiceEngine {
                         .setAudioAttributes(attrs)
                         .setAudioFormat(fmt)
                         .setTransferMode(AudioTrack.MODE_STREAM)
-                        .setBufferSizeInBytes(Math.max(minBuf, VOICE_FRAME_SAMPLES * 6))
+                        .setBufferSizeInBytes(Math.max(minBuf, VOICE_FRAME_SAMPLES * 12))
                         .build();
+                audioTrack.setVolume(AudioTrack.getMaxVolume());
                 audioTrack.play();
             } catch (Throwable e) {
                 audioTrack = null;
@@ -460,7 +478,10 @@ public class LanVoiceEngine {
             try {
                 short[] pcm = new short[len];
                 for (int i = 0; i < len; i++) {
-                    pcm[i] = mulawToLinear(mulaw[off + i]);
+                    int s = (int) (mulawToLinear(mulaw[off + i]) * 1.45f);
+                    if (s > 32767) s = 32767;
+                    else if (s < -32768) s = -32768;
+                    pcm[i] = (short) s;
                 }
                 audioTrack.write(pcm, 0, len);
             } catch (Throwable ignored) {}

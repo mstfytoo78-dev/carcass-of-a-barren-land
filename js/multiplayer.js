@@ -10,7 +10,7 @@
 //      Live Text Chat & Real-Time Microphone Voice Chat (Lobby + World), & 3D Remote Teammates!
 
 import * as THREE from 'three';
-import { getOutfit, DEFAULT_PLAYER_NAME } from './lobby.js';
+import { getOutfit, DEFAULT_PLAYER_NAME, buildSpecOpsOperatorRig } from './lobby.js';
 import { buildWeaponMesh } from './weapons.js';
 import { lerp } from './utils.js';
 
@@ -238,60 +238,11 @@ function makeNameTagSprite(name, avatar) {
 }
 
 function buildRemoteAvatarRig(outfitId, name, avatar) {
-  const o = getOutfit(outfitId || 'ranger');
-  const root = new THREE.Group();
-  const skin = new THREE.MeshStandardMaterial({ color: o.skin, roughness: 0.72 });
-  const jacket = new THREE.MeshStandardMaterial({ color: o.jacket, roughness: 0.82 });
-  const vest = new THREE.MeshStandardMaterial({ color: o.vest, roughness: 0.75 });
-  const pants = new THREE.MeshStandardMaterial({ color: o.pants, roughness: 0.85 });
-  const boots = new THREE.MeshStandardMaterial({ color: o.boots, roughness: 0.88 });
-  const pack = new THREE.MeshStandardMaterial({ color: o.pack, roughness: 0.84 });
-  const hair = new THREE.MeshStandardMaterial({ color: o.hair, roughness: 0.88 });
-
-  const body = new THREE.Group();
-  root.add(body);
-
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.58, 0.25), jacket);
-  torso.position.y = 1.16; torso.castShadow = true;
-  const armor = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.40, 0.28), vest);
-  armor.position.y = 1.18;
-  const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.40, 0.16), pack);
-  backpack.position.set(0, 1.18, 0.18);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.26), skin);
-  head.position.y = 1.62; head.castShadow = true;
-  const cap = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.11, 0.28), hair);
-  cap.position.y = 1.74;
-
-  const legL = new THREE.Group(); legL.position.set(-0.12, 0.86, 0);
-  const legLM = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.72, 0.17), pants); legLM.position.y = -0.36;
-  const bootL = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.16, 0.22), boots); bootL.position.set(0, -0.78, -0.02);
-  legL.add(legLM, bootL);
-
-  const legR = new THREE.Group(); legR.position.set(0.12, 0.86, 0);
-  const legRM = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.72, 0.17), pants); legRM.position.y = -0.36;
-  const bootR = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.16, 0.22), boots); bootR.position.set(0, -0.78, -0.02);
-  legR.add(legRM, bootR);
-
-  const armL = new THREE.Group(); armL.position.set(-0.30, 1.38, 0);
-  const armLM = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.56, 0.13), jacket); armLM.position.y = -0.26;
-  armL.add(armLM);
-
-  const armR = new THREE.Group(); armR.position.set(0.30, 1.38, 0);
-  const armRM = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.56, 0.13), jacket); armRM.position.y = -0.26;
-  const weaponSocket = new THREE.Group();
-  weaponSocket.position.set(0, -0.46, -0.18);
-  armR.add(armRM, weaponSocket);
-
-  body.add(torso, armor, backpack, head, cap, legL, legR, armL, armR);
+  const op = buildSpecOpsOperatorRig(outfitId || 'ranger', true);
   const tag = makeNameTagSprite(name, avatar);
-  root.add(tag.sprite);
-
-  return {
-    root, body, legL, legR, armL, armR, weaponSocket, tag,
-    mats: { skin, jacket, vest, pants, boots, pack, hair },
-    weaponId: '',
-    weaponMesh: null,
-  };
+  op.root.add(tag.sprite);
+  op.tag = tag;
+  return op;
 }
 
 export class MultiplayerManager {
@@ -321,8 +272,9 @@ export class MultiplayerManager {
 
     this.netInfo = { online: true, wifi: false, cellular: false, hotspot: false, localIp: '' };
     this._seenMsgIds = new Set();
-    this._inboxSince = Math.floor(Date.now() / 1000) - 90;
-    this._roomSince = Math.floor(Date.now() / 1000) - 20;
+    // Server-clock-immune ntfy.sh cursors (start with relative window, then advance to exact env.id -> ZERO missed messages!)
+    this._inboxSince = '90s';
+    this._roomSince = '25s';
     this._inboxAcc = 0;
     this._roomPollAcc = 0;
     this._stateTxAcc = 0;
@@ -757,10 +709,15 @@ export class MultiplayerManager {
     this.isHost = true;
     this.hostId = me.id;
     this.hostLanIp = this.netInfo.localIp || '';
-    this._roomSince = Math.floor(Date.now() / 1000) - 5;
+    this.roomMode = this.netInfo.online ? 'hybrid' : 'lan';
+    this._roomSince = '15s';
     this.updateLanBeacon();
     this._notifyUI();
     return this.roomCode;
+  }
+
+  hasActiveCoopTeammates() {
+    return this.remotePlayers.size > 0;
   }
 
   leaveRoom(silent = false) {
@@ -819,18 +776,17 @@ export class MultiplayerManager {
         ? { x: Math.round(this.G.player.pos.x * 10) / 10, y: Math.round(this.G.player.pos.y * 10) / 10, z: Math.round(this.G.player.pos.z * 10) / 10 }
         : null,
       lanIp: this.netInfo.localIp || '',
-      transport: useLan ? 'lan' : 'online',
+      transport: useLan ? (this.netInfo.online ? 'hybrid' : 'lan') : 'online',
       ts: Date.now(),
     };
 
     if (lanPeer && lanPeer.ip) {
       this._sendLan(lanPeer.ip, pkt);
-      this.roomMode = this.roomMode === 'online' ? 'hybrid' : 'lan';
     }
     if (!forceLan && this.netInfo.online && me.linked) {
       await this._sendInboxPacket(target.id, pkt);
-      if (!lanPeer) this.roomMode = 'online';
     }
+    this.roomMode = this.netInfo.online ? (lanPeer ? 'hybrid' : 'online') : 'lan';
 
     this._addSystemChat(`📩 تم إرسال دعوة انضمام إلى «${target.name || target.id}»`);
     this._notifyUI();
@@ -878,7 +834,7 @@ export class MultiplayerManager {
     this.pendingInvite = null;
     if (this.G.ui && this.G.ui.hideInviteBanner) this.G.ui.hideInviteBanner();
 
-    const isLan = !!(inv.lanIp && (inv.transport === 'lan' || this.lanPeers.has(inv.lanIp) || !this.netInfo.online));
+    const isLan = !!(inv.lanIp && (inv.transport === 'lan' || inv.transport === 'hybrid' || this.lanPeers.has(inv.lanIp) || !this.netInfo.online));
     if (!isLan) {
       const elig = this.checkOnlineEligibility();
       if (!elig.ok) {
@@ -892,14 +848,20 @@ export class MultiplayerManager {
     this.isHost = false;
     this.hostId = inv.fromId;
     this.hostLanIp = isLan ? inv.lanIp : '';
-    this.roomMode = isLan ? 'lan' : 'online';
-    this._roomSince = Math.floor(Date.now() / 1000) - 5;
+    // Keep hybrid mode whenever internet is available so AP-isolated Wi-Fi routers NEVER drop chat/voice/positions!
+    this.roomMode = isLan ? (this.netInfo.online ? 'hybrid' : 'lan') : 'online';
+    this._roomSince = '15s';
 
-    // Register host as a remote teammate immediately
-    this._ensureRemotePlayer(inv.fromId, {
+    // Register host as a remote teammate immediately WITH exact hostPos so they appear on frame 1!
+    const hostRp = this._ensureRemotePlayer(inv.fromId, {
       name: inv.fromName, avatar: inv.fromAvatar || '🪖', outfit: inv.fromOutfit || 'ranger',
       lanIp: inv.lanIp || '', transport: this.roomMode, isHost: true,
     });
+    if (hostRp && inv.hostPos && Number.isFinite(inv.hostPos.x) && Number.isFinite(inv.hostPos.z)) {
+      hostRp.pos.set(inv.hostPos.x, inv.hostPos.y || 0, inv.hostPos.z);
+      hostRp.targetPos.copy(hostRp.pos);
+      hostRp.hasPos = true;
+    }
     this._upsertFriend({
       id: inv.fromId, name: inv.fromName, avatar: inv.fromAvatar || '🪖',
       outfit: inv.fromOutfit || 'ranger', lanIp: inv.lanIp || '', source: isLan ? 'lan' : 'online',
@@ -921,7 +883,7 @@ export class MultiplayerManager {
     if (this.hostLanIp) this._sendLan(this.hostLanIp, joinPkt);
 
     // Try WebRTC direct P2P channel with host for lowest internet ping!
-    if (!isLan && typeof RTCPeerConnection === 'function') {
+    if (this.netInfo.online && typeof RTCPeerConnection === 'function') {
       this._startWebRtcOffer(inv.fromId);
     }
 
@@ -975,14 +937,69 @@ export class MultiplayerManager {
     this.updateLanBeacon();
   }
 
+  _sendMyStateNow(reliable = false) {
+    if (!this.roomCode || !this.G.started || !this.G.player) return;
+    const me = this._myProfile();
+    const p = this.G.player;
+    const stPkt = {
+      type: 'state',
+      fromId: me.id,
+      n: me.name,
+      av: me.avatar,
+      o: me.outfit,
+      x: Math.round(p.pos.x * 100) / 100,
+      y: Math.round(p.pos.y * 100) / 100,
+      z: Math.round(p.pos.z * 100) / 100,
+      ry: Math.round(p.yaw * 100) / 100,
+      hp: Math.round(p.hp),
+      k: (this.G.zombies && this.G.zombies.kills) || 0,
+      st: p.stance || 'stand',
+      sw: !!p.swimming,
+      w: (this.G.weapons && this.G.weapons.current) || 'hands',
+      day: (this.isHost && this.G.sky) ? this.G.sky.day : 0,
+      lanIp: this.netInfo.localIp || '',
+    };
+    this._broadcastRoomPacket(stPkt, !reliable);
+  }
+
+  broadcastOutfitChange(outfitId) {
+    this.updateLanBeacon();
+    if (!this.roomCode) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({
+      type: 'outfit',
+      msgId: `of_${me.id}_${Date.now()}`,
+      fromId: me.id,
+      o: outfitId || me.outfit,
+      ts: Date.now(),
+    });
+  }
+
   onEnterWorld() {
-    // Re-attach any remote player 3D rigs to the newly created world scene!
+    // Re-attach all remote player 3D Spec-Ops rigs to the newly created world scene!
+    // If any teammate doesn't have a live coordinate yet, place them cleanly beside spawn so they're never underground at (0,0,0)!
+    const basePos = this.G.player ? this.G.player.pos : (this.G.spawnPoint || { x: 0, y: 0, z: 0 });
+    let idx = 0;
     for (const rp of this.remotePlayers.values()) {
       rp.rig = null;
+      if (!rp.hasPos && this.G.terrain) {
+        const px = (basePos.x || 0) + (idx + 1) * 2.1;
+        const pz = (basePos.z || 0) + 1.8;
+        const py = this.G.terrain.getHeight(px, pz);
+        rp.pos.set(px, py, pz);
+        rp.targetPos.copy(rp.pos);
+        rp.hasPos = true;
+      }
       this._ensureRemoteRigInScene(rp);
+      idx++;
     }
     if (this.isHost && this.roomCode && this.remotePlayers.size > 0) {
       this.notifySquadWorldStart();
+    }
+    // Immediately announce our exact position, outfit & weapon to all teammates!
+    if (this.roomCode) {
+      this._sendMyStateNow(true);
+      this._syncVoiceTargets();
     }
     this.updateLanBeacon();
     this._notifyUI();
@@ -1007,6 +1024,7 @@ export class MultiplayerManager {
       type: 'chat',
       msgId: `c_${me.id}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       senderId: me.id,
+      fromId: me.id,
       name: me.name,
       avatar: me.avatar,
       text,
@@ -1015,7 +1033,7 @@ export class MultiplayerManager {
     this._seenMsgIds.add(msg.msgId);
     this._appendChat(msg);
     if (this.roomCode) {
-      this._broadcastRoomPacket(msg);
+      this._broadcastRoomPacket(msg, false);
     }
     return true;
   }
@@ -1037,6 +1055,7 @@ export class MultiplayerManager {
     if (this.chatMessages.length > 60) this.chatMessages.shift();
     if (!this.chatOpen && !msg.system && msg.senderId !== this._myProfile().id) {
       this.unreadChat++;
+      if (this.G.ui) this.G.ui.toast(`💬 ${msg.name}: ${msg.text}`);
     }
     if (this.G.ui && this.G.ui.renderChatMessages) this.G.ui.renderChatMessages();
   }
@@ -1093,37 +1112,35 @@ export class MultiplayerManager {
       if (rp.lanIp && !lanIps.includes(rp.lanIp)) lanIps.push(rp.lanIp);
     }
     if (this.hostLanIp && !lanIps.includes(this.hostLanIp)) lanIps.push(this.hostLanIp);
-    const hasOnline = !!this.roomCode && (this.roomMode === 'online' || this.roomMode === 'hybrid' || this._rtcPeers.size > 0);
+    // Always enable online voice chunk emission whenever a room is active & internet is available
+    // (guarantees clear voice even if LAN router isolates UDP between devices!)
+    const hasOnline = !!this.roomCode && (this.netInfo.online || this._rtcPeers.size > 0);
     try { br.voiceSetTargets(lanIps.join(','), hasOnline); } catch {}
   }
 
   _handleLocalVoiceChunk(b64Mulaw, level) {
     this.micLevel = Number(level) || 0;
     const me = this._myProfile();
-    if (this.micLevel >= 2) this._markSpeaking(me.id);
+    if (this.micLevel >= 1) this._markSpeaking(me.id);
     if (!b64Mulaw || !this.roomCode) return;
 
-    const pkt = { type: 'voice', fromId: me.id, d: b64Mulaw, ts: Date.now() };
-    // Prefer direct WebRTC DataChannel (ultra-low ping!) first
+    const pkt = { type: 'voice', msgId: `v_${me.id}_${Date.now()}`, fromId: me.id, d: b64Mulaw, ts: Date.now() };
+    // 1. Direct WebRTC P2P DataChannel (lowest internet latency!)
     let sentRtc = false;
     for (const rtc of this._rtcPeers.values()) {
       if (rtc.dc && rtc.dc.readyState === 'open') {
         try { rtc.dc.send(JSON.stringify(pkt)); sentRtc = true; } catch {}
       }
     }
-    // Online fallback relay when WebRTC is unavailable (throttled ~4 packets/sec)
-    if (!sentRtc && (this.roomMode === 'online' || this.roomMode === 'hybrid')) {
-      const now = Date.now();
-      if (!this._lastRelayVoice || now - this._lastRelayVoice > 240) {
-        this._lastRelayVoice = now;
-        this._sendRoomOnline(pkt);
-      }
+    // 2. Reliable Online Room channel whenever WebRTC P2P isn't open (320ms smooth chunks, zero drops!)
+    if (!sentRtc && this.netInfo.online) {
+      this._sendRoomOnline(pkt);
     }
   }
 
   _markSpeaking(senderId) {
     if (!senderId) return;
-    this.speakingPeers.set(senderId, Date.now() + 550);
+    this.speakingPeers.set(senderId, Date.now() + 650);
   }
 
   isSpeaking(playerId) {
@@ -1207,9 +1224,19 @@ export class MultiplayerManager {
       }
     }
 
-    // 3. Online HTTPS room relay (always used for non-LAN reliable messages or when WebRTC isn't open)
-    if ((this.roomMode === 'online' || this.roomMode === 'hybrid') && (!fastOnly || !allRtcReady)) {
-      this._sendRoomOnline(obj);
+    // 3. Reliable Online HTTPS Room channel:
+    //    - ALWAYS delivered for reliable events (!fastOnly: chat, join, join_ack, outfit, world_start, struct, leave)!
+    //    - For fastOnly (state/ping): delivered whenever online & WebRTC P2P isn't open (throttled to ~2.2Hz for online relay!)
+    if (this.netInfo.online && this.roomCode) {
+      if (!fastOnly) {
+        this._sendRoomOnline(obj);
+      } else if (!allRtcReady) {
+        const now = Date.now();
+        if (!this._lastOnlineFastMs || now - this._lastOnlineFastMs >= 420) {
+          this._lastOnlineFastMs = now;
+          this._sendRoomOnline(obj);
+        }
+      }
     }
   }
 
@@ -1418,36 +1445,71 @@ export class MultiplayerManager {
       }
       case 'join': {
         if (!this.roomCode || (pkt.roomCode && pkt.roomCode !== this.roomCode)) return;
-        this._ensureRemotePlayer(senderId, {
+        const joiner = this._ensureRemotePlayer(senderId, {
           name: pkt.name, avatar: pkt.avatar, outfit: pkt.outfit,
           lanIp: senderIp || pkt.lanIp || '', transport: via,
         });
+        if (joiner && !joiner.hasPos && this.G.started && this.G.player) {
+          joiner.pos.set(this.G.player.pos.x + 2.2, this.G.player.pos.y, this.G.player.pos.z + 2.2);
+          joiner.targetPos.copy(joiner.pos);
+          joiner.hasPos = true;
+          if (joiner.rig) joiner.rig.root.position.copy(joiner.pos);
+        }
         this._syncVoiceTargets();
         this._addSystemChat(`🟢 انضم «${pkt.name}» إلى التجربة!`);
         if (this.G.ui) this.G.ui.toast(`🟢 انضم «${pkt.name}» إلى عالمك!`);
-        // Reply with our current state & host info so joiner sees us immediately!
+        // Reply with our exact position, outfit & weapon so joiner sees us immediately on BOTH LAN and Online!
         const ack = {
           type: 'join_ack',
+          msgId: `ja_${me.id}_${Date.now()}`,
           fromId: me.id,
           name: me.name,
           avatar: me.avatar,
           outfit: me.outfit,
+          weapon: (this.G.weapons && this.G.weapons.current) || 'hands',
           isHost: this.isHost,
+          pos: (this.G.started && this.G.player)
+            ? { x: Math.round(this.G.player.pos.x * 100) / 100, y: Math.round(this.G.player.pos.y * 100) / 100, z: Math.round(this.G.player.pos.z * 100) / 100 }
+            : null,
           lanIp: this.netInfo.localIp || '',
           ts: Date.now(),
         };
         if (senderIp) this._sendLan(senderIp, ack);
-        else this._broadcastRoomPacket(ack);
+        this._broadcastRoomPacket(ack, false);
+        this._sendMyStateNow(true);
         this._notifyUI();
         break;
       }
       case 'join_ack': {
-        this._ensureRemotePlayer(senderId, {
+        const rp = this._ensureRemotePlayer(senderId, {
           name: pkt.name, avatar: pkt.avatar, outfit: pkt.outfit,
           lanIp: senderIp || pkt.lanIp || '', transport: via, isHost: !!pkt.isHost,
         });
+        if (rp && pkt.pos && Number.isFinite(pkt.pos.x) && Number.isFinite(pkt.pos.z)) {
+          rp.pos.set(pkt.pos.x, pkt.pos.y || 0, pkt.pos.z);
+          rp.targetPos.copy(rp.pos);
+          rp.hasPos = true;
+          if (rp.rig) rp.rig.root.position.copy(rp.pos);
+        }
+        if (rp && pkt.weapon) rp.weapon = pkt.weapon;
         this._syncVoiceTargets();
         this._notifyUI();
+        break;
+      }
+      case 'outfit': {
+        const rp = this.remotePlayers.get(senderId);
+        if (rp && pkt.o && rp.outfit !== pkt.o) {
+          rp.outfit = pkt.o;
+          if (rp.rig && typeof rp.rig.applyOutfit === 'function') {
+            rp.rig.applyOutfit(pkt.o);
+            rp.rig.outfitId = pkt.o;
+          }
+          if (this.G.coop) {
+            const m = this.G.coop.members.find(x => x.id === senderId);
+            if (m) m.outfit = pkt.o;
+          }
+          this._syncLobbySquad();
+        }
         break;
       }
       case 'world_start': {
@@ -1465,16 +1527,26 @@ export class MultiplayerManager {
         break;
       }
       case 'state': {
+        const prevRp = this.remotePlayers.get(senderId);
+        const prevOutfit = prevRp ? prevRp.outfit : '';
         const rp = this._ensureRemotePlayer(senderId, {
           name: pkt.n, avatar: pkt.av, outfit: pkt.o,
-          lanIp: senderIp || '', transport: via,
+          lanIp: senderIp || pkt.lanIp || '', transport: via,
         });
         if (!rp) return;
         rp.lastSeen = Date.now();
+        if (pkt.o && rp.rig && typeof rp.rig.applyOutfit === 'function' && rp.rig.outfitId !== pkt.o) {
+          rp.rig.applyOutfit(pkt.o);
+          rp.rig.outfitId = pkt.o;
+        }
+        if (pkt.o && prevOutfit && prevOutfit !== pkt.o) {
+          this._syncLobbySquad();
+        }
         rp.targetPos.set(Number(pkt.x) || 0, Number(pkt.y) || 0, Number(pkt.z) || 0);
         if (!rp.hasPos) {
           rp.pos.copy(rp.targetPos);
           rp.hasPos = true;
+          if (rp.rig) rp.rig.root.position.copy(rp.pos);
         }
         rp.targetYaw = Number(pkt.ry) || 0;
         rp.hp = Number(pkt.hp ?? 100);
@@ -1555,16 +1627,14 @@ export class MultiplayerManager {
     this._pollingInbox = true;
     try {
       const topic = INBOX_PREFIX + cleanTopicId(me.id);
-      const res = await signalHttp(`${SIGNAL_BASE}/${topic}/json?poll=1&since=${this._inboxSince}`, 'GET');
+      const res = await signalHttp(`${SIGNAL_BASE}/${topic}/json?poll=1&since=${encodeURIComponent(String(this._inboxSince))}`, 'GET');
       if (res && res.ok && res.text) {
         const lines = res.text.split('\n');
         for (const ln of lines) {
           if (!ln.trim().startsWith('{')) continue;
           try {
             const env = JSON.parse(ln);
-            if (env.time && Number(env.time) >= this._inboxSince) {
-              this._inboxSince = Number(env.time) + 1;
-            }
+            if (env.id) this._inboxSince = env.id;
             if (env.event === 'message' && env.message) {
               this._handlePacket(JSON.parse(env.message), '', 'online');
             }
@@ -1578,20 +1648,17 @@ export class MultiplayerManager {
 
   async _pollOnlineRoom() {
     if (this._pollingRoom || !this.roomCode || !this.netInfo.online) return;
-    if (this.roomMode === 'lan') return;
     this._pollingRoom = true;
     try {
       const topic = ROOM_PREFIX + cleanTopicId(this.roomCode);
-      const res = await signalHttp(`${SIGNAL_BASE}/${topic}/json?poll=1&since=${this._roomSince}`, 'GET');
+      const res = await signalHttp(`${SIGNAL_BASE}/${topic}/json?poll=1&since=${encodeURIComponent(String(this._roomSince))}`, 'GET');
       if (res && res.ok && res.text) {
         const lines = res.text.split('\n');
         for (const ln of lines) {
           if (!ln.trim().startsWith('{')) continue;
           try {
             const env = JSON.parse(ln);
-            if (env.time && Number(env.time) >= this._roomSince) {
-              this._roomSince = Number(env.time) + 1;
-            }
+            if (env.id) this._roomSince = env.id;
             if (env.event === 'message' && env.message) {
               this._handlePacket(JSON.parse(env.message), '', 'online');
             }
@@ -1637,12 +1704,20 @@ export class MultiplayerManager {
       this._syncLobbySquad();
       if (this.G.ui && this.G.ui.renderSquadKillBar) this.G.ui.renderSquadKillBar();
     } else {
+      const outfitChanged = !!(info.outfit && info.outfit !== rp.outfit);
       if (info.name) rp.name = info.name;
       if (info.avatar) rp.avatar = info.avatar;
       if (info.outfit) rp.outfit = info.outfit;
       if (info.lanIp) rp.lanIp = info.lanIp;
       if (info.transport) rp.transport = info.transport;
       rp.lastSeen = Date.now();
+      if (outfitChanged) {
+        if (rp.rig && typeof rp.rig.applyOutfit === 'function') {
+          rp.rig.applyOutfit(rp.outfit);
+          rp.rig.outfitId = rp.outfit;
+        }
+        this._syncLobbySquad();
+      }
     }
     if (this.G && this.G.started) this._ensureRemoteRigInScene(rp);
     return rp;
@@ -1712,48 +1787,28 @@ export class MultiplayerManager {
       this.updateLanBeacon();
     }
 
-    // Poll personal Online Inbox every 3.5s (for friend requests & world invites!)
+    // Poll personal Online Inbox every 3.0s (for friend requests & world invites!)
     this._inboxAcc += dt;
-    if (this._inboxAcc >= 3.5) {
+    if (this._inboxAcc >= 3.0) {
       this._inboxAcc = 0;
       this._pollOnlineInbox();
     }
 
-    // Active Room Sync (State, Ping, Online Room Polling)
+    // Active Room Sync (State, Ping, Online Room Polling — ALWAYS active when online!)
     if (this.roomCode) {
       this._roomPollAcc += dt;
-      const hasDirect = this.roomMode === 'lan' || this._rtcPeers.size > 0;
-      const pollRate = hasDirect ? 2.4 : 0.75;
+      const hasRtc = [...this._rtcPeers.values()].some(s => s.ready);
+      const pollRate = hasRtc ? 1.5 : 0.45;
       if (this._roomPollAcc >= pollRate) {
         this._roomPollAcc = 0;
         this._pollOnlineRoom();
       }
 
-      // Send local player state (15 Hz over LAN/WebRTC P2P, 1.5 Hz over HTTPS relay!)
+      // Send local player state (15 Hz over LAN/WebRTC P2P + automatic throttled Online relay inside _broadcastRoomPacket!)
       this._stateTxAcc += dt;
-      const txInterval = hasDirect ? 0.068 : 0.65;
-      if (this.G.started && this.G.player && this._stateTxAcc >= txInterval) {
+      if (this.G.started && this.G.player && this._stateTxAcc >= 0.068) {
         this._stateTxAcc = 0;
-        const me = this._myProfile();
-        const p = this.G.player;
-        const stPkt = {
-          type: 'state',
-          fromId: me.id,
-          n: me.name,
-          av: me.avatar,
-          o: me.outfit,
-          x: Math.round(p.pos.x * 100) / 100,
-          y: Math.round(p.pos.y * 100) / 100,
-          z: Math.round(p.pos.z * 100) / 100,
-          ry: Math.round(p.yaw * 100) / 100,
-          hp: Math.round(p.hp),
-          k: (this.G.zombies && this.G.zombies.kills) || 0,
-          st: p.stance || 'stand',
-          sw: !!p.swimming,
-          w: (this.G.weapons && this.G.weapons.current) || 'hands',
-          day: (this.isHost && this.G.sky) ? this.G.sky.day : 0,
-        };
-        this._broadcastRoomPacket(stPkt, true);
+        this._sendMyStateNow(false);
       }
 
       // Measure real live Ping RTT every 2.5s
@@ -1782,34 +1837,88 @@ export class MultiplayerManager {
         rp.rig.root.position.copy(rp.pos);
         rp.rig.root.rotation.y = rp.yaw;
 
-        // Body posture (Swimming horizontal, Prone, Crouch, or Standing walk/run)
+        // Body posture & exact Spec-Ops animation (matching player.js worldNegZ orientation!)
+        const wid = rp.weapon || 'hands';
+        const isTwoHand = ['shotgun', 'rifle', 'm4', 'm60', 'sniper'].includes(wid);
+        const moving = speed > 0.25;
+        if (moving || rp.swimming) {
+          rp.animT += dt * (rp.swimming ? 6.5 : Math.min(11, 4.2 + speed * 1.35));
+        }
+        const sw = Math.sin(rp.animT);
+
+        let bodyY = 0, bodyRX = 0, torsoRX = -0.04, headRX = 0;
+        let legLRX = 0, legRRX = 0, shinLRX = -0.10, shinRRX = -0.10;
+        let armRRX = 0.45, armRRY = 0.14, foreRRX = 0.55;
+        let armLRX = 0.45, armLRY = -0.18, foreLRX = 0.55;
+
         if (rp.swimming) {
-          rp.rig.body.rotation.x = -1.15;
-          rp.rig.body.position.y = 0.55;
+          bodyRX = -1.18;
+          bodyY = 0.58;
+          headRX = 0.95;
+          legLRX = sw * 0.48;
+          legRRX = -sw * 0.48;
+          shinLRX = -0.25 - Math.max(0, -sw) * 0.35;
+          shinRRX = -0.25 - Math.max(0, sw) * 0.35;
+          armRRX = moving ? 1.95 + sw * 0.95 : 0.65 + sw * 0.28;
+          armLRX = moving ? 1.95 - sw * 0.95 : 0.65 - sw * 0.28;
+          foreRRX = 0.38;
+          foreLRX = 0.38;
         } else if (rp.stance === 'prone') {
-          rp.rig.body.rotation.x = -1.42;
-          rp.rig.body.position.y = 0.24;
+          bodyRX = -1.46;
+          bodyY = 0.17;
+          headRX = 1.22;
+          legLRX = moving ? Math.max(0, sw) * 0.45 : 0;
+          legRRX = moving ? Math.max(0, -sw) * 0.45 : 0;
+          armRRX = 2.15; foreRRX = 0.48;
+          armLRX = 2.25; foreLRX = 0.55;
         } else if (rp.stance === 'crouch') {
-          rp.rig.body.rotation.x = 0.22;
-          rp.rig.body.position.y = -0.34;
-        } else {
-          rp.rig.body.rotation.x = 0;
-          rp.rig.body.position.y = 0;
+          bodyY = -0.30;
+          torsoRX = -0.32;
+          headRX = 0.30;
+          legLRX = 0.85 + (moving ? sw * 0.42 : 0);
+          legRRX = 0.85 - (moving ? sw * 0.42 : 0);
+          shinLRX = -1.28;
+          shinRRX = -1.28;
+        } else if (moving) {
+          bodyY = Math.abs(Math.cos(rp.animT)) * 0.035;
+          torsoRX = -0.09;
+          legLRX = sw * 0.62;
+          legRRX = -sw * 0.62;
+          shinLRX = Math.min(0, -Math.max(0, -sw) * 0.72 - 0.08);
+          shinRRX = Math.min(0, -Math.max(0, sw) * 0.72 - 0.08);
         }
 
-        if (speed > 0.25 || rp.swimming) {
-          rp.animT += dt * (rp.swimming ? 6.5 : Math.min(12, 4 + speed * 1.4));
-          const sw = Math.sin(rp.animT) * (rp.swimming ? 0.62 : 0.55);
-          rp.rig.legL.rotation.x = sw;
-          rp.rig.legR.rotation.x = -sw;
-          rp.rig.armL.rotation.x = rp.swimming ? -2.4 + sw * 0.7 : -sw * 0.65;
-          rp.rig.armR.rotation.x = rp.swimming ? -2.4 - sw * 0.7 : -0.55 + sw * 0.22;
-        } else {
-          rp.rig.legL.rotation.x = lerp(rp.rig.legL.rotation.x, 0, k);
-          rp.rig.legR.rotation.x = lerp(rp.rig.legR.rotation.x, 0, k);
-          rp.rig.armL.rotation.x = lerp(rp.rig.armL.rotation.x, -0.35, k);
-          rp.rig.armR.rotation.x = lerp(rp.rig.armR.rotation.x, -0.55, k);
+        if (!rp.swimming && rp.stance !== 'prone') {
+          const crouchComp = rp.stance === 'crouch' ? 0.30 : 0;
+          if (wid === 'pistol') {
+            armRRX = 1.40 + crouchComp; armRRY = 0.24; foreRRX = 0.22;
+            armLRX = 1.38 + crouchComp; armLRY = -0.38; foreLRX = 0.28;
+          } else if (isTwoHand) {
+            armRRX = 1.12 + crouchComp; armRRY = 0.22; foreRRX = 0.52;
+            armLRX = 1.24 + crouchComp; armLRY = -0.58; foreLRX = 0.48;
+          } else if (wid !== 'hands') {
+            armRRX = 0.82 + crouchComp; armRRY = 0.10; foreRRX = 0.62;
+            armLRX = (moving ? -sw * 0.35 : 0) + 0.40 + crouchComp * 0.4; armLRY = -0.20; foreLRX = 0.45;
+          } else if (moving) {
+            armRRX = -sw * 0.55 + 0.15; foreRRX = 0.42;
+            armLRX = sw * 0.55 + 0.15; foreLRX = 0.42;
+          }
         }
+
+        rp.rig.body.position.y = lerp(rp.rig.body.position.y, bodyY, k);
+        rp.rig.body.rotation.x = lerp(rp.rig.body.rotation.x, bodyRX, k);
+        if (rp.rig.torso) rp.rig.torso.rotation.x = lerp(rp.rig.torso.rotation.x, torsoRX, k);
+        if (rp.rig.head) rp.rig.head.rotation.x = lerp(rp.rig.head.rotation.x, headRX, k);
+        rp.rig.legL.rotation.x = lerp(rp.rig.legL.rotation.x, legLRX, k);
+        rp.rig.legR.rotation.x = lerp(rp.rig.legR.rotation.x, legRRX, k);
+        if (rp.rig.shinL) rp.rig.shinL.rotation.x = lerp(rp.rig.shinL.rotation.x, shinLRX, k);
+        if (rp.rig.shinR) rp.rig.shinR.rotation.x = lerp(rp.rig.shinR.rotation.x, shinRRX, k);
+        rp.rig.armR.rotation.x = lerp(rp.rig.armR.rotation.x, armRRX, k);
+        rp.rig.armR.rotation.y = lerp(rp.rig.armR.rotation.y, armRRY, k);
+        rp.rig.armL.rotation.x = lerp(rp.rig.armL.rotation.x, armLRX, k);
+        rp.rig.armL.rotation.y = lerp(rp.rig.armL.rotation.y, armLRY, k);
+        if (rp.rig.foreR) rp.rig.foreR.rotation.x = lerp(rp.rig.foreR.rotation.x, foreRRX, k);
+        if (rp.rig.foreL) rp.rig.foreL.rotation.x = lerp(rp.rig.foreL.rotation.x, foreLRX, k);
 
         // Sync held 3D weapon mesh if changed
         if (rp.weapon !== rp.rig.weaponId) {
@@ -1818,7 +1927,7 @@ export class MultiplayerManager {
           if (rp.weapon && rp.weapon !== 'hands') {
             try {
               const wm = buildWeaponMesh(rp.weapon, false);
-              wm.scale.setScalar(0.85);
+              wm.scale.setScalar(0.92);
               rp.rig.weaponMesh = wm;
               rp.rig.weaponSocket.add(wm);
             } catch {}

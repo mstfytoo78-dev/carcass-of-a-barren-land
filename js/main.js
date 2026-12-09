@@ -106,6 +106,9 @@ class Game {
     // Connect immediately to the live real-players Rankings server on startup!
     this.rankings.syncWithServer(true);
     if (this.ui.syncMultiplayerUI) this.ui.syncMultiplayerUI();
+    // Automatic world save whenever app backgrounds or closes (no manual save button needed!)
+    window.addEventListener('pagehide', () => this.save());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
   }
 
   saveProfile() {
@@ -124,7 +127,7 @@ class Game {
     if (this.ui && this.ui.renderSquadKillBar) this.ui.renderSquadKillBar();
     if (this.account) this.account.scheduleSync();
     if (this.rankings) this.rankings.pushToServer(true);
-    if (this.mp) this.mp.updateLanBeacon();
+    if (this.mp) this.mp.broadcastOutfitChange(this.profile.outfit);
   }
 
   _startLobby() {
@@ -663,7 +666,9 @@ class Game {
     if (this.input) this.input.update(dt);
     if (this.mp) this.mp.update(dt);
 
-    if (this.ui.pauseOpen || this.ui.settingsOpen || this.ui.editorMode) {
+    const menuPaused = !!(this.ui.pauseOpen || this.ui.settingsOpen || this.ui.editorMode);
+    const coopLive = !!(this.mp && typeof this.mp.hasActiveCoopTeammates === 'function' && this.mp.hasActiveCoopTeammates());
+    if (menuPaused && !coopLive) {
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -725,9 +730,9 @@ class Game {
       }
     }
 
-    // Auto-save active world every 45s (zero-stutter incremental serialization)
+    // Auto-save active world every 25s automatically (zero-stutter incremental serialization)
     this.saveTimer += dt;
-    if (this.saveTimer >= 45) { this.saveTimer = 0; this.save(); }
+    if (this.saveTimer >= 25) { this.saveTimer = 0; this.save(); }
 
     if (this.lightPool) this.lightPool.update(this);
     if (this.engine) this.engine.onFrame(rawMs, dt);

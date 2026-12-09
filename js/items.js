@@ -71,17 +71,17 @@ export const BUILD_PIECES = [
 ];
 
 export const RECIPES = [
-  // Hand-craftable without a workbench (reqBench: false)
-  { id: 'workbench', out: 1, need: { wood: 4, stone: 2 }, cat: 'أساسي (باليد)', reqBench: false },
-  { id: 'hammer', out: 1, need: { wood: 3, stone: 2 }, cat: 'بناء (باليد)', reqBench: false },
+  // Hand-craftable without a workbench (STRICTLY 3 tools ONLY: فأس، مطرقة، صندوق المعدات!)
   { id: 'axe', out: 1, need: { wood: 3, stone: 2 }, cat: 'أدوات (باليد)', reqBench: false },
-  { id: 'fishing_rod', out: 1, need: { wood: 3, fiber: 3, stone: 1 }, cat: 'صيد (باليد)', reqBench: false },
-  { id: 'cooked_fish', out: 1, need: { raw_fish: 1, coal: 1 }, cat: 'طعام (باليد)', reqBench: false },
-  { id: 'cooked_fish', out: 1, need: { raw_fish: 1, wood: 1 }, cat: 'طعام (باليد)', alt: true, reqBench: false },
-  { id: 'campfire', out: 1, need: { wood: 5, stone: 3 }, cat: 'بقاء (باليد)', reqBench: false },
-  { id: 'bandage', out: 1, need: { fiber: 3 }, cat: 'طب (باليد)', reqBench: false },
-  // Requires standing near a placed 🧰 Workbench (reqBench: true)
+  { id: 'hammer', out: 1, need: { wood: 3, stone: 2 }, cat: 'بناء (باليد)', reqBench: false },
+  { id: 'workbench', out: 1, need: { wood: 4, stone: 2 }, cat: 'أساسي (باليد)', reqBench: false },
+  // Requires standing near a placed 🧰 Workbench / صندوق المعدات (reqBench: true)
   { id: 'pickaxe', out: 1, need: { wood: 3, stone: 3 }, cat: 'أدوات', reqBench: true },
+  { id: 'fishing_rod', out: 1, need: { wood: 3, fiber: 3, stone: 1 }, cat: 'صيد', reqBench: true },
+  { id: 'cooked_fish', out: 1, need: { raw_fish: 1, coal: 1 }, cat: 'طعام', reqBench: true },
+  { id: 'cooked_fish', out: 1, need: { raw_fish: 1, wood: 1 }, cat: 'طعام', alt: true, reqBench: true },
+  { id: 'campfire', out: 1, need: { wood: 5, stone: 3 }, cat: 'بقاء', reqBench: true },
+  { id: 'bandage', out: 1, need: { fiber: 3 }, cat: 'علاج', reqBench: true },
   { id: 'scrap', out: 4, need: { iron: 2, coal: 1 }, cat: 'صهر معادن', reqBench: true },
   { id: 'spear', out: 1, need: { wood: 4, stone: 1, fiber: 2 }, cat: 'أسلحة', reqBench: true },
   { id: 'bow', out: 1, need: { wood: 5, fiber: 6 }, cat: 'أسلحة', reqBench: true },
