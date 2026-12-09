@@ -21,13 +21,15 @@ import { InputManager, DEFAULT_KEYBINDS, DEFAULT_PADBINDS } from './input.js';
 import { CoopManager } from './coop.js';
 import { AchievementManager } from './achievements.js';
 import { AccountManager } from './account.js';
+import { RankingsManager } from './rankings.js';
+import { preloadHatchet } from './glb.js';
 import { UI } from './ui.js';
 
 export const QUALITY = {
-  low:    { dpr: 0.85, shadowSize: 512,  shadowRange: 40, grassR: 2, grassN: 160, grassScale: 0.65, maxZombies: 18 },
-  medium: { dpr: 1.05, shadowSize: 1024, shadowRange: 56, grassR: 2, grassN: 260, grassScale: 0.85, maxZombies: 24 },
-  high:   { dpr: 1.3,  shadowSize: 1536, shadowRange: 74, grassR: 3, grassN: 360, grassScale: 1.0,  maxZombies: 30 },
-  ultra:  { dpr: 1.65, shadowSize: 2048, shadowRange: 98, grassR: 3, grassN: 520, grassScale: 1.0,  maxZombies: 38 },
+  low:    { dpr: 0.85, shadowSize: 1024, shadowRange: 30, grassR: 2, grassN: 160, grassScale: 0.65, maxZombies: 18 },
+  medium: { dpr: 1.05, shadowSize: 1024, shadowRange: 36, grassR: 2, grassN: 260, grassScale: 0.85, maxZombies: 24 },
+  high:   { dpr: 1.3,  shadowSize: 2048, shadowRange: 40, grassR: 3, grassN: 360, grassScale: 1.0,  maxZombies: 30 },
+  ultra:  { dpr: 1.65, shadowSize: 2048, shadowRange: 32, grassR: 3, grassN: 520, grassScale: 1.0,  maxZombies: 38 },
 };
 
 const VIEW_MAP = { 50: 175, 75: 265, 100: 375 };
@@ -44,6 +46,8 @@ class Game {
     this.quality = this._resolvedQuality();
     this.viewDist = VIEW_MAP[this.settings.viewDist] || 265;
     this._migrateLegacySave();
+    // Preload real 3D Camping Hatchet model in background so it's instant on spawn!
+    preloadHatchet();
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: (this.settings.quality === 'high' || this.settings.quality === 'ultra') && this.settings.graphicsEngine !== 'ultra_smooth' && !this.settings.ramSaver,
@@ -54,7 +58,7 @@ class Game {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = this.settings.hdr ? 1.24 : 1.08;
     this.renderer.shadowMap.enabled = !!this.quality.shadows;
-    this.renderer.shadowMap.type = (this.settings.graphicsEngine === 'ultra_smooth' || this.settings.ramSaver) ? THREE.BasicShadowMap : (this.quality.shadowType || THREE.PCFShadowMap);
+    this.renderer.shadowMap.type = this.settings.graphicsEngine === 'ultra_smooth' ? THREE.BasicShadowMap : (this.quality.shadowType || THREE.PCFSoftShadowMap);
     document.body.prepend(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -73,6 +77,7 @@ class Game {
     this.input = new InputManager(this);
     this.coop = new CoopManager(this);
     this.ach = new AchievementManager(this);
+    this.rankings = new RankingsManager(this);
     this.account = new AccountManager(this);
     this.lobby = new LobbyStage(this);
     this.ui = new UI(this);
@@ -124,6 +129,7 @@ class Game {
       const dt = Math.min(((now || performance.now()) - this._lobbyLast) / 1000, 0.05);
       this._lobbyLast = now || performance.now();
       if (this.input) this.input.update(dt);
+      if (this.rankings) this.rankings.tick(dt);
       this.lobby.render(dt);
     };
     requestAnimationFrame(tick);
@@ -277,8 +283,8 @@ class Game {
     if (this.settings.ramSaver) {
       gR = Math.min(gR, 1);
       gScale = Math.min(gScale, 0.65);
-      shadowSize = Math.min(shadowSize, 512);
-      shadowType = THREE.BasicShadowMap;
+      // Keep crisp 1024+ PCFSoft shadows even under RAM Saver (never crush shadows to blocky 512px squares!)
+      shadowSize = Math.min(shadowSize, 1024);
       maxZombies = Math.min(maxZombies, 14);
       dpr = Math.min(dpr, 0.95);
     }
@@ -311,10 +317,22 @@ class Game {
     this.viewDist = this.quality.viewDist;
 
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.dpr));
+    const prevShEn = this.renderer.shadowMap.enabled;
+    const prevShType = this.renderer.shadowMap.type;
+    const nextShType = this.quality.shadowType || THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.enabled = !!this.quality.shadows;
-    this.renderer.shadowMap.type = this.quality.shadowType || THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = nextShType;
     this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMappingExposure = this.settings.hdr ? 1.24 : 1.08;
+
+    // Recompile scene material shadow programs immediately if shadow toggle/filter changed mid-game!
+    if ((prevShEn !== this.renderer.shadowMap.enabled || prevShType !== nextShType) && this.scene) {
+      this.scene.traverse((n) => {
+        if (!n.isMesh || !n.material) return;
+        if (Array.isArray(n.material)) n.material.forEach((m) => { if (m) m.needsUpdate = true; });
+        else n.material.needsUpdate = true;
+      });
+    }
 
     if (this.audio) this.audio.applyVolumes(this.settings.audio);
     applyLanguage(this.settings.lang || 'ar');
@@ -598,6 +616,7 @@ class Game {
       this._wasInCave = inDeepCave;
       this.ach.tick(dt);
     }
+    if (this.rankings) this.rankings.tick(dt);
     this.terrain.update(dt, this.sky, this.settings.quality, this.settings.hdr);
     this.player.update(dt);
     // Extra safety guarantee: weapon hand/model NEVER renders while driving
@@ -605,7 +624,11 @@ class Game {
     this.vehicles.update(dt);
     // Sync 1st/3rd-person vehicle camera AFTER vehicle physics & matrix update -> ZERO camera receding or 1-frame lag!
     if (this.player.vehicle) this.player.syncVehicleCamera(dt);
-    const flare = this.sky.updateOpticalEffects(dt, this.camera, this.renderer, this.settings.quality, this.settings.hdr, caveDark);
+    const flare = this.sky.updateOpticalEffects(
+      dt, this.camera, this.renderer,
+      this.settings.quality, this.settings.hdr, caveDark,
+      this.grid, this.terrain, this.player.vehicle
+    );
     if (this.ui && this.ui.updateOpticalOverlay) this.ui.updateOpticalOverlay(flare, this.sky.sunGlare);
     this.zombies.update(dt);
     if (this.caves) this.caves.update(dt);

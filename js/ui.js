@@ -7,15 +7,16 @@ import { DEFAULT_AUDIO } from './audio.js';
 import { INPUT_ACTIONS, formatKeyCode, formatPadButton } from './input.js';
 import { ACHIEVEMENT_CATEGORIES } from './achievements.js';
 import { ACCOUNT_PROVIDERS } from './account.js';
+import { RANKING_TABS, formatDurationAr } from './rankings.js';
 import { normalizeShadowLevel } from './sky.js';
 
 const $ = (id) => document.getElementById(id);
 
 const CURRENT_RELEASE_NOTES = [
-  '• 🔐 تسجيل دخول فوري بضغطة واحدة: قائمة حسابات Google أمامك مباشرة + فتح المتصفح والعودة تلقائياً للعبة في Discord و GitHub!',
-  '• ☀️ جرافيك مطوّر بالكامل: انعكاس دائري كالكاميرا للشمس والقمر على «متوسط»، معالجة ألوان الشمس التلقائية على «عالي»، ومياه متحركة بتتبع أشعة ولمعان الشمس والقمر وانعكاس النجوم على «فائق» + خيار HDR جديد!',
-  '• 🌑 5 مستويات للظلال (من خفيف حتى أقوى ظل) تشمل ظل اللاعب في المنظورين الأول والثالث وظلال المباني + تطور جرافيك اللوبي 3D مع كل مستوى!',
-  '• 🌍 واجهة إنشاء عالم بملء الشاشة بالكامل (البدء يساراً أعلى، الإغلاق يميناً أعلى، المعلومات يميناً) + إضافة «المطور: مصطفى» في حول اللعبة.',
+  '• 🪓 استبدال الفأس القديم بفأس تخييم ثلاثي الأبعاد حقيقي (camping-hatchet.glb) بخامات خشب وفولاذ عالية التفاصيل في المنظورين الأول والثالث!',
+  '• 🌑 إصلاح جذري للظلال داخل اللعبة (من أخف ظل إلى أقوى ظل) بدون مربعات أو تكسّر وتحديث فوري داخل اللعب!',
+  '• 🏅 خانة «التصنيف» الجديدة على يمين اللوبي: تعرض أكثر اللاعبين لعباً يومياً، أكثر قاتلي الزومبي، وأطول مدة اتصال مع ترتيبك المباشر!',
+  '• 🌊 ماء أزرق متحرك على الدقة العالية والفائقة بانعكاس شمس ناعم عند الابتعاد + حجب دوائر أشعة الشمس خلف الأسقف والجدران المغلقة (تمر فقط من النوافذ والشقوق والأبواب!).',
 ].join('\n');
 
 const DEFAULT_FOOT = {
@@ -147,12 +148,13 @@ export class UI {
     if ($('friends-modal')) $('friends-modal').classList.add('hidden');
     if ($('wardrobe-modal')) $('wardrobe-modal').classList.add('hidden');
     if ($('achievements-modal')) $('achievements-modal').classList.add('hidden');
+    if ($('rankings-modal')) $('rankings-modal').classList.add('hidden');
     if ($('auth-modal')) $('auth-modal').classList.add('hidden');
     if ($('onboard-lang-modal')) $('onboard-lang-modal').classList.add('hidden');
     $('hud').classList.remove('hidden');
   }
 
-  // ----- PUBG/COD Mobile 3D Lobby Profile, Wardrobe, Friends & Rotation -----
+  // ----- PUBG/COD Mobile 3D Lobby Profile, Wardrobe, Rankings, Friends & Rotation -----
   _bindLobby() {
     const pad = $('lobby-rotate-pad');
     if (pad) {
@@ -183,6 +185,13 @@ export class UI {
     if ($('btn-wardrobe')) $('btn-wardrobe').onclick = () => this.openWardrobeModal();
     if ($('btn-wardrobe-close')) $('btn-wardrobe-close').onclick = () => $('wardrobe-modal').classList.add('hidden');
     if ($('btn-achievements')) $('btn-achievements').onclick = () => this.openAchievementsModal();
+    if ($('btn-rankings')) $('btn-rankings').onclick = () => this.openRankingsModal('daily');
+    if ($('btn-rank-close')) $('btn-rank-close').onclick = () => $('rankings-modal').classList.add('hidden');
+    if ($('rank-tabs')) {
+      $('rank-tabs').querySelectorAll('button[data-rcat]').forEach(b => {
+        b.onclick = () => this.renderRankings(b.dataset.rcat);
+      });
+    }
     if ($('btn-friends')) $('btn-friends').onclick = () => this.openFriendsModal();
     if ($('btn-friends-close')) $('btn-friends-close').onclick = () => $('friends-modal').classList.add('hidden');
 
@@ -552,6 +561,105 @@ export class UI {
     this._achLimit = 60;
     this.renderAchievements('all', true);
     if ($('achievements-modal')) $('achievements-modal').classList.remove('hidden');
+  }
+
+  // ----- Full-Screen Lobby Rankings / Leaderboard Modal (🏅 التصنيف) -----
+  openRankingsModal(cat = 'daily') {
+    this._rankCat = cat || 'daily';
+    this.renderRankings(this._rankCat);
+    if ($('rankings-modal')) $('rankings-modal').classList.remove('hidden');
+  }
+
+  renderRankings(cat = 'daily') {
+    if (!this.G.rankings) return;
+    this._rankCat = cat;
+    const board = this.G.rankings.getBoard(cat);
+    const tabMeta = RANKING_TABS.find(t => t.id === board.category) || RANKING_TABS[0];
+
+    if ($('rank-tabs')) {
+      $('rank-tabs').querySelectorAll('button[data-rcat]').forEach(b => {
+        b.classList.toggle('active', b.dataset.rcat === board.category);
+      });
+    }
+
+    const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const primaryMetric = (e) => {
+      if (board.category === 'kills') return `☠️ ${e.kills.toLocaleString('en-US')} زومبي`;
+      if (board.category === 'online') return `⏱️ ${formatDurationAr(e.onlineSec)}`;
+      return `🔥 ${formatDurationAr(e.dailySec)}`;
+    };
+    const subMetric = (e) => {
+      if (board.category === 'kills') return `لعب اليوم: ${formatDurationAr(e.dailySec)}`;
+      if (board.category === 'online') return `☠️ ${e.kills.toLocaleString('en-US')} • 🔥 ${e.streak} يوم`;
+      return `☠️ ${e.kills.toLocaleString('en-US')} • ⏱️ ${formatDurationAr(e.onlineSec)}`;
+    };
+
+    // Top-3 Podium (Gold #1, Silver #2, Bronze #3)
+    const podium = $('rank-podium');
+    if (podium) {
+      podium.innerHTML = '';
+      const medals = ['🥇', '🥈', '🥉'];
+      const order = [board.list[1], board.list[0], board.list[2]].filter(Boolean);
+      for (const e of order) {
+        const cls = e.rank === 1 ? 'r1' : e.rank === 2 ? 'r2' : 'r3';
+        const card = document.createElement('div');
+        card.className = `rp-card ${cls}${e.isMe ? ' me' : ''}`;
+        card.innerHTML = `
+          <div class="rp-medal">${medals[e.rank - 1] || `#${e.rank}`} #${e.rank}</div>
+          <div class="rp-av">${esc(e.avatar || '🪖')}</div>
+          <div class="rp-name">${esc(e.name)}${e.isMe ? ' (أنت)' : ''}</div>
+          <div class="rp-val">${primaryMetric(e)}</div>
+          <div class="rp-sub">Lv.${e.level} • ${e.online ? '🟢 متصل' : '⚪ غير متصل'}</div>`;
+        podium.appendChild(card);
+      }
+    }
+
+    // Ranked List (#4 .. #25)
+    const listEl = $('rank-list');
+    if (listEl) {
+      listEl.innerHTML = '';
+      const frag = document.createDocumentFragment();
+      for (let i = 3; i < board.list.length; i++) {
+        const e = board.list[i];
+        const row = document.createElement('div');
+        row.className = 'rank-row' + (e.isMe ? ' me' : '');
+        row.innerHTML = `
+          <div class="rr-left">
+            <div class="rr-num">#${e.rank}</div>
+            <div class="rr-av">${esc(e.avatar || '🪖')}</div>
+            <div class="rr-info">
+              <div class="rr-name">
+                <span>${esc(e.name)}</span>
+                <span class="rr-lv">Lv.${e.level}</span>
+                ${e.isMe ? '<span class="rr-me-tag">أنت</span>' : ''}
+              </div>
+              <div class="rr-meta">
+                <span class="${e.online ? 'rr-dot-on' : 'rr-dot-off'}">${e.online ? '🟢 متصل الآن' : '⚪ غير متصل'}</span>
+                <span>🔥 سلسلة ${e.streak} يوم</span>
+              </div>
+            </div>
+          </div>
+          <div class="rr-right">
+            <div class="rr-score">${primaryMetric(e)}</div>
+            <div class="rr-subscore">${subMetric(e)}</div>
+          </div>`;
+        frag.appendChild(row);
+      }
+      listEl.appendChild(frag);
+    }
+
+    // Sticky "Your Current Rank" Summary Footer
+    const myBar = $('rank-my-bar');
+    if (myBar && board.myEntry) {
+      const me = board.myEntry;
+      myBar.innerHTML = `
+        <div>🏅 ترتيبك في «${tabMeta.label}»: <b>#${board.myRank}</b> من ${board.totalPlayers} — ${esc(me.name)}</div>
+        <div class="rank-my-stats">
+          <span>🔥 اليوم: ${formatDurationAr(me.dailySec)}</span>
+          <span>☠️ الزومبي: ${me.kills.toLocaleString('en-US')}</span>
+          <span>⏱️ مدة اتصالك: ${formatDurationAr(me.onlineSec)}</span>
+        </div>`;
+    }
   }
 
   renderAchievements(cat = 'all', resetLimit = true) {

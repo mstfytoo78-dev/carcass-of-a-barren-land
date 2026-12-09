@@ -107,9 +107,9 @@ public class MainActivity extends Activity {
         public String getAppVersion() {
             try {
                 PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
-                return pi.versionName != null ? pi.versionName : "1.5.5";
+                return pi.versionName != null ? pi.versionName : "1.5.6";
             } catch (Throwable e) {
-                return "1.5.5";
+                return "1.5.6";
             }
         }
 
@@ -727,6 +727,8 @@ public class MainActivity extends Activity {
         if (p.endsWith(".ogg")) return "audio/ogg";
         if (p.endsWith(".wav")) return "audio/wav";
         if (p.endsWith(".m4a")) return "audio/mp4";
+        if (p.endsWith(".glb")) return "model/gltf-binary";
+        if (p.endsWith(".gltf")) return "model/gltf+json";
         if (p.endsWith(".wasm")) return "application/wasm";
         return "application/octet-stream";
     }

@@ -1,13 +1,14 @@
 import * as THREE from 'three';
-import { smoothstep, clamp, canvasTexture } from './utils.js';
+import { smoothstep, clamp, canvasTexture, isCelestialOccluded3D } from './utils.js';
 
-// 5-tier Shadow Presets (إيقاف -> خفيف -> متوسط -> عالي -> أقوى ظل)
+// 5-tier Shadow Presets (إيقاف -> أخف ظل -> متوسط -> عالي -> أقوى ظل)
+// Uses tight player-centered frustums + 1024..2048 PCFSoft shadow maps so shadows are NEVER blocky/pixelated!
 export const SHADOW_LEVELS = {
-  off:    { key: 'off',    enabled: false, size: 512,  range: 36, radius: 1.0, strength: 0.0,  type: THREE.BasicShadowMap },
-  low:    { key: 'low',    enabled: true,  size: 512,  range: 40, radius: 1.5, strength: 0.48, type: THREE.BasicShadowMap },
-  medium: { key: 'medium', enabled: true,  size: 1024, range: 56, radius: 2.2, strength: 0.74, type: THREE.PCFShadowMap },
-  high:   { key: 'high',   enabled: true,  size: 1536, range: 76, radius: 1.7, strength: 0.90, type: THREE.PCFSoftShadowMap },
-  ultra:  { key: 'ultra',  enabled: true,  size: 2048, range: 98, radius: 1.1, strength: 1.00, type: THREE.PCFSoftShadowMap },
+  off:    { key: 'off',    enabled: false, size: 512,  range: 28, radius: 1.0, strength: 0.0,  dirMul: 1.00, ambMul: 1.00, type: THREE.PCFSoftShadowMap },
+  low:    { key: 'low',    enabled: true,  size: 1024, range: 30, radius: 3.6, strength: 0.25, dirMul: 0.90, ambMul: 1.28, type: THREE.PCFSoftShadowMap },
+  medium: { key: 'medium', enabled: true,  size: 1024, range: 36, radius: 2.3, strength: 0.55, dirMul: 1.08, ambMul: 0.96, type: THREE.PCFSoftShadowMap },
+  high:   { key: 'high',   enabled: true,  size: 2048, range: 40, radius: 1.5, strength: 0.80, dirMul: 1.26, ambMul: 0.72, type: THREE.PCFSoftShadowMap },
+  ultra:  { key: 'ultra',  enabled: true,  size: 2048, range: 32, radius: 1.0, strength: 1.00, dirMul: 1.44, ambMul: 0.52, type: THREE.PCFSoftShadowMap },
 };
 
 export function normalizeShadowLevel(v) {
@@ -41,13 +42,16 @@ export class Sky {
     this.bloodMoon = false;
     this.elapsed = 0;
     this.shadowLevel = 'medium';
-    this.shadowStrength = 0.74;
-    this.shadowRange = 56;
+    this.shadowStrength = 0.55;
+    this.shadowDirMul = 1.08;
+    this.shadowAmbMul = 0.96;
+    this.shadowRange = 36;
     this.shadowSize = 1024;
     this.hdr = false;
     this.sunGlare = 0;
     this._exposure = 1.08;
-    this.flareState = { active: false, kind: 'none', strength: 0, sx: 0.5, sy: 0.5 };
+    this._flareVis = 0;
+    this.flareState = { active: false, kind: 'none', strength: 0, sx: 0.5, sy: 0.5, occluded: false };
 
     const uniforms = {
       uSunDir: { value: new THREE.Vector3() },
@@ -195,6 +199,8 @@ export class Sky {
     const preset = SHADOW_LEVELS[lvlKey] || SHADOW_LEVELS.medium;
     this.shadowLevel = lvlKey;
     this.shadowStrength = preset.strength;
+    this.shadowDirMul = preset.dirMul;
+    this.shadowAmbMul = preset.ambMul;
     this.hdr = !!hdr;
     if (this.uniforms && this.uniforms.uHdr) {
       this.uniforms.uHdr.value = this.hdr ? 1.0 : 0.0;
@@ -208,13 +214,17 @@ export class Sky {
     if (preset.enabled) {
       if (this.light.shadow.mapSize.width !== effSize) {
         this.light.shadow.mapSize.set(effSize, effSize);
-        if (this.light.shadow.map) { this.light.shadow.map.dispose(); this.light.shadow.map = null; }
+      }
+      // Dispose existing shadow map target so size / filter changes take effect immediately in-game!
+      if (this.light.shadow.map) {
+        this.light.shadow.map.dispose();
+        this.light.shadow.map = null;
       }
       this.light.shadow.radius = preset.radius;
-      this.light.shadow.bias = -0.00038;
-      this.light.shadow.normalBias = effSize >= 1536 ? 0.024 : 0.034;
+      this.light.shadow.bias = -0.00024;
+      this.light.shadow.normalBias = effSize >= 2048 ? 0.014 : 0.020;
       const s = effRange;
-      Object.assign(this.light.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 360 });
+      Object.assign(this.light.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 320 });
       this.light.shadow.camera.updateProjectionMatrix();
     }
   }
@@ -272,17 +282,15 @@ export class Sky {
     this.sun.position.copy(center).addScaledVector(this.sunDir, 800);
     this.sun.material.opacity = sunUp;
 
-    // main light follows sun by day, moon by night (blocked inside dark caves!)
-    // Higher shadow levels boost directional-to-ambient contrast so player & building shadows look rich & crisp!
+    // Main directional light scales cleanly from Lightest Shadow (low: soft fill) -> Strongest Shadow (ultra: deep crisp contrast!)
     const useSun = sy > my;
     const dir = useSun ? this.sunDir : this.moonDir;
     this.lightDir.copy(dir);
-    const shContrast = this.shadowLevel === 'off' ? 0 : this.shadowStrength;
-    const dirBoost = (1.0 + shContrast * 0.22) * (this.hdr ? 1.12 : 1.0);
+    const dirBoost = (this.shadowDirMul || 1.0) * (this.hdr ? 1.12 : 1.0);
     let intensity;
     const lc = this._cTmp;
     if (useSun) {
-      intensity = sunUp * 3.2 * dirBoost;
+      intensity = sunUp * 3.15 * dirBoost;
       lc.setRGB(1, 0.8 + 0.18 * (1 - sunset), 0.6 + 0.35 * (1 - sunset));
     } else {
       intensity = moonUp * (this.bloodMoon ? 0.95 : 0.78) * dirBoost;
@@ -294,13 +302,13 @@ export class Sky {
     this.lightColor.copy(lc).multiplyScalar(intensity);
 
     // Snap directional shadow target to texel increments -> zero shimmering/crawling shadow edges!
-    const texel = (this.shadowRange * 2) / Math.max(256, this.shadowSize);
+    const texel = (this.shadowRange * 2) / Math.max(512, this.shadowSize);
     this._snapCenter.set(
       Math.round(center.x / texel) * texel,
       Math.round(center.y / texel) * texel,
       Math.round(center.z / texel) * texel
     );
-    this._vTmp.copy(this._snapCenter).addScaledVector(dir, 180);
+    this._vTmp.copy(this._snapCenter).addScaledVector(dir, 140);
     this.light.position.copy(this._vTmp);
     this.light.target.position.copy(this._snapCenter);
     this.light.target.updateMatrixWorld();
@@ -308,8 +316,8 @@ export class Sky {
     const dayAmt = smoothstep(-0.15, 0.25, sy);
     this.hemi.color.copy(z).lerp(this._cDayTint, dayAmt * 0.5);
     this.hemi.groundColor.setHex(0x3d3426).lerp(this._cNightGnd, 1 - dayAmt);
-    const ambScale = 1.0 - shContrast * 0.26;
-    const baseHemi = (0.55 + dayAmt * 0.9 + (this.isNight ? 0.45 : 0)) * ambScale;
+    const ambScale = this.shadowAmbMul || 1.0;
+    const baseHemi = (0.55 + dayAmt * 0.92 + (this.isNight ? 0.42 : 0)) * ambScale;
     this.hemi.intensity = baseHemi * (1 - cd * 0.90) + cd * 0.04;
     this.ambient.copy(this.hemi.color).lerp(this.hemi.groundColor, 0.3).multiplyScalar(this.hemi.intensity);
 
@@ -322,17 +330,19 @@ export class Sky {
     this.scene.fog.far = baseFar * (1 - cd) + 24 * cd;
   }
 
-  // Optical Camera Lens Flare (Medium+) & Sun-Glare Eye Adaptation / Color Exposure Processing (High+)!
-  updateOpticalEffects(dt, camera, renderer, qualityKey = 'medium', hdr = false, caveDark = 0) {
+  // Optical Camera Lens Flare (Medium+) & Sun-Glare Eye Adaptation (High+) with True 3D Roof/Wall/Mountain Occlusion!
+  // Blocks circular sun/moon lens flare rings completely when inside a closed house/building,
+  // and allows rays through ONLY when looking through open sky, windows, doors, or collapsed roof gaps!
+  updateOpticalEffects(dt, camera, renderer, qualityKey = 'medium', hdr = false, caveDark = 0, grid = null, terrain = null, ignoreRef = null) {
     const qRank = qualityKey === 'ultra' ? 3 : qualityKey === 'high' ? 2 : qualityKey === 'medium' ? 1 : 0;
     const cd = clamp(caveDark || this._caveDark || 0, 0, 1);
     const baseExp = hdr ? 1.24 : 1.08;
 
-    let flareActive = false;
-    let flareKind = 'none';
-    let flareStrength = 0;
-    let sx = 0.5, sy = 0.5;
+    let flareKind = this.flareState.kind || 'none';
+    let targetStrength = 0;
+    let sx = this.flareState.sx, sy = this.flareState.sy;
     let targetGlare = 0;
+    let occluded = false;
 
     if (camera && qRank >= 1 && cd < 0.45) {
       camera.getWorldDirection(this._camFwd);
@@ -350,15 +360,23 @@ export class Sky {
             sx = this._projV.x * 0.5 + 0.5;
             sy = -this._projV.y * 0.5 + 0.5;
             if (sx > -0.25 && sx < 1.25 && sy > -0.25 && sy < 1.25) {
-              const angMask = smoothstep(0.55, 0.985, dot);
-              flareStrength = clamp(angMask * cVis * (1 - cd * 2.0) * (hdr ? 1.18 : 1.0), 0, 1);
-              if (flareStrength > 0.02) {
-                flareActive = true;
-                flareKind = useSun ? 'sun' : (this.bloodMoon ? 'blood' : 'moon');
-              }
-              // High & Ultra: Looking straight at the Sun triggers camera iris eye adaptation (darkens surroundings!)
-              if (useSun && qRank >= 2) {
-                targetGlare = clamp(smoothstep(0.70, 0.985, dot) * cVis * (1 - cd * 2.0), 0, 1);
+              // 3D occlusion check: solid house roofs, ceilings, walls & mountains block lens flare rings!
+              occluded = isCelestialOccluded3D(
+                grid, terrain,
+                camera.position.x, camera.position.y, camera.position.z,
+                cDir.x, cDir.y, cDir.z,
+                ignoreRef
+              );
+              if (!occluded) {
+                const angMask = smoothstep(0.55, 0.985, dot);
+                targetStrength = clamp(angMask * cVis * (1 - cd * 2.0) * (hdr ? 1.18 : 1.0), 0, 1);
+                if (targetStrength > 0.02) {
+                  flareKind = useSun ? 'sun' : (this.bloodMoon ? 'blood' : 'moon');
+                }
+                // High & Ultra: Looking straight at the unobstructed Sun triggers camera iris eye adaptation
+                if (useSun && qRank >= 2) {
+                  targetGlare = clamp(smoothstep(0.70, 0.985, dot) * cVis * (1 - cd * 2.0), 0, 1);
+                }
               }
             }
           }
@@ -366,7 +384,12 @@ export class Sky {
       }
     }
 
-    const adaptRate = targetGlare > this.sunGlare ? 4.8 : 2.6;
+    // Silky fast fade when moving past a roof edge, window frame, or doorway (instant block if occluded!)
+    const visRate = targetStrength < this._flareVis ? 18.0 : 12.0;
+    this._flareVis += (targetStrength - this._flareVis) * Math.min(1, (dt || 0.016) * visRate);
+    if (occluded && this._flareVis < 0.04) this._flareVis = 0;
+
+    const adaptRate = targetGlare > this.sunGlare ? 4.8 : 3.2;
     this.sunGlare += (targetGlare - this.sunGlare) * Math.min(1, (dt || 0.016) * adaptRate);
     const targetExp = baseExp * (1 - this.sunGlare * 0.52);
     this._exposure += (targetExp - this._exposure) * Math.min(1, (dt || 0.016) * 5.2);
@@ -374,11 +397,13 @@ export class Sky {
       renderer.toneMappingExposure = this._exposure;
     }
 
-    this.flareState.active = flareActive;
-    this.flareState.kind = flareKind;
-    this.flareState.strength = flareStrength;
+    const effStr = occluded ? 0 : this._flareVis;
+    this.flareState.active = effStr > 0.02;
+    this.flareState.kind = this.flareState.active ? flareKind : 'none';
+    this.flareState.strength = effStr;
     this.flareState.sx = sx;
     this.flareState.sy = sy;
+    this.flareState.occluded = occluded;
     return this.flareState;
   }
 }

@@ -226,12 +226,19 @@ export class GraphicsEngine {
       }
     } catch {}
 
-    // 2. Renderer shadow pipeline & DPR
+    // 2. Renderer shadow pipeline & DPR (ONLY Ultra-Smooth experimental mode switches to BasicShadowMap; RAM Saver preserves crisp PCFSoft shadows!)
     if (G.renderer) {
-      const desiredType = (G.quality && G.quality.shadowType) || THREE.PCFShadowMap;
-      const targetShadowType = (ultra || lowRam) ? THREE.BasicShadowMap : desiredType;
+      const desiredType = (G.quality && G.quality.shadowType) || THREE.PCFSoftShadowMap;
+      const targetShadowType = ultra ? THREE.BasicShadowMap : desiredType;
       if (G.renderer.shadowMap.type !== targetShadowType) {
         G.renderer.shadowMap.type = targetShadowType;
+        if (G.scene) {
+          G.scene.traverse((n) => {
+            if (!n.isMesh || !n.material) return;
+            if (Array.isArray(n.material)) n.material.forEach((m) => { if (m) m.needsUpdate = true; });
+            else n.material.needsUpdate = true;
+          });
+        }
       }
       G.renderer.shadowMap.autoUpdate = !ultra;
       G.renderer.shadowMap.needsUpdate = true;

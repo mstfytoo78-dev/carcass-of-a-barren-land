@@ -86,17 +86,18 @@
 
     <!-- TOP-CENTER: Compact Game Title & Version Crest -->
     <div class="lobby-crest">
-      <div class="badge" id="menu-badge">جيفة القحل 3D • v1.5.5</div>
+      <div class="badge" id="menu-badge">جيفة القحل 3D • v1.5.6</div>
     </div>
 
     <!-- TOP-RIGHT: Update Info / Available Update Badge -->
     <button id="btn-corner-update" class="corner-update" title="معلومات التحديث">
       <span class="upd-dot"></span>
-      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.5.5</span>
+      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.5.6</span>
     </button>
 
-    <!-- RIGHT SIDE DOCK: Settings, Wardrobe, Achievements, Friends (Online Soon), Exit -->
+    <!-- RIGHT SIDE DOCK: Rankings, Settings, Wardrobe, Achievements, Friends (Online Soon), Exit -->
     <div class="lobby-dock">
+      <button id="btn-rankings" class="dock-btn dock-rank" data-i18n="rankings">🏅 التصنيف</button>
       <button id="btn-menu-settings" class="dock-btn" data-i18n="settings">⚙️ الإعدادات</button>
       <button id="btn-wardrobe" class="dock-btn" data-i18n="wardrobe">🧥 الملابس</button>
       <button id="btn-achievements" class="dock-btn dock-ach" data-i18n="achievements">🏆 الإنجازات</button>
@@ -242,6 +243,29 @@
       <div class="ach-more-wrap">
         <button id="btn-ach-more" class="btn-sm accent-sm hidden" type="button">⬇️ عرض المزيد من الإنجازات</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Full-Screen Lobby Rankings / Leaderboard Modal (Daily Activity / Zombie Kills / Online Duration) -->
+  <div id="rankings-modal" class="overlay hidden">
+    <div class="card rank-screen">
+      <div class="modal-head">
+        <div>
+          <h2 data-i18n="rankings_title">🏅 التصنيف العالمي للاعبين</h2>
+          <p class="rank-sub">تعرّف على أكثر اللاعبين لعباً يومياً، وأكثر قاتلي الزومبي، وأطول مدة اتصال في اللعبة!</p>
+        </div>
+        <button id="btn-rank-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
+      </div>
+
+      <div id="rank-tabs" class="rank-tabs">
+        <button class="rank-tab active" data-rcat="daily" type="button">🔥 الأكثر لعباً يومياً</button>
+        <button class="rank-tab" data-rcat="kills" type="button">☠️ أكثر قاتلي الزومبي</button>
+        <button class="rank-tab" data-rcat="online" type="button">⏱️ أطول مدة اتصال</button>
+      </div>
+
+      <div id="rank-podium" class="rank-podium"></div>
+      <div id="rank-list" class="scroll-list rank-list"></div>
+      <div id="rank-my-bar" class="rank-my-bar"></div>
     </div>
   </div>
 
@@ -553,13 +577,13 @@
                 <button data-qual="high" data-i18n="q_high">عالي</button>
                 <button data-qual="ultra" data-i18n="q_ultra">فائق (تتبع أشعة)</button>
               </div>
-              <p class="hint" id="qual-desc">☀️ متوسط: انعكاس دائري واقعي للشمس والقمر كالكاميرا + انعكاس محسّن على الماء | 🌇 عالي: معالجة ألوان وتكيّف تلقائي عند النظر للشمس + إضاءة لوبي أجمل | 🌊 فائق: تتبع أشعة، مياه متحركة بأمواج ولمعان الشمس والقمر وانعكاس النجوم على الماء!</p>
+              <p class="hint" id="qual-desc">☀️ متوسط: انعكاس دائري كالكاميرا للشمس والقمر (يمر فقط من الشقوق والنوافذ والأبواب!) | 🌊 عالي: ماء أزرق متحرك بانعكاس شمس ناعم عند الابتعاد + معالجة ألوان الشمس | ✨ فائق: تتبع أشعة كامل، أمواج زرقاء ثلاثية ولمعان الشمس والقمر والنجوم على الماء!</p>
             </div>
             <div class="srow col-row">
-              <div class="slabel" data-i18n="shadows">مستوى الظلال (اللاعب والمباني)</div>
+              <div class="slabel" data-i18n="shadows">مستوى الظلال (من أخف ظل إلى أقوى ظل)</div>
               <div class="seg" id="seg-shad">
                 <button data-shad="off" data-i18n="off">إيقاف</button>
-                <button data-shad="low" data-i18n="sh_low">خفيف</button>
+                <button data-shad="low" data-i18n="sh_low">أخف ظل</button>
                 <button data-shad="medium" class="active" data-i18n="sh_med">متوسط</button>
                 <button data-shad="high" data-i18n="sh_high">عالي</button>
                 <button data-shad="ultra" data-i18n="sh_ultra">أقوى ظل</button>
@@ -619,18 +643,16 @@
             <div class="about-box">
               <div class="about-row"><span data-i18n="game_label">اسم اللعبة:</span><strong data-i18n="game_title">جيفة القحل</strong></div>
               <div class="about-row"><span data-i18n="dev_label">المطور:</span><strong id="about-dev">مصطفى</strong></div>
-              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.5.5</strong></div>
+              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.5.6</strong></div>
               <div class="about-row"><span>التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm" data-i18n="check_updates">🔄 التحقق من التحديثات</button></div>
             </div>
-            <h3 class="changelog-title">⚡ أبرز التحديثات في إصدار v1.5.5:</h3>
+            <h3 class="changelog-title">⚡ أبرز التحديثات في إصدار v1.5.6:</h3>
             <ul class="changelog">
-              <li><strong>🔐 تسجيل دخول تلقائي بضغطة واحدة (Google / Discord / GitHub):</strong> النقر على Google يفتح قائمة حسابات Google أمامك مباشرة للاختيار والتسجيل الفوري، وDiscord وGitHub يفتحان المتصفح تلقائياً ويعودان بك مباشرة إلى اللعبة فور إتمام الدخول!</li>
-              <li><strong>☀️ نقلة رسومية كبرى (الانعكاس الدائري + معالجة ألوان الشمس + تتبع أشعة فائق + HDR):</strong>
-                دقة <b>متوسط</b> تضيف انعكاساً دائرياً واقعياً كالكاميرا عند النظر للشمس أو القمر مع انعكاس أفضل على الماء؛
-                دقة <b>عالي</b> تعالج الألوان وتغمّق المشهد تلقائياً عند التحديق في الشمس وتعيده فور الابتعاد؛
-                دقة <b>فائق (تتبع أشعة)</b> تُحرّك أمواج المياه ثلاثياً بلمعان الشمس والقمر وانعكاس النجوم الحقيقي في الماء! مع خيار <b>HDR</b> جديد!</li>
-              <li><strong>🌑 تصحيح الظلال وإضافة 5 مستويات + ترقية جرافيك اللوبي 3D:</strong> مستويات ظل من <b>خفيف</b> حتى <b>أقوى ظل</b> تشمل ظل اللاعب (في المنظورين الأول والثالث!) وظلال المباني والأشجار، مع تطور مباشر لجمال اللوبي عند رفع الجرافيك!</li>
-              <li><strong>🌍 واجهة إنشاء العالم بملء الشاشة + إضافة «المطور: مصطفى» في حول اللعبة:</strong> شاشة إنشاء عالم كاملة بدون قصّ (زر البدء في اليسار الأعلى، زر الإغلاق في اليمين الأعلى، ومعلومات العالم والبذرة على اليمين مع معاينة حية).</li>
+              <li><strong>🪓 فأس تخييم ثلاثي الأبعاد جديد (camping-hatchet.glb):</strong> استبدال الفأس القديم بمجسم فأس واقعي عالي التفاصيل بخامات خشب وفولاذ حقيقية وممسوك بدقة في المنظورين الأول والثالث!</li>
+              <li><strong>🌑 إصلاح جذري للظلال داخل اللعبة (من أخف ظل إلى أقوى ظل):</strong> إزالة المربعات والتكسّر نهائياً عبر خرائط ظل ناعمة (PCFSoftShadowMap 1024–2048px) وتحديث فوري داخل اللعب من <b>أخف ظل</b> حتى <b>أقوى ظل</b>!</li>
+              <li><strong>🏅 خانة «التصنيف» الجديدة على يمين اللوبي:</strong> لوحة صدارة متكاملة تعرض <b>أكثر اللاعبين لعباً يومياً</b>، <b>أكثر قاتلي الزومبي</b>، و<b>أطول مدة اتصال في اللعبة</b> مع حساب ترتيبك المباشر لحظياً!</li>
+              <li><strong>🌊 ماء أزرق متحرك على «عالي» و«فائق» مع انعكاس شمس ناعم عند الابتعاد:</strong> أمواج زرقاء حيوية تعكس الشمس أثناء حركتها وتبقى ناعمة وهادئة بلمعان الشمس عند النظر إليها من بعيد!</li>
+              <li><strong>🏠☀️ حجب دوائر أشعة الشمس خلف الأسقف والجدران المغلقة:</strong> دوائر عدسة الشمس لا تظهر أبداً داخل المنازل ذات السقف المغلق، وتمر فقط عبر النوافذ أو الأبواب أو الشقوق والأسقف المنهارة!</li>
             </ul>
           </div>
         </div>

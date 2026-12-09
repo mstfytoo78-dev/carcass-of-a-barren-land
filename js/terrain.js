@@ -328,13 +328,16 @@ export class Terrain {
           vec4 wp = modelMatrix * vec4(position, 1.0);
           float wh = 0.0;
           if (uQuality >= 2.5) {
-            // Ultra Ray-Tracing mode: genuine animated 3D waves moving across water!
-            wh = sin(wp.x * 0.24 + uTime * 2.1) * 0.14
-               + cos(wp.z * 0.29 - uTime * 1.75) * 0.12
-               + sin((wp.x * 0.18 - wp.z * 0.22) + uTime * 2.8) * 0.07;
+            // Ultra Ray-Tracing mode: fluid rolling 3D blue ocean waves!
+            wh = sin(wp.x * 0.24 + uTime * 2.15) * 0.14
+               + cos(wp.z * 0.28 - uTime * 1.80) * 0.12
+               + sin((wp.x * 0.17 - wp.z * 0.21) + uTime * 2.75) * 0.07;
             wp.y += wh;
           } else if (uQuality >= 1.5) {
-            wh = sin(wp.x * 0.2 + uTime * 1.4) * 0.05 + cos(wp.z * 0.22 - uTime * 1.2) * 0.04;
+            // High quality: lively moving blue waves with smooth sunlight glints!
+            wh = sin(wp.x * 0.22 + uTime * 1.85) * 0.095
+               + cos(wp.z * 0.25 - uTime * 1.55) * 0.08
+               + sin((wp.x * 0.15 + wp.z * 0.18) - uTime * 2.2) * 0.04;
             wp.y += wh;
           }
           vWorldPos = wp.xyz;
@@ -353,80 +356,100 @@ export class Terrain {
           return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
         }
 
-        vec3 waveNormal(vec2 p, float t, float q) {
+        // Distance-filtered animated wave normals:
+        // Crisp lively ripples up close -> smoothly calms into silky sunlit water in the distance (zero harsh flickering!)
+        vec3 waveNormal(vec2 p, float t, float q, float dist) {
           if (q < 0.5) return vec3(0.0, 1.0, 0.0);
-          float amp = q >= 2.5 ? 0.14 : (q >= 1.5 ? 0.095 : 0.065);
-          float dx = cos(p.x * 0.45 + t * 2.2) * 0.45 + cos((p.x + p.y) * 0.35 - t * 1.9) * 0.35;
-          float dz = -sin(p.y * 0.48 - t * 1.85) * 0.48 + cos((p.x + p.y) * 0.35 - t * 1.9) * 0.35;
-          if (q >= 2.5) {
-            // Ultra fine micro-ripples for crisp ray-traced sun/moon/star sparkle
-            dx += cos(p.x * 1.35 - p.y * 0.9 + t * 3.6) * 0.52;
-            dz += sin(p.y * 1.45 + p.x * 0.8 - t * 3.2) * 0.52;
+          float nearFade = exp(-dist * 0.011);
+          float microFade = exp(-dist * 0.024);
+          float amp = (q >= 2.5 ? 0.135 : (q >= 1.5 ? 0.115 : 0.065)) * (0.20 + 0.80 * nearFade);
+
+          float dx = cos(p.x * 0.42 + t * 2.1) * 0.42 + cos((p.x + p.y) * 0.32 - t * 1.85) * 0.34;
+          float dz = -sin(p.y * 0.45 - t * 1.80) * 0.45 + cos((p.x + p.y) * 0.32 - t * 1.85) * 0.34;
+
+          if (q >= 1.5) {
+            // High & Ultra moving blue surface ripples that catch sparkling sunlight as waves travel
+            float rScale = (q >= 2.5 ? 0.54 : 0.40) * microFade;
+            dx += (cos(p.x * 1.25 - p.y * 0.85 + t * 3.3) + cos(p.x * 0.72 + p.y * 1.15 - t * 2.6) * 0.55) * rScale;
+            dz += (sin(p.y * 1.32 + p.x * 0.80 - t * 3.0) - sin(p.y * 0.78 - p.x * 1.10 + t * 2.4) * 0.55) * rScale;
           }
           return normalize(vec3(-dx * amp, 1.0, -dz * amp));
         }
 
         void main() {
-          vec3 V = normalize(cameraPosition - vWorldPos);
-          vec3 N = waveNormal(vWorldPos.xz, uTime, uQuality);
+          vec3 toCam = cameraPosition - vWorldPos;
+          float dist = length(toCam);
+          vec3 V = toCam / max(dist, 0.0001);
+          float distSmooth = smoothstep(18.0, 130.0, dist);
+
+          vec3 N = waveNormal(vWorldPos.xz, uTime, uQuality, dist);
           vec3 R = reflect(-V, N);
           R.y = abs(R.y);
-          float fresnel = pow(1.0 - max(dot(N, V), 0.0), uQuality >= 2.5 ? 3.2 : 4.0);
-          fresnel = clamp(fresnel * (uQuality >= 2.5 ? 0.92 : 0.72) + (uQuality >= 2.5 ? 0.12 : 0.05), 0.0, 1.0);
+          float fresnel = pow(1.0 - max(dot(N, V), 0.0), uQuality >= 1.5 ? 3.1 : 4.0);
+          fresnel = clamp(fresnel * (uQuality >= 2.5 ? 0.88 : (uQuality >= 1.5 ? 0.80 : 0.68)) + (uQuality >= 1.5 ? 0.12 : 0.06), 0.0, 1.0);
 
-          // Deep water base color modulated by sky brightness
+          // Rich crystal blue water palette (vivid cobalt/turquoise by day, deep sapphire at night!)
           float skyLum = clamp(dot(uHorizon, vec3(0.3, 0.5, 0.2)), 0.08, 1.0);
-          vec3 deepCol = vec3(0.05, 0.20, 0.27) * (0.35 + skyLum * 0.9);
-          vec3 skyRefl = mix(uHorizon, uZenith, pow(clamp(R.y, 0.0, 1.0), 0.55));
-          vec3 col = mix(deepCol, skyRefl, uQuality >= 0.5 ? fresnel : 0.28);
+          vec3 deepBlue = vec3(0.025, 0.22, 0.56) * (0.38 + skyLum * 0.92);
+          vec3 shallowBlue = vec3(0.06, 0.48, 0.84) * (0.40 + skyLum * 0.88);
+          float waveTint = clamp(vWaveH * 3.2 + 0.48, 0.0, 1.0);
+          vec3 waterBase = mix(deepBlue, shallowBlue, waveTint * (uQuality >= 1.5 ? 0.72 : 0.35));
+
+          vec3 skyRefl = mix(uHorizon, uZenith, pow(clamp(R.y, 0.0, 1.0), 0.52));
+          skyRefl = mix(skyRefl, vec3(0.14, 0.52, 0.92) * (0.45 + skyLum * 0.75), 0.22);
+          vec3 col = mix(waterBase, skyRefl, uQuality >= 0.5 ? fresnel : 0.28);
 
           float hdrBoost = 1.0 + uHdr * 0.55;
 
-          // Medium / High / Ultra: crisp Sun & Moon water specular reflections!
+          // Moving-wave Sun & Moon reflections + silky smooth sunlit glow as water recedes into the distance!
           if (uQuality >= 0.5) {
             float sunUp = smoothstep(-0.02, 0.14, uSunDir.y);
             if (sunUp > 0.01) {
               vec3 H = normalize(uSunDir + V);
-              float specWide = pow(max(dot(N, H), 0.0), uQuality >= 2.5 ? 55.0 : 32.0);
-              float specCore = pow(max(dot(N, H), 0.0), uQuality >= 2.5 ? 320.0 : 140.0);
-              col += uSunColor * (specWide * 0.55 + specCore * (uQuality >= 2.5 ? 3.4 : 1.7)) * sunUp * hdrBoost;
+              vec3 flatN = normalize(mix(N, vec3(0.0, 1.0, 0.0), distSmooth * 0.72));
+              float specWide = pow(max(dot(flatN, H), 0.0), mix(36.0, 18.0, distSmooth));
+              float specWave = pow(max(dot(N, H), 0.0), uQuality >= 2.5 ? 240.0 : (uQuality >= 1.5 ? 180.0 : 120.0));
+              float specSilky = pow(max(dot(flatN, H), 0.0), 64.0) * distSmooth;
+              float coreStr = uQuality >= 2.5 ? 3.2 : (uQuality >= 1.5 ? 2.5 : 1.5);
+              col += uSunColor * (specWide * 0.55 + specWave * coreStr * (1.0 - distSmooth * 0.45) + specSilky * 1.45) * sunUp * hdrBoost;
             }
             float moonUp = smoothstep(-0.02, 0.14, uMoonDir.y);
             if (moonUp > 0.01) {
               vec3 Hm = normalize(uMoonDir + V);
-              float mWide = pow(max(dot(N, Hm), 0.0), uQuality >= 2.5 ? 48.0 : 28.0);
-              float mCore = pow(max(dot(N, Hm), 0.0), uQuality >= 2.5 ? 280.0 : 120.0);
-              col += uMoonGlow * (mWide * 0.5 + mCore * (uQuality >= 2.5 ? 2.8 : 1.4)) * moonUp * hdrBoost;
+              vec3 flatN = normalize(mix(N, vec3(0.0, 1.0, 0.0), distSmooth * 0.72));
+              float mWide = pow(max(dot(flatN, Hm), 0.0), 28.0);
+              float mCore = pow(max(dot(N, Hm), 0.0), uQuality >= 2.5 ? 240.0 : 140.0);
+              col += uMoonGlow * (mWide * 0.48 + mCore * (uQuality >= 2.5 ? 2.6 : 1.6)) * moonUp * hdrBoost;
             }
           }
 
-          // Ultra Ray-Tracing Mode: Real sparkling reflected STARS on moving water waves at night + wave crest foam!
-          if (uQuality >= 2.5) {
-            if (uStars > 0.02) {
-              float c = cos(uStarRot), s = sin(uStarRot);
-              vec3 sdir = vec3(c * R.x - s * R.y, s * R.x + c * R.y, R.z);
-              vec3 sp = sdir * 210.0;
-              vec3 cell = floor(sp);
-              float r = hash3(cell);
-              if (r > 0.986) {
-                vec3 cp = cell + 0.5;
-                float d = length(sp - cp);
-                float tw = 0.55 + 0.45 * sin(uTime * 3.8 + r * 320.0);
-                vec3 stCol = mix(vec3(0.75, 0.88, 1.0), vec3(1.0, 0.93, 0.72), hash3(cell + 5.1));
-                col += stCol * smoothstep(0.38, 0.0, d) * uStars * tw * (1.85 * hdrBoost) * (0.45 + fresnel * 0.75);
-              }
+          // Subtle turquoise sunlit wave crests on High & Ultra
+          if (uQuality >= 1.5) {
+            float crest = smoothstep(0.08, 0.24, vWaveH) * (1.0 - distSmooth * 0.65);
+            col += mix(vec3(0.45, 0.85, 1.0), vec3(1.0), 0.45) * crest * (uQuality >= 2.5 ? 0.22 : 0.14) * skyLum;
+          }
+
+          // Ultra Ray-Tracing Mode: Sparkling reflected STARS on moving water waves at night!
+          if (uQuality >= 2.5 && uStars > 0.02) {
+            float c = cos(uStarRot), s = sin(uStarRot);
+            vec3 sdir = vec3(c * R.x - s * R.y, s * R.x + c * R.y, R.z);
+            vec3 sp = sdir * 210.0;
+            vec3 cell = floor(sp);
+            float r = hash3(cell);
+            if (r > 0.986) {
+              vec3 cp = cell + 0.5;
+              float d = length(sp - cp);
+              float tw = 0.55 + 0.45 * sin(uTime * 3.8 + r * 320.0);
+              vec3 stCol = mix(vec3(0.75, 0.88, 1.0), vec3(1.0, 0.93, 0.72), hash3(cell + 5.1));
+              col += stCol * smoothstep(0.38, 0.0, d) * uStars * tw * (1.85 * hdrBoost) * (0.45 + fresnel * 0.75);
             }
-            // Subtle sunlit wave crest shimmer
-            float crest = smoothstep(0.11, 0.26, vWaveH);
-            col += mix(uHorizon, vec3(1.0), 0.5) * crest * 0.18 * skyLum;
           }
 
           // Distance fog blend
-          float dist = length(cameraPosition - vWorldPos);
           float fogF = smoothstep(uFogNear, uFogFar, dist);
           col = mix(col, uFogColor, fogF);
 
-          float alpha = uQuality >= 2.5 ? clamp(0.80 + fresnel * 0.18, 0.80, 0.97) : 0.85;
+          float alpha = uQuality >= 1.5 ? clamp(0.82 + fresnel * 0.16, 0.82, 0.97) : 0.86;
           gl_FragColor = vec4(col, alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ITEMS } from './items.js';
 import { part, mergeGeometries, rayCollider2D } from './utils.js';
+import { preloadHatchet, cloneAlignedHatchet } from './glb.js';
 
 const box = (w, h, d, c, o = {}) => part(new THREE.BoxGeometry(w, h, d), c, o);
 
@@ -44,13 +45,42 @@ export function buildWeaponMesh(id, withHands = false) {
       return new THREE.Group();
     }
   } else if (id === 'axe') {
-    P.push(part(new THREE.CylinderGeometry(0.022, 0.026, 0.62, 6), wood, { y: 0.12 }));
-    P.push(box(0.04, 0.16, 0.2, steel, { y: 0.36, z: -0.08 }));
-    P.push(box(0.02, 0.17, 0.06, 0xc8d0d6, { y: 0.36, z: -0.18 }));
+    // Real high-detail 3D Camping Hatchet (assets/camping-hatchet.glb) with full PBR diffuse/ORM/normal maps!
+    const grp = new THREE.Group();
+    grp.name = 'weapon_axe_group';
     if (withHands) {
       addHand(0, -0.08, 0.02, 0.1, 0, 0, 1);
       addForearm(0.06, -0.16, 0.22, 0.25, -0.22, 0, 0.34);
+      const handMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0.2 });
+      const handMesh = new THREE.Mesh(mergeGeometries(P), handMat);
+      grp.add(handMesh);
     }
+    const readyHatchet = cloneAlignedHatchet();
+    if (readyHatchet) {
+      grp.add(readyHatchet);
+    } else {
+      // Minimal placeholder only for the few ms while camping-hatchet.glb loads, then hot-swaps seamlessly!
+      const fbParts = [
+        part(new THREE.CylinderGeometry(0.021, 0.025, 0.62, 6), wood, { y: 0.12 }),
+        box(0.038, 0.16, 0.20, steel, { y: 0.36, z: -0.08 }),
+      ];
+      const fbMesh = new THREE.Mesh(
+        mergeGeometries(fbParts),
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25 })
+      );
+      fbMesh.name = 'axe_fallback';
+      fbMesh.castShadow = true;
+      grp.add(fbMesh);
+      preloadHatchet().then((tpl) => {
+        if (!tpl) return;
+        const real = cloneAlignedHatchet(tpl);
+        if (!real) return;
+        grp.remove(fbMesh);
+        try { fbMesh.geometry.dispose(); fbMesh.material.dispose(); } catch {}
+        grp.add(real);
+      });
+    }
+    return grp;
   } else if (id === 'hammer') {
     // Detailed Free-Build Construction Hammer (handle + forged steel head + claw + grip)
     P.push(part(new THREE.CylinderGeometry(0.02, 0.024, 0.56, 6), wood, { y: 0.1 }));

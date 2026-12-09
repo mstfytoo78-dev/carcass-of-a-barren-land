@@ -140,6 +140,7 @@ export class AccountManager {
         id: prof.id || 'JQ-100001',
       },
       achievements: ach,
+      rankings: G.rankings ? G.rankings.toJSON() : null,
     };
   }
 
@@ -155,6 +156,9 @@ export class AccountManager {
     }
     if (G.ach) {
       G.ach.loadData(snap.achievements || null);
+    }
+    if (G.rankings && snap.rankings) {
+      G.rankings.loadData(snap.rankings);
     }
     if (G.ui && G.ui.syncProfileUI) G.ui.syncProfileUI();
   }

@@ -436,6 +436,103 @@ export function raycastCamera3D(grid, ox, oy, oz, dx, dy, dz, maxDist) {
   return best;
 }
 
+const _sunQ = [];
+// Exact 3D occlusion raycast from camera (ox,oy,oz) toward Sun/Moon direction (dx,dy,dz).
+// Returns TRUE if a solid roof, ceiling, wall, building, tree, free-build piece, or mountain
+// blocks the direct line of sight to the Sun/Moon — and FALSE when looking through open sky,
+// a doorway, a window opening, or a broken/collapsed roof gap!
+export function isCelestialOccluded3D(grid, terrain, ox, oy, oz, dx, dy, dz, ignoreRef = null) {
+  if (grid) {
+    const maxDist = 46.0;
+    const mx = ox + dx * (maxDist * 0.5), mz = oz + dz * (maxDist * 0.5);
+    const cols = grid.query(mx, mz, maxDist * 0.5 + 3.0, _sunQ);
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      if (c.disabled || (!c.solid && !c.isCeiling)) continue;
+      if (ignoreRef && c.ref === ignoreRef) continue;
+      if (c.ref && (c.ref.kind === 'zombie' || c.ref.kind === 'player' || c.ref.kind === 'crate')) continue;
+
+      const minY = c.minY !== undefined ? c.minY : -200;
+      const maxY = c.top !== undefined ? c.top : 200;
+
+      let tyMin = -Infinity, tyMax = Infinity;
+      if (Math.abs(dy) < 1e-7) {
+        if (oy < minY || oy > maxY) continue;
+      } else {
+        let t1 = (minY - oy) / dy, t2 = (maxY - oy) / dy;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        tyMin = t1; tyMax = t2;
+        if (tyMax < 0.05 || tyMin > maxDist) continue;
+      }
+
+      if (c.kind === 'circle') {
+        const fx = ox - c.x, fz = oz - c.z;
+        const a = dx * dx + dz * dz;
+        let txzMin = -Infinity, txzMax = Infinity;
+        if (a < 1e-8) {
+          if (fx * fx + fz * fz > c.r * c.r) continue;
+        } else {
+          const b = 2 * (fx * dx + fz * dz);
+          const cc = fx * fx + fz * fz - c.r * c.r;
+          const disc = b * b - 4 * a * cc;
+          if (disc < 0) continue;
+          const sq = Math.sqrt(disc);
+          txzMin = (-b - sq) / (2 * a);
+          txzMax = (-b + sq) / (2 * a);
+        }
+        const tEnter = Math.max(tyMin, txzMin);
+        const tExit = Math.min(tyMax, txzMax);
+        if (tExit >= 0.05 && tEnter <= tExit && tEnter < maxDist) return true;
+        continue;
+      }
+
+      let rox, roz, rdx, rdz, minx, maxx, minz, maxz;
+      if (c.kind === 'obb') {
+        const rx = ox - c.x, rz = oz - c.z;
+        rox = rx * c.cos - rz * c.sin;
+        roz = rx * c.sin + rz * c.cos;
+        rdx = dx * c.cos - dz * c.sin;
+        rdz = dx * c.sin + dz * c.cos;
+        minx = -c.hx; maxx = c.hx; minz = -c.hz; maxz = c.hz;
+      } else {
+        rox = ox; roz = oz; rdx = dx; rdz = dz;
+        minx = c.x - c.hx; maxx = c.x + c.hx; minz = c.z - c.hz; maxz = c.z + c.hz;
+      }
+
+      let tmin = tyMin, tmax = tyMax;
+      if (Math.abs(rdx) < 1e-8) {
+        if (rox < minx || rox > maxx) continue;
+      } else {
+        let t1 = (minx - rox) / rdx, t2 = (maxx - rox) / rdx;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+        if (tmin > tmax) continue;
+      }
+      if (Math.abs(rdz) < 1e-8) {
+        if (roz < minz || roz > maxz) continue;
+      } else {
+        let t1 = (minz - roz) / rdz, t2 = (maxz - roz) / rdz;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+        if (tmin > tmax) continue;
+      }
+      if (tmax >= 0.05 && tmin < maxDist) return true;
+    }
+  }
+
+  // Terrain hill & mountain ridge occlusion check
+  if (terrain && typeof terrain.getHeight === 'function') {
+    const steps = [8, 16, 28, 46, 72, 110];
+    for (let i = 0; i < steps.length; i++) {
+      const t = steps[i];
+      const ry = oy + dy * t;
+      const th = terrain.getHeight(ox + dx * t, oz + dz * t);
+      if (ry < th + 0.15) return true;
+    }
+  }
+  return false;
+}
+
 const _losQ = [];
 // Strict wall-tight Line-of-Sight check between A(ax,ay,az) and B(bx,by,bz).
 // Blocks interactions & enemy attacks through solid walls/buildings/caves/freebuild/rocks/wrecks!

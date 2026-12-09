@@ -548,6 +548,7 @@ export class Caves {
         this.G.ach.inc('kills', 1);
         if (head) this.G.ach.inc('headshots', 1);
       }
+      if (this.G.rankings) this.G.rankings.recordKill(1);
       if (this.G.audio) this.G.audio.goblinDeath(vol);
       if (this.G.ui) this.G.ui.onKill('عفريت الكهف 👺', head);
       if (this.G.props) {
