@@ -283,6 +283,7 @@ export class Weapons {
     if (!this.models[id]) this.models[id] = buildWeaponMesh(id, true);
     this.mesh = this.models[id];
     this.rig.add(this.mesh);
+    if (this.G.engine) this.G.engine.applyToObject(this.mesh);
     this.current = id;
     this.reloadT = 0;
     this.cd = 0.15;

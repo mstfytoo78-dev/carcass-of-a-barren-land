@@ -37,8 +37,17 @@ export class Sky {
       uStars: { value: 0 },
       uTime: { value: 0 },
       uStarRot: { value: 0 },
+      uFastSky: { value: 0 },
     };
     this.uniforms = uniforms;
+    // Pre-allocated scratch objects (ZERO per-frame garbage allocations!)
+    this._cWhite = new THREE.Color(1, 1, 1);
+    this._cDayTint = new THREE.Color(0xcfe3ff);
+    this._cNightGnd = new THREE.Color(0x0a0a10);
+    this._cCaveFog = new THREE.Color(0x030406);
+    this._cTmp = new THREE.Color();
+    this._vTmp = new THREE.Vector3();
+
     const mat = new THREE.ShaderMaterial({
       uniforms, side: THREE.BackSide, depthWrite: false, fog: false,
       vertexShader: /* glsl */`
@@ -50,12 +59,20 @@ export class Sky {
       fragmentShader: /* glsl */`
         varying vec3 vDir;
         uniform vec3 uSunDir, uMoonDir, uZenith, uHorizon, uSunColor, uMoonGlow, uCloudColor;
-        uniform float uStars, uTime, uStarRot;
+        uniform float uStars, uTime, uStarRot, uFastSky;
         float hash(vec3 p){ p = fract(p*0.3183099 + 0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
         float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
         float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
           return mix(mix(h2(i),h2(i+vec2(1,0)),f.x), mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x), f.y); }
-        float fbm(vec2 p){ float s=0.0, a=0.5; for(int i=0;i<5;i++){ s+=vnoise(p)*a; p=p*2.03+vec2(1.7,9.2); a*=0.5; } return s; }
+        float fbm(vec2 p){
+          float s = vnoise(p) * 0.5; p = p*2.03 + vec2(1.7,9.2);
+          s += vnoise(p) * 0.25;
+          if (uFastSky > 0.5) return s * 1.25;
+          p = p*2.03 + vec2(1.7,9.2); s += vnoise(p) * 0.125;
+          p = p*2.03 + vec2(1.7,9.2); s += vnoise(p) * 0.0625;
+          p = p*2.03 + vec2(1.7,9.2); s += vnoise(p) * 0.03125;
+          return s;
+        }
         void main(){
           vec3 d = normalize(vDir);
           float h = d.y;
@@ -92,7 +109,7 @@ export class Sky {
           #include <colorspace_fragment>
         }`,
     });
-    this.dome = new THREE.Mesh(new THREE.SphereGeometry(950, 32, 16), mat);
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(950, 24, 14), mat);
     this.dome.renderOrder = -10;
     this.dome.frustumCulled = false;
     scene.add(this.dome);
@@ -107,7 +124,7 @@ export class Sky {
       }
     }, false);
     this.moonMat = new THREE.MeshBasicMaterial({ map: moonTex, fog: false, transparent: true });
-    this.moon = new THREE.Mesh(new THREE.SphereGeometry(28, 24, 16), this.moonMat);
+    this.moon = new THREE.Mesh(new THREE.SphereGeometry(28, 18, 12), this.moonMat);
     this.moon.renderOrder = -9;
     scene.add(this.moon);
 
@@ -133,6 +150,12 @@ export class Sky {
     scene.add(this.hemi);
     scene.fog = new THREE.Fog(0xa9cff0, 60, quality.viewDist);
     this.applyGraphics(quality.shadows, quality.shadowSize, quality.shadowRange, quality.viewDist);
+  }
+
+  setFastMode(fast) {
+    if (this.uniforms && this.uniforms.uFastSky) {
+      this.uniforms.uFastSky.value = fast ? 1.0 : 0.0;
+    }
   }
 
   applyGraphics(shadows, shadowSize, shadowRange, viewDist) {
@@ -171,7 +194,7 @@ export class Sky {
     const ni = this.nightIndex;
     this.bloodMoon = this.isNight && ni > 0 && ni % 5 === 0;
 
-    // sky palette
+    // sky palette (zero allocations!)
     const z = this.uniforms.uZenith.value, hz = this.uniforms.uHorizon.value;
     if (sy > 0) {
       const t = smoothstep(0, 0.3, sy);
@@ -187,17 +210,17 @@ export class Sky {
     this.uniforms.uSunDir.value.copy(this.sunDir);
     this.uniforms.uMoonDir.value.copy(this.moonDir);
     const moonUp = smoothstep(-0.05, 0.1, my);
-    this.uniforms.uMoonGlow.value.set(this.bloodMoon ? 0xff3020 : 0x9fb6e0).multiplyScalar(moonUp);
+    this.uniforms.uMoonGlow.value.setHex(this.bloodMoon ? 0xff3020 : 0x9fb6e0).multiplyScalar(moonUp);
     this.uniforms.uStars.value = smoothstep(0.05, -0.2, sy);
     this.uniforms.uTime.value = this.elapsed;
     this.uniforms.uStarRot.value = ang * 0.5;
     const cloud = this.uniforms.uCloudColor.value;
-    cloud.copy(hz).lerp(new THREE.Color(1, 1, 1), sunUp * 0.7).multiplyScalar(0.5 + sunUp * 0.6);
+    cloud.copy(hz).lerp(this._cWhite, sunUp * 0.7).multiplyScalar(0.5 + sunUp * 0.6);
 
     this.dome.position.copy(center);
     this.moon.position.copy(center).addScaledVector(this.moonDir, 800);
     this.moon.lookAt(center);
-    this.moonMat.color.set(this.bloodMoon ? 0xff4a3a : 0xffffff);
+    this.moonMat.color.setHex(this.bloodMoon ? 0xff4a3a : 0xffffff);
     this.moonMat.opacity = clamp(0.25 + moonUp, 0, 1) * (1 - sunUp * 0.6);
     this.sun.position.copy(center).addScaledVector(this.sunDir, 800);
     this.sun.material.opacity = sunUp;
@@ -206,32 +229,32 @@ export class Sky {
     const useSun = sy > my;
     const dir = useSun ? this.sunDir : this.moonDir;
     this.lightDir.copy(dir);
-    let intensity, lc;
+    let intensity;
+    const lc = this._cTmp;
     if (useSun) {
       intensity = sunUp * 3.2;
-      lc = new THREE.Color().setRGB(1, 0.8 + 0.18 * (1 - sunset), 0.6 + 0.35 * (1 - sunset));
+      lc.setRGB(1, 0.8 + 0.18 * (1 - sunset), 0.6 + 0.35 * (1 - sunset));
     } else {
       intensity = moonUp * (this.bloodMoon ? 0.9 : 0.7);
-      lc = this.bloodMoon ? new THREE.Color(0xff5544) : new THREE.Color(0x8fa8e0);
+      lc.setHex(this.bloodMoon ? 0xff5544 : 0x8fa8e0);
     }
     intensity *= (1 - cd * 0.96);
     this.light.color.copy(lc);
     this.light.intensity = intensity;
     this.lightColor.copy(lc).multiplyScalar(intensity);
-    // snap shadow camera to texels to reduce shimmering
-    const lp = center.clone().addScaledVector(dir, 180);
-    this.light.position.copy(lp);
+    this._vTmp.copy(center).addScaledVector(dir, 180);
+    this.light.position.copy(this._vTmp);
     this.light.target.position.copy(center);
 
     const dayAmt = smoothstep(-0.15, 0.25, sy);
-    this.hemi.color.copy(z).lerp(new THREE.Color(0xcfe3ff), dayAmt * 0.5);
-    this.hemi.groundColor.set(0x3d3426).lerp(new THREE.Color(0x0a0a10), 1 - dayAmt);
+    this.hemi.color.copy(z).lerp(this._cDayTint, dayAmt * 0.5);
+    this.hemi.groundColor.setHex(0x3d3426).lerp(this._cNightGnd, 1 - dayAmt);
     const baseHemi = 0.55 + dayAmt * 0.9 + (this.isNight ? 0.45 : 0);
     this.hemi.intensity = baseHemi * (1 - cd * 0.90) + cd * 0.04;
     this.ambient.copy(this.hemi.color).lerp(this.hemi.groundColor, 0.3).multiplyScalar(this.hemi.intensity);
 
     this.fogColor.copy(hz).lerp(z, 0.15);
-    if (cd > 0.01) this.fogColor.lerp(new THREE.Color(0x030406), cd * 0.95);
+    if (cd > 0.01) this.fogColor.lerp(this._cCaveFog, cd * 0.95);
     this.scene.fog.color.copy(this.fogColor);
     const baseNear = 20 + dayAmt * 50;
     const baseFar = this.viewDist * (0.45 + 0.55 * dayAmt);

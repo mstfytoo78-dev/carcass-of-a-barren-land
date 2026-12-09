@@ -245,16 +245,17 @@ export class Structures {
       hp: hp !== undefined ? hp : (HP_MAX[type] || 120),
       mesh,
       light: null,
+      lightSpec: null,
       cols: [],
       t: Math.random() * 10,
     };
 
     if (type === 'campfire' || type === 'torch_post') {
       const ly = type === 'campfire' ? y + 0.85 : y + 2.7;
-      const light = new THREE.PointLight(0xff8833, type === 'campfire' ? 8 : 6, type === 'campfire' ? 18 : 15, 1.8);
-      light.position.set(x, ly, z);
-      this.scene.add(light);
-      s.light = light;
+      const base = type === 'campfire' ? 8 : 6;
+      const dist = type === 'campfire' ? 18 : 15;
+      // Fed dynamically into fixed LightPool (ZERO WebGL shader recompiles when placing or destroying!)
+      s.lightSpec = { y: ly, base, intensity: base, dist };
     }
 
     if (type === 'workbench') {
@@ -274,6 +275,7 @@ export class Structures {
       s.cols.push(s.col);
     }
 
+    if (this.G.engine) this.G.engine.applyToObject(mesh);
     this.list.push(s);
     return s;
   }
@@ -292,6 +294,7 @@ export class Structures {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     this.scene.add(mesh);
+    if (this.G.engine) this.G.engine.applyToObject(mesh);
 
     const maxHp = Math.round(pDef.hp * mDef.hpMult);
     const s = {
@@ -530,14 +533,19 @@ export class Structures {
     const p = this.G.player;
     for (const s of this.list) {
       s.t += dt;
-      if (s.light) {
-        const base = s.type === 'campfire' ? 8 : 6;
-        s.light.intensity = base + Math.sin(s.t * 11) * 1.2 + Math.sin(s.t * 23) * 0.6;
-        if (Math.random() < dt * (s.type === 'campfire' ? 9 : 4)) {
-          this.G.particles.fire(s.x, s.y + (s.type === 'campfire' ? 0.35 : 2.55), s.z);
+      if (s.lightSpec) {
+        const dx = p.pos.x - s.x, dz = p.pos.z - s.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < 38 * 38) {
+          s.lightSpec.intensity = s.lightSpec.base + Math.sin(s.t * 11) * 1.2 + Math.sin(s.t * 23) * 0.6;
+          if (Math.random() < dt * (s.type === 'campfire' ? 9 : 4)) {
+            this.G.particles.fire(s.x, s.y + (s.type === 'campfire' ? 0.35 : 2.55), s.z);
+          }
         }
-      }
-      if (s.type === 'campfire') {
+        if (s.type === 'campfire' && d2 < 4.5 * 4.5 && p.hp > 0 && p.hp < 100 && p.food > 20) {
+          p.hp = Math.min(100, p.hp + dt * 2.5);
+        }
+      } else if (s.type === 'campfire') {
         const d = Math.hypot(p.pos.x - s.x, p.pos.z - s.z);
         if (d < 4.5 && p.hp > 0 && p.hp < 100 && p.food > 20) {
           p.hp = Math.min(100, p.hp + dt * 2.5);

@@ -59,13 +59,13 @@
 
     <!-- TOP-CENTER: Compact Game Title & Version Crest -->
     <div class="lobby-crest">
-      <div class="badge" id="menu-badge">جيفة القحل 3D • v1.5.0</div>
+      <div class="badge" id="menu-badge">جيفة القحل 3D • v1.5.1</div>
     </div>
 
     <!-- TOP-RIGHT: Update Info / Available Update Badge -->
     <button id="btn-corner-update" class="corner-update" title="معلومات التحديث">
       <span class="upd-dot"></span>
-      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.5.0</span>
+      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.5.1</span>
     </button>
 
     <!-- RIGHT SIDE DOCK: Settings, Wardrobe, Friends (Online Soon), Exit -->
@@ -154,9 +154,9 @@
         <button id="btn-upd-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
       </div>
       <div class="upd-vers">
-        <span class="upd-pill cur">الحالي: <strong id="upd-cur-ver">v1.5.0</strong></span>
+        <span class="upd-pill cur">الحالي: <strong id="upd-cur-ver">v1.5.1</strong></span>
         <span class="upd-arrow" id="upd-arrow">←</span>
-        <span class="upd-pill new" id="upd-new-pill">الجديد: <strong id="upd-new-ver">v1.5.0</strong></span>
+        <span class="upd-pill new" id="upd-new-pill">الجديد: <strong id="upd-new-ver">v1.5.1</strong></span>
         <span class="upd-size" id="upd-size"></span>
       </div>
       <div class="upd-title" id="upd-title"></div>
@@ -283,6 +283,30 @@
 
           <!-- Tab 2: Graphics Settings -->
           <div id="tab-graphics" class="spanel hidden">
+            <div class="srow col-row engine-row">
+              <div class="srow-top">
+                <span class="slabel" data-i18n="gfx_engine">⚡ محرك الرسومات</span>
+                <span class="beta-pill" data-i18n="beta_tag">تجريبي BETA</span>
+              </div>
+              <div class="seg" id="seg-engine">
+                <button data-engine="standard" class="active" data-i18n="eng_standard">قياسي</button>
+                <button data-engine="ultra_smooth" data-i18n="eng_ultra">⚡ فائق السلاسة (تجريبي)</button>
+              </div>
+              <p class="hint" data-i18n="eng_hint">⚡ محرك فائق السلاسة (تجريبي): تظليل سريع + دقة تكيفية تلقائية + منع تجمّد الإطارات وإلغاء الضبابية الثقيلة لمضاعفة السلاسة!</p>
+            </div>
+            <div class="srow col-row ram-row">
+              <div class="srow-top">
+                <span class="slabel" data-i18n="ram_relief">🧠 تخفيف الضغط على الذاكرة العشوائية (RAM)</span>
+                <strong id="val-ram-info" class="ram-stat"></strong>
+              </div>
+              <div class="ram-controls">
+                <div class="seg" id="seg-ram">
+                  <button data-ram="0" class="active" data-i18n="off">إيقاف</button>
+                  <button data-ram="1" data-i18n="enable">تفعيل</button>
+                </div>
+                <button id="btn-trim-ram" class="btn-sm save-sm" data-i18n="ram_clean_now">🧹 تنظيف الذاكرة الآن</button>
+              </div>
+            </div>
             <div class="srow col-row">
               <div class="slabel" data-i18n="fps_label">معدل الإطارات (FPS)</div>
               <div class="seg" id="seg-fps">
@@ -319,7 +343,7 @@
                 <button data-shad="1" class="active" data-i18n="on">تشغيل</button>
               </div>
             </div>
-            <p class="hint">💡 اختر معدل الإطارات المناسب لشاشة هاتفك (حتى 165 أو MAX)، ولثبات أعلى خفّض الجودة أو أوقف الظلال.</p>
+            <p class="hint">💡 اختر معدل الإطارات المناسب لشاشة هاتفك (حتى 165 أو MAX)، أو فعّل «⚡ فائق السلاسة (تجريبي)» و«🧠 تخفيف الضغط على الرام» لأعلى ثبات دون تقطيع.</p>
           </div>
 
           <!-- Tab 3: Sound & Audio Mixer -->
@@ -365,17 +389,15 @@
           <div id="tab-about" class="spanel hidden">
             <div class="about-box">
               <div class="about-row"><span data-i18n="game_label">اسم اللعبة:</span><strong data-i18n="game_title">جيفة القحل</strong></div>
-              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.5.0</strong></div>
+              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.5.1</strong></div>
               <div class="about-row"><span>التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm" data-i18n="check_updates">🔄 التحقق من التحديثات</button></div>
             </div>
-            <h3 class="changelog-title">✨ أضخم الإضافات في تحديث v1.5.0:</h3>
+            <h3 class="changelog-title">⚡ أبرز التحديثات في إصدار v1.5.1:</h3>
             <ul class="changelog">
-              <li>لوبي ثلاثي الأبعاد تفاعلي مثل PUBG و COD Mobile مع شخصية عمليات خاصة محترفة قابلة للتدوير، ملابس متعددة في القائمة الجانبية، ملف شخصي قابل للتخصيص بالاسم والصورة في الزاوية اليسرى، قائمة أصدقاء (الأونلاين قريباً)، وموسيقى خلفية حصرية للوبي تتوقف تلقائياً داخل اللعب!</li>
-              <li>تحسين وقفة الشخصية ومسك السلاح باحترافية مع حركات تفقد وفحص تكتيكية لكل سلاح (مثل وارزون) كل 10 ثواني عند الثبات في اللوبي وداخل اللعب!</li>
-              <li>كهوف عميقة وضخمة تحت الأرض (-12م) مليئة بالهياكل العظمية الميتة وصناديق الكنوز الحمراء، يسكنها عفاريت الكهوف ذوو البشرة الخضراء والأذنين الطويلتين يحملون الرمح والشعلة النارية ويتحدثون بلغة غريبة غير مفهومة!</li>
-              <li>تصحيح كامل للجدران والأرضيات لتكون صلبة 100% داخل الكهوف والمنازل والبناء الحر دون أي جدران أو أرضيات وهمية!</li>
-              <li>نظام «🧰 طاولة التصنيع» لصناعة الأسلحة والذخيرة، و«🔨 مطرقة البناء الحر» (تُصنع باليد!) لبناء منزلك من الخشب 🪵 أو الحجر 🪨 أو الحديد 🔩 مع دليل بناء مدمج.</li>
-              <li>خانة اللغات 🌐 داخل الإعدادات بأعلام الدول وخانة الصوت 🔊 للتحكم المستقل في جميع الأصوات.</li>
+              <li><strong>إصلاح جذري للتقطيع وتجمّد اللعبة:</strong> نظام إضاءة مجمّع <code>LightPool</code> قلّص إضاءات المشهد من 46 إلى 5 فقط مع تهيئة الشادرات مسبقاً ومنع إعادة الترجمة أثناء اللعب، وتخفيف حمل السيارات المتوقفة والوحوش البعيدة والخريطة المصغرة!</li>
+              <li><strong>محرك رسومات فائق السلاسة (تجريبي BETA):</strong> محرك رسومي اختياري داخل إعدادات الجرافيك بخط تظليل Lambert سريع، دقة ديناميكية تكيفية (DRS)، سماء سريعة، وإلغاء الضبابية الثقيلة لمضاعفة السلاسة على الهواتف!</li>
+              <li><strong>تخفيف الضغط على الذاكرة العشوائية (RAM):</strong> خيار مخصص + زر «🧹 تنظيف الذاكرة الآن» مع عرض حالة الرام وتفريغ ذاكرة اللوبي والهندسة المؤقتة وذاكرة أندرويد تلقائياً + تفعيل <code>largeHeap</code>.</li>
+              <li>لوبي 3D تفاعلي، مسك سلاح دقيق بأطراف الأصابع، حركات تفقد وارزون كل 10 ثواني، وكهوف عميقة (-12م) يسكنها عفاريت الكهوف، مع طاولة التصنيع (🧰) ومطرقة البناء الحر (🔨).</li>
             </ul>
           </div>
         </div>

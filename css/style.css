@@ -1616,6 +1616,62 @@ body.editing-hud .ctl-item.ed-selected {
   .lobby-bottom-center { max-width: 54vw; }
 }
 
+/* ===== v1.5.1 Experimental Ultra-Smooth Engine & RAM Relief UI ===== */
+.beta-pill {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  color: #fff;
+  border: 1px solid rgba(165, 216, 255, 0.55);
+}
+.engine-row {
+  border-color: rgba(56, 189, 248, 0.35);
+  background: rgba(14, 165, 233, 0.08);
+}
+.ram-row {
+  border-color: rgba(74, 222, 128, 0.32);
+  background: rgba(34, 197, 94, 0.07);
+}
+.ram-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ram-stat {
+  font-size: 11.5px;
+  color: #86efac;
+  font-weight: 700;
+}
+#fps-badge.ultra-fps {
+  color: #38bdf8;
+  text-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+}
+
+/* Zero-Blur Compositor Boost for Android WebView (active in Ultra-Smooth BETA & RAM Relief) */
+body.ultra-smooth .overlay,
+body.ultra-smooth .lobby-profile,
+body.ultra-smooth .dock-btn,
+body.ultra-smooth .corner-update,
+body.ultra-smooth .badge,
+body.ultra-smooth .lobby-rotate-hint,
+body.ultra-smooth #build-bar,
+body.ultra-smooth .toast,
+body.ultra-smooth .qbtn,
+body.ultra-smooth .top-info {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body.ultra-smooth .overlay {
+  background: rgba(5, 9, 14, 0.88);
+}
+
+
 
 
 

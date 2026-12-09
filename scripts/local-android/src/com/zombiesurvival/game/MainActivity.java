@@ -2,6 +2,7 @@ package com.zombiesurvival.game;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -66,12 +67,37 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void trimMemory() {
+            runOnUiThread(() -> {
+                try {
+                    if (webView != null) webView.clearCache(false);
+                } catch (Throwable ignored) {}
+            });
+            try { System.gc(); } catch (Throwable ignored) {}
+        }
+
+        @JavascriptInterface
+        public String getMemoryInfo() {
+            try {
+                ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+                if (am != null) {
+                    ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+                    am.getMemoryInfo(mi);
+                    long availMb = mi.availMem / (1024L * 1024L);
+                    long totalMb = mi.totalMem / (1024L * 1024L);
+                    return "{\"availMb\":" + availMb + ",\"totalMb\":" + totalMb + ",\"lowMem\":" + mi.lowMemory + "}";
+                }
+            } catch (Throwable ignored) {}
+            return "";
+        }
+
+        @JavascriptInterface
         public String getAppVersion() {
             try {
                 PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
-                return pi.versionName != null ? pi.versionName : "1.5.0";
+                return pi.versionName != null ? pi.versionName : "1.5.1";
             } catch (Throwable e) {
-                return "1.5.0";
+                return "1.5.1";
             }
         }
 

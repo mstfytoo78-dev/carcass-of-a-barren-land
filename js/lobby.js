@@ -468,7 +468,7 @@ export class LobbyStage {
   }
 
   render(dt) {
-    if (!this.active || !this.G.renderer) return;
+    if (!this.active || this._disposed || !this.G.renderer) return;
     this.t += dt;
     this.charYaw += (this.targetYaw - this.charYaw) * Math.min(1, dt * 10);
     this.charRoot.rotation.y = this.charYaw;
@@ -506,5 +506,28 @@ export class LobbyStage {
       }
     }
     this.G.renderer.render(this.scene, this.camera);
+  }
+
+  // Free Lobby 3D scene GPU geometries & materials when entering the open world (RAM Pressure Relief)
+  dispose() {
+    if (this._disposed) return;
+    this._disposed = true;
+    this.active = false;
+    const geos = new Set();
+    const mats = new Set();
+    if (this.scene) {
+      this.scene.traverse((n) => {
+        if (n.geometry) geos.add(n.geometry);
+        if (n.material) {
+          if (Array.isArray(n.material)) n.material.forEach(m => m && mats.add(m));
+          else mats.add(n.material);
+        }
+      });
+      this.scene.clear();
+    }
+    for (const g of geos) { try { g.dispose(); } catch {} }
+    for (const m of mats) { try { m.dispose(); } catch {} }
+    this.embers = [];
+    this.mats = null;
   }
 }

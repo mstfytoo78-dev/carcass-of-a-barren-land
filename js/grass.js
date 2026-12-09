@@ -98,15 +98,33 @@ export class Grass {
     });
     this.chunks = new Map();
     this.pool = [];
+    this.chunkBudget = 2;
     this.center = { x: 1e9, z: 1e9 };
     this.cA = new THREE.Color(0x3d6a1f); this.cB = new THREE.Color(0x6f8f30); this.cDry = new THREE.Color(0xa59a52);
+    this._m = new THREE.Matrix4();
+    this._q = new THREE.Quaternion();
+    this._s = new THREE.Vector3();
+    this._p = new THREE.Vector3();
+    this._up = new THREE.Vector3(0, 1, 0);
+    this._col = new THREE.Color();
+  }
+
+  // Dispose unused pooled InstancedMeshes to relieve GPU/JS RAM!
+  trimPool() {
+    let freed = 0;
+    while (this.pool.length > 2) {
+      const mesh = this.pool.pop();
+      this.scene.remove(mesh);
+      if (mesh.dispose) mesh.dispose();
+      freed++;
+    }
+    return freed;
   }
 
   _fill(mesh, cx, cz) {
     const t = this.terrain;
     const rng = mulberry32((cx * 7919) ^ (cz * 104729) ^ 0x5bd1e995);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
-    const up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+    const m = this._m, q = this._q, s = this._s, p = this._p, up = this._up, col = this._col;
     const x0 = cx * CHUNK, z0 = cz * CHUNK;
     let n = 0;
     const tries = this.perChunk * 1.6;
@@ -192,8 +210,8 @@ export class Grass {
       this._pending.sort((a, b) => a[3] - b[3]); // closest chunks first
     }
 
-    // Build at most 2 grass chunks per frame to keep 60fps smooth on mobile
-    let budget = 2;
+    // Build at most chunkBudget (1 in Ultra-Smooth/RAM Saver, 2 in Standard) chunks per frame!
+    let budget = this.chunkBudget || 2;
     while (this._pending && this._pending.length > 0 && budget > 0) {
       const [k, cx, cz] = this._pending.shift();
       if (this.chunks.has(k)) continue;

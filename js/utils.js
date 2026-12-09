@@ -85,6 +85,7 @@ export function jitter(geo, amount, seed = 1) {
 export function colorize(geo, color, vary = 0, seed = 3) {
   if (!geo.attributes.normal) geo.computeVertexNormals();
   const g = geo.index ? geo.toNonIndexed() : geo;
+  if (g !== geo) geo.dispose();
   const n = g.attributes.position.count;
   const c = new Float32Array(n * 3);
   const col = new THREE.Color(color);
@@ -107,6 +108,7 @@ export function mergeGeometries(geos) {
     if (g.attributes.color) col.set(g.attributes.color.array.subarray(0, n * 3), o * 3);
     else col.fill(1, o * 3, (o + n) * 3);
     o += n;
+    g.dispose();
   }
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3));

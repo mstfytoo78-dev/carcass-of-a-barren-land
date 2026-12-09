@@ -340,15 +340,16 @@ function buildVehicleMesh(type, colorOverride) {
   const tlR = tlL.clone(); tlR.position.x = 0.7;
   root.add(hlL, hlR, tlL, tlR);
 
-  // Headlight beams (+60% brighter & longer reach + near-hood fill glow!)
-  const beam = new THREE.SpotLight(0xfff6dd, 0, 88, Math.PI / 3.4, 0.45, 1.15);
-  beam.position.set(0, 1.08, zFront + 0.12);
-  const target = new THREE.Object3D();
-  target.position.set(0, -1.1, zFront + 24);
-  const nearGlow = new THREE.PointLight(0xfff2cc, 0, 16, 1.4);
-  nearGlow.position.set(0, 1.0, zFront + 1.4);
-  root.add(beam, target, nearGlow);
-  beam.target = target;
+  // Headlight & near-hood anchor sockets (lit via shared LightPool -> +60% brightness with ZERO shader bloat!)
+  const headlightOrigin = new THREE.Object3D();
+  headlightOrigin.position.set(0, 1.08, zFront + 0.12);
+  const headlightTarget = new THREE.Object3D();
+  headlightTarget.position.set(0, -1.1, zFront + 24);
+  const nearGlowOrigin = new THREE.Object3D();
+  nearGlowOrigin.position.set(0, 1.0, zFront + 1.4);
+  root.add(headlightOrigin, headlightTarget, nearGlowOrigin);
+  const beam = { intensity: 0 };
+  const nearGlow = { intensity: 0 };
 
   // 4 Detailed Wheels
   const wheelGeo = mergeGeometries([
@@ -372,7 +373,7 @@ function buildVehicleMesh(type, colorOverride) {
   }
 
   return {
-    root, wheels, beam, nearGlow, hlMat, eyeLocal,
+    root, wheels, beam, nearGlow, headlightOrigin, headlightTarget, nearGlowOrigin, hlMat, eyeLocal,
     steeringWheel, driverHands, handL, handR, armL, armR, shoulderL, shoulderR, driverBody,
     skinMat, sleeveMat, hairMat,
     speedNeedle, rpmNeedle, fuelNeedle,
@@ -498,6 +499,7 @@ export class Vehicles {
     this._align(v, 1, 0, 0, true);
     this.list.push(v);
     if (this.G.profile && this.G.profile.outfit) this._applyOutfitTo(v, this.G.profile.outfit);
+    if (this.G.engine) this.G.engine.applyToObject(v.root);
     return v;
   }
 
@@ -627,13 +629,31 @@ export class Vehicles {
   update(dt) {
     const G = this.G;
     const t = this.terrain;
+    const px = G.player ? G.player.pos.x : 0;
+    const pz = G.player ? G.player.pos.z : 0;
+    const vd = (G.viewDist || (G.quality && G.quality.viewDist) || 140) + 28;
+    const vd2 = vd * vd;
+
     for (const v of this.list) {
+      const dxP = v.pos.x - px, dzP = v.pos.z - pz;
+      const d2P = dxP * dxP + dzP * dzP;
+      v.root.visible = v.driver || d2P < vd2;
+
       let throttle = 0, steerIn = 0, handbrake = false;
       if (v.driver) {
+        v._parkedSleep = false;
         throttle = G.player.driveInput.throttle;
         steerIn = G.player.driveInput.steer;
         handbrake = G.player.driveInput.brake;
         if (v.fuel <= 0 || v.hp <= 0) throttle = 0;
+      } else {
+        // Fast-path skip for settled parked vehicles (saves 4x terrain samples & grid updates per parked car!)
+        const moving = Math.abs(v.vel.x) > 0.04 || Math.abs(v.vel.z) > 0.04 || !v.grounded
+          || Math.abs(v.suspY) > 0.008 || Math.abs(v.suspVel) > 0.04;
+        if (!moving && v._parkedSleep) {
+          v.speed = 0;
+          continue;
+        }
       }
 
       const sp = v.spec;
@@ -645,6 +665,16 @@ export class Vehicles {
       const gx = (t.getHeight(v.pos.x + e, v.pos.z) - t.getHeight(v.pos.x - e, v.pos.z)) / (2 * e);
       const gz = (t.getHeight(v.pos.x, v.pos.z + e) - t.getHeight(v.pos.x, v.pos.z - e)) / (2 * e);
       const slopeMag = Math.hypot(gx, gz);
+      if (!v.driver && v.grounded && slopeMag <= 0.72
+          && Math.abs(v.vel.x) <= 0.04 && Math.abs(v.vel.z) <= 0.04
+          && Math.abs(v.suspY) <= 0.008 && Math.abs(v.suspVel) <= 0.04) {
+        v.vel.set(0, 0, 0);
+        v.speed = 0;
+        v.suspY = 0;
+        v.suspVel = 0;
+        v._parkedSleep = true;
+        continue;
+      }
       const cosSlope = 1 / Math.sqrt(1 + slopeMag * slopeMag);
       const onRoad = t.roadDist(v.pos.x, v.pos.z) < 6;
       const biome = t.biomeAt(v.pos.x, v.pos.z);

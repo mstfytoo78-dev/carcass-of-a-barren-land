@@ -1,6 +1,7 @@
 package com.zombiesurvival.game
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -61,11 +62,37 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun trimMemory() {
+            runOnUiThread {
+                try {
+                    if (::webView.isInitialized) webView.clearCache(false)
+                } catch (_: Throwable) {}
+            }
+            try { System.gc() } catch (_: Throwable) {}
+        }
+
+        @JavascriptInterface
+        fun getMemoryInfo(): String {
+            return try {
+                val am = getSystemService(ACTIVITY_SERVICE) as? ActivityManager
+                if (am != null) {
+                    val mi = ActivityManager.MemoryInfo()
+                    am.getMemoryInfo(mi)
+                    val availMb = mi.availMem / (1024L * 1024L)
+                    val totalMb = mi.totalMem / (1024L * 1024L)
+                    "{\"availMb\":$availMb,\"totalMb\":$totalMb,\"lowMem\":${mi.lowMemory}}"
+                } else ""
+            } catch (_: Throwable) {
+                ""
+            }
+        }
+
+        @JavascriptInterface
         fun getAppVersion(): String {
             return try {
-                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.5.0"
+                packageManager.getPackageInfo(packageName, 0).versionName ?: "1.5.1"
             } catch (_: Throwable) {
-                "1.5.0"
+                "1.5.1"
             }
         }
 

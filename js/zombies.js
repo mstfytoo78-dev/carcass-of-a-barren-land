@@ -154,6 +154,7 @@ export class Zombies {
     const y = opts.y !== undefined ? opts.y : this.terrain.getHeight(x, z);
     rig.root.position.set(x, y, z);
     this.scene.add(rig.root);
+    if (this.G.engine) this.G.engine.applyToObject(rig.root);
 
     const sleeping = !!opts.sleeping;
     if (sleeping) {
@@ -358,6 +359,7 @@ export class Zombies {
 
     const detectRange = blood ? 55 : night ? 34 : 20;
     const despawnDist = 130;
+    const visDist = (G.viewDist || (G.quality && G.quality.viewDist) || 120) + 12;
 
     for (let i = this.list.length - 1; i >= 0; i--) {
       const z = this.list[i];
@@ -386,6 +388,8 @@ export class Zombies {
         continue;
       }
 
+      z.rig.root.visible = dist < visDist;
+
       // Hit flash using shared material
       if (z.flashT > 0) {
         z.flashT -= dt;
@@ -397,6 +401,7 @@ export class Zombies {
 
       // Sleeping zombie: lies flat until woken by sound (sprint / gunfire / vehicle) or close bump!
       if (z.sleeping) {
+        if (dist > 45) continue;
         z.rig.body.rotation.x = -Math.PI / 2;
         z.rig.body.position.y = 0.22;
         const noisySprint = p.sprinting && dist < 11 && dy < 3.2;

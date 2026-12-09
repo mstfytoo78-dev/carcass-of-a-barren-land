@@ -471,6 +471,7 @@ export class Props {
     };
     this.plainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
     this.trees = []; this.rocks = []; this.bushes = []; this.crates = []; this.bags = []; this.corpses = [];
+    this._choppedIds = new Set(); this._minedIds = new Set();
     this.sleepSpots = [];
     this.falling = [];
     this.cellMeshes = [];
@@ -532,8 +533,8 @@ export class Props {
       this.bushes.push({ kind: 'bush', id: this.bushes.length, x, z, y: h - 0.05, s: 0.8 + rng() * 0.5, rot: rng() * 6.28, harvested: -1 });
     }
     if (save) {
-      for (const id of save.chopped || []) if (this.trees[id]) { this.trees[id].alive = false; }
-      for (const id of save.mined || []) if (this.rocks[id]) { this.rocks[id].alive = false; }
+      for (const id of save.chopped || []) if (this.trees[id]) { this.trees[id].alive = false; this._choppedIds.add(id); }
+      for (const id of save.mined || []) if (this.rocks[id]) { this.rocks[id].alive = false; this._minedIds.add(id); }
     }
     this._instance(this.trees, this.treeGeos, this.mat, true);
     this._instance(this.rocks, this.rockGeos, this.plainMat, true);
@@ -733,6 +734,7 @@ export class Props {
     if (tr.type === 3) gained.wood = Math.max(1, gained.wood - 1);
     if (tr.hp <= 0) {
       tr.alive = false;
+      this._choppedIds.add(tr.id);
       tr.mesh.setMatrixAt(tr.idx, this._zero);
       tr.mesh.instanceMatrix.needsUpdate = true;
       this.grid.remove(tr.col);
@@ -748,6 +750,7 @@ export class Props {
       const ang = Math.atan2(tr.x - fromX, tr.z - fromZ);
       pivot.rotation.y = ang;
       this.scene.add(pivot);
+      if (this.G.engine) this.G.engine.applyToObject(pivot);
       this.falling.push({ pivot, t: 0 });
       return { gained, destroyed: true };
     }
@@ -761,6 +764,7 @@ export class Props {
     if (def.stone >= 3 && Math.random() < 0.15) gained.scrap = 1;
     if (r.hp <= 0) {
       r.alive = false;
+      this._minedIds.add(r.id);
       r.mesh.setMatrixAt(r.idx, this._zero);
       r.mesh.instanceMatrix.needsUpdate = true;
       this.grid.remove(r.col);
@@ -774,6 +778,7 @@ export class Props {
   knockDownByVehicle(tr, fromX, fromZ) {
     if (!tr || !tr.alive) return null;
     tr.alive = false;
+    this._choppedIds.add(tr.id);
     tr.mesh.setMatrixAt(tr.idx, this._zero);
     tr.mesh.instanceMatrix.needsUpdate = true;
     this.grid.remove(tr.col);
@@ -808,6 +813,7 @@ export class Props {
     pivot.add(fm);
     pivot.rotation.y = ang;
     this.scene.add(pivot);
+    if (this.G.engine) this.G.engine.applyToObject(pivot);
     this.falling.push({ pivot, t: 0 });
 
     const dropX = tr.x + fx * 2.4, dropZ = tr.z + fz * 2.4;
@@ -839,6 +845,7 @@ export class Props {
     mesh.position.set(x, y, z);
     mesh.castShadow = true;
     this.scene.add(mesh);
+    if (this.G.engine) this.G.engine.applyToObject(mesh);
     const b = { kind: 'bag', style, label, items, mesh, x, y, z, t: 0 };
     b.col = this.grid.add({ kind: 'circle', x, z, r: 0.72, solid: false, ref: b });
     this.bags.push(b);
@@ -893,6 +900,7 @@ export class Props {
     ring.position.y = 0.05;
     group.add(beam, ring);
     this.scene.add(group);
+    if (this.G.engine) this.G.engine.applyToObject(group);
 
     const cp = {
       kind: 'corpse',
@@ -973,8 +981,8 @@ export class Props {
 
   toJSON() {
     return {
-      chopped: this.trees.filter(t => !t.alive).map(t => t.id),
-      mined: this.rocks.filter(r => !r.alive).map(r => r.id),
+      chopped: Array.from(this._choppedIds),
+      mined: Array.from(this._minedIds),
       lootedT: this.crates.filter(c => c.looted).map(c => [c.id, Math.max(1, Math.round(c.respawnT))]),
       bushes: this.bushes.filter(b => b.harvested >= 0).map(b => [b.id, b.harvested]),
       corpses: this.corpses.map(c => ({ x: c.x, y: c.y, z: c.z, yaw: c.yaw, items: c.items, mag: c.mag, dur: c.dur || {} })),

@@ -16,6 +16,7 @@ import { Updater } from './updater.js';
 import { Caves } from './caves.js';
 import { LobbyStage, loadProfile, saveProfile } from './lobby.js';
 import { applyLanguage } from './i18n.js';
+import { LightPool, GraphicsEngine } from './engine.js';
 import { UI } from './ui.js';
 
 export const QUALITY = {
@@ -41,7 +42,7 @@ class Game {
     this._migrateLegacySave();
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: this.settings.quality === 'high' || this.settings.quality === 'ultra',
+      antialias: (this.settings.quality === 'high' || this.settings.quality === 'ultra') && this.settings.graphicsEngine !== 'ultra_smooth' && !this.settings.ramSaver,
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.dpr));
@@ -49,12 +50,16 @@ class Game {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = !!this.settings.shadows;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = (this.settings.graphicsEngine === 'ultra_smooth' || this.settings.ramSaver) ? THREE.BasicShadowMap : THREE.PCFShadowMap;
     document.body.prepend(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(this.settings.fov || 72, window.innerWidth / window.innerHeight, 0.08, 1200);
     this.scene.add(this.camera);
+
+    this.lightPool = new LightPool(this.scene);
+    this.engine = new GraphicsEngine(this);
+    this.engine.apply(this.settings.graphicsEngine, this.settings.ramSaver);
 
     this.grid = new ColliderGrid(8);
     this.inv = new Inventory();
@@ -84,8 +89,16 @@ class Game {
   saveProfile() {
     saveProfile(this.profile);
     if (this.lobby) this.lobby.applyOutfit(this.profile.outfit);
-    if (this.player) this.player.applyOutfit(this.profile.outfit);
-    if (this.vehicles) this.vehicles.applyOutfit(this.profile.outfit);
+    if (this.player) {
+      this.player.applyOutfit(this.profile.outfit);
+      if (this.engine && this.engine.isUltraSmooth && this.player.bodyRoot) this.engine.applyToObject(this.player.bodyRoot);
+    }
+    if (this.vehicles) {
+      this.vehicles.applyOutfit(this.profile.outfit);
+      if (this.engine && this.engine.isUltraSmooth) {
+        for (const v of this.vehicles.list) this.engine.applyToObject(v.root);
+      }
+    }
   }
 
   _startLobby() {
@@ -174,8 +187,11 @@ class Game {
   }
 
   _loadSettings() {
+    const lowMemDefault = (typeof navigator !== 'undefined' && navigator.deviceMemory && navigator.deviceMemory <= 4) ? true : false;
     const def = {
       quality: isTouchDevice() ? 'medium' : 'high',
+      graphicsEngine: 'standard', // 'standard' | 'ultra_smooth' (Experimental BETA)
+      ramSaver: lowMemDefault,    // RAM Pressure Relief (تخفيف الضغط على الذاكرة العشوائية)
       viewDist: 75,
       shadows: true,
       fpsLimit: 0, // 0 = MAX (30, 45, 60, 120, 144, 165, 0)
@@ -194,6 +210,8 @@ class Game {
       return {
         ...def,
         ...s,
+        graphicsEngine: s.graphicsEngine === 'ultra_smooth' ? 'ultra_smooth' : 'standard',
+        ramSaver: s.ramSaver !== undefined ? !!s.ramSaver : def.ramSaver,
         viewDist: [50, 75, 100].includes(Number(s.viewDist)) ? Number(s.viewDist) : def.viewDist,
         fpsLimit: [0, 30, 45, 60, 120, 144, 165].includes(Number(s.fpsLimit)) ? Number(s.fpsLimit) : def.fpsLimit,
         shadows: s.shadows !== undefined ? !!s.shadows : def.shadows,
@@ -215,8 +233,23 @@ class Game {
   _resolvedQuality() {
     const base = QUALITY[this.settings.quality] || QUALITY.medium;
     const vd = VIEW_MAP[this.settings.viewDist] || 265;
-    const gR = this.settings.viewDist <= 50 ? Math.min(base.grassR, 2) : base.grassR;
-    return { ...base, shadows: !!this.settings.shadows, viewDist: vd, grassR: gR };
+    let gR = this.settings.viewDist <= 50 ? Math.min(base.grassR, 2) : base.grassR;
+    let gScale = base.grassScale;
+    let shadowSize = base.shadowSize;
+    let maxZombies = base.maxZombies;
+    let dpr = base.dpr;
+    if (this.settings.graphicsEngine === 'ultra_smooth') {
+      gR = Math.min(gR, 2);
+      shadowSize = Math.min(shadowSize, 1024);
+    }
+    if (this.settings.ramSaver) {
+      gR = Math.min(gR, 1);
+      gScale = Math.min(gScale, 0.65);
+      shadowSize = Math.min(shadowSize, 512);
+      maxZombies = Math.min(maxZombies, 14);
+      dpr = Math.min(dpr, 0.95);
+    }
+    return { ...base, dpr, shadowSize, maxZombies, grassScale: gScale, shadows: !!this.settings.shadows, viewDist: vd, grassR: gR };
   }
 
   _syncNativeRefreshRate() {
@@ -245,6 +278,7 @@ class Game {
     if (this.sky) this.sky.applyGraphics(this.settings.shadows, this.quality.shadowSize, this.quality.shadowRange, this.viewDist);
     if (this.grass) this.grass.applyGraphics(this.quality.grassR, this.quality.grassScale);
     if (this.zombies) this.zombies.maxCount = this.quality.maxZombies;
+    if (this.engine) this.engine.apply(this.settings.graphicsEngine, this.settings.ramSaver);
     if (this.ui) {
       this.ui.applyTouchVisibility();
       this.ui.applyTouchLayouts();
@@ -347,6 +381,18 @@ class Game {
       // Place rare sleeping zombies inside buildings & towers
       this.zombies.spawnBuildingSleepers();
 
+      this.ui.setLoading(0.95, 'جاري تهيئة المحرك الرسومي ومنع التقطيع وتفريغ ذاكرة اللوبي...');
+      await nextFrame();
+      this.started = true;
+      if (this.engine) {
+        this.engine.apply(this.settings.graphicsEngine, this.settings.ramSaver);
+      }
+      if (this.lightPool) this.lightPool.update(this);
+      if (this.engine) {
+        this.engine.prewarm();
+        this.engine.trimMemory(true); // Disposes Lobby 3D GPU resources immediately!
+      }
+
       this.inv.onChange(() => this.ui.updateHotbar());
       this.ui.updateHotbar();
       if (this.ui.syncBuildBar) this.ui.syncBuildBar();
@@ -357,7 +403,6 @@ class Game {
       this.ui.hideLoading();
       this.ui.toast('🪓 اصنع «🧰 طاولة التصنيع» لصنع الأسلحة، و«🔨 المطرقة» لبناء منزلك!');
 
-      this.started = true;
       this.lastTime = performance.now();
       this.saveTimer = 0;
       this.ambTimer = 4;
@@ -473,7 +518,8 @@ class Game {
       const minMs = 1000 / cap;
       if (now - this.lastTime < minMs - 0.8) return;
     }
-    const dt = Math.min((now - this.lastTime) / 1000, 0.05);
+    const rawMs = now - this.lastTime;
+    const dt = Math.min(rawMs / 1000, 0.05);
     this.lastTime = now;
 
     if (this.ui.pauseOpen || this.ui.settingsOpen || this.ui.editorMode) {
@@ -513,10 +559,12 @@ class Game {
       }
     }
 
-    // Auto-save active world every 20s (Minecraft style)
+    // Auto-save active world every 45s (zero-stutter incremental serialization)
     this.saveTimer += dt;
-    if (this.saveTimer >= 20) { this.saveTimer = 0; this.save(); }
+    if (this.saveTimer >= 45) { this.saveTimer = 0; this.save(); }
 
+    if (this.lightPool) this.lightPool.update(this);
+    if (this.engine) this.engine.onFrame(rawMs, dt);
     this.renderer.render(this.scene, this.camera);
   }
 }

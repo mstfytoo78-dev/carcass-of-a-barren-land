@@ -8,11 +8,11 @@ import { DEFAULT_AUDIO } from './audio.js';
 const $ = (id) => document.getElementById(id);
 
 const CURRENT_RELEASE_NOTES = [
-  '• لوبي 3D تفاعلي مثل PUBG و COD Mobile مع شخصية عمليات خاصة محترفة قابلة للتدوير، تغيير الملابس، ملف شخصي قابل للتخصيص، قائمة أصدقاء (الأونلاين قريباً)، وموسيقى خلفية حصرية للوبي.',
-  '• حركات فحص وتفقد احترافية لكل سلاح (مثل وارزون) كل 10 ثواني عند الثبات في اللوبي وداخل اللعب (المنظور الأول والثالث) مع تحسين وقفة الشخصية ومسك السلاح!',
-  '• كهوف عميقة وضخمة تحت الأرض (-12م) مليئة بالهياكل العظمية الميتة وصناديق الكنوز الحمراء ويسكنها عفاريت الكهوف الخضر ذوو الأذنين الطويلتين مع رمح وشعلة نارية ولغة غريبة.',
-  '• جدران وأرضيات صلبة 100% في الكهوف والمنازل والبناء الحر دون أي جدران أو أرضيات وهمية!',
-  '• طاولة التصنيع (🧰) لصناعة الأسلحة والذخيرة، ومطرقة البناء الحر (🔨) لبناء منزلك من الخشب أو الحجر أو الحديد، وخانتي اللغات 🌐 والصوت 🔊 داخل الإعدادات.',
+  '• إصلاح جذري لمشاكل التقطيع وتجمّد اللعبة عبر نظام LightPool المجمّع (تقليص إضاءات المشهد من 46 إلى 5 فقط مع تهيئة الشادرات مسبقاً ومنع التقطيع أثناء اللعب!).',
+  '• إضافة محرك الرسومات «⚡ فائق السلاسة (تجريبي BETA)» داخل إعدادات الجرافيك: خط تظليل سريع + دقة تكيفية تلقائية + تحديث ظلال ذكي + إلغاء الضبابية الثقيلة لمضاعفة السلاسة!',
+  '• إضافة ميزة «🧠 تخفيف الضغط على الذاكرة العشوائية (RAM)» + زر «🧹 تنظيف الذاكرة الآن» مع تفريغ ذاكرة اللوبي والهندسة المؤقتة وذاكرة Android Native تلقائياً!',
+  '• لوبي 3D تفاعلي مع شخصية عمليات خاصة محترفة قابلة للتدوير، مسك سلاح دقيق بالأصابع، حركات تفقد وارزون كل 10 ثواني، وكهوف عميقة (-12م) يسكنها عفاريت الكهوف.',
+  '• طاولة التصنيع (🧰) ومطرقة البناء الحر (🔨) وخانتي اللغات 🌐 والصوت 🔊 داخل الإعدادات.',
 ].join('\n');
 
 const DEFAULT_FOOT = {
@@ -709,6 +709,16 @@ export class UI {
 
     $('seg-touch').querySelectorAll('button').forEach(b => b.classList.toggle('active', (b.dataset.touch === '1') === !!s.touch));
     $('seg-notify').querySelectorAll('button').forEach(b => b.classList.toggle('active', (b.dataset.notify === '1') === (s.updateNotify !== false)));
+    if ($('seg-engine')) {
+      const eng = s.graphicsEngine === 'ultra_smooth' ? 'ultra_smooth' : 'standard';
+      $('seg-engine').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.engine === eng));
+    }
+    if ($('seg-ram')) {
+      $('seg-ram').querySelectorAll('button').forEach(b => b.classList.toggle('active', (b.dataset.ram === '1') === !!s.ramSaver));
+    }
+    if ($('val-ram-info') && this.G.engine) {
+      $('val-ram-info').textContent = this.G.engine.getMemoryStats() || (s.ramSaver ? 'مفعّل ✅' : '');
+    }
     $('seg-fps').querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.fps) === Number(s.fpsLimit || 0)));
     $('seg-view').querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.view) === Number(s.viewDist)));
     $('seg-qual').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.qual === s.quality));
@@ -1014,7 +1024,38 @@ export class UI {
       };
     });
 
-    // Graphics settings
+    // Graphics settings (Engine + RAM Relief + FPS / View / Quality / Shadows)
+    if ($('seg-engine')) {
+      $('seg-engine').querySelectorAll('button').forEach(b => {
+        b.onclick = () => {
+          G.settings.graphicsEngine = b.dataset.engine === 'ultra_smooth' ? 'ultra_smooth' : 'standard';
+          G.applySettings();
+          this._syncSettingsUI();
+          this.toast(
+            G.settings.graphicsEngine === 'ultra_smooth'
+              ? '⚡ تم تفعيل محرك الرسومات فائق السلاسة (تجريبي BETA)!'
+              : '🖼️ تم العودة إلى محرك الرسومات القياسي'
+          );
+        };
+      });
+    }
+    if ($('seg-ram')) {
+      $('seg-ram').querySelectorAll('button').forEach(b => {
+        b.onclick = () => {
+          G.settings.ramSaver = b.dataset.ram === '1';
+          G.applySettings();
+          if (G.settings.ramSaver && G.engine) G.engine.trimMemory(true);
+          this._syncSettingsUI();
+          this.toast(G.settings.ramSaver ? '🧠 تم تفعيل تخفيف الضغط على الذاكرة العشوائية (RAM)' : 'تم إيقاف وضع تخفيف الذاكرة');
+        };
+      });
+    }
+    if ($('btn-trim-ram')) {
+      $('btn-trim-ram').onclick = () => {
+        if (G.engine) G.engine.trimMemory(false);
+        this._syncSettingsUI();
+      };
+    }
     $('seg-fps').querySelectorAll('button').forEach(b => {
       b.onclick = () => {
         G.settings.fpsLimit = Number(b.dataset.fps) || 0;
@@ -1461,7 +1502,10 @@ export class UI {
     this._fpsTime += dt;
     if (this._fpsTime >= 0.5) {
       const fps = Math.round(this._fpsFrames / this._fpsTime);
-      $('fps-badge').textContent = `${fps} FPS`;
+      const ultra = !!(G.engine && G.engine.isUltraSmooth);
+      const badge = $('fps-badge');
+      badge.textContent = ultra ? `⚡ ${fps} FPS` : `${fps} FPS`;
+      badge.classList.toggle('ultra-fps', ultra);
       this._fpsFrames = 0;
       this._fpsTime = 0;
     }
@@ -1544,7 +1588,8 @@ export class UI {
     }
 
     this.updateAmmo();
+    const mapStep = (G.engine && (G.engine.isUltraSmooth || G.engine.ramSaver)) ? 0.12 : 0.075;
     this._mapTick = (this._mapTick || 0) + dt;
-    if (this._mapTick > 0.05) { this._mapTick = 0; this._drawMinimap(); }
+    if (this._mapTick >= mapStep) { this._mapTick = 0; this._drawMinimap(); }
   }
 }

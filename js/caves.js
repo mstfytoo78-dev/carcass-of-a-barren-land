@@ -93,7 +93,7 @@ function buildDwellerRig() {
   armR.add(aRMesh, spear);
   body.add(armR);
 
-  // Left Arm holding BLAZING FIRE TORCH (real flickering PointLight illuminating the pitch-dark cave!)
+  // Left Arm holding BLAZING FIRE TORCH (lit via Fixed-Pool LightPool -> ZERO shader bloat or freezes!)
   const armL = new THREE.Group();
   armL.position.set(-0.28, 1.02, 0.05);
   const aLMesh = new THREE.Mesh(CGEO.arm, CMAT.skin);
@@ -105,9 +105,8 @@ function buildDwellerRig() {
   stick.position.y = 0.22;
   const flame = new THREE.Mesh(CGEO.torchFlame, CMAT.flame);
   flame.position.y = 0.56;
-  const torchLight = new THREE.PointLight(0xff7d24, 9.5, 22, 1.5);
-  torchLight.position.set(0, 0.68, 0);
-  torch.add(stick, flame, torchLight);
+  const torchLight = { intensity: 0 };
+  torch.add(stick, flame);
   armL.add(aLMesh, torch);
   body.add(armL);
 
@@ -350,7 +349,7 @@ export class Caves {
       const mesh = new THREE.Mesh(built.geo, this.mat);
       mesh.position.set(cx, surfY, cz);
       mesh.rotation.y = rot;
-      mesh.castShadow = true;
+      mesh.castShadow = false; // Underground cavern hull never needs to cast directional sunlight shadows!
       mesh.receiveShadow = true;
       this.scene.add(mesh);
 
@@ -388,16 +387,14 @@ export class Caves {
         this.G.props._addCrate(cr2X, cr2Z, rot, 'red', deepY);
       }
 
-      // Subtle eerie cyan mineral glow light deep in the cavern so skeletons & crystals silhouette hauntingly!
+      // Mineral crystal glow position fed into Fixed-Pool LightPool (ZERO extra scene PointLights!)
       const glowPos = toW(0, HALL_Z1 + 5.0);
-      const crystalLight = new THREE.PointLight(0x28b8e8, 3.2, 24, 1.8);
-      crystalLight.position.set(glowPos[0], deepY + 2.8, glowPos[1]);
-      this.scene.add(crystalLight);
+      const crystalPos = new THREE.Vector3(glowPos[0], deepY + 2.8, glowPos[1]);
 
       const [mouthX, mouthZ] = toW(0, RAMP_Z0 + 1.5);
       const cave = {
         id: ci, x: cx, y: surfY, deepY, z: cz,
-        mouthX, mouthZ, rot, cos, sin, mesh, crystalLight,
+        mouthX, mouthZ, rot, cos, sin, mesh, crystalPos,
       };
       this.caves.push(cave);
 
@@ -440,6 +437,7 @@ export class Caves {
       wanderYaw: Math.random() * Math.PI * 2,
       flashT: 0,
       animT: Math.random() * 10,
+      torchIntensity: 0,
       rig,
     };
     this.dwellers.push(d);
@@ -542,6 +540,7 @@ export class Caves {
     if (d.hp <= 0) {
       d.alive = false;
       d.deathT = 0;
+      d.torchIntensity = 0;
       d.rig.torchLight.intensity = 0;
       if (this.G.zombies) this.G.zombies.kills++;
       if (this.G.audio) this.G.audio.goblinDeath(vol);
@@ -565,6 +564,15 @@ export class Caves {
     const p = G.player;
     if (!p) return;
 
+    // Distance-cull massive underground cave meshes far from the player!
+    const caveCullD = (G.viewDist || 265) + 85;
+    const caveCullD2 = caveCullD * caveCullD;
+    for (let i = 0; i < this.caves.length; i++) {
+      const c = this.caves[i];
+      const dx = c.x - p.pos.x, dz = c.z - p.pos.z;
+      c.mesh.visible = (dx * dx + dz * dz) < caveCullD2;
+    }
+
     for (let i = this.dwellers.length - 1; i >= 0; i--) {
       const d = this.dwellers[i];
       if (!d.alive) {
@@ -580,11 +588,23 @@ export class Caves {
       }
 
       const dx = p.pos.x - d.pos.x, dz = p.pos.z - d.pos.z, dy = Math.abs(p.pos.y - d.pos.y);
-      const dist = Math.hypot(dx, dz);
+      const dist2 = dx * dx + dz * dz;
 
-      // Run blazing torch PointLight when player is in/near the cavern (saves GPU FPS when far!)
-      const activeLight = dist < 52 && dy < 15;
-      d.rig.torchLight.intensity = activeLight ? (8.8 + Math.sin(this._t * 16 + i * 2) * 1.6) : 0;
+      // Sleep & hide distant underground cave dwellers (saves 100% AI, LOS, physics & draw calls when far!)
+      if (dist2 > 75 * 75 || dy > 22) {
+        d.rig.root.visible = false;
+        d.torchIntensity = 0;
+        d.rig.torchLight.intensity = 0;
+        continue;
+      }
+      d.rig.root.visible = true;
+      const dist = Math.sqrt(dist2);
+
+      // Feed blazing torch glow into Fixed-Pool LightPool when player is near cavern!
+      const activeLight = dist < 46 && dy < 15;
+      const tInt = activeLight ? (8.8 + Math.sin(this._t * 16 + i * 2) * 1.6) : 0;
+      d.torchIntensity = tInt;
+      d.rig.torchLight.intensity = tInt;
       d.rig.flame.scale.setScalar(0.9 + Math.sin(this._t * 19 + i) * 0.16);
 
       if (d.flashT > 0) {
