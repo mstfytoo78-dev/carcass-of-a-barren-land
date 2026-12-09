@@ -208,10 +208,11 @@ export function pointInCollider(x, z, c, pad = 0) {
 }
 
 const _q = [];
-// Push a circle (pos.x,pos.z,r) out of solid colliders. Supports 3D height awareness via optional footY
-// so players can jump onto/over vehicles, rocks, and fences without invisible barriers above them!
+// Push a circle (pos.x,pos.z,r) out of solid colliders. Supports true 3D stance-aware height clearance
+// via footY + headH (stand 1.72m / crouch 1.08m / prone 0.44m) and stepUp (0.38m) so players can
+// walk/crouch/crawl realistically under staircases, roofs & overhangs and step smoothly onto stairs/vehicles!
 // Runs 2 passes so 90° wall corners NEVER allow squeezing through an adjacent solid wall!
-export function resolveCollisions(grid, pos, r, ignore = null, filter = null, footY = null) {
+export function resolveCollisions(grid, pos, r, ignore = null, filter = null, footY = null, headH = 1.72, stepUp = 0.38) {
   let hit = null, best = 0;
   for (let pass = 0; pass < 2; pass++) {
     const list = grid.query(pos.x, pos.z, r + 3.5, _q);
@@ -221,8 +222,8 @@ export function resolveCollisions(grid, pos, r, ignore = null, filter = null, fo
       if (!c.solid || c.disabled || c === ignore || (ignore && c.ref && c.ref === ignore)) continue;
       if (filter && !filter(c)) continue;
       if (footY !== null) {
-        if (c.top !== undefined && footY >= c.top - 0.45) continue;
-        if (c.minY !== undefined && footY + 1.65 < c.minY) continue;
+        if (c.top !== undefined && footY >= c.top - stepUp) continue;
+        if (c.minY !== undefined && footY + headH <= c.minY) continue;
       }
       if (c.kind === 'circle') {
         const dx = pos.x - c.x, dz = pos.z - c.z;
@@ -288,6 +289,22 @@ export function resolveCollisions(grid, pos, r, ignore = null, filter = null, fo
   return hit;
 }
 
+const _ceilQ = [];
+// Returns lowest solid ceiling / roof / upper-floor / staircase underside Y above footY at (x,z), or Infinity if open sky.
+export function ceilingHeightAt(grid, x, z, footY, pad = 0.24) {
+  let lowest = Infinity;
+  const cols = grid.query(x, z, 2.6, _ceilQ);
+  for (let i = 0; i < cols.length; i++) {
+    const c = cols[i];
+    if (c.disabled || (!c.solid && !c.isCeiling)) continue;
+    if (c.minY === undefined || c.minY <= footY + 0.22) continue;
+    if (c.minY < lowest && pointInCollider(x, z, c, pad)) {
+      lowest = c.minY;
+    }
+  }
+  return lowest;
+}
+
 // 2D ray vs collider (xz plane). Supports circle, AABB box, and rotated OBB. Returns t or Infinity.
 export function rayCollider2D(ox, oz, dx, dz, c) {
   if (c.kind === 'circle') {
@@ -333,6 +350,90 @@ export function rayCollider2D(ox, oz, dx, dz, c) {
   }
   if (tmax < 0) return Infinity;
   return Math.max(tmin, 0);
+}
+
+const _camQ = [];
+// Exact 3D slab raycast for 3rd-person camera collision against ALL walls, roofs, floors, stairs, canopies & props!
+// Ray origin (ox,oy,oz), normalized direction (dx,dy,dz), length maxDist. Returns nearest hit distance in [0..maxDist].
+export function raycastCamera3D(grid, ox, oy, oz, dx, dy, dz, maxDist) {
+  let best = maxDist;
+  const mx = ox + dx * (maxDist * 0.5), mz = oz + dz * (maxDist * 0.5);
+  const cols = grid.query(mx, mz, maxDist * 0.5 + 3.0, _camQ);
+  for (let i = 0; i < cols.length; i++) {
+    const c = cols[i];
+    if (c.disabled || (!c.solid && !c.isCeiling)) continue;
+    const minY = c.minY !== undefined ? c.minY : -200;
+    const maxY = c.top !== undefined ? c.top : 200;
+
+    // Intersect vertical Y slab first
+    let tyMin = -Infinity, tyMax = Infinity;
+    if (Math.abs(dy) < 1e-7) {
+      if (oy < minY || oy > maxY) continue;
+    } else {
+      let t1 = (minY - oy) / dy, t2 = (maxY - oy) / dy;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      tyMin = t1; tyMax = t2;
+      if (tyMax < 0 || tyMin > best) continue;
+    }
+
+    if (c.kind === 'circle') {
+      const fx = ox - c.x, fz = oz - c.z;
+      const a = dx * dx + dz * dz;
+      let txzMin = -Infinity, txzMax = Infinity;
+      if (a < 1e-8) {
+        if (fx * fx + fz * fz > c.r * c.r) continue;
+      } else {
+        const b = 2 * (fx * dx + fz * dz);
+        const cc = fx * fx + fz * fz - c.r * c.r;
+        const disc = b * b - 4 * a * cc;
+        if (disc < 0) continue;
+        const sq = Math.sqrt(disc);
+        txzMin = (-b - sq) / (2 * a);
+        txzMax = (-b + sq) / (2 * a);
+      }
+      const tEnter = Math.max(tyMin, txzMin);
+      const tExit = Math.min(tyMax, txzMax);
+      if (tExit >= 0 && tEnter <= tExit && tEnter < best && tExit > 0.08) {
+        best = Math.max(0, tEnter);
+      }
+      continue;
+    }
+
+    let rox, roz, rdx, rdz, minx, maxx, minz, maxz;
+    if (c.kind === 'obb') {
+      const rx = ox - c.x, rz = oz - c.z;
+      rox = rx * c.cos - rz * c.sin;
+      roz = rx * c.sin + rz * c.cos;
+      rdx = dx * c.cos - dz * c.sin;
+      rdz = dx * c.sin + dz * c.cos;
+      minx = -c.hx; maxx = c.hx; minz = -c.hz; maxz = c.hz;
+    } else {
+      rox = ox; roz = oz; rdx = dx; rdz = dz;
+      minx = c.x - c.hx; maxx = c.x + c.hx; minz = c.z - c.hz; maxz = c.z + c.hz;
+    }
+
+    let tmin = tyMin, tmax = tyMax;
+    if (Math.abs(rdx) < 1e-8) {
+      if (rox < minx || rox > maxx) continue;
+    } else {
+      let t1 = (minx - rox) / rdx, t2 = (maxx - rox) / rdx;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+      if (tmin > tmax) continue;
+    }
+    if (Math.abs(rdz) < 1e-8) {
+      if (roz < minz || roz > maxz) continue;
+    } else {
+      let t1 = (minz - roz) / rdz, t2 = (maxz - roz) / rdz;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+      if (tmin > tmax) continue;
+    }
+    if (tmax >= 0.08 && tmin < best) {
+      best = Math.max(0, tmin);
+    }
+  }
+  return best;
 }
 
 const _losQ = [];

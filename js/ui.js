@@ -4,19 +4,22 @@ import { formatBytes, APP_VERSION } from './updater.js';
 import { OUTFITS, AVATARS, DEFAULT_PLAYER_NAME } from './lobby.js';
 import { LANGUAGES, applyLanguage } from './i18n.js';
 import { DEFAULT_AUDIO } from './audio.js';
+import { INPUT_ACTIONS, formatKeyCode, formatPadButton } from './input.js';
 
 const $ = (id) => document.getElementById(id);
 
 const CURRENT_RELEASE_NOTES = [
-  '• إصلاح جذري لمشاكل التقطيع وتجمّد اللعبة عبر نظام LightPool المجمّع (تقليص إضاءات المشهد من 46 إلى 5 فقط مع تهيئة الشادرات مسبقاً ومنع التقطيع أثناء اللعب!).',
-  '• إضافة محرك الرسومات «⚡ فائق السلاسة (تجريبي BETA)» داخل إعدادات الجرافيك: خط تظليل سريع + دقة تكيفية تلقائية + تحديث ظلال ذكي + إلغاء الضبابية الثقيلة لمضاعفة السلاسة!',
-  '• إضافة ميزة «🧠 تخفيف الضغط على الذاكرة العشوائية (RAM)» + زر «🧹 تنظيف الذاكرة الآن» مع تفريغ ذاكرة اللوبي والهندسة المؤقتة وذاكرة Android Native تلقائياً!',
-  '• لوبي 3D تفاعلي مع شخصية عمليات خاصة محترفة قابلة للتدوير، مسك سلاح دقيق بالأصابع، حركات تفقد وارزون كل 10 ثواني، وكهوف عميقة (-12م) يسكنها عفاريت الكهوف.',
-  '• طاولة التصنيع (🧰) ومطرقة البناء الحر (🔨) وخانتي اللغات 🌐 والصوت 🔊 داخل الإعدادات.',
+  '• مصباح تكتيكي مثبّت على الصدر (FP & TP): ضوء قوي ومركز ينطلق مباشرة من صدر اللاعب بدون أي عائق أو ظلال جسم في منظوري الشخص الأول والثالث!',
+  '• تقريب تلقائي ذكي لكاميرا الشخص الثالث تحت الأسقف: عند دخول أي منزل أو مبنى أو تحت درج أو كهف تتقرّب الكاميرا بسلاسة بدون إظهار السقف من الخارج.',
+  '• إعادة هندسة مبنى الصندوق الأحمر والدرج بالكامل: درج احترافي بـ 12 درجة متصلة ودرابزين حقيقي بدون أي جدران وهمية، مع تصادم واقعي لارتفاع الرأس تحت الدرج (الوقوف ثم الانحناء ثم الانبطاح) وإصلاح جدار الغرفة العلوية فوق السطح!',
+  '• ثبات تام لمنظور الشخص الأول داخل السيارة + تسارع تدريجي حتى 90 كم/س: انطلاقة سلسة بدون اهتزاز، مع تقييد النظر لليمين واليسار فقط على محور السيارة حتى عند انقلابها.',
+  '• قفل المشي التلقائي على عصا الحركة (🔒) + زر ركض مخصص تحت الخريطة (🏃) قابل للتخصيص بالكامل من محرر الأزرار!',
+  '• دعم كامل للكيبورد ويد تحكم Xbox و PlayStation مع خانة جديدة داخل الإعدادات لتخصيص جميع الأزرار + إصلاح فتح قائمة التحديث المباشر من الشاشة الرئيسية!',
 ].join('\n');
 
 const DEFAULT_FOOT = {
   'joy-zone':   { x: 14, y: 74, s: 1.0, o: 0.9 },
+  't-sprint':   { x: 92, y: 36, s: 0.96, o: 0.92 },
   't-fire':     { x: 89, y: 77, s: 1.0, o: 0.92 },
   't-jump':     { x: 77, y: 82, s: 1.0, o: 0.9 },
   't-crouch':   { x: 68, y: 84, s: 0.92, o: 0.9 },
@@ -372,9 +375,9 @@ export class UI {
     $('upd-cur-ver').textContent = `v${cur}`;
     const dlBtn = $('btn-upd-download');
     if (!u) {
-      // Show current update info & release highlights + button to check GitHub!
+      // Show current update info & release highlights + immediately check GitHub in background!
       $('upd-modal-head').textContent = `ℹ️ معلومات التحديث v${cur}`;
-      $('upd-new-ver').textContent = 'أحدث إصدار ✅';
+      $('upd-new-ver').textContent = (this.G.updater && this.G.updater.checking) ? 'جاري الفحص...' : 'أحدث إصدار ✅';
       $('upd-size').textContent = '';
       $('upd-title').textContent = `جيفة القحل v${cur} — أبرز الإضافات الحالية:`;
       $('upd-notes').textContent = CURRENT_RELEASE_NOTES;
@@ -382,6 +385,9 @@ export class UI {
       dlBtn.textContent = '🔄 التحقق من وجود تحديث جديد';
       $('upd-prog-wrap').classList.add('hidden');
       $('update-modal').classList.remove('hidden');
+      if (this.G.updater && !this.G.updater.checking) {
+        this.G.updater.check(true);
+      }
       return;
     }
     $('upd-modal-head').textContent = '🚀 يتوفر تحديث جديد!';
@@ -464,6 +470,22 @@ export class UI {
     const st = (this.G.player && this.G.player.stance) || 'stand';
     $('t-crouch').classList.toggle('active-stance', st === 'crouch');
     $('t-prone').classList.toggle('active-stance', st === 'prone');
+  }
+
+  syncSprintUI() {
+    const btn = $('t-sprint');
+    if (btn) btn.classList.toggle('active-sprint', !!(this.G.player && this.G.player.sprintToggle));
+  }
+
+  syncAutoWalkUI() {
+    const lockEl = $('joy-lock');
+    if (!lockEl) return;
+    const locked = !!(this.G.player && this.G.player.autoWalk);
+    lockEl.classList.toggle('locked', locked);
+    lockEl.classList.remove('armed');
+    lockEl.textContent = locked ? '🔒' : '🔓';
+    if (locked) lockEl.classList.remove('hidden');
+    else if (!this._joyDragging) lockEl.classList.add('hidden');
   }
 
   setScopeUI(active) {
@@ -659,15 +681,99 @@ export class UI {
 
   closeSettings() {
     this.settingsOpen = false;
+    if (this.G.input) this.G.input.cancelListen();
     $('settings-modal').classList.add('hidden');
   }
 
   _selectSettingsTab(tab) {
+    if (this.G.input) this.G.input.cancelListen();
     document.querySelectorAll('.stab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-    ['basic', 'graphics', 'audio', 'lang', 'about'].forEach(t => {
+    ['basic', 'controls', 'graphics', 'audio', 'lang', 'about'].forEach(t => {
       const el = $(`tab-${t}`);
       if (el) el.classList.toggle('hidden', t !== tab);
     });
+    if (tab === 'controls') this.renderControlsSettings();
+  }
+
+  renderControlsSettings() {
+    const inp = this.G.input;
+    const stEl = $('pad-status');
+    const listEl = $('binds-list');
+    if (!inp || !listEl) return;
+
+    const style = inp.padStyle;
+    if (stEl) {
+      if (inp.padConnected) {
+        const brand = inp.detectedBrand === 'ps' ? 'PlayStation' : 'Xbox';
+        const nm = inp.padName.length > 36 ? inp.padName.slice(0, 36) + '…' : inp.padName;
+        stEl.className = 'pad-status connected';
+        stEl.textContent = `✅ يد التحكم متصلة (${brand}): ${nm}`;
+      } else {
+        stEl.className = 'pad-status';
+        stEl.textContent = '🎮 لا توجد يد تحكم متصلة حالياً — وصّل يد Xbox أو PlayStation عبر البلوتوث أو USB واضغط أي زر!';
+      }
+    }
+
+    const kb = inp.keybinds;
+    const pb = inp.padbinds;
+    const listen = inp._listen;
+    listEl.innerHTML = '';
+
+    for (const act of INPUT_ACTIONS) {
+      const row = document.createElement('div');
+      row.className = 'bind-row';
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'bind-act';
+      nameEl.textContent = act.label;
+      row.appendChild(nameEl);
+
+      // Keyboard bind button
+      if (act.key) {
+        const bKey = document.createElement('button');
+        bKey.type = 'button';
+        const isLis = !!(listen && listen.kind === 'key' && listen.actionId === act.id);
+        bKey.className = 'bind-btn' + (isLis ? ' listening' : '');
+        bKey.textContent = isLis ? '⏳ اضغط مفتاحاً...' : formatKeyCode(kb[act.id]);
+        bKey.onclick = () => {
+          inp.startListen('key', act.id, () => {
+            this.renderControlsSettings();
+            this.toast(`⌨️ تم تحديث مفتاح: ${act.label}`);
+          });
+          this.renderControlsSettings();
+        };
+        row.appendChild(bKey);
+      } else {
+        const na = document.createElement('span');
+        na.className = 'bind-na';
+        na.textContent = 'ماوس';
+        row.appendChild(na);
+      }
+
+      // Gamepad (Xbox / PlayStation) bind button
+      if (act.pad) {
+        const bPad = document.createElement('button');
+        bPad.type = 'button';
+        const isLis = !!(listen && listen.kind === 'pad' && listen.actionId === act.id);
+        bPad.className = `bind-btn pad-${style}` + (isLis ? ' listening' : '');
+        bPad.textContent = isLis ? '⏳ اضغط زر اليد...' : formatPadButton(pb[act.id], style);
+        bPad.onclick = () => {
+          inp.startListen('pad', act.id, () => {
+            this.renderControlsSettings();
+            this.toast(`🎮 تم تحديث زر اليد: ${act.label}`);
+          });
+          this.renderControlsSettings();
+        };
+        row.appendChild(bPad);
+      } else {
+        const na = document.createElement('span');
+        na.className = 'bind-na';
+        na.textContent = 'العصا';
+        row.appendChild(na);
+      }
+
+      listEl.appendChild(row);
+    }
   }
 
   _renderLanguages() {
@@ -723,6 +829,23 @@ export class UI {
     $('seg-view').querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.view) === Number(s.viewDist)));
     $('seg-qual').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.qual === s.quality));
     $('seg-shad').querySelectorAll('button').forEach(b => b.classList.toggle('active', (b.dataset.shad === '1') === !!s.shadows));
+
+    // Sync Keyboard & Controller settings
+    if ($('seg-padstyle')) {
+      const ps = s.padStyle || 'auto';
+      $('seg-padstyle').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.pstyle === ps));
+    }
+    if ($('rng-padsens')) {
+      const psPct = Math.round(clamp(Number(s.padSens) || 1.0, 0.3, 2.5) * 100);
+      $('rng-padsens').value = String(psPct);
+      if ($('val-padsens')) $('val-padsens').textContent = `${psPct}%`;
+    }
+    if ($('rng-paddz')) {
+      const dzPct = Math.round(clamp(Number(s.padDeadzone) || 0.15, 0.05, 0.35) * 100);
+      $('rng-paddz').value = String(dzPct);
+      if ($('val-paddz')) $('val-paddz').textContent = `${dzPct}%`;
+    }
+    this.renderControlsSettings();
 
     // Sync Sound & Audio Mixer sliders
     const aud = { ...DEFAULT_AUDIO, ...(s.audio || {}) };
@@ -1103,6 +1226,41 @@ export class UI {
         G.saveSettings();
       };
     }
+
+    // Keyboard & Xbox / PlayStation Controller settings
+    if ($('seg-padstyle')) {
+      $('seg-padstyle').querySelectorAll('button').forEach(b => {
+        b.onclick = () => {
+          G.settings.padStyle = b.dataset.pstyle || 'auto';
+          G.saveSettings();
+          this._syncSettingsUI();
+          this.toast(`🎮 رموز التحكم: ${b.textContent}`);
+        };
+      });
+    }
+    if ($('rng-padsens')) {
+      $('rng-padsens').oninput = (e) => {
+        const pct = clamp(Number(e.target.value), 30, 250);
+        if ($('val-padsens')) $('val-padsens').textContent = `${pct}%`;
+        G.settings.padSens = pct / 100;
+        G.saveSettings();
+      };
+    }
+    if ($('rng-paddz')) {
+      $('rng-paddz').oninput = (e) => {
+        const pct = clamp(Number(e.target.value), 5, 35);
+        if ($('val-paddz')) $('val-paddz').textContent = `${pct}%`;
+        G.settings.padDeadzone = pct / 100;
+        G.saveSettings();
+      };
+    }
+    if ($('btn-reset-binds')) {
+      $('btn-reset-binds').onclick = () => {
+        if (G.input) G.input.resetDefaults();
+        this._syncSettingsUI();
+        this.toast('↺ تم استعادة أزرار الكيبورد والكنترولر الافتراضية');
+      };
+    }
   }
 
   _bindEditor() {
@@ -1170,31 +1328,26 @@ export class UI {
   _bindKeyboardMouse() {
     const G = this.G;
     window.addEventListener('keydown', (e) => {
+      // Live Keyboard Remapping inside Settings -> Controls tab (works in Lobby & In-Game!)
+      if (G.input && G.input.handleKeyCapture(e.code)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if (!G.started || !G.player) return;
       G.player.keys[e.code] = true;
-      if (e.code === 'Tab' || e.code === 'KeyB' || e.code === 'KeyI') { e.preventDefault(); this.toggleCraft(); }
-      else if (e.code === 'Escape') {
-        if (this.editorMode) this.closeEditor(false);
-        else if (this.settingsOpen) this.closeSettings();
-        else if (this.craftOpen) this.toggleCraft(false);
-        else this.togglePause();
+
+      const act = G.input ? G.input.actionForKey(e.code, !!G.player.vehicle) : null;
+      if (act) {
+        if (act === 'craft') e.preventDefault();
+        G.input._triggerAction(act);
+        return;
       }
-      else if (this.craftOpen || this.pauseOpen || this.settingsOpen || this.editorMode) return;
-      else if (e.code === 'Space') G.player.jump();
-      else if (e.code === 'KeyC') G.player.toggleCrouch();
-      else if (e.code === 'KeyZ') G.player.toggleProne();
-      else if (e.code === 'KeyV') G.player.toggleViewMode();
-      else if (e.code === 'KeyE') G.player.interact();
-      else if (e.code === 'KeyR') G.weapons.startReload();
-      else if (e.code === 'KeyF') {
-        if (G.player.vehicle) G.vehicles.toggleLights(G.player.vehicle);
-        else G.weapons.toggleFlashlight();
-      }
-      else if (e.code === 'KeyL' && G.player.vehicle) G.vehicles.toggleLights(G.player.vehicle);
-      else if (e.code === 'KeyG' && G.player.interactTarget && G.player.interactTarget.kind === 'vehicle') {
+
+      if (this.craftOpen || this.pauseOpen || this.settingsOpen || this.editorMode) return;
+      if (e.code === 'KeyG' && G.player.interactTarget && G.player.interactTarget.kind === 'vehicle') {
         if (!G.vehicles.refuel(G.player.interactTarget)) G.vehicles.repair(G.player.interactTarget);
-      }
-      else if (e.code.startsWith('Digit')) {
+      } else if (e.code.startsWith('Digit')) {
         const idx = parseInt(e.code.slice(5), 10) - 1;
         const bar = G.inv.hotbar();
         if (bar[idx]) G.weapons.equip(bar[idx]);
@@ -1231,8 +1384,21 @@ export class UI {
     const G = this.G;
     const zone = $('joy-zone');
     const knob = $('joy-knob');
-    let joyId = null, cx = 0, cy = 0;
+    const lockEl = $('joy-lock');
+    let joyId = null, cx = 0, cy = 0, lockArmed = false;
+    this._joyDragging = false;
     const maxR = 46;
+
+    const hitLockZone = (x, y) => {
+      if (lockEl) {
+        const lr = lockEl.getBoundingClientRect();
+        if (lr.width > 0 && x >= lr.left - 18 && x <= lr.right + 18 && y >= lr.top - 18 && y <= lr.bottom + 18) {
+          return true;
+        }
+      }
+      return (cy - y > 68 && Math.abs(x - cx) < 56);
+    };
+
     const setJoy = (x, y) => {
       if (!G.player) return;
       const dx = x - cx, dy = y - cy;
@@ -1243,12 +1409,36 @@ export class UI {
       knob.style.transform = `translate(${nx * maxR}px, ${ny * maxR}px)`;
       G.player.joy.x = nx;
       G.player.joy.y = -ny;
+
+      // PUBG-style Slide-to-Lock Auto-Walk: pushing forward reveals lock above joystick; sliding same thumb onto lock arms & locks auto-walk!
+      if (lockEl) {
+        const fwd = -ny;
+        if (fwd > 0.36 || cy - y > 24) {
+          lockEl.classList.remove('hidden');
+          lockArmed = hitLockZone(x, y);
+          lockEl.classList.toggle('armed', lockArmed);
+          lockEl.textContent = lockArmed ? '🔒' : '🔓';
+        } else {
+          lockArmed = false;
+          lockEl.classList.remove('armed');
+          if (!G.player.autoWalk) lockEl.classList.add('hidden');
+        }
+      }
     };
+
     zone.addEventListener('pointerdown', (e) => {
       if (this.editorMode || !G.started || !G.player) return;
       e.preventDefault(); e.stopPropagation();
       G.audio.init();
+      // Tapping the glowing green lock icon directly cancels auto-walk immediately!
+      if (lockEl && (e.target === lockEl || lockEl.contains(e.target)) && G.player.autoWalk) {
+        G.player.setAutoWalk(false);
+        return;
+      }
+      if (G.player.autoWalk) G.player.setAutoWalk(false);
       joyId = e.pointerId;
+      this._joyDragging = true;
+      lockArmed = false;
       try { zone.setPointerCapture(joyId); } catch {}
       const r = zone.getBoundingClientRect();
       cx = r.left + r.width / 2; cy = r.top + r.height / 2;
@@ -1262,8 +1452,20 @@ export class UI {
     const endJoy = (e) => {
       if (e.pointerId !== joyId) return;
       joyId = null;
+      this._joyDragging = false;
       knob.style.transform = 'translate(0px, 0px)';
-      if (G.player) { G.player.joy.x = 0; G.player.joy.y = 0; }
+      if (G.player) {
+        G.player.joy.x = 0;
+        G.player.joy.y = 0;
+        if (lockArmed) {
+          G.player.setAutoWalk(true);
+        } else if (lockEl && !G.player.autoWalk) {
+          lockEl.classList.remove('armed');
+          lockEl.textContent = '🔓';
+          lockEl.classList.add('hidden');
+        }
+      }
+      lockArmed = false;
     };
     zone.addEventListener('pointerup', endJoy);
     zone.addEventListener('pointercancel', endJoy);
@@ -1310,6 +1512,7 @@ export class UI {
       el.addEventListener('pointercancel', end);
     };
 
+    if ($('t-sprint')) hold($('t-sprint'), () => G.player.toggleSprint());
     hold($('t-fire'), () => { G.weapons.triggerDown = true; G.weapons.fireOnce(); }, () => { G.weapons.triggerDown = false; });
     hold($('t-jump'), () => G.player.jump());
     hold($('t-crouch'), () => G.player.toggleCrouch());

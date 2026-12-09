@@ -4,9 +4,9 @@ import { WATER, LIMIT } from './terrain.js';
 import { getOutfit } from './lobby.js';
 
 const SPECS = {
-  pickup: { name: 'شاحنة بيك أب', maxSpeed: 29, accel: 20, brake: 26, turn: 2.15, hp: 260, fuelBurn: 0.45, color: 0x8c2c24, climb: 1.12, suspTravel: 0.36 },
-  jeep:   { name: 'جيب عسكري',   maxSpeed: 27, accel: 23, brake: 28, turn: 2.45, hp: 320, fuelBurn: 0.50, color: 0x4b572a, climb: 1.28, suspTravel: 0.42 },
-  sedan:  { name: 'سيارة سيدان', maxSpeed: 34, accel: 20, brake: 25, turn: 2.25, hp: 200, fuelBurn: 0.38, color: 0x3b5875, climb: 0.92, suspTravel: 0.28 },
+  pickup: { name: 'شاحنة بيك أب', maxSpeed: 25.0, accel: 10.5, brake: 24, turn: 2.15, hp: 260, fuelBurn: 0.45, color: 0x8c2c24, climb: 1.15, suspTravel: 0.36 },
+  jeep:   { name: 'جيب عسكري',   maxSpeed: 25.0, accel: 11.4, brake: 26, turn: 2.45, hp: 320, fuelBurn: 0.50, color: 0x4b572a, climb: 1.28, suspTravel: 0.42 },
+  sedan:  { name: 'سيارة سيدان', maxSpeed: 25.0, accel: 10.8, brake: 24, turn: 2.25, hp: 200, fuelBurn: 0.38, color: 0x3b5875, climb: 0.96, suspTravel: 0.28 },
 };
 
 const box = (w, h, d, c, o = {}) => part(new THREE.BoxGeometry(w, h, d), c, o);
@@ -619,6 +619,10 @@ export class Vehicles {
     }
 
     const rate = snap ? 1 : Math.min(1, h * 18);
+    // Clean terrain-aligned pitch/roll WITHOUT acceleration/braking jolt (keeps 1st-person driver view rock-solid!)
+    const gRate = snap ? 1 : Math.min(1, h * 10);
+    v.groundPitch = lerp(v.groundPitch || 0, targetPitch, gRate);
+    v.groundRoll = lerp(v.groundRoll || 0, targetRoll, gRate);
     v.pitch = lerp(v.pitch, targetPitch + dynPitch, rate);
     v.roll = lerp(v.roll, targetRoll + dynRoll, rate);
     v.root.position.set(v.pos.x, centerY + v.suspY, v.pos.z);
@@ -679,32 +683,34 @@ export class Vehicles {
       const onRoad = t.roadDist(v.pos.x, v.pos.z) < 6;
       const biome = t.biomeAt(v.pos.x, v.pos.z);
       const inWater = v.pos.y < WATER + 0.25;
-      const maxSpd = sp.maxSpeed * (inWater ? 0.38 : onRoad ? 1.05 : 0.88);
+      // Top speed reaches 90 km/h (25.0 m/s) smoothly on road and ~83 km/h off-road!
+      const maxSpd = sp.maxSpeed * (inWater ? 0.38 : onRoad ? 1.0 : 0.92);
 
       // Decompose horizontal velocity into forward & lateral components
       let fwd = v.vel.x * fx + v.vel.z * fz;
       let lat = v.vel.x * rx + v.vel.z * rz;
 
-      // Engine & braking forces (4x4 off-road hill & mountain climbing!)
+      // Realistic progressive acceleration: smooth acceptable takeoff from 0 -> strong mid-gear surge -> 90 km/h!
       let accelPitch = 0;
       if (v.grounded) {
-        // Real tire normal-force traction: 4x4 vehicles climb hills & mountains smoothly,
-        // losing traction only on extreme sheer cliff walls (> ~53°)
         const climbGrip = sp.climb || 1.0;
         const cliffFade = slopeMag > 1.25 ? clamp(1 - (slopeMag - 1.25) * 2.2, 0.12, 1.0) : 1.0;
         const traction = clamp(cosSlope * climbGrip * cliffFade, 0.14, 1.2);
-        // Low-gear torque boost at low speeds so cars can start climbing from a standstill on mountains
-        const lowGear = Math.abs(fwd) < 9 ? 1.38 : 1.0;
+        const absF = Math.abs(fwd);
+        // Smooth launch curve: ~0.48x at 0 km/h (gentle believable start), ramps to 1.0x by 25 km/h,
+        // tapers naturally above 65 km/h up to 90 km/h (plus slope assist so mountain climbing stays strong!)
+        const launchRamp = absF < 7.0 ? (0.48 + 0.52 * (absF / 7.0)) : (absF > 18.0 ? clamp(1.0 - (absF - 18.0) / 16.0, 0.48, 1.0) : 1.0);
+        const hillBoost = slopeMag > 0.22 && absF < 8.0 ? 1.45 : 1.0;
 
         if (throttle > 0.05) {
-          if (fwd < -0.5) { fwd += sp.brake * Math.min(1, traction) * dt; accelPitch = 0.075; }
-          else { fwd += sp.accel * lowGear * throttle * traction * dt; accelPitch = -0.06 * throttle; }
+          if (fwd < -0.5) { fwd += sp.brake * Math.min(1, traction) * dt; accelPitch = 0.025; }
+          else { fwd += sp.accel * launchRamp * hillBoost * throttle * traction * dt; accelPitch = -0.018 * throttle; }
         } else if (throttle < -0.05) {
-          if (fwd > 0.5) { fwd -= sp.brake * Math.min(1, traction) * dt; accelPitch = 0.085; }
-          else { fwd += sp.accel * lowGear * 0.62 * throttle * traction * dt; accelPitch = 0.045; }
+          if (fwd > 0.5) { fwd -= sp.brake * Math.min(1, traction) * dt; accelPitch = 0.03; }
+          else { fwd += sp.accel * 0.55 * throttle * traction * dt; accelPitch = 0.016; }
         } else {
           // Natural rolling resistance (parked cars engage parking brake on moderate hills)
-          const drag = (v.driver ? 2.2 : (slopeMag > 0.72 ? 1.6 : 11.0)) * dt;
+          const drag = (v.driver ? 2.1 : (slopeMag > 0.72 ? 1.6 : 11.0)) * dt;
           if (Math.abs(fwd) <= drag) fwd = 0;
           else fwd -= Math.sign(fwd) * drag;
         }
@@ -712,7 +718,7 @@ export class Vehicles {
           const b = sp.brake * 1.55 * dt;
           if (Math.abs(fwd) <= b) fwd = 0;
           else fwd -= Math.sign(fwd) * b;
-          accelPitch = Math.sign(fwd) * 0.095;
+          accelPitch = Math.sign(fwd) * 0.035;
         }
 
         // Lateral tire grip (drifting on snow/sand/handbrake, strong control on hills)

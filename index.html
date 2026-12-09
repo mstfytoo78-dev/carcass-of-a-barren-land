@@ -59,13 +59,13 @@
 
     <!-- TOP-CENTER: Compact Game Title & Version Crest -->
     <div class="lobby-crest">
-      <div class="badge" id="menu-badge">جيفة القحل 3D • v1.5.1</div>
+      <div class="badge" id="menu-badge">جيفة القحل 3D • v1.5.2</div>
     </div>
 
     <!-- TOP-RIGHT: Update Info / Available Update Badge -->
     <button id="btn-corner-update" class="corner-update" title="معلومات التحديث">
       <span class="upd-dot"></span>
-      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.5.1</span>
+      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.5.2</span>
     </button>
 
     <!-- RIGHT SIDE DOCK: Settings, Wardrobe, Friends (Online Soon), Exit -->
@@ -154,9 +154,9 @@
         <button id="btn-upd-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
       </div>
       <div class="upd-vers">
-        <span class="upd-pill cur">الحالي: <strong id="upd-cur-ver">v1.5.1</strong></span>
+        <span class="upd-pill cur">الحالي: <strong id="upd-cur-ver">v1.5.2</strong></span>
         <span class="upd-arrow" id="upd-arrow">←</span>
-        <span class="upd-pill new" id="upd-new-pill">الجديد: <strong id="upd-new-ver">v1.5.1</strong></span>
+        <span class="upd-pill new" id="upd-new-pill">الجديد: <strong id="upd-new-ver">v1.5.2</strong></span>
         <span class="upd-size" id="upd-size"></span>
       </div>
       <div class="upd-title" id="upd-title"></div>
@@ -217,7 +217,7 @@
     </div>
   </div>
 
-  <!-- Settings Modal (5 Tabs: Basic / Graphics / Sound / Languages / About) -->
+  <!-- Settings Modal (6 Tabs: Basic / Controls / Graphics / Sound / Languages / About) -->
   <div id="settings-modal" class="overlay hidden">
     <div class="card settings-card">
       <div class="modal-head">
@@ -227,6 +227,7 @@
       <div class="settings-layout">
         <aside class="settings-tabs">
           <button class="stab active" data-tab="basic" data-i18n="tab_basic">🎮 الأساسي</button>
+          <button class="stab" data-tab="controls" data-i18n="tab_controls">🕹️ الكيبورد والكنترولر</button>
           <button class="stab" data-tab="graphics" data-i18n="tab_graphics">🖼️ الجرافيك</button>
           <button class="stab" data-tab="audio" data-i18n="tab_audio">🔊 الصوت</button>
           <button class="stab" data-tab="lang" data-i18n="tab_lang">🌐 اللغات</button>
@@ -278,6 +279,45 @@
                 <button data-notify="0" data-i18n="off">إيقاف</button>
                 <button data-notify="1" class="active" data-i18n="enable">تفعيل</button>
               </div>
+            </div>
+          </div>
+
+          <!-- Tab 2: Keyboard + Xbox / PlayStation Controller Settings & Remapping -->
+          <div id="tab-controls" class="spanel hidden">
+            <div id="pad-status" class="pad-status">🎮 لا توجد يد تحكم متصلة حالياً — وصّل يد Xbox أو PlayStation عبر البلوتوث أو USB واضغط أي زر!</div>
+            <div class="srow">
+              <div class="slabel" data-i18n="pad_style">رموز يد التحكم</div>
+              <div class="seg" id="seg-padstyle">
+                <button data-pstyle="auto" class="active" data-i18n="pad_auto">تلقائي</button>
+                <button data-pstyle="xbox">Xbox</button>
+                <button data-pstyle="ps">PlayStation</button>
+              </div>
+            </div>
+            <div class="srow col-row">
+              <div class="srow-top">
+                <span class="slabel" data-i18n="pad_sens">حساسية الكاميرا (يد التحكم)</span>
+                <strong id="val-padsens">100%</strong>
+              </div>
+              <input type="range" id="rng-padsens" min="30" max="250" step="5" value="100" />
+            </div>
+            <div class="srow col-row">
+              <div class="srow-top">
+                <span class="slabel" data-i18n="pad_deadzone">المنطقة الميتة للعصا (Deadzone)</span>
+                <strong id="val-paddz">15%</strong>
+              </div>
+              <input type="range" id="rng-paddz" min="5" max="35" step="1" value="15" />
+            </div>
+            <div class="srow">
+              <div class="slabel">تخصيص الأزرار (اضغط على أي زر للتغيير)</div>
+              <button id="btn-reset-binds" class="btn-sm del-sm" data-i18n="reset_binds">↺ استعادة الافتراضي</button>
+            </div>
+            <div class="bind-table">
+              <div class="bind-head">
+                <span data-i18n="action_col">الإجراء</span>
+                <span data-i18n="key_col">⌨️ كيبورد</span>
+                <span data-i18n="pad_col">🎮 كنترولر</span>
+              </div>
+              <div id="binds-list" class="binds-list"></div>
             </div>
           </div>
 
@@ -385,19 +425,21 @@
             <div id="lang-grid" class="lang-grid"></div>
           </div>
 
-          <!-- Tab 5: About Game -->
+          <!-- Tab 6: About Game -->
           <div id="tab-about" class="spanel hidden">
             <div class="about-box">
               <div class="about-row"><span data-i18n="game_label">اسم اللعبة:</span><strong data-i18n="game_title">جيفة القحل</strong></div>
-              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.5.1</strong></div>
+              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.5.2</strong></div>
               <div class="about-row"><span>التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm" data-i18n="check_updates">🔄 التحقق من التحديثات</button></div>
             </div>
-            <h3 class="changelog-title">⚡ أبرز التحديثات في إصدار v1.5.1:</h3>
+            <h3 class="changelog-title">⚡ أبرز التحديثات في إصدار v1.5.2:</h3>
             <ul class="changelog">
-              <li><strong>إصلاح جذري للتقطيع وتجمّد اللعبة:</strong> نظام إضاءة مجمّع <code>LightPool</code> قلّص إضاءات المشهد من 46 إلى 5 فقط مع تهيئة الشادرات مسبقاً ومنع إعادة الترجمة أثناء اللعب، وتخفيف حمل السيارات المتوقفة والوحوش البعيدة والخريطة المصغرة!</li>
-              <li><strong>محرك رسومات فائق السلاسة (تجريبي BETA):</strong> محرك رسومي اختياري داخل إعدادات الجرافيك بخط تظليل Lambert سريع، دقة ديناميكية تكيفية (DRS)، سماء سريعة، وإلغاء الضبابية الثقيلة لمضاعفة السلاسة على الهواتف!</li>
-              <li><strong>تخفيف الضغط على الذاكرة العشوائية (RAM):</strong> خيار مخصص + زر «🧹 تنظيف الذاكرة الآن» مع عرض حالة الرام وتفريغ ذاكرة اللوبي والهندسة المؤقتة وذاكرة أندرويد تلقائياً + تفعيل <code>largeHeap</code>.</li>
-              <li>لوبي 3D تفاعلي، مسك سلاح دقيق بأطراف الأصابع، حركات تفقد وارزون كل 10 ثواني، وكهوف عميقة (-12م) يسكنها عفاريت الكهوف، مع طاولة التصنيع (🧰) ومطرقة البناء الحر (🔨).</li>
+              <li><strong>مصباح تكتيكي مثبّت على الصدر (FP &amp; TP):</strong> ضوء قوي ومركز ينطلق مباشرة من صدر اللاعب بدون أي عائق أو ظلال جسم في منظوري الشخص الأول والثالث!</li>
+              <li><strong>تقريب تلقائي ذكي لكاميرا الشخص الثالث تحت الأسقف:</strong> عند دخول أي منزل أو مبنى أو تحت درج أو كهف تتقرّب الكاميرا بسلاسة دون إظهار السقف من الخارج.</li>
+              <li><strong>إعادة هندسة مبنى الصندوق الأحمر والدرج بالكامل:</strong> درج احترافي بـ 12 درجة متصلة ودرابزين حقيقي بدون أي جدران وهمية، مع تصادم واقعي لارتفاع الرأس تحت الدرج (الوقوف ثم الانحناء ثم الانبطاح) وإصلاح جدار الغرفة العلوية فوق السطح وجميع الأعمدة!</li>
+              <li><strong>ثبات تام لمنظور الشخص الأول داخل السيارة + تسارع تدريجي حتى 90 كم/س:</strong> انطلاقة سلسة بدون اهتزاز، مع تقييد النظر لليمين واليسار فقط على محور السيارة حتى عند انقلابها.</li>
+              <li><strong>قفل المشي التلقائي على عصا الحركة (🔒) + زر ركض مخصص تحت الخريطة (🏃):</strong> اسحب عصا الحركة للأمام نحو القفل للمشي التلقائي، وخصّص زر الركض بحرية من محرر الأزرار!</li>
+              <li><strong>دعم كامل للكيبورد ويد تحكم Xbox و PlayStation:</strong> خانة جديدة في الإعدادات لتخصيص جميع أزرار الكيبورد والكنترولر مع كشف تلقائي لرموز Xbox/PS + إصلاح فتح قائمة التحديث المباشر من الشاشة الرئيسية!</li>
             </ul>
           </div>
         </div>
@@ -493,8 +535,10 @@
       <!-- On-foot touch controls -->
       <div id="touch-foot">
         <div id="joy-zone" class="ctl-item" data-ctl="joy-zone" data-group="foot" data-label="عصا الحركة">
+          <div id="joy-lock" class="joy-lock hidden" title="المشي التلقائي">🔓</div>
           <div class="joy-ring"><div id="joy-knob"></div></div>
         </div>
+        <button id="t-sprint" class="tbtn sm ctl-item" data-ctl="t-sprint" data-group="foot" data-label="الركض">🏃</button>
         <button id="t-fire" class="tbtn fire ctl-item" data-ctl="t-fire" data-group="foot" data-label="إطلاق / ضرب / بناء">🔥</button>
         <button id="t-jump" class="tbtn sm ctl-item" data-ctl="t-jump" data-group="foot" data-label="القفز">⬆️</button>
         <button id="t-crouch" class="tbtn sm ctl-item" data-ctl="t-crouch" data-group="foot" data-label="الانحناء">🦵</button>

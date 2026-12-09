@@ -17,6 +17,7 @@ import { Caves } from './caves.js';
 import { LobbyStage, loadProfile, saveProfile } from './lobby.js';
 import { applyLanguage } from './i18n.js';
 import { LightPool, GraphicsEngine } from './engine.js';
+import { InputManager, DEFAULT_KEYBINDS, DEFAULT_PADBINDS } from './input.js';
 import { UI } from './ui.js';
 
 export const QUALITY = {
@@ -66,6 +67,7 @@ class Game {
     this.audio = new Audio();
     this.audio.applyVolumes(this.settings.audio);
     this.updater = new Updater(this);
+    this.input = new InputManager(this);
     this.lobby = new LobbyStage(this);
     this.ui = new UI(this);
 
@@ -110,6 +112,7 @@ class Game {
       requestAnimationFrame(tick);
       const dt = Math.min(((now || performance.now()) - this._lobbyLast) / 1000, 0.05);
       this._lobbyLast = now || performance.now();
+      if (this.input) this.input.update(dt);
       this.lobby.render(dt);
     };
     requestAnimationFrame(tick);
@@ -202,6 +205,11 @@ class Game {
       updateNotify: true,
       lang: 'ar',
       audio: { ...DEFAULT_AUDIO },
+      keybinds: { ...DEFAULT_KEYBINDS },
+      padbinds: { ...DEFAULT_PADBINDS },
+      padSens: 1.0,
+      padDeadzone: 0.15,
+      padStyle: 'auto', // 'auto' | 'xbox' | 'ps'
       layoutFoot: {},
       layoutDrive: {},
     };
@@ -218,6 +226,11 @@ class Game {
         updateNotify: s.updateNotify !== undefined ? !!s.updateNotify : def.updateNotify,
         lang: s.lang || 'ar',
         audio: { ...DEFAULT_AUDIO, ...(s.audio || {}) },
+        keybinds: { ...DEFAULT_KEYBINDS, ...(s.keybinds || {}) },
+        padbinds: { ...DEFAULT_PADBINDS, ...(s.padbinds || {}) },
+        padSens: Number.isFinite(Number(s.padSens)) ? Number(s.padSens) : def.padSens,
+        padDeadzone: Number.isFinite(Number(s.padDeadzone)) ? Number(s.padDeadzone) : def.padDeadzone,
+        padStyle: ['auto', 'xbox', 'ps'].includes(s.padStyle) ? s.padStyle : 'auto',
         layoutFoot: s.layoutFoot || {},
         layoutDrive: s.layoutDrive || {},
       };
@@ -521,6 +534,8 @@ class Game {
     const rawMs = now - this.lastTime;
     const dt = Math.min(rawMs / 1000, 0.05);
     this.lastTime = now;
+
+    if (this.input) this.input.update(dt);
 
     if (this.ui.pauseOpen || this.ui.settingsOpen || this.ui.editorMode) {
       this.renderer.render(this.scene, this.camera);

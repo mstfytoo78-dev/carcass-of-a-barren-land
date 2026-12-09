@@ -139,15 +139,16 @@ function buildPieceGeo(piece, matDef) {
     P.push(box(0.14, 0.10, GRID + 0.24, t, { x: -GRID / 2 - 0.06, y: 0.19 }));
     P.push(box(0.14, 0.10, GRID + 0.24, t, { x:  GRID / 2 + 0.06, y: 0.19 }));
   } else if (piece === 'stairs') {
-    // 6-step walkable staircase climbing from z = +1.5 (0m) up to z = -1.5 (2.8m)
-    const steps = 6;
+    // 8-step smooth walkable staircase climbing from z = +1.5 (0m) up to z = -1.5 (2.8m)
+    const steps = 8;
     const stepH = WALL_H / steps;
     const stepD = GRID / steps;
     for (let i = 0; i < steps; i++) {
       const h = (i + 1) * stepH;
       const sz = GRID / 2 - (i + 0.5) * stepD;
-      P.push(box(GRID - 0.16, stepH + 0.06, stepD + 0.04, c, { y: h - stepH / 2, z: sz, vary: v }));
-      P.push(box(GRID - 0.12, 0.05, 0.08, t, { y: h, z: sz + stepD * 0.42 }));
+      const thick = i === 0 ? stepH : 0.34;
+      P.push(box(GRID - 0.16, thick, stepD + 0.04, c, { y: h - thick * 0.5, z: sz, vary: v }));
+      P.push(box(GRID - 0.12, 0.045, 0.07, t, { y: h, z: sz + stepD * 0.42 }));
     }
     // Side stringer beams / railings
     P.push(box(0.14, 0.30, 3.9, t, { x: -GRID / 2 + 0.07, y: WALL_H / 2 + 0.15, rx: Math.atan2(WALL_H, GRID) }));
@@ -313,11 +314,12 @@ export class Structures {
 
     const cos = Math.cos(rot), sin = Math.sin(rot);
     const toW = (lx, lz) => [x + lx * cos + lz * sin, z - lx * sin + lz * cos];
-    const addOBB = (lx, lz, hx, hz, top, solid = true, rExtra = 0, minY = undefined) => {
+    const addOBB = (lx, lz, hx, hz, top, solid = true, rExtra = 0, minY = undefined, isCeiling = false) => {
       const [wx, wz] = toW(lx, lz);
       const c2 = Math.cos(rot + rExtra), s2 = Math.sin(rot + rExtra);
       const colObj = { kind: 'obb', x: wx, z: wz, hx, hz, cos: c2, sin: s2, solid, top, ref: s };
       if (minY !== undefined) colObj.minY = minY;
+      if (isCeiling) colObj.isCeiling = true;
       const col = this.grid.add(colObj);
       s.cols.push(col);
       return col;
@@ -325,9 +327,9 @@ export class Structures {
 
     const edgeZ = -GRID / 2;
     if (piece === 'foundation') {
-      addOBB(0, 0, GRID / 2, GRID / 2, y + FOUND_H, false);
+      addOBB(0, 0, GRID / 2, GRID / 2, y + FOUND_H, false, 0, y - 0.20, true);
     } else if (piece === 'roof') {
-      addOBB(0, 0, GRID / 2 + 0.08, GRID / 2 + 0.08, y + 0.22, false);
+      addOBB(0, 0, GRID / 2 + 0.08, GRID / 2 + 0.08, y + 0.22, false, 0, y - 0.04, true);
     } else if (piece === 'wall_full' || piece === 'wall_win') {
       addOBB(0, edgeZ, GRID / 2, 0.18, y + WALL_H, true, 0, y - 0.15);
     } else if (piece === 'wall_door') {
@@ -339,13 +341,15 @@ export class Structures {
       addOBB(0, edgeZ, GRID / 2, 0.18, y + WALL_H, true, 0, y - 0.15);
       addOBB(edgeZ, 0, 0.18, GRID / 2, y + WALL_H, true, 0, y - 0.15);
     } else if (piece === 'stairs') {
-      // 6 walkable step colliders climbing from z=+1.5 (y) up to z=-1.5 (y+WALL_H)
-      const steps = 6;
+      // 8 walkable 3D steps with realistic underside clearance for stand / crouch / prone!
+      const steps = 8;
       const stepH = WALL_H / steps;
       const stepD = GRID / steps;
       for (let i = 0; i < steps; i++) {
         const sz = GRID / 2 - (i + 0.5) * stepD;
-        addOBB(0, sz, GRID / 2 - 0.08, stepD / 2 + 0.04, y + (i + 1) * stepH, false);
+        const top = y + (i + 1) * stepH;
+        const minY = i === 0 ? y : top - 0.34;
+        addOBB(0, sz, GRID / 2 - 0.08, stepD / 2 + 0.03, top, true, 0, minY, true);
       }
     }
     s.col = s.cols[0] || null;

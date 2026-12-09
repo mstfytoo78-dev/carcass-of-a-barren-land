@@ -214,14 +214,15 @@ export class Weapons {
     this.muzzle.position.set(0.24, -0.18, -0.95);
     this.camera.add(this.muzzle);
 
-    // Tactical flashlight
-    this.flash = new THREE.SpotLight(0xfff6e5, 0, 48, Math.PI / 4.8, 0.45, 1.3);
-    this.flash.position.set(0.2, -0.15, -0.1);
-    const ft = new THREE.Object3D();
-    ft.position.set(0, -0.1, -10);
-    this.camera.add(this.flash, ft);
-    this.flash.target = ft;
+    // Tactical Chest Flashlight (scene-space SpotLight positioned directly in front of player's chest
+    // so it shines cleanly in BOTH 1st-person & 3rd-person with ZERO player body/weapon obstruction!)
+    this.flash = new THREE.SpotLight(0xfff8ea, 0, 64, Math.PI / 4.4, 0.42, 1.15);
+    this.flashTarget = new THREE.Object3D();
+    G.scene.add(this.flash, this.flashTarget);
+    this.flash.target = this.flashTarget;
     this.flashOn = false;
+    this._flOrigin = new THREE.Vector3();
+    this._flDir = new THREE.Vector3();
 
     this.models = {};
     this.current = 'hands';
@@ -258,7 +259,8 @@ export class Weapons {
 
   toggleFlashlight() {
     this.flashOn = !this.flashOn;
-    this.flash.intensity = this.flashOn ? 14 : 0;
+    this.flash.intensity = this.flashOn ? 26 : 0;
+    if (this.G.player && this.G.player.setChestLampOn) this.G.player.setChestLampOn(this.flashOn);
     this.G.audio.empty();
   }
 
@@ -680,6 +682,28 @@ export class Weapons {
 
     if (this.triggerDown && this.def.auto && this.cd <= 0 && this.reloadT <= 0 && !this.overheated[this.current]) {
       this.fireOnce();
+    }
+
+    // Update Tactical Chest Flashlight: emanates directly from front of player's chest along aim direction
+    // (shines cleanly ahead in BOTH 1st-person & 3rd-person with ZERO player body or weapon obstruction!)
+    if (this.flash) {
+      const p = G.player;
+      const active = this.flashOn && p && p.hp > 0 && !p.vehicle;
+      this.flash.intensity = active ? 26 : 0;
+      if (p && p.setChestLampOn) p.setChestLampOn(active);
+      if (active) {
+        this.camera.getWorldDirection(this._flDir).normalize();
+        if (p.getChestLampOrigin) {
+          p.getChestLampOrigin(this._flOrigin);
+        } else {
+          const chestY = p.pos.y + Math.max(0.28, (p.eyeH || 1.65) - 0.34);
+          this._flOrigin.set(p.pos.x, chestY, p.pos.z);
+        }
+        // Offset slightly forward along beam so the player's chest/arms/weapon NEVER obstruct or glare the cone!
+        this.flash.position.copy(this._flOrigin).addScaledVector(this._flDir, 0.38);
+        this.flashTarget.position.copy(this.flash.position).addScaledVector(this._flDir, 26);
+        this.flashTarget.updateMatrixWorld(false);
+      }
     }
 
     // placeable / construction hammer ghost update

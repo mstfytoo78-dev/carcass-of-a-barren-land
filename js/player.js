@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { clamp, lerp, resolveCollisions, rayCollider2D, pointInCollider, hasLineOfSight, buildTacticalHand, solveArmIK } from './utils.js';
+import { clamp, lerp, resolveCollisions, ceilingHeightAt, raycastCamera3D, pointInCollider, hasLineOfSight, buildTacticalHand, solveArmIK } from './utils.js';
 import { WATER, LIMIT } from './terrain.js';
 import { ITEMS } from './items.js';
 import { buildWeaponMesh } from './weapons.js';
 import { getOutfit } from './lobby.js';
 
 const EYE_H = { stand: 1.65, crouch: 1.05, prone: 0.42 };
+export const BODY_H = { stand: 1.72, crouch: 1.08, prone: 0.44 };
 
 export class Player {
   constructor(G) {
@@ -25,6 +26,8 @@ export class Player {
     this.hurtFlash = 0;
     this.interactTarget = null;
     this.sprinting = false;
+    this.sprintToggle = false;
+    this.autoWalk = false;
 
     // Stance ('stand' | 'crouch' | 'prone') & Perspective ('fp' | 'tp')
     this.stance = 'stand';
@@ -37,8 +40,9 @@ export class Player {
     this._fpVehRoll = 0;
     this._fpVehY = 0;
     this._fpVehInit = false;
+    this._tpCamDist = 3.55;
 
-    // Unified inputs (updated by keyboard/mouse AND Android touch controls)
+    // Unified inputs (updated by keyboard/mouse, Xbox/PS controller, AND Android touch controls)
     this.keys = {};
     this.joy = { x: 0, y: 0 }; // x: right(+), y: forward(+)
     this.touchSprint = false;
@@ -49,6 +53,11 @@ export class Player {
     this._camTarget = new THREE.Vector3();
     this._vehFwd = new THREE.Vector3();
     this._vehUp = new THREE.Vector3();
+    this._vehEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+    this._vehQuat = new THREE.Quaternion();
+    this._flipYQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+    this._yawQuat = new THREE.Quaternion();
+    this._upAxis = new THREE.Vector3(0, 1, 0);
 
     this._tpWeapons = {};
     this._tpWeaponMesh = null;
@@ -105,6 +114,24 @@ export class Player {
     strapL.position.set(-0.145, 0.49, 0);
     const strapR = strapL.clone(); strapR.position.x = 0.145;
     torso.add(chest, collar, armor, plateFront, strapL, strapR);
+
+    // Tactical Chest-Mounted Flashlight on front chest strap (glows bright LED when ON!)
+    const lampMount = new THREE.Group();
+    lampMount.position.set(0.115, 0.42, -0.18);
+    const lampBody = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.024, 0.095, 8), gearDark);
+    lampBody.rotation.x = Math.PI / 2;
+    const lampBezel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.028, 0.024, 8), metalMat);
+    lampBezel.rotation.x = Math.PI / 2;
+    lampBezel.position.z = -0.048;
+    this.chestLampLensMat = new THREE.MeshBasicMaterial({ color: 0x3b444d });
+    const lampLens = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.008, 8), this.chestLampLensMat);
+    lampLens.rotation.x = Math.PI / 2;
+    lampLens.position.z = -0.060;
+    const lampEmitter = new THREE.Object3D();
+    lampEmitter.position.set(0, 0, -0.075);
+    lampMount.add(lampBody, lampBezel, lampLens, lampEmitter);
+    torso.add(lampMount);
+    this.chestLampEmitter = lampEmitter;
 
     for (const mx of [-0.105, 0, 0.105]) {
       const magPouch = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.14, 0.065), gearDark);
@@ -243,6 +270,23 @@ export class Player {
     this.bodyMats.hair.color.setHex(o.hair);
   }
 
+  setChestLampOn(on) {
+    if (this.chestLampLensMat) {
+      this.chestLampLensMat.color.setHex(on ? 0xfffce6 : 0x3b444d);
+    }
+  }
+
+  getChestLampOrigin(out) {
+    if (this.bodyRoot && this.bodyRoot.visible && this.chestLampEmitter) {
+      this.bodyRoot.updateMatrixWorld(false);
+      this.chestLampEmitter.getWorldPosition(out);
+      return out;
+    }
+    const chestH = this.stance === 'prone' ? 0.30 : this.stance === 'crouch' ? 0.82 : 1.32;
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+    return out.set(this.pos.x + fx * 0.16, this.pos.y + chestH, this.pos.z + fz * 0.16);
+  }
+
   syncWeaponMesh(id) {
     if (!this.rig || !this.rig.weaponMount) return;
     if (this._tpWeaponMesh) this.rig.weaponMount.remove(this._tpWeaponMesh);
@@ -293,6 +337,7 @@ export class Player {
     }
     this._tpWeaponMesh = this._tpWeapons[id];
     this.rig.weaponMount.add(this._tpWeaponMesh);
+    if (this.G.engine) this.G.engine.applyToObject(this._tpWeaponMesh);
   }
 
   toggleViewMode() {
@@ -305,11 +350,33 @@ export class Player {
     }
   }
 
+  _ceilingClearance(x = this.pos.x, z = this.pos.z) {
+    let ceilY = ceilingHeightAt(this.G.grid, x, z, this.pos.y, 0.24);
+    const cInfo = this.G.caves ? this.G.caves.floorInfoAt(x, z, this.pos.y) : null;
+    if (cInfo && cInfo.ceilY < ceilY) ceilY = cInfo.ceilY;
+    return ceilY - this.pos.y;
+  }
+
   setStance(next) {
     if (this.vehicle || this.hp <= 0) return;
     if (!EYE_H[next]) return;
+    // Prevent standing or crouching up through low staircases, ceilings, or overhangs!
+    const needH = BODY_H[next] || BODY_H.stand;
+    const curH = BODY_H[this.stance] || BODY_H.stand;
+    if (needH > curH) {
+      const clear = this._ceilingClearance();
+      if (clear < needH + 0.04) {
+        if (next === 'stand' && clear >= BODY_H.crouch + 0.04) {
+          next = 'crouch';
+        } else {
+          return;
+        }
+      }
+    }
     this.stance = next;
+    if (next !== 'stand') this.sprintToggle = false;
     if (this.G.ui && this.G.ui.syncStanceUI) this.G.ui.syncStanceUI();
+    if (this.G.ui && this.G.ui.syncSprintUI) this.G.ui.syncSprintUI();
   }
 
   toggleCrouch() {
@@ -318,6 +385,22 @@ export class Player {
 
   toggleProne() {
     this.setStance(this.stance === 'prone' ? 'stand' : 'prone');
+  }
+
+  toggleSprint(force) {
+    if (this.vehicle || this.hp <= 0) return;
+    const next = force !== undefined ? !!force : !this.sprintToggle;
+    if (next && this.stance !== 'stand') {
+      this.setStance('stand');
+      if (this.stance !== 'stand') return; // blocked by low ceiling
+    }
+    this.sprintToggle = next;
+    if (this.G.ui && this.G.ui.syncSprintUI) this.G.ui.syncSprintUI();
+  }
+
+  setAutoWalk(on) {
+    this.autoWalk = !!on;
+    if (this.G.ui && this.G.ui.syncAutoWalkUI) this.G.ui.syncAutoWalkUI();
   }
 
   load(d) {
@@ -348,9 +431,9 @@ export class Player {
     const sens = (this.G.settings.sens || 0.0024) * zoomScale;
     if (this.vehicle) {
       if (this.viewMode === 'fp') {
-        // Free-look inside hollow cabin (±140° left/right, up/down) — stays where you aim!
+        // 1st-Person Interior Vehicle Look: LEFT & RIGHT ONLY (NO up/down pitch!), locked to car's tilt plane!
         this.driverLookYaw = clamp(this.driverLookYaw - dx * sens, -2.45, 2.45);
-        this.driverLookPitch = clamp(this.driverLookPitch - dy * sens, -0.65, 0.72);
+        this.driverLookPitch = 0;
       } else {
         // Full 360° orbit camera around vehicle in 3rd-person driving!
         this.driverLookYaw -= dx * sens;
@@ -408,6 +491,8 @@ export class Player {
     this.vehicle = v;
     this.stance = 'stand';
     this.sprinting = false;
+    this.sprintToggle = false;
+    this.autoWalk = false;
     this.driverLookYaw = 0;
     this.driverLookPitch = 0;
     this._fpVehInit = false;
@@ -424,6 +509,8 @@ export class Player {
     this.G.audio.setEngine(true, 0);
     this.G.ui.setDriveUI(true);
     if (this.G.ui.syncStanceUI) this.G.ui.syncStanceUI();
+    if (this.G.ui.syncSprintUI) this.G.ui.syncSprintUI();
+    if (this.G.ui.syncAutoWalkUI) this.G.ui.syncAutoWalkUI();
     this.G.ui.toast(`ركبت ${v.name} — اسحب الشاشة لتحريك الكاميرا و👁️ لتبديل المنظور`);
   }
 
@@ -496,12 +583,14 @@ export class Player {
     const cInfo = this.G.caves ? this.G.caves.floorInfoAt(x, z, this.pos.y) : null;
     let h = cInfo ? cInfo.floorY : this.G.terrain.getHeight(x, z);
     const cols = this.G.grid.query(x, z, 2.2);
-    const maxStep = this.pos.y + 0.62;
+    const maxStep = this.pos.y + 0.42;
+    const bodyH = BODY_H[this.stance] || BODY_H.stand;
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
       if (c.disabled || c.top === undefined || c.top > maxStep) continue;
       if (cInfo && c.top > cInfo.ceilY + 0.5) continue; // ignore surface objects on mountain top when underground!
-      if (c.minY !== undefined && this.pos.y < c.minY - 0.5) continue;
+      if (c.minY !== undefined && this.pos.y + bodyH <= c.minY) continue;
+      if (c.minY !== undefined && this.pos.y < c.minY - 0.45) continue;
       const pad = c.solid ? 0.24 : 0.0;
       if (pointInCollider(x, z, c, pad) && c.top > h) h = c.top;
     }
@@ -814,41 +903,54 @@ export class Player {
     if (this.vehicle) {
       this.bodyRoot.visible = false;
       const k = this.keys;
-      let thr = (k['KeyW'] || k['ArrowUp'] ? 1 : 0) - (k['KeyS'] || k['ArrowDown'] ? 1 : 0);
-      let str = (k['KeyA'] || k['ArrowLeft'] ? 1 : 0) - (k['KeyD'] || k['ArrowRight'] ? 1 : 0);
+      const inp = G.input;
+      let thr = inp
+        ? ((inp.isKeyDown('vehGas') ? 1 : 0) - (inp.isKeyDown('vehRev') ? 1 : 0))
+        : ((k['KeyW'] || k['ArrowUp'] ? 1 : 0) - (k['KeyS'] || k['ArrowDown'] ? 1 : 0));
+      let str = inp
+        ? ((inp.isKeyDown('vehLeft') ? 1 : 0) - (inp.isKeyDown('vehRight') ? 1 : 0))
+        : ((k['KeyA'] || k['ArrowLeft'] ? 1 : 0) - (k['KeyD'] || k['ArrowRight'] ? 1 : 0));
+      if (inp && Math.abs(inp.padDrive.throttle) > 0.05) thr = inp.padDrive.throttle;
+      if (inp && Math.abs(inp.padDrive.steer) > 0.05) str = inp.padDrive.steer;
       if (Math.abs(this.touchDrive.throttle) > 0.05) thr = this.touchDrive.throttle;
       if (Math.abs(this.touchDrive.steer) > 0.05) str = this.touchDrive.steer;
       if (Math.abs(this.joy.y) > 0.15 && Math.abs(thr) < 0.05) thr = this.joy.y;
       if (Math.abs(this.joy.x) > 0.15 && Math.abs(str) < 0.05) str = -this.joy.x;
       this.driveInput.throttle = clamp(thr, -1, 1);
       this.driveInput.steer = clamp(str, -1, 1);
-      this.driveInput.brake = !!k['Space'] || this.touchDrive.brake;
+      this.driveInput.brake = (inp ? (inp.isKeyDown('vehBrake') || inp.padDrive.brake) : !!k['Space']) || this.touchDrive.brake;
 
       const v = this.vehicle;
       this.pos.copy(v.pos);
       G.audio.setEngine(v.fuel > 0 && v.hp > 0, v.speed);
 
       if (this.viewMode === 'fp') {
-        // STABILIZED FIRST-PERSON INTERIOR DRIVER VIEW:
+        // ROCK-SOLID FIRST-PERSON INTERIOR DRIVER VIEW:
+        // Zero launch/acceleration shake, horizontal LEFT/RIGHT look ONLY (no vertical pitch),
+        // locked strictly to the car's 3D tilt/roll plane even on steep hills or if the car flips!
+        const gPitch = v.groundPitch !== undefined ? v.groundPitch : v.pitch;
+        const gRoll = v.groundRoll !== undefined ? v.groundRoll : v.roll;
         if (!this._fpVehInit) {
           this._fpVehY = v.pos.y;
-          this._fpVehPitch = v.pitch * 0.45;
-          this._fpVehRoll = v.roll * 0.14;
+          this._fpVehPitch = gPitch;
+          this._fpVehRoll = gRoll;
           this._fpVehInit = true;
         } else {
-          this._fpVehY = lerp(this._fpVehY, v.pos.y, Math.min(1, dt * 11));
-          this._fpVehPitch = lerp(this._fpVehPitch, v.pitch * 0.45, Math.min(1, dt * 6));
-          this._fpVehRoll = lerp(this._fpVehRoll, v.roll * 0.14, Math.min(1, dt * 6));
+          this._fpVehY = lerp(this._fpVehY, v.pos.y, Math.min(1, dt * 16));
+          this._fpVehPitch = lerp(this._fpVehPitch, gPitch, Math.min(1, dt * 10));
+          this._fpVehRoll = lerp(this._fpVehRoll, gRoll, Math.min(1, dt * 10));
         }
-        const cosY = Math.cos(v.yaw), sinY = Math.sin(v.yaw);
-        const ex = v.pos.x + v.eyeLocal.x * cosY + v.eyeLocal.z * sinY;
-        const ez = v.pos.z - v.eyeLocal.x * sinY + v.eyeLocal.z * cosY;
-        const ey = this._fpVehY + v.eyeLocal.y - v.eyeLocal.z * Math.sin(this._fpVehPitch) + v.eyeLocal.x * Math.sin(this._fpVehRoll);
-        G.camera.position.set(ex, ey, ez);
-        G.camera.rotation.order = 'YXZ';
-        G.camera.rotation.y = v.yaw + Math.PI + this.driverLookYaw;
-        G.camera.rotation.x = clamp(-this._fpVehPitch - 0.08 + this.driverLookPitch, -0.85, 0.85);
-        G.camera.rotation.z = -this._fpVehRoll;
+        this._vehEuler.set(this._fpVehPitch, v.yaw, this._fpVehRoll, 'YXZ');
+        this._vehQuat.setFromEuler(this._vehEuler);
+        this._camTarget.copy(v.eyeLocal).applyQuaternion(this._vehQuat);
+        G.camera.position.set(
+          v.pos.x + this._camTarget.x,
+          this._fpVehY + this._camTarget.y,
+          v.pos.z + this._camTarget.z
+        );
+        this.driverLookPitch = 0;
+        this._yawQuat.setFromAxisAngle(this._upAxis, this.driverLookYaw);
+        G.camera.quaternion.copy(this._vehQuat).multiply(this._flipYQuat).multiply(this._yawQuat);
       } else {
         // THIRD-PERSON CHASE CAMERA WITH FULL 360° FREE-LOOK ORBIT!
         const camD = G.settings.vehCam || 7.8;
@@ -873,11 +975,25 @@ export class Player {
       return;
     }
 
-    // On-foot movement
+    // On-foot movement (Customizable Keyboard + Xbox/PS Controller + Touch Joystick + Auto-Walk Lock!)
     const k = this.keys;
-    let mx = (k['KeyD'] || k['ArrowRight'] ? 1 : 0) - (k['KeyA'] || k['ArrowLeft'] ? 1 : 0);
-    let mz = (k['KeyW'] || k['ArrowUp'] ? 1 : 0) - (k['KeyS'] || k['ArrowDown'] ? 1 : 0);
+    const inp = G.input;
+    let mx = inp
+      ? ((inp.isKeyDown('moveRight') ? 1 : 0) - (inp.isKeyDown('moveLeft') ? 1 : 0))
+      : ((k['KeyD'] || k['ArrowRight'] ? 1 : 0) - (k['KeyA'] || k['ArrowLeft'] ? 1 : 0));
+    let mz = inp
+      ? ((inp.isKeyDown('moveForward') ? 1 : 0) - (inp.isKeyDown('moveBack') ? 1 : 0))
+      : ((k['KeyW'] || k['ArrowUp'] ? 1 : 0) - (k['KeyS'] || k['ArrowDown'] ? 1 : 0));
+    if (inp && Math.hypot(inp.padMove.x, inp.padMove.y) > 0.05) {
+      mx = inp.padMove.x;
+      mz = inp.padMove.y;
+    }
     if (Math.hypot(this.joy.x, this.joy.y) > 0.05) { mx = this.joy.x; mz = this.joy.y; }
+    // Cancel auto-walk if player pulls backward manually
+    if (this.autoWalk && mz < -0.2) this.setAutoWalk(false);
+    if (this.autoWalk && Math.hypot(mx, mz) < 0.08) {
+      mz = 1.0;
+    }
     const len = Math.hypot(mx, mz);
     if (len > 1) { mx /= len; mz /= len; }
 
@@ -886,8 +1002,13 @@ export class Player {
     // Auto-stand if wading into water while prone
     if (inWater && this.stance === 'prone') this.setStance('stand');
 
-    const wantSprint = (!!k['ShiftLeft'] || !!k['ShiftRight'] || this.touchSprint || (this.stance === 'stand' && this.joy.y > 0.85)) && mz > 0.2;
-    if (wantSprint && (!!k['ShiftLeft'] || !!k['ShiftRight'] || this.touchSprint) && this.stance !== 'stand') {
+    // Dedicated Sprint Control ONLY (NO auto-sprint when walking with joystick!):
+    // Activates via dedicated customizable Sprint button (#t-sprint), Keyboard Sprint key, or Gamepad L3!
+    const keySprint = inp ? inp.isKeyDown('sprint') : (!!k['ShiftLeft'] || !!k['ShiftRight']);
+    const padSprint = !!(inp && inp.padSprintHeld);
+    const explicitSprint = keySprint || padSprint || this.touchSprint || this.sprintToggle;
+    const wantSprint = explicitSprint && mz > 0.15;
+    if (wantSprint && (keySprint || this.touchSprint) && this.stance !== 'stand') {
       this.setStance('stand');
     }
     const sprinting = this.stance === 'stand' && moving && wantSprint && this.stamina > 2 && !inWater;
@@ -906,8 +1027,9 @@ export class Player {
     const stepZ = (fz * mz + rz * mx) * speed * dt;
     this.pos.x = clamp(this.pos.x + stepX, -LIMIT, LIMIT);
     this.pos.z = clamp(this.pos.z + stepZ, -LIMIT, LIMIT);
-    // 3D height-aware 2-pass collision (100% solid walls, ZERO ghost walls or invisible ceiling barriers!)
-    resolveCollisions(G.grid, this.pos, 0.44, null, null, this.pos.y);
+    // True 3D Stance-Aware 2-Pass Collision (stand 1.72m / crouch 1.08m / prone 0.44m under stairs & roofs!)
+    const bodyH = BODY_H[this.stance] || BODY_H.stand;
+    resolveCollisions(G.grid, this.pos, 0.44, null, null, this.pos.y, bodyH, 0.38);
 
     // Gravity, solid floor & smooth cave ramp / ceiling clamping
     const floor = this._floorHeight(this.pos.x, this.pos.z);
@@ -925,10 +1047,13 @@ export class Player {
       this.onGround = true;
     }
 
-    // Enforce solid underground cave ceiling so jumping never clips through rock roof!
+    // Enforce solid overhead ceilings (buildings, roofs, stairs, free-build & caves) when jumping!
     const cInfo = G.caves ? G.caves.floorInfoAt(this.pos.x, this.pos.z, this.pos.y) : null;
-    if (cInfo && this.pos.y > cInfo.ceilY - 1.9) {
-      this.pos.y = cInfo.ceilY - 1.9;
+    const structCeil = ceilingHeightAt(G.grid, this.pos.x, this.pos.z, this.pos.y, 0.22);
+    let maxHeadY = structCeil - 0.04;
+    if (cInfo && cInfo.ceilY - 0.18 < maxHeadY) maxHeadY = cInfo.ceilY - 0.18;
+    if (this.pos.y + bodyH > maxHeadY && maxHeadY > floor + 0.4) {
+      this.pos.y = Math.max(floor, maxHeadY - bodyH);
       if (this.vel.y > 0) this.vel.y = 0;
     }
 
@@ -948,7 +1073,7 @@ export class Player {
     // Animate 3rd-person Spec-Ops operator character
     this._animateBody(dt, moving, sprinting, speed);
 
-    // Camera positioning (1st-person OR 3rd-person over-the-shoulder with wall, terrain & cave ceiling collision!)
+    // Camera positioning (1st-person OR 3rd-person with Universal Overhead Ceiling Pull-In & 3D Raycast!)
     const bob = moving && this.onGround
       ? Math.sin(performance.now() * (this.stance === 'prone' ? 0.0055 : sprinting ? 0.013 : 0.0095))
         * (this.stance === 'prone' ? 0.018 : sprinting ? 0.075 : 0.045)
@@ -956,33 +1081,51 @@ export class Player {
 
     const isScopeActive = !!(G.weapons && G.weapons.scoped && G.weapons.def.scope);
     if (this.viewMode === 'tp' && !isScopeActive) {
-      const pivotY = this.pos.y + Math.max(0.42, this.eyeH - 0.1);
+      const playerCeil = Math.min(
+        ceilingHeightAt(G.grid, this.pos.x, this.pos.z, this.pos.y, 0.36),
+        cInfo ? cInfo.ceilY : Infinity
+      );
+      const headRoom = playerCeil - this.pos.y;
+      const underOverhead = headRoom < 4.8;
+
+      const baseDist = this.stance === 'prone' ? 2.65 : this.stance === 'crouch' ? 3.1 : 3.55;
+      // Whenever inside ANY building, house, canopy, cave, or under stairs, smoothly zoom camera closer!
+      const desiredDist = underOverhead
+        ? Math.min(baseDist, clamp((headRoom - 0.55) * 0.78, 1.35, 2.20))
+        : baseDist;
+
+      const shOff = underOverhead ? 0.24 : 0.36;
+      const pivotX = this.pos.x + rx * shOff;
+      const pivotZ = this.pos.z + rz * shOff;
+      const pivotLift = underOverhead ? 0.06 : 0.22;
+      const pivotY = Math.min(
+        this.pos.y + Math.max(0.38, this.eyeH - 0.1) + pivotLift,
+        playerCeil - 0.26
+      );
+
       const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
-      const desiredDist = this.stance === 'prone' ? 2.65 : this.stance === 'crouch' ? 3.1 : 3.55;
-      // Camera ray backward from player shoulder along (-forward, -pitch)
       const bdx = -fx * cp, bdy = -sp, bdz = -fz * cp;
-      let camDist = desiredDist;
-      const hLen = Math.hypot(bdx, bdz) || 0.001;
-      const cols = G.grid.query(this.pos.x + bdx * 1.5, this.pos.z + bdz * 1.5, desiredDist + 1.5);
-      for (const c of cols) {
-        if (!c.solid || c.disabled) continue;
-        const t2 = rayCollider2D(this.pos.x, this.pos.z, bdx / hLen, bdz / hLen, c);
-        const t3 = t2 / hLen;
-        if (t3 > 0.25 && t3 - 0.35 < camDist) {
-          const hitY = pivotY + 0.22 + bdy * t3;
-          if (c.top !== undefined && hitY > c.top + 0.25) continue;
-          if (c.minY !== undefined && hitY < c.minY - 0.25) continue;
-          camDist = Math.max(0.65, t3 - 0.35);
-        }
-      }
-      const shOff = 0.36;
-      const cx = this.pos.x + rx * shOff + bdx * camDist;
-      const cz = this.pos.z + rz * shOff + bdz * camDist;
+
+      // Exact 3D slab raycast against ALL walls, roofs, floors, stairs, pillars & canopies!
+      const hitCenter = raycastCamera3D(G.grid, this.pos.x, pivotY, this.pos.z, bdx, bdy, bdz, desiredDist);
+      const hitShoulder = raycastCamera3D(G.grid, pivotX, pivotY, pivotZ, bdx, bdy, bdz, desiredDist);
+      const hitDist = Math.min(hitCenter, hitShoulder);
+      const targetDist = hitDist < desiredDist ? Math.max(0.55, hitDist - 0.28) : desiredDist;
+
+      // Fast inward pull-in (ZERO wall/roof clipping), smooth gentle pull-out when stepping outdoors!
+      const camRate = targetDist < this._tpCamDist ? Math.min(1, dt * 22) : Math.min(1, dt * 7.5);
+      this._tpCamDist = lerp(this._tpCamDist, targetDist, camRate);
+      const camDist = Math.min(this._tpCamDist, targetDist + 0.04);
+
+      const cx = pivotX + bdx * camDist;
+      const cz = pivotZ + bdz * camDist;
       const camCave = G.caves ? G.caves.floorInfoAt(cx, cz, this.pos.y) : null;
-      const desiredY = pivotY + 0.22 + bdy * camDist;
-      const cy = camCave
-        ? clamp(desiredY, camCave.floorY + 0.35, camCave.ceilY - 0.38)
-        : Math.max(desiredY, G.terrain.getHeight(cx, cz) + 0.35);
+      const camStructCeil = ceilingHeightAt(G.grid, cx, cz, this.pos.y, 0.24);
+      const maxCamY = Math.min(playerCeil, camStructCeil, camCave ? camCave.ceilY : Infinity) - 0.28;
+      const minCamY = camCave ? (camCave.floorY + 0.32) : (G.terrain.getHeight(cx, cz) + 0.32);
+      const desiredY = pivotY + bdy * camDist;
+      const cy = maxCamY > minCamY ? clamp(desiredY, minCamY, maxCamY) : Math.max(desiredY, minCamY);
+
       G.camera.position.set(cx, cy, cz);
       G.camera.rotation.order = 'YXZ';
       G.camera.rotation.y = this.yaw;

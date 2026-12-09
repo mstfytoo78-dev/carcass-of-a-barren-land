@@ -2,7 +2,7 @@
 // Checks https://api.github.com/repos/mstfytoo78-dev/carcass-of-a-barren-land/releases/latest
 // Shows corner update badge ONLY when a newer version is published, downloads & installs APK in-app.
 
-export const APP_VERSION = '1.5.1';
+export const APP_VERSION = '1.5.2';
 export const GITHUB_OWNER = 'mstfytoo78-dev';
 export const GITHUB_REPO = 'carcass-of-a-barren-land';
 export const RELEASES_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
@@ -116,6 +116,7 @@ export class Updater {
   _handleCheckResponse(status, payload) {
     this.checking = false;
     const silent = this._silentCheck;
+    const modalOpen = !!(typeof document !== 'undefined' && document.getElementById && document.getElementById('update-modal') && !document.getElementById('update-modal').classList.contains('hidden'));
 
     if (status === 404) {
       // Repository has no published GitHub Release yet
@@ -139,7 +140,6 @@ export class Updater {
     const tag = data.tag_name || data.name || '';
     const remoteVer = normalizeVersion(tag);
     if (!remoteVer || compareVersions(remoteVer, this.currentVersion) <= 0) {
-      // Already on latest (or newer) version -> hide corner update badge!
       this.available = null;
       this.G.ui?.setUpdateAvailable(null);
       if (!silent) this.G.ui?.toast(`✅ أنت على أحدث إصدار (v${this.currentVersion})`);
@@ -163,7 +163,7 @@ export class Updater {
 
     this.G.ui?.setUpdateAvailable(this.available);
     this._notifyUpdate(this.available, !silent);
-    if (!silent) this.G.ui?.openUpdateModal();
+    if (!silent || modalOpen) this.G.ui?.openUpdateModal();
   }
 
   startDownload() {
