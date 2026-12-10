@@ -3759,3 +3759,24 @@ body.editing-hud #comms-dock {
 @media (max-width: 580px) {
   .pause-layout { grid-template-columns: 1fr; }
 }
+
+/* ===== v1.6.2 Co-Op Front Passenger Window Lean-Out Attack Button ===== */
+.veh-lean-btn {
+  min-width: 128px;
+  height: 46px !important;
+  padding: 0 14px !important;
+  border-radius: 999px !important;
+  font-size: 13px !important;
+  font-weight: 900 !important;
+  background: linear-gradient(135deg, rgba(220, 68, 24, 0.90), rgba(245, 132, 32, 0.90)) !important;
+  border: 2px solid rgba(255, 210, 128, 0.85) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 16px rgba(234, 88, 12, 0.55);
+  white-space: nowrap;
+}
+.veh-lean-btn.active-lean {
+  background: linear-gradient(135deg, rgba(22, 163, 74, 0.94), rgba(14, 165, 233, 0.92)) !important;
+  border-color: #86efac !important;
+  box-shadow: 0 0 18px rgba(74, 222, 128, 0.72);
+}
+

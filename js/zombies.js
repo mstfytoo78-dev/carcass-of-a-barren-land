@@ -110,6 +110,8 @@ function buildZombieRig(type) {
   return { root, body, head, torso, armL, armR, legL, legR, baseSkin: m.skin, baseShirt: m.shirt };
 }
 
+const TYPE_LIST = ['walker', 'runner', 'brute', 'spitter', 'screamer'];
+
 export class Zombies {
   constructor(G) {
     this.G = G;
@@ -117,6 +119,8 @@ export class Zombies {
     this.terrain = G.terrain;
     this.grid = G.grid;
     this.list = [];
+    this.byNetId = new Map();
+    this.nextNetId = 1;
     this.maxCount = G.quality.maxZombies;
     this.spawnTimer = 2.0;
     this.nextSquadId = 1;
@@ -166,16 +170,24 @@ export class Zombies {
       ? false
       : (opts.canSwim !== undefined ? !!opts.canSwim : Math.random() < (type === 'runner' ? 0.72 : 0.52));
 
+    const netId = opts.netId ? Number(opts.netId) : (this.nextNetId++);
+    if (netId >= this.nextNetId) this.nextNetId = netId + 1;
+    const initYaw = opts.yaw !== undefined ? opts.yaw : Math.random() * Math.PI * 2;
+
     const zmb = {
       kind: 'zombie',
+      netId,
+      isRemoteSynced: !!opts.remoteSynced,
       type,
       spec: t,
       squadId,
       squadName,
       pos: new THREE.Vector3(x, y, z),
+      netTargetPos: new THREE.Vector3(x, y, z),
       vel: new THREE.Vector3(),
-      yaw: Math.random() * Math.PI * 2,
-      hp: t.hp,
+      yaw: initYaw,
+      netTargetYaw: initYaw,
+      hp: opts.hp !== undefined ? Number(opts.hp) : t.hp,
       maxHp: t.hp,
       alive: true,
       sleeping,
@@ -202,6 +214,7 @@ export class Zombies {
       rig,
     };
     this.list.push(zmb);
+    this.byNetId.set(netId, zmb);
     return zmb;
   }
 
@@ -301,26 +314,185 @@ export class Zombies {
     return hit;
   }
 
-  damage(z, dmg, head = false, kx = 0, kz = 0, hitPoint = null) {
-    if (!z.alive) return;
-    if (z.sleeping) this.wakeUp(z, this.G.player.pos.x, this.G.player.pos.z, false);
+  damage(z, dmg, head = false, kx = 0, kz = 0, hitPoint = null, opts = {}) {
+    if (!z || !z.alive) return;
+    const mp = this.G.mp;
+    const isGuest = !!(mp && typeof mp.isCoopGuest === 'function' && mp.isCoopGuest());
+    const p = hitPoint || new THREE.Vector3(z.pos.x, z.pos.y + (head ? 1.5 : 1.0) * z.spec.scale, z.pos.z);
+    const d = Math.hypot(z.pos.x - this.G.player.pos.x, z.pos.z - this.G.player.pos.z);
+    const vVol = clamp((1 - d / 42) * 0.65, 0.08, 0.65);
+
+    // Co-Op Guest: show instant blood/flash feedback and forward authoritative hit to Host!
+    if (isGuest && !opts.fromHost) {
+      z.flashT = 0.14;
+      z.alert = true;
+      if (z.sleeping) { z.sleeping = false; z.wakeT = 0.4; }
+      const mult = head ? 2.2 : 1.0;
+      z.hp = Math.max(1, z.hp - dmg * mult);
+      this.G.particles.blood(p.x, p.y, p.z, head);
+      this.G.audio.zombieHurt(vVol * 0.8, this._voicePitch(z));
+      if (typeof mp.sendZombieHit === 'function') {
+        mp.sendZombieHit(z.netId, dmg, !!head, kx, kz);
+      }
+      return;
+    }
+
+    const attackerPos = opts.attackerPos || this.G.player.pos;
+    if (z.sleeping) this.wakeUp(z, attackerPos.x, attackerPos.z, !opts.fromGuest);
     const mult = head ? 2.2 : 1.0;
     z.hp -= dmg * mult;
     z.flashT = 0.14;
     z.alert = true;
     z.lostT = 0;
-    z.alertPos.copy(this.G.player.pos);
-    this.alertSquad(z.squadId, this.G.player.pos.x, this.G.player.pos.z);
+    z.alertPos.copy(attackerPos);
+    this.alertSquad(z.squadId, attackerPos.x, attackerPos.z);
     z.vel.x += kx; z.vel.z += kz;
-    const p = hitPoint || new THREE.Vector3(z.pos.x, z.pos.y + (head ? 1.5 : 1.0) * z.spec.scale, z.pos.z);
     this.G.particles.blood(p.x, p.y, p.z, head);
-
-    const d = Math.hypot(z.pos.x - this.G.player.pos.x, z.pos.z - this.G.player.pos.z);
-    const vVol = clamp((1 - d / 42) * 0.65, 0.08, 0.65);
 
     if (z.hp <= 0) {
       z.alive = false;
       z.deathT = 0;
+      const myId = mp ? mp.myId : '';
+      const killerId = opts.killerId || myId;
+      const killedByLocal = !opts.fromGuest || !killerId || killerId === myId;
+      if (killedByLocal) {
+        this.kills++;
+        if (head) this.headshots++;
+        if (this.G.ach) {
+          this.G.ach.inc('kills', 1);
+          if (head) this.G.ach.inc('headshots', 1);
+        }
+        if (this.G.rankings) this.G.rankings.recordKill(1);
+        this.G.ui.onKill(z.spec.name, head);
+      }
+      this.G.audio.zombieDeath(vVol, this._voicePitch(z));
+      // drop loot bag occasionally (guaranteed for brutes/screamers)
+      if (z.type === 'brute' || z.type === 'screamer' || Math.random() < 0.35) {
+        const loot = rollLoot('zombie', z.type === 'brute' ? 3 : 2);
+        this.G.props.dropBag(z.pos.x, z.pos.z, loot);
+      }
+      if (mp && typeof mp.broadcastZombieDeath === 'function') {
+        mp.broadcastZombieDeath(z.netId, killerId, !!head);
+      }
+    } else {
+      this.G.audio.zombieHurt(vVol * 0.8, this._voicePitch(z));
+    }
+  }
+
+  clearForGuestSync() {
+    for (const z of this.list) {
+      if (z.rig && z.rig.root) this.scene.remove(z.rig.root);
+    }
+    this.list = [];
+    this.byNetId.clear();
+  }
+
+  getNetSnapshot() {
+    const out = [];
+    const maxN = Math.min(this.list.length, 48);
+    for (let i = 0; i < this.list.length && out.length < maxN; i++) {
+      const z = this.list[i];
+      if (!z.alive) continue;
+      const ti = Math.max(0, TYPE_LIST.indexOf(z.type));
+      const flags = (z.sleeping ? 1 : 0) | (z.alert ? 2 : 0) | (z.swimming ? 4 : 0) | (z.drowning ? 8 : 0);
+      out.push([
+        z.netId,
+        ti,
+        Number(z.pos.x.toFixed(1)),
+        Number(z.pos.y.toFixed(1)),
+        Number(z.pos.z.toFixed(1)),
+        Number(z.yaw.toFixed(2)),
+        Math.max(1, Math.round(z.hp)),
+        flags,
+      ]);
+    }
+    return out;
+  }
+
+  applyNetSnapshot(arr) {
+    if (!Array.isArray(arr)) return;
+    const seen = new Set();
+    for (let i = 0; i < arr.length; i++) {
+      const row = arr[i];
+      if (!Array.isArray(row) || row.length < 7) continue;
+      const netId = Number(row[0]);
+      if (!netId) continue;
+      seen.add(netId);
+      const type = TYPE_LIST[Number(row[1]) || 0] || 'walker';
+      const x = Number(row[2]) || 0;
+      const y = Number(row[3]) || 0;
+      const zc = Number(row[4]) || 0;
+      const yaw = Number(row[5]) || 0;
+      const hp = Number(row[6]) || 50;
+      const flags = Number(row[7]) || 0;
+      const sleeping = !!(flags & 1);
+      const alert = !!(flags & 2);
+      const swimming = !!(flags & 4);
+      const drowning = !!(flags & 8);
+
+      let zmb = this.byNetId.get(netId);
+      if (!zmb) {
+        zmb = this.spawnOne(type, x, zc, 0, '', {
+          netId,
+          y,
+          yaw,
+          hp,
+          sleeping,
+          remoteSynced: true,
+        });
+      }
+      if (!zmb.alive) continue;
+      const wasSleeping = zmb.sleeping;
+      zmb.sleeping = sleeping;
+      if (wasSleeping && !sleeping) zmb.wakeT = 0.55;
+      zmb.alert = alert;
+      zmb.swimming = swimming;
+      zmb.drowning = drowning;
+      zmb.hp = Math.min(zmb.maxHp, Math.max(1, hp));
+      zmb.netTargetPos.set(x, y, zc);
+      zmb.netTargetYaw = yaw;
+      if (zmb.pos.distanceTo(zmb.netTargetPos) > 18) {
+        zmb.pos.copy(zmb.netTargetPos);
+        zmb.yaw = yaw;
+      }
+    }
+    // Cleanly remove any alive synced zombie no longer active on Host
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const z = this.list[i];
+      if (z.alive && !seen.has(z.netId)) {
+        this.scene.remove(z.rig.root);
+        this.byNetId.delete(z.netId);
+        this.list.splice(i, 1);
+      }
+    }
+  }
+
+  applyRemoteHit(zid, dmg, head, kx, kz, attackerId) {
+    const z = this.byNetId.get(Number(zid));
+    if (!z || !z.alive) return;
+    let attackerPos = this.G.player.pos;
+    if (this.G.mp && this.G.mp.remotePlayers && attackerId) {
+      const rp = this.G.mp.remotePlayers.get(attackerId);
+      if (rp && rp.pos) attackerPos = rp.pos;
+    }
+    this.damage(z, Number(dmg) || 15, !!head, Number(kx) || 0, Number(kz) || 0, null, {
+      fromGuest: true,
+      killerId: attackerId || '',
+      attackerPos,
+    });
+  }
+
+  applyRemoteDeath(zid, killerId, head) {
+    const z = this.byNetId.get(Number(zid));
+    if (!z || !z.alive) return;
+    z.alive = false;
+    z.hp = 0;
+    z.deathT = 0;
+    const d = Math.hypot(z.pos.x - this.G.player.pos.x, z.pos.z - this.G.player.pos.z);
+    const vVol = clamp((1 - d / 42) * 0.65, 0.08, 0.65);
+    this.G.particles.blood(z.pos.x, z.pos.y + (head ? 1.5 : 1.0) * z.spec.scale, z.pos.z, !!head);
+    this.G.audio.zombieDeath(vVol, this._voicePitch(z));
+    if (killerId && this.G.mp && killerId === this.G.mp.myId) {
       this.kills++;
       if (head) this.headshots++;
       if (this.G.ach) {
@@ -328,16 +500,39 @@ export class Zombies {
         if (head) this.G.ach.inc('headshots', 1);
       }
       if (this.G.rankings) this.G.rankings.recordKill(1);
-      this.G.audio.zombieDeath(vVol, this._voicePitch(z));
-      this.G.ui.onKill(z.spec.name, head);
-      // drop loot bag occasionally (guaranteed for brutes/screamers)
-      if (z.type === 'brute' || z.type === 'screamer' || Math.random() < 0.35) {
-        const loot = rollLoot('zombie', z.type === 'brute' ? 3 : 2);
-        this.G.props.dropBag(z.pos.x, z.pos.z, loot);
-      }
-    } else {
-      this.G.audio.zombieHurt(vVol * 0.8, this._voicePitch(z));
+      this.G.ui.onKill(z.spec.name, !!head);
     }
+  }
+
+  _collectTargets() {
+    const p = this.G.player;
+    const targets = [{
+      pos: p.pos,
+      hp: p.hp,
+      stance: p.stance,
+      sprinting: p.sprinting,
+      vehicle: p.vehicle,
+      eyeH: p.eyeH || 1.4,
+      isLocal: true,
+    }];
+    const mp = this.G.mp;
+    if (mp && mp.remotePlayers && mp.remotePlayers.size > 0) {
+      const now = Date.now();
+      for (const rp of mp.remotePlayers.values()) {
+        if (!rp || rp.hp <= 0 || !rp.inWorld) continue;
+        if (now - (rp.lastSeen || 0) > 12000) continue;
+        targets.push({
+          pos: rp.pos,
+          hp: rp.hp,
+          stance: rp.stance || 'stand',
+          sprinting: false,
+          vehicle: rp.vehIdx >= 0 && this.G.vehicles && this.G.vehicles.list[rp.vehIdx] ? this.G.vehicles.list[rp.vehIdx] : null,
+          eyeH: rp.stance === 'prone' ? 0.45 : rp.stance === 'crouch' ? 1.05 : 1.45,
+          isLocal: false,
+        });
+      }
+    }
+    return targets;
   }
 
   update(dt) {
@@ -345,6 +540,117 @@ export class Zombies {
     const p = G.player;
     const night = G.sky.isNight;
     const blood = G.sky.bloodMoon;
+    const mp = G.mp;
+    const isGuest = !!(mp && typeof mp.isCoopGuest === 'function' && mp.isCoopGuest());
+    const visDist = (G.viewDist || (G.quality && G.quality.viewDist) || 120) + 12;
+
+    // ─── CO-OP GUEST MODE: smoothly interpolate Host-authoritative zombies! ───
+    if (isGuest) {
+      for (let i = this.list.length - 1; i >= 0; i--) {
+        const z = this.list[i];
+        if (!z.alive) {
+          z.deathT += dt;
+          const f = Math.min(1, z.deathT / 0.5);
+          z.rig.body.rotation.x = -f * (Math.PI / 2);
+          z.rig.body.position.y = f * 0.25;
+          if (z.deathT > 8) z.rig.root.position.y -= dt * 0.4;
+          if (z.deathT > 11) {
+            this.scene.remove(z.rig.root);
+            this.byNetId.delete(z.netId);
+            this.list.splice(i, 1);
+          }
+          continue;
+        }
+
+        const prevX = z.pos.x, prevZ = z.pos.z;
+        const rate = Math.min(1, dt * 11);
+        z.pos.lerp(z.netTargetPos, rate);
+        z.yaw = angleLerp(z.yaw, z.netTargetYaw, Math.min(1, dt * 12));
+        const moved = Math.hypot(z.pos.x - prevX, z.pos.z - prevZ);
+        const effSpd = clamp(moved / Math.max(dt, 0.008), 0, 8);
+
+        const dx = p.pos.x - z.pos.x, dz = p.pos.z - z.pos.z, dy = Math.abs(p.pos.y - z.pos.y);
+        const dist = Math.hypot(dx, dz);
+        z.rig.root.visible = dist < visDist;
+
+        if (z.flashT > 0) {
+          z.flashT -= dt;
+          const matH = z.flashT > 0 ? FLASH_MAT : z.rig.baseSkin;
+          const matT = z.flashT > 0 ? FLASH_MAT : z.rig.baseShirt;
+          if (z.rig.head.material !== matH) z.rig.head.material = matH;
+          if (z.rig.torso.material !== matT) z.rig.torso.material = matT;
+        }
+
+        if (z.atkCd > 0) z.atkCd -= dt;
+        z.groanCd -= dt;
+        if (!z.sleeping && z.groanCd <= 0 && dist < 34) {
+          z.groanCd = z.alert ? (4.0 + Math.random() * 5.0) : (6.5 + Math.random() * 9.0);
+          G.audio.groan(clamp((1 - dist / 34) * 0.52, 0.04, 0.52), this._voicePitch(z), z.alert ? 'aggro' : 'idle');
+        }
+
+        if (z.sleeping) {
+          z.rig.body.rotation.x = -Math.PI / 2;
+          z.rig.body.position.y = 0.22;
+        } else if (z.wakeT > 0) {
+          z.wakeT = Math.max(0, z.wakeT - dt);
+          const f = z.wakeT / 0.55;
+          z.rig.body.rotation.x = -f * (Math.PI / 2);
+          z.rig.body.position.y = f * 0.22;
+        } else {
+          z.rig.body.rotation.x = 0;
+          z.rig.body.position.y = 0;
+
+          // Local melee attack check against Guest player so synced zombies genuinely threaten Guest too!
+          const reach = (p.vehicle ? 2.6 : 1.75) * (z.type === 'brute' ? 1.25 : 1);
+          if (dist < reach && dy < 1.85 && z.atkCd <= 0 && p.hp > 0 && !z.drowning
+              && this.hasLOS(z.pos.x, z.pos.z, p.pos.x, p.pos.z, z.pos.y + 1.0, p.pos.y + 1.0)) {
+            z.atkCd = z.type === 'runner' ? 0.85 : 1.2;
+            G.audio.zombieAttack(0.68, this._voicePitch(z));
+            if (p.vehicle) {
+              p.vehicle.hp = Math.max(0, p.vehicle.hp - z.spec.dmg * 0.55);
+              G.audio.carHit();
+              if (p.vehicle.hp <= 0) p.damage(z.spec.dmg * 0.5, z.spec.name);
+            } else {
+              p.damage(z.spec.dmg, z.spec.name);
+            }
+          }
+
+          z.animT += dt * (z.swimming ? 6.8 : z.drowning ? 11.0 : (effSpd * 1.9 + 1.2));
+          const sw = Math.sin(z.animT);
+          if (z.swimming) {
+            z.rig.body.rotation.x = 1.18;
+            z.rig.body.position.y = 0.82;
+            z.rig.body.rotation.z = sw * 0.14;
+            z.rig.armL.rotation.x = -2.35 + sw * 0.95;
+            z.rig.armR.rotation.x = -2.35 - sw * 0.95;
+            z.rig.legL.rotation.x = sw * 0.55;
+            z.rig.legR.rotation.x = -sw * 0.55;
+          } else if (z.drowning) {
+            z.rig.body.rotation.x = -0.18 + Math.sin(z.animT * 0.7) * 0.16;
+            z.rig.body.position.y = 0;
+            z.rig.body.rotation.z = sw * 0.22;
+            z.rig.armL.rotation.x = -2.65 + sw * 0.65;
+            z.rig.armR.rotation.x = -2.65 - sw * 0.65;
+            z.rig.legL.rotation.x = sw * 0.4;
+            z.rig.legR.rotation.x = -sw * 0.4;
+          } else {
+            const stride = effSpd > 0.25 ? 0.65 : 0.08;
+            z.rig.legL.rotation.x = sw * stride;
+            z.rig.legR.rotation.x = -sw * stride;
+            const atkSwing = z.atkCd > 0.7 ? Math.sin((z.atkCd - 0.7) * 10) * 0.7 : 0;
+            z.rig.armL.rotation.x = -1.35 + sw * 0.2 - atkSwing;
+            z.rig.armR.rotation.x = -1.35 - sw * 0.2 - atkSwing;
+            z.rig.body.rotation.z = Math.sin(z.animT * 0.5) * 0.05;
+          }
+        }
+        z.rig.root.position.copy(z.pos);
+        z.rig.root.rotation.y = z.yaw;
+      }
+      return;
+    }
+
+    // ─── SOLO / CO-OP HOST AUTHORITATIVE SIMULATION ───
+    const targets = this._collectTargets();
 
     // Daytime has far fewer zombies (4-7); Night & Blood Moon unleash full zombie squads!
     this.spawnTimer -= dt;
@@ -355,10 +661,11 @@ export class Zombies {
     );
     if (this.spawnTimer <= 0 && this.list.length < targetCount) {
       this.spawnTimer = blood ? 3.8 : night ? 7.5 : 26.0;
+      const anchor = targets[Math.floor(Math.random() * targets.length)] || targets[0];
       const ang = Math.random() * Math.PI * 2;
       const dist = night || blood ? (44 + Math.random() * 44) : (62 + Math.random() * 42);
-      const sx = clamp(p.pos.x + Math.cos(ang) * dist, -LIMIT + 10, LIMIT - 10);
-      const sz = clamp(p.pos.z + Math.sin(ang) * dist, -LIMIT + 10, LIMIT - 10);
+      const sx = clamp(anchor.pos.x + Math.cos(ang) * dist, -LIMIT + 10, LIMIT - 10);
+      const sz = clamp(anchor.pos.z + Math.sin(ang) * dist, -LIMIT + 10, LIMIT - 10);
       if (this.terrain.getHeight(sx, sz) > WATER + 0.6) {
         if (!night && !blood) {
           this.spawnSquad(sx, sz, Math.floor(Math.random() * DAY_TEMPLATES.length), true);
@@ -371,8 +678,7 @@ export class Zombies {
     }
 
     const detectRange = blood ? 55 : night ? 34 : 20;
-    const despawnDist = 130;
-    const visDist = (G.viewDist || (G.quality && G.quality.viewDist) || 120) + 12;
+    const despawnDist = 135;
 
     for (let i = this.list.length - 1; i >= 0; i--) {
       const z = this.list[i];
@@ -386,22 +692,36 @@ export class Zombies {
         }
         if (z.deathT > 11) {
           this.scene.remove(z.rig.root);
+          this.byNetId.delete(z.netId);
           this.list.splice(i, 1);
         }
         continue;
       }
 
-      const dx = p.pos.x - z.pos.x, dz = p.pos.z - z.pos.z, dy = Math.abs(p.pos.y - z.pos.y);
-      const dist = Math.hypot(dx, dz);
+      // Pick nearest alive target among Host AND Co-Op teammates!
+      let tgt = targets[0];
+      let dx = tgt.pos.x - z.pos.x, dz = tgt.pos.z - z.pos.z;
+      let dist = Math.hypot(dx, dz);
+      const localDist = dist;
+      for (let ti = 1; ti < targets.length; ti++) {
+        const cand = targets[ti];
+        const cdx = cand.pos.x - z.pos.x, cdz = cand.pos.z - z.pos.z;
+        const cd = Math.hypot(cdx, cdz);
+        if (cd < dist) {
+          dist = cd; dx = cdx; dz = cdz; tgt = cand;
+        }
+      }
+      const dy = Math.abs(tgt.pos.y - z.pos.y);
 
-      // Despawn far roaming zombies (never despawn persistent building sleepers)
+      // Despawn far roaming zombies only when far from ALL players (never despawn persistent building sleepers)
       if (!z.persistent && (dist > despawnDist || (!night && !blood && this.list.length > dayCap && dist > 52 && !z.alert))) {
         this.scene.remove(z.rig.root);
+        this.byNetId.delete(z.netId);
         this.list.splice(i, 1);
         continue;
       }
 
-      z.rig.root.visible = dist < visDist;
+      z.rig.root.visible = localDist < visDist;
 
       // Hit flash using shared material
       if (z.flashT > 0) {
@@ -417,10 +737,10 @@ export class Zombies {
         if (dist > 45) continue;
         z.rig.body.rotation.x = -Math.PI / 2;
         z.rig.body.position.y = 0.22;
-        const noisySprint = p.sprinting && dist < 11 && dy < 3.2;
+        const noisySprint = tgt.sprinting && dist < 11 && dy < 3.2;
         const closeBump = dist < 2.4 && dy < 2.2;
         if (noisySprint || closeBump) {
-          this.wakeUp(z, p.pos.x, p.pos.z, true);
+          this.wakeUp(z, tgt.pos.x, tgt.pos.z, tgt.isLocal);
         }
         continue;
       }
@@ -441,14 +761,14 @@ export class Zombies {
       if (z.losCd <= 0) {
         z.losCd = dist < 12 ? 0.14 : 0.28;
         if (dist <= detectRange + 14) {
-          z.canSee = this.hasLOS(z.pos.x, z.pos.z, p.pos.x, p.pos.z, z.pos.y + 1.35, p.pos.y + (p.eyeH || 1.4));
+          z.canSee = this.hasLOS(z.pos.x, z.pos.z, tgt.pos.x, tgt.pos.z, z.pos.y + 1.35, tgt.pos.y + tgt.eyeH);
         } else {
           z.canSee = false;
         }
       }
 
       // Vision cone check (crouching & prone dramatically reduce zombie sight detection!)
-      const stealthMult = p.vehicle ? 1.2 : p.stance === 'prone' ? 0.42 : p.stance === 'crouch' ? 0.65 : 1.0;
+      const stealthMult = tgt.vehicle ? 1.2 : tgt.stance === 'prone' ? 0.42 : tgt.stance === 'crouch' ? 0.65 : 1.0;
       const effRange = detectRange * stealthMult;
       const fx = Math.sin(z.yaw), fz = Math.cos(z.yaw);
       const facingDot = dist > 0.01 ? (dx * fx + dz * fz) / dist : 1;
@@ -459,20 +779,20 @@ export class Zombies {
         const wasAlert = z.alert;
         z.alert = true;
         z.lostT = 0;
-        z.alertPos.copy(p.pos);
+        z.alertPos.copy(tgt.pos);
         if (!wasAlert && inView) {
-          this.alertSquad(z.squadId, p.pos.x, p.pos.z);
+          this.alertSquad(z.squadId, tgt.pos.x, tgt.pos.z);
           if (z.spec.leader && z.screamCd <= 0) {
             z.screamCd = 18;
             this.alertNoise(z.pos.x, z.pos.z, 65);
-            G.audio.scream(clamp(1 - dist / 60, 0.15, 0.95));
+            G.audio.scream(clamp(1 - localDist / 60, 0.15, 0.95));
             G.ui.toast('⚠️ قائد الزومبي صرخ واستدعى الفرقة!');
-          } else if (dist < 30) {
-            G.audio.groan(clamp((1 - dist / 30) * 0.65, 0.12, 0.65), this._voicePitch(z), 'aggro');
+          } else if (localDist < 30) {
+            G.audio.groan(clamp((1 - localDist / 30) * 0.65, 0.12, 0.65), this._voicePitch(z), 'aggro');
           }
         }
       } else if (z.alert) {
-        // Player broke line of sight (e.g., hid behind a wall!) -> lose target after searching last known spot
+        // Target broke line of sight (e.g., hid behind a wall!) -> lose target after searching last known spot
         z.lostT += dt;
       }
 
@@ -482,17 +802,17 @@ export class Zombies {
 
       // groan ambience (eerie low groan when wandering, ragged growl when chasing)
       z.groanCd -= dt;
-      if (z.groanCd <= 0 && dist < 36) {
+      if (z.groanCd <= 0 && localDist < 36) {
         z.groanCd = z.alert ? (3.5 + Math.random() * 5.5) : (5.5 + Math.random() * 9.5);
-        G.audio.groan(clamp((1 - dist / 36) * 0.58, 0.04, 0.58), this._voicePitch(z), z.alert ? 'aggro' : 'idle');
+        G.audio.groan(clamp((1 - localDist / 36) * 0.58, 0.04, 0.58), this._voicePitch(z), z.alert ? 'aggro' : 'idle');
       }
 
       // target movement
       let moveSpd = 0;
       let targetYaw = z.yaw;
       if (z.alert) {
-        const tx = z.canSee ? p.pos.x : z.alertPos.x;
-        const tz = z.canSee ? p.pos.z : z.alertPos.z;
+        const tx = z.canSee ? tgt.pos.x : z.alertPos.x;
+        const tz = z.canSee ? tgt.pos.z : z.alertPos.z;
         const tdx = tx - z.pos.x, tdz = tz - z.pos.z;
         const td = Math.hypot(tdx, tdz);
         targetYaw = Math.atan2(tdx, tdz);
@@ -501,15 +821,15 @@ export class Zombies {
         if (z.spec.ranged && z.canSee && dist < 17 && dist > 6) {
           // spitter only spits with live unobstructed line of sight
           moveSpd = z.spec.speed * 0.35;
-          if (z.spitCd <= 0 && p.hp > 0 && this.hasLOS(z.pos.x, z.pos.z, p.pos.x, p.pos.z, z.pos.y + 1.45, p.pos.y + 1.15)) {
+          if (z.spitCd <= 0 && tgt.hp > 0 && this.hasLOS(z.pos.x, z.pos.z, tgt.pos.x, tgt.pos.z, z.pos.y + 1.45, tgt.pos.y + 1.15)) {
             z.spitCd = 3.2 + Math.random() * 1.4;
             const origin = new THREE.Vector3(z.pos.x, z.pos.y + 1.45, z.pos.z);
-            const aim = new THREE.Vector3(p.pos.x, p.pos.y + 1.15, p.pos.z).sub(origin);
+            const aim = new THREE.Vector3(tgt.pos.x, tgt.pos.y + 1.15, tgt.pos.z).sub(origin);
             const flight = aim.length() / 22;
             aim.y += 0.5 * 7.5 * flight * flight;
             aim.normalize();
             G.particles.spitAcid(origin, aim, z.spec.dmg);
-            G.audio.spit();
+            if (localDist < 36) G.audio.spit();
           }
         } else if (td > 1.45 && z.lostT < 5.0) {
           moveSpd = z.spec.chase * nightBoost;
@@ -563,7 +883,7 @@ export class Zombies {
       if (hitCol && hitCol.ref && hitCol.ref.kind === 'structure' && hitCol.ref.type === 'wall' && z.atkCd <= 0) {
         z.atkCd = 1.1;
         G.structures.damage(hitCol.ref, z.spec.dmg);
-        G.audio.hit();
+        if (localDist < 32) G.audio.hit();
       }
       // spike trap damage
       for (const s of G.structures.list) {
@@ -598,7 +918,7 @@ export class Zombies {
           const swimY = WATER - 1.24 * z.spec.scale;
           z.pos.y = Math.max(zh, swimY);
           z.bubbleCd -= dt;
-          if (z.bubbleCd <= 0 && dist < 48) {
+          if (z.bubbleCd <= 0 && localDist < 48) {
             z.bubbleCd = 0.45 + Math.random() * 0.35;
             if (G.particles) G.particles.burst(z.pos.x, WATER + 0.04, z.pos.z, 0xbbeeff, 3, 1.6, 5, 0.35, 0.25);
           }
@@ -609,7 +929,7 @@ export class Zombies {
           z.pos.y = zh;
           z.hp -= 22 * dt;
           z.bubbleCd -= dt;
-          if (z.bubbleCd <= 0 && dist < 48) {
+          if (z.bubbleCd <= 0 && localDist < 48) {
             z.bubbleCd = 0.28 + Math.random() * 0.22;
             if (G.particles) G.particles.burst(z.pos.x, Math.min(WATER - 0.1, z.pos.y + 1.3 * z.spec.scale), z.pos.z, 0x99e6ff, 5, 1.8, -2.5, 0.45, 0.3);
           }
@@ -617,7 +937,8 @@ export class Zombies {
             z.alive = false;
             z.deathT = 0;
             if (G.particles) G.particles.burst(z.pos.x, Math.min(WATER, z.pos.y + 1.1), z.pos.z, 0x99e6ff, 12, 2.5, -2.0, 0.6, 0.4);
-            if (dist < 28 && G.audio) G.audio.step(true);
+            if (localDist < 28 && G.audio) G.audio.step(true);
+            if (mp && typeof mp.broadcastZombieDeath === 'function') mp.broadcastZombieDeath(z.netId, '', false);
             continue;
           }
         }
@@ -627,9 +948,10 @@ export class Zombies {
         z.pos.y = zh;
       }
 
-      // melee attack player (IMMEDIATE wall-tight LOS check so zombies can NEVER hit through walls!)
+      // melee attack local Host player (IMMEDIATE wall-tight LOS check so zombies can NEVER hit through walls!)
+      const ldx = p.pos.x - z.pos.x, ldz = p.pos.z - z.pos.z, ldy = Math.abs(p.pos.y - z.pos.y);
       const reach = (p.vehicle ? 2.6 : 1.75) * (z.type === 'brute' ? 1.25 : 1);
-      if (dist < reach && dy < 1.85 && z.atkCd <= 0 && p.hp > 0 && !z.drowning
+      if (localDist < reach && ldy < 1.85 && z.atkCd <= 0 && p.hp > 0 && !z.drowning
           && this.hasLOS(z.pos.x, z.pos.z, p.pos.x, p.pos.z, z.pos.y + 1.0, p.pos.y + 1.0)) {
         z.atkCd = z.type === 'runner' ? 0.8 : 1.15;
         G.audio.zombieAttack(0.68, this._voicePitch(z));

@@ -217,14 +217,25 @@ export class Audio {
   }
 
   // ----- Weapons & Combat ('weapons') -----
-  shot(kind) {
-    if (kind === 'shotgun') { this._noise(0.5, 900, 'lowpass', 1.0, 1, 0, 'weapons'); this._tone(70, 0.3, 'sine', 0.8, -40, 0, 'weapons'); }
-    else if (kind === 'sniper') { this._noise(0.55, 1400, 'lowpass', 1.0, 1, 0, 'weapons'); this._tone(95, 0.38, 'sawtooth', 0.55, -65, 0, 'weapons'); this._noise(0.2, 3200, 'highpass', 0.45, 1, 0, 'weapons'); }
-    else if (kind === 'm4') { this._noise(0.18, 2100, 'lowpass', 0.72, 1, 0, 'weapons'); this._tone(160, 0.1, 'triangle', 0.28, -90, 0, 'weapons'); }
-    else if (kind === 'm60') { this._noise(0.28, 1200, 'lowpass', 0.9, 1, 0, 'weapons'); this._tone(85, 0.18, 'square', 0.35, -45, 0, 'weapons'); }
-    else if (kind === 'rifle') { this._noise(0.25, 1600, 'lowpass', 0.8, 1, 0, 'weapons'); this._tone(110, 0.15, 'square', 0.25, -60, 0, 'weapons'); }
-    else if (kind === 'bow') { this._tone(300, 0.12, 'triangle', 0.25, -200, 0, 'weapons'); this._noise(0.1, 2000, 'bandpass', 0.2, 1, 0, 'weapons'); }
-    else { this._noise(0.22, 2200, 'lowpass', 0.75, 1, 0, 'weapons'); this._tone(150, 0.1, 'square', 0.25, -90, 0, 'weapons'); }
+  shot(kind, gainScale = 1.0) {
+    const g = Math.max(0.05, Math.min(1.0, Number(gainScale) || 1.0));
+    if (kind === 'shotgun') { this._noise(0.5, 900, 'lowpass', 1.0 * g, 1, 0, 'weapons'); this._tone(70, 0.3, 'sine', 0.8 * g, -40, 0, 'weapons'); }
+    else if (kind === 'sniper') { this._noise(0.55, 1400, 'lowpass', 1.0 * g, 1, 0, 'weapons'); this._tone(95, 0.38, 'sawtooth', 0.55 * g, -65, 0, 'weapons'); this._noise(0.2, 3200, 'highpass', 0.45 * g, 1, 0, 'weapons'); }
+    else if (kind === 'm4') { this._noise(0.18, 2100, 'lowpass', 0.72 * g, 1, 0, 'weapons'); this._tone(160, 0.1, 'triangle', 0.28 * g, -90, 0, 'weapons'); }
+    else if (kind === 'm60') { this._noise(0.28, 1200, 'lowpass', 0.9 * g, 1, 0, 'weapons'); this._tone(85, 0.18, 'square', 0.35 * g, -45, 0, 'weapons'); }
+    else if (kind === 'rifle') { this._noise(0.25, 1600, 'lowpass', 0.8 * g, 1, 0, 'weapons'); this._tone(110, 0.15, 'square', 0.25 * g, -60, 0, 'weapons'); }
+    else if (kind === 'bow') { this._tone(300, 0.12, 'triangle', 0.25 * g, -200, 0, 'weapons'); this._noise(0.1, 2000, 'bandpass', 0.2 * g, 1, 0, 'weapons'); }
+    else { this._noise(0.22, 2200, 'lowpass', 0.75 * g, 1, 0, 'weapons'); this._tone(150, 0.1, 'square', 0.25 * g, -90, 0, 'weapons'); }
+  }
+  shot3D(kind, dist = 10) {
+    if (dist > 135) return;
+    const atten = Math.max(0.08, Math.min(0.95, 1.0 - (Math.max(0, dist - 5) / 135)));
+    this.shot(kind, atten * atten * 0.95 + 0.08);
+  }
+  swing3D(dist = 4) {
+    if (dist > 28) return;
+    const g = Math.max(0.06, (1 - dist / 28) * 0.25);
+    this._noise(0.18, 1200, 'bandpass', g, 0.8, 0, 'weapons');
   }
   empty() { this._tone(1200, 0.04, 'square', 0.15, 0, 0, 'weapons'); }
   inspectClick(metallic = true) {

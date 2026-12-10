@@ -369,6 +369,10 @@ export function cloneAlignedWeaponGLB(id, template) {
   return wrap;
 }
 
+export function isWeaponGLBLoaded(id) {
+  return !!_weaponTemplates[id];
+}
+
 export function setWeaponGLBTemplateForTest(id, root) {
   _weaponTemplates[id] = root;
 }

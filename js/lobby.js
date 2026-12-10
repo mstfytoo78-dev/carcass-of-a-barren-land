@@ -1096,7 +1096,9 @@ export function buildSpecOpsOperatorRig(outfitId = 'ranger', worldNegZ = false) 
     elbow.position.set(0, -0.02, -f * 0.01);
     const lower = new THREE.Mesh(new THREE.BoxGeometry(0.122, 0.24, 0.122), mats.jacket);
     lower.position.y = -0.12;
-    const hand = buildTacticalHand(mats.skin, gearDark, metalMat, side > 0 ? 1 : -1);
+    const handSign = worldNegZ ? (side > 0 ? -1 : 1) : (side > 0 ? 1 : -1);
+    const hand = buildTacticalHand(mats.skin, gearDark, metalMat, handSign);
+    if (worldNegZ && side > 0) hand.rotation.y = -Math.PI / 2; // Right hand curls cleanly across firing grip!
     forearm.add(elbow, lower, hand);
     shoulder.add(forearm);
     torso.add(shoulder);

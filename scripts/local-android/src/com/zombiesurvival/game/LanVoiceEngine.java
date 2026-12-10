@@ -7,6 +7,7 @@ import android.media.AudioRecord;
 import android.media.AudioTrack;
 import android.media.MediaRecorder;
 import android.media.audiofx.AcousticEchoCanceler;
+import android.media.audiofx.AutomaticGainControl;
 import android.media.audiofx.NoiseSuppressor;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -31,12 +32,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.LinkedBlockingQueue;
 
 /**
  * Native Android Dual-Purpose Engine for «جيفة القحل»:
  * 1) Zero-Internet LAN Auto-Discovery (UDP 45911) + Direct Low-Latency State/Invite/Chat/Voice UDP (45912)
  *    Works on ANY Wi-Fi router or Android Mobile Hotspot — WITH OR WITHOUT INTERNET!
- * 2) Hardware-Accelerated G.711 u-law 8kHz Voice Chat (AudioRecord + AudioTrack + Echo Canceler)
+ * 2) Hardware-Accelerated G.711 u-law 8kHz Voice Chat (AudioRecord + Async AudioTrack + AEC/NS/AGC + Dead-Mic Watchdog)
  *    Streams directly over LAN UDP (<20ms) AND emits compact Base64 chunks for Online WebRTC/Relay!
  */
 public class LanVoiceEngine {
@@ -45,6 +47,7 @@ public class LanVoiceEngine {
     public static final int DATA_PORT = 45912;
     private static final int VOICE_RATE = 8000;
     private static final int VOICE_FRAME_SAMPLES = 320; // 40ms @ 8kHz = 320 bytes u-law (8 KB/s!)
+    private static final int DEAD_MIC_PROBE_FRAMES = 18; // ~720ms probe to detect silent ROM AudioSources
 
     public interface Listener {
         void onLanPeer(String ip, String beaconJson);
@@ -66,14 +69,18 @@ public class LanVoiceEngine {
     private DatagramSocket dataSocket = null;
     private WifiManager.MulticastLock multicastLock = null;
 
-    // Voice capture & playback
+    // Voice capture & non-blocking async playback
     private volatile boolean micEnabled = false;
     private volatile boolean speakerEnabled = true;
+    private volatile int activeMicSourceIdx = 0;
     private AudioRecord audioRecord = null;
     private AcousticEchoCanceler echoCanceler = null;
     private NoiseSuppressor noiseSuppressor = null;
+    private AutomaticGainControl autoGain = null;
     private AudioTrack audioTrack = null;
     private final Object trackLock = new Object();
+    private final LinkedBlockingQueue<short[]> playQueue = new LinkedBlockingQueue<>(18);
+    private volatile boolean playThreadRunning = false;
 
     public LanVoiceEngine(Context ctx, Listener listener) {
         this.ctx = ctx.getApplicationContext();
@@ -301,41 +308,66 @@ public class LanVoiceEngine {
         this.speakerEnabled = enabled;
     }
 
+    private static final int[] MIC_SOURCES = new int[]{
+            MediaRecorder.AudioSource.MIC,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+            MediaRecorder.AudioSource.DEFAULT
+    };
+
+    private AudioRecord openMicSource(int startIdx) {
+        int minBuf = AudioRecord.getMinBufferSize(
+                VOICE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        int bufSize = Math.max(minBuf, VOICE_FRAME_SAMPLES * 6);
+        for (int i = startIdx; i < MIC_SOURCES.length; i++) {
+            try {
+                AudioRecord cand = new AudioRecord(
+                        MIC_SOURCES[i], VOICE_RATE,
+                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufSize);
+                if (cand.getState() == AudioRecord.STATE_INITIALIZED) {
+                    activeMicSourceIdx = i;
+                    attachAudioEffects(cand);
+                    return cand;
+                }
+                cand.release();
+            } catch (Throwable ignored) {}
+        }
+        return null;
+    }
+
+    private void attachAudioEffects(AudioRecord rec) {
+        releaseAudioEffects();
+        try {
+            int sid = rec.getAudioSessionId();
+            if (AcousticEchoCanceler.isAvailable()) {
+                echoCanceler = AcousticEchoCanceler.create(sid);
+                if (echoCanceler != null) echoCanceler.setEnabled(true);
+            }
+            if (NoiseSuppressor.isAvailable()) {
+                noiseSuppressor = NoiseSuppressor.create(sid);
+                if (noiseSuppressor != null) noiseSuppressor.setEnabled(true);
+            }
+            if (AutomaticGainControl.isAvailable()) {
+                autoGain = AutomaticGainControl.create(sid);
+                if (autoGain != null) autoGain.setEnabled(true);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void releaseAudioEffects() {
+        try { if (echoCanceler != null) echoCanceler.release(); } catch (Throwable ignored) {}
+        try { if (noiseSuppressor != null) noiseSuppressor.release(); } catch (Throwable ignored) {}
+        try { if (autoGain != null) autoGain.release(); } catch (Throwable ignored) {}
+        echoCanceler = null;
+        noiseSuppressor = null;
+        autoGain = null;
+    }
+
     public boolean startMic() {
         if (micEnabled) return true;
         try {
-            int minBuf = AudioRecord.getMinBufferSize(
-                    VOICE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-            int bufSize = Math.max(minBuf, VOICE_FRAME_SAMPLES * 4);
-            AudioRecord rec = null;
-            int[] sources = new int[]{
-                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                    MediaRecorder.AudioSource.MIC
-            };
-            for (int src : sources) {
-                try {
-                    AudioRecord cand = new AudioRecord(
-                            src, VOICE_RATE,
-                            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufSize);
-                    if (cand.getState() == AudioRecord.STATE_INITIALIZED) {
-                        rec = cand;
-                        break;
-                    }
-                    cand.release();
-                } catch (Throwable ignored) {}
-            }
+            AudioRecord rec = openMicSource(0);
             if (rec == null) return false;
-            try {
-                if (AcousticEchoCanceler.isAvailable()) {
-                    echoCanceler = AcousticEchoCanceler.create(rec.getAudioSessionId());
-                    if (echoCanceler != null) echoCanceler.setEnabled(true);
-                }
-                if (NoiseSuppressor.isAvailable()) {
-                    noiseSuppressor = NoiseSuppressor.create(rec.getAudioSessionId());
-                    if (noiseSuppressor != null) noiseSuppressor.setEnabled(true);
-                }
-            } catch (Throwable ignored) {}
-
             audioRecord = rec;
             micEnabled = true;
             rec.startRecording();
@@ -349,10 +381,7 @@ public class LanVoiceEngine {
 
     public void stopMic() {
         micEnabled = false;
-        try { if (echoCanceler != null) echoCanceler.release(); } catch (Throwable ignored) {}
-        try { if (noiseSuppressor != null) noiseSuppressor.release(); } catch (Throwable ignored) {}
-        echoCanceler = null;
-        noiseSuppressor = null;
+        releaseAudioEffects();
         try {
             if (audioRecord != null) {
                 try { audioRecord.stop(); } catch (Throwable ignored) {}
@@ -365,10 +394,13 @@ public class LanVoiceEngine {
     private void runMicCaptureLoop() {
         short[] pcm = new short[VOICE_FRAME_SAMPLES];
         byte[] mulaw = new byte[VOICE_FRAME_SAMPLES];
-        // 320ms smooth batch for Online/WebRTC/Relay (~2.5KB u-law -> zero gaps, crystal clear!)
-        byte[] onlineBatch = new byte[VOICE_FRAME_SAMPLES * 8];
+        // 280ms smooth batch for Online/WebRTC/Relay (~2.2KB u-law -> zero gaps, low latency!)
+        byte[] onlineBatch = new byte[VOICE_FRAME_SAMPLES * 7];
         int batchFill = 0;
         int silentFrames = 0;
+        // Dead-mic watchdog: if selected ROM AudioSource outputs pure silence for ~1.1s, switch automatically!
+        int probeFrames = 0;
+        int probeMaxAbs = 0;
 
         while (micEnabled && audioRecord != null) {
             int read;
@@ -380,17 +412,41 @@ public class LanVoiceEngine {
             if (read <= 0) continue;
 
             long sumSq = 0;
+            int frameMaxAbs = 0;
             for (int i = 0; i < read; i++) {
-                // Gentle 2.2x voice clarity boost with safe 16-bit clamp
-                int boosted = (int) (pcm[i] * 2.2f);
+                int rawAbs = Math.abs((int) pcm[i]);
+                if (rawAbs > frameMaxAbs) frameMaxAbs = rawAbs;
+                // Clean 2.6x voice clarity boost with safe 16-bit clamp
+                int boosted = (int) (pcm[i] * 2.6f);
                 if (boosted > 32767) boosted = 32767;
                 else if (boosted < -32768) boosted = -32768;
                 short s = (short) boosted;
                 sumSq += (long) s * s;
                 mulaw[i] = linearToMulaw(s);
             }
-            int rms = (int) Math.min(100, Math.sqrt((double) sumSq / read) / 85.0);
-            boolean activeSpeech = rms >= 1;
+
+            if (probeFrames < DEAD_MIC_PROBE_FRAMES) {
+                probeFrames++;
+                if (frameMaxAbs > probeMaxAbs) probeMaxAbs = frameMaxAbs;
+                if (probeFrames == DEAD_MIC_PROBE_FRAMES && probeMaxAbs <= 4 && activeMicSourceIdx + 1 < MIC_SOURCES.length) {
+                    // Hardware HAL returned pure silence on this AudioSource -> auto-failover to next source!
+                    try {
+                        AudioRecord old = audioRecord;
+                        AudioRecord nextRec = openMicSource(activeMicSourceIdx + 1);
+                        if (nextRec != null) {
+                            audioRecord = nextRec;
+                            nextRec.startRecording();
+                            try { old.stop(); old.release(); } catch (Throwable ignored) {}
+                            probeFrames = 0;
+                            probeMaxAbs = 0;
+                            continue;
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }
+
+            int rms = (int) Math.min(100, Math.sqrt((double) sumSq / read) / 72.0);
+            boolean activeSpeech = rms >= 1 || frameMaxAbs >= 90;
             if (activeSpeech) silentFrames = 0;
             else silentFrames++;
 
@@ -417,15 +473,15 @@ public class LanVoiceEngine {
                 if (batchFill >= onlineBatch.length) {
                     String b64 = Base64.encodeToString(onlineBatch, 0, batchFill, Base64.NO_WRAP);
                     batchFill = 0;
-                    if (listener != null) listener.onLocalVoiceChunk(b64, rms);
+                    if (listener != null) listener.onLocalVoiceChunk(b64, Math.max(rms, 1));
                 }
             } else if (voiceSendOnline && batchFill > 0 && silentFrames == 7) {
                 // Flush remaining speech tail cleanly
                 String b64 = Base64.encodeToString(onlineBatch, 0, batchFill, Base64.NO_WRAP);
                 batchFill = 0;
-                if (listener != null) listener.onLocalVoiceChunk(b64, rms);
+                if (listener != null) listener.onLocalVoiceChunk(b64, Math.max(rms, 1));
             } else if (listener != null && activeSpeech && !voiceSendOnline && (silentFrames == 0)) {
-                listener.onLocalVoiceChunk("", rms);
+                listener.onLocalVoiceChunk("", Math.max(rms, 1));
             }
         }
     }
@@ -470,27 +526,51 @@ public class LanVoiceEngine {
         }
     }
 
+    private void ensurePlayThread() {
+        if (playThreadRunning) return;
+        synchronized (trackLock) {
+            if (playThreadRunning) return;
+            playThreadRunning = true;
+            new Thread(() -> {
+                while (playThreadRunning) {
+                    try {
+                        short[] pcm = playQueue.take();
+                        if (!speakerEnabled || pcm == null || pcm.length == 0) continue;
+                        ensureAudioTrack();
+                        synchronized (trackLock) {
+                            if (audioTrack != null) {
+                                audioTrack.write(pcm, 0, pcm.length);
+                            }
+                        }
+                    } catch (InterruptedException ie) {
+                        break;
+                    } catch (Throwable ignored) {}
+                }
+            }, "jq-voice-play").start();
+        }
+    }
+
     private void playMulawBytes(byte[] mulaw, int off, int len) {
         if (!speakerEnabled || len <= 0) return;
-        ensureAudioTrack();
-        synchronized (trackLock) {
-            if (audioTrack == null) return;
-            try {
-                short[] pcm = new short[len];
-                for (int i = 0; i < len; i++) {
-                    int s = (int) (mulawToLinear(mulaw[off + i]) * 1.45f);
-                    if (s > 32767) s = 32767;
-                    else if (s < -32768) s = -32768;
-                    pcm[i] = (short) s;
-                }
-                audioTrack.write(pcm, 0, len);
-            } catch (Throwable ignored) {}
+        ensurePlayThread();
+        short[] pcm = new short[len];
+        for (int i = 0; i < len; i++) {
+            int s = (int) (mulawToLinear(mulaw[off + i]) * 1.55f);
+            if (s > 32767) s = 32767;
+            else if (s < -32768) s = -32768;
+            pcm[i] = (short) s;
+        }
+        // Non-blocking enqueue so WebView / UDP RX threads NEVER stall or cause frame stutter!
+        while (!playQueue.offer(pcm)) {
+            playQueue.poll();
         }
     }
 
     public void releaseAll() {
         stopMic();
         stopLan();
+        playThreadRunning = false;
+        playQueue.clear();
         synchronized (trackLock) {
             try {
                 if (audioTrack != null) {

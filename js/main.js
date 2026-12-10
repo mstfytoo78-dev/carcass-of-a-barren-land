@@ -510,8 +510,12 @@ class Game {
         }
       }
 
-      // Place rare sleeping zombies inside buildings & towers
-      this.zombies.spawnBuildingSleepers();
+      // Place rare sleeping zombies inside buildings & towers (Host/Solo only; Co-Op Guest receives Host's exact synced zombies!)
+      if (this.mp && typeof this.mp.isCoopGuest === 'function' && this.mp.isCoopGuest()) {
+        this.zombies.clearForGuestSync();
+      } else {
+        this.zombies.spawnBuildingSleepers();
+      }
 
       this.ui.setLoading(0.95, 'جاري تهيئة المحرك الرسومي ومنع التقطيع وتفريغ ذاكرة اللوبي...');
       await nextFrame();
@@ -694,8 +698,8 @@ class Game {
       this.scene.fog.near = 2;
       this.scene.fog.far = 38;
     }
-    // Extra safety guarantee: weapon hand/model NEVER renders while driving
-    if (this.player.vehicle && this.weapons) this.weapons.rig.visible = false;
+    // Extra safety guarantee: weapon hand/model hides inside vehicle cabin, visible when leaning out window!
+    if (this.player.vehicle && !this.player.vehLeanOut && this.weapons) this.weapons.rig.visible = false;
     this.vehicles.update(dt);
     // Sync 1st/3rd-person vehicle camera AFTER vehicle physics & matrix update -> ZERO camera receding or 1-frame lag!
     if (this.player.vehicle) this.player.syncVehicleCamera(dt);

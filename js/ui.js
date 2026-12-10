@@ -13,10 +13,9 @@ import { normalizeShadowLevel } from './sky.js';
 const $ = (id) => document.getElementById(id);
 
 const CURRENT_RELEASE_NOTES = [
-  '• 👥 إصلاح كامل للأونلاين والظهور المتبادل + المايك والشات: يظهر صديقك بشخصية المقاتل الكاملة وتفاصيلها في اللوبي والعالم مع تحديث الملابس الفوري بالاتجاهين وإصلاح وصول صوت المايك والدردشة!',
-  '• ⏸️ قائمة توقف مطوّرة + حفظ تلقائي + عالم مستمر في الجماعي: أزرار التحكم على اليسار وقائمة الأصدقاء المتصلين على اليمين للدعوة السريعة، وحفظ تلقائي بدون زر يدوي، والعالم لا يتوقف عند وجود صديق معك!',
-  '• 🎒 مخزون ملء الشاشة بشفافية 40% + صناعة اليد (3 أدوات فقط): راقب الزومبي خلف الحقيبة، واصنع الفأس والمطرقة وصندوق المعدات باليد وباقي الأسلحة والعلاج والأدوات بصندوق المعدات!',
-  '• 🛠️ تخصيص الشات والمايك قرب الخارطة + شريط تخصيص قابل للتحريك + قائمة الأصدقاء التجريبية (BETA) بملء الشاشة!',
+  '• 🎤 إصلاح الميكروفون بالاتجاهين + منع التقطيع تماماً: تبديل ذكي تلقائي لمصدر المايك لمنع الصمت من جهة واحدة + تشغيل الصوت على خيط خلفي مستقل ومنع إعادة بناء القوائم المخفية!',
+  '• 🧟 مزامنة العالم المشترك بالكامل (الزومبي + القتال + المباني + مسكة السلاح + صوت الرمي): يرى صديقك نفس الزومبي والبناء ومسكة السلاح بكلتا اليدين (IK) ويسمع صوت رميك ويرى الرصاص والوميض!',
+  '• 🚘 مشاركة السيارات + المقعد الجانبي + الخروج من نافذة السيارة في وضعية الهجوم: يرى صديقك سيارتك بالكامل، ويمكنه الركوب بجانبك (أو العكس!) والخروج من شباك الباب لإطلاق النار على الزومبي أثناء القيادة!',
 ].join('\n');
 
 const DEFAULT_FOOT = {
@@ -35,13 +34,17 @@ const DEFAULT_FOOT = {
 };
 
 const DEFAULT_DRIVE = {
-  'td-left':   { x: 11, y: 78, s: 1.0, o: 0.92 },
-  'td-right':  { x: 24, y: 78, s: 1.0, o: 0.92 },
-  'td-gas':    { x: 90, y: 77, s: 1.0, o: 0.92 },
-  'td-rev':    { x: 77, y: 80, s: 1.0, o: 0.92 },
-  'td-brake':  { x: 65, y: 82, s: 1.0, o: 0.9 },
-  'td-lights': { x: 90, y: 55, s: 1.0, o: 0.9 },
-  'td-exit':   { x: 76, y: 55, s: 1.0, o: 0.92 },
+  'td-left':      { x: 11, y: 78, s: 1.0, o: 0.92 },
+  'td-right':     { x: 24, y: 78, s: 1.0, o: 0.92 },
+  'td-gas':       { x: 90, y: 77, s: 1.0, o: 0.92 },
+  'td-rev':       { x: 77, y: 80, s: 1.0, o: 0.92 },
+  'td-brake':     { x: 65, y: 82, s: 1.0, o: 0.9 },
+  'td-lights':    { x: 90, y: 55, s: 1.0, o: 0.9 },
+  'td-exit':      { x: 76, y: 55, s: 1.0, o: 0.92 },
+  'btn-veh-lean': { x: 17, y: 76, s: 1.0, o: 0.95 },
+  'td-fire':      { x: 89, y: 77, s: 1.0, o: 0.94 },
+  'td-reload':    { x: 88, y: 56, s: 1.0, o: 0.92 },
+  'td-scope':     { x: 77, y: 65, s: 1.0, o: 0.92 },
 };
 
 export class UI {
@@ -1079,8 +1082,8 @@ export class UI {
   openFriendsModal(tab = 'friends') {
     this.syncProfileUI();
     if (this.G.rankings) this.G.rankings.syncWithServer(false);
-    this._selectFriendsTab(tab || this._friendsTab || 'friends');
     $('friends-modal').classList.remove('hidden');
+    this._selectFriendsTab(tab || this._friendsTab || 'friends');
   }
 
   showInviteBanner(inv) {
@@ -1125,53 +1128,60 @@ export class UI {
       spkBtn.textContent = st.speakerEnabled ? '🔊' : '🔇';
     }
 
-    const friendsNet = $('friends-net-pill');
-    if (friendsNet) {
-      friendsNet.textContent = st.roomCode
-        ? (st.mode === 'lan' ? `📶 واي فاي محلي • ${st.pingMs || 4}ms` : `🌐 غرفة ${st.roomCode} • ${st.squadCount}/6`)
-        : (st.online ? '🟢 متصل أونلاين + محلي' : '📶 وضع الواي فاي المحلي (بدون إنترنت)');
-    }
     if ($('friends-online-pill')) {
       $('friends-online-pill').textContent = st.requestsCount > 0
         ? `🔔 ${st.requestsCount}`
         : (st.lanPeersCount > 0 ? `📶 ${st.lanPeersCount}` : '🟢 أونلاين');
     }
-    if ($('ftab-req-badge')) {
-      $('ftab-req-badge').textContent = String(st.requestsCount);
-      $('ftab-req-badge').classList.toggle('hidden', st.requestsCount <= 0);
-    }
-    if ($('ftab-lan-badge')) {
-      $('ftab-lan-badge').textContent = String(st.lanPeersCount);
-      $('ftab-lan-badge').classList.toggle('hidden', st.lanPeersCount <= 0);
-    }
-    if ($('my-join-link')) $('my-join-link').value = mp.getShareLink();
-    if ($('lan-my-ip')) $('lan-my-ip').textContent = st.localIp || 'واي فاي محلي نشط';
 
-    // Guest Online Eligibility Warning Banner inside Add Friend tab
-    const guestWarn = $('friends-guest-warn');
-    if (guestWarn) {
-      const elig = mp.checkOnlineEligibility();
-      guestWarn.classList.toggle('hidden', elig.ok);
-    }
-
-    // Active Squad Room Box
-    const roomBox = $('friends-room-box');
-    if (roomBox) {
-      if (st.roomCode) {
-        roomBox.classList.remove('hidden');
-        if ($('friends-room-title')) $('friends-room-title').textContent = `🏠 غرفة ${st.roomCode} (${st.squadCount} / 6 لاعبين)`;
-        if ($('friends-room-meta')) {
-          $('friends-room-meta').textContent = st.mode === 'lan'
-            ? `📶 اتصال محلي مباشر • بنق ${st.pingMs || 4}ms`
-            : `🌐 اتصال أونلاين • ${st.pingMs ? 'بنق ' + st.pingMs + 'ms' : 'جاهز للعب'}`;
-        }
-      } else {
-        roomBox.classList.add('hidden');
+    // Zero-stutter gating: ONLY rebuild heavy Friends/LAN modal DOM lists when #friends-modal is actually visible!
+    const friendsModal = $('friends-modal');
+    const friendsVisible = !!(friendsModal && !friendsModal.classList.contains('hidden'));
+    if (friendsVisible) {
+      const friendsNet = $('friends-net-pill');
+      if (friendsNet) {
+        friendsNet.textContent = st.roomCode
+          ? (st.mode === 'lan' ? `📶 واي فاي محلي • ${st.pingMs || 4}ms` : `🌐 غرفة ${st.roomCode} • ${st.squadCount}/6`)
+          : (st.online ? '🟢 متصل أونلاين + محلي' : '📶 وضع الواي فاي المحلي (بدون إنترنت)');
       }
+      if ($('ftab-req-badge')) {
+        $('ftab-req-badge').textContent = String(st.requestsCount);
+        $('ftab-req-badge').classList.toggle('hidden', st.requestsCount <= 0);
+      }
+      if ($('ftab-lan-badge')) {
+        $('ftab-lan-badge').textContent = String(st.lanPeersCount);
+        $('ftab-lan-badge').classList.toggle('hidden', st.lanPeersCount <= 0);
+      }
+      if ($('my-join-link')) $('my-join-link').value = mp.getShareLink();
+      if ($('lan-my-ip')) $('lan-my-ip').textContent = st.localIp || 'واي فاي محلي نشط';
+
+      // Guest Online Eligibility Warning Banner inside Add Friend tab
+      const guestWarn = $('friends-guest-warn');
+      if (guestWarn) {
+        const elig = mp.checkOnlineEligibility();
+        guestWarn.classList.toggle('hidden', elig.ok);
+      }
+
+      // Active Squad Room Box
+      const roomBox = $('friends-room-box');
+      if (roomBox) {
+        if (st.roomCode) {
+          roomBox.classList.remove('hidden');
+          if ($('friends-room-title')) $('friends-room-title').textContent = `🏠 غرفة ${st.roomCode} (${st.squadCount} / 6 لاعبين)`;
+          if ($('friends-room-meta')) {
+            $('friends-room-meta').textContent = st.mode === 'lan'
+              ? `📶 اتصال محلي مباشر • بنق ${st.pingMs || 4}ms`
+              : `🌐 اتصال أونلاين • ${st.pingMs ? 'بنق ' + st.pingMs + 'ms' : 'جاهز للعب'}`;
+          }
+        } else {
+          roomBox.classList.add('hidden');
+        }
+      }
+
+      this.renderFriendsList();
+      this.renderLanPeers();
     }
 
-    this.renderFriendsList();
-    this.renderLanPeers();
     this.renderChatMessages();
     if (this.pauseOpen) this.renderPauseFriends();
   }
@@ -1394,6 +1404,8 @@ export class UI {
       badge.textContent = String(mp.unreadChat);
       badge.classList.toggle('hidden', mp.unreadChat <= 0);
     }
+    const panel = $('chat-panel');
+    if (panel && panel.classList.contains('hidden')) return;
     const box = $('chat-messages');
     if (!box) return;
     box.innerHTML = '';
@@ -1652,17 +1664,48 @@ export class UI {
 
   setScopeUI(active) {
     $('scope-overlay').classList.toggle('hidden', !active);
-    $('crosshair').classList.toggle('hidden', active || !!(this.G.player && this.G.player.vehicle));
+    const blockedByVeh = !!(this.G.player && this.G.player.vehicle && !this.G.player.vehLeanOut);
+    $('crosshair').classList.toggle('hidden', active || blockedByVeh);
   }
 
-  setDriveUI(driving) {
+  setDriveUI(driving, seat = 'driver') {
+    const isPassenger = driving && (seat === 'passenger' || (this.G.player && this.G.player.vehSeat === 'passenger'));
+    const leaning = isPassenger && !!(this.G.player && this.G.player.vehLeanOut);
     $('veh-hud').classList.toggle('hidden', !driving);
-    $('crosshair').classList.toggle('hidden', driving);
+    $('crosshair').classList.toggle('hidden', driving && !leaning);
     $('scope-overlay').classList.add('hidden');
     $('touch-foot').classList.toggle('hidden', driving);
     $('touch-drive').classList.toggle('hidden', !driving);
-    $('hotbar').classList.toggle('hidden', driving);
+    $('hotbar').classList.toggle('hidden', driving && !isPassenger);
     if ($('build-bar')) $('build-bar').classList.toggle('hidden', driving || !this.G.weapons || this.G.weapons.current !== 'hammer');
+
+    // Show steering/gas pedals ONLY for Driver; show Passenger Lean-Out Attack controls ONLY for Front Passenger!
+    const driverIds = ['td-left', 'td-right', 'td-gas', 'td-rev', 'td-brake', 'td-lights'];
+    for (const id of driverIds) {
+      const el = $(id);
+      if (el) el.classList.toggle('hidden', isPassenger);
+    }
+    if ($('btn-veh-lean')) $('btn-veh-lean').classList.toggle('hidden', !isPassenger);
+    this.syncPassengerLeanUI(leaning);
+  }
+
+  syncPassengerLeanUI(leaning) {
+    const p = this.G.player;
+    const isPassenger = !!(p && p.vehicle && p.vehSeat === 'passenger');
+    const active = isPassenger && !!leaning;
+    const btn = $('btn-veh-lean');
+    if (btn) {
+      btn.classList.toggle('active-lean', active);
+      btn.textContent = active ? '🚗 دخول للسيارة' : '🔫 هجوم من النافذة';
+    }
+    if ($('td-fire')) $('td-fire').classList.toggle('hidden', !active);
+    if ($('td-reload')) $('td-reload').classList.toggle('hidden', !active);
+    const canZoom = active && !!(this.G.weapons && (this.G.weapons.def.scope || this.G.weapons.def.zoomFov));
+    if ($('td-scope')) $('td-scope').classList.toggle('hidden', !canZoom);
+    const scopedOverlay = $('scope-overlay') && !$('scope-overlay').classList.contains('hidden');
+    if (isPassenger) {
+      $('crosshair').classList.toggle('hidden', !active || scopedOverlay);
+    }
   }
 
   applyTouchVisibility() {
@@ -2097,6 +2140,10 @@ export class UI {
       $('t-interact').classList.remove('hidden');
       $('t-service').classList.remove('hidden');
       if ($('comms-dock')) $('comms-dock').classList.remove('hidden');
+    } else if (group === 'drive') {
+      ['td-left', 'td-right', 'td-gas', 'td-rev', 'td-brake', 'td-lights', 'td-exit', 'btn-veh-lean', 'td-fire', 'td-reload', 'td-scope'].forEach(id => {
+        if ($(id)) $(id).classList.remove('hidden');
+      });
     }
 
     document.body.classList.add('editing-hud');
@@ -2108,7 +2155,7 @@ export class UI {
       bar.style.top = '';
     }
     $('ed-title').textContent = group === 'drive'
-      ? '🚗 تخصيص أزرار المركبة — اسحب أي زر'
+      ? '🚗 تخصيص أزرار المركبة والراكب — اسحب أي زر'
       : '🎮 تخصيص أزرار اللاعب والشات والمايك — اسحب أي زر';
 
     this._applyGroupLayout(group, this.editorDraft);
@@ -2152,7 +2199,8 @@ export class UI {
       $('menu').classList.remove('hidden');
     } else {
       const driving = !!(this.G.player && this.G.player.vehicle);
-      this.setDriveUI(driving);
+      const seat = (this.G.player && this.G.player.vehSeat) || 'driver';
+      this.setDriveUI(driving, seat);
       $('t-interact').classList.add('hidden');
       $('t-service').classList.add('hidden');
       this.updateHotbar();
@@ -2655,7 +2703,9 @@ export class UI {
       }
 
       if (this.craftOpen || this.pauseOpen || this.settingsOpen || this.editorMode) return;
-      if (e.code === 'KeyG' && G.player.interactTarget && G.player.interactTarget.kind === 'vehicle') {
+      if (e.code === 'KeyQ' && G.player.vehicle && G.player.vehSeat === 'passenger') {
+        G.player.toggleVehicleLean();
+      } else if (e.code === 'KeyG' && G.player.interactTarget && G.player.interactTarget.kind === 'vehicle') {
         if (!G.vehicles.refuel(G.player.interactTarget)) G.vehicles.repair(G.player.interactTarget);
       } else if (e.code.startsWith('Digit')) {
         const idx = parseInt(e.code.slice(5), 10) - 1;
@@ -2681,7 +2731,7 @@ export class UI {
       }
     });
     window.addEventListener('wheel', (e) => {
-      if (!G.started || !G.player || this.craftOpen || this.pauseOpen || this.settingsOpen || G.player.vehicle) return;
+      if (!G.started || !G.player || this.craftOpen || this.pauseOpen || this.settingsOpen || (G.player.vehicle && G.player.vehSeat !== 'passenger')) return;
       const bar = G.inv.hotbar();
       if (bar.length < 2) return;
       const cur = Math.max(0, bar.indexOf(G.weapons.current));
@@ -2844,6 +2894,10 @@ export class UI {
     hold($('td-brake'), () => { G.player.touchDrive.brake = true; }, () => { G.player.touchDrive.brake = false; });
     hold($('td-lights'), () => { if (G.player.vehicle) G.vehicles.toggleLights(G.player.vehicle); });
     hold($('td-exit'), () => G.player.exitVehicle());
+    if ($('btn-veh-lean')) hold($('btn-veh-lean'), () => G.player.toggleVehicleLean());
+    if ($('td-fire')) hold($('td-fire'), () => { G.weapons.triggerDown = true; G.weapons.fireOnce(); }, () => { G.weapons.triggerDown = false; });
+    if ($('td-reload')) hold($('td-reload'), () => G.weapons.startReload());
+    if ($('td-scope')) hold($('td-scope'), () => G.weapons.toggleScope());
   }
 
   _drawMinimap() {
@@ -3071,6 +3125,11 @@ export class UI {
       C.canScope = canScope;
       $('t-scope').classList.toggle('hidden', !canScope);
     }
+    const canLeanScope = !!(G.weapons && p.vehicle && p.vehSeat === 'passenger' && p.vehLeanOut && (G.weapons.def.scope || G.weapons.def.zoomFov));
+    if (C.canLeanScope !== canLeanScope && !this.editorMode && $('td-scope')) {
+      C.canLeanScope = canLeanScope;
+      $('td-scope').classList.toggle('hidden', !canLeanScope);
+    }
 
     const vig = Math.round(Math.max(p.hurtFlash, p.hp < 25 ? 0.35 : 0) * 50) / 50;
     if (C.vig !== vig) { C.vig = vig; $('vignette').style.opacity = String(vig); }
@@ -3085,7 +3144,8 @@ export class UI {
       const spd = Math.round(Math.abs(v.speed) * 3.6);
       const fl = Math.round(v.fuel);
       const vhp = Math.round((v.hp / v.maxHp) * 100);
-      if (C.vname !== v.name) { C.vname = v.name; $('veh-name').textContent = v.name; }
+      const vLabel = p.vehSeat === 'passenger' ? `${v.name} (راكب)` : v.name;
+      if (C.vname !== vLabel) { C.vname = vLabel; $('veh-name').textContent = vLabel; }
       if (C.vspd !== spd) { C.vspd = spd; $('veh-speed').textContent = `${spd} كم/س`; }
       if (C.vfl !== fl) { C.vfl = fl; $('veh-fuel').style.width = `${fl}%`; }
       if (C.vhp !== vhp) { C.vhp = vhp; $('veh-hp').style.width = `${vhp}%`; }
@@ -3112,7 +3172,9 @@ export class UI {
       else if (t.kind === 'corpse') pText = '💀 استعادة أغراضك من جثتك';
       else if (t.kind === 'structure' && t.type === 'workbench') pText = '🧰 استخدام طاولة التصنيع';
       else if (t.kind === 'vehicle') {
-        pText = `🚗 قيادة ${t.name} (وقود ${Math.round(t.fuel)}%)`;
+        pText = t.remoteDriverId
+          ? `🚗 ركوب بجانب صديقك في ${t.name} (المقعد الجانبي)`
+          : `🚗 قيادة ${t.name} (وقود ${Math.round(t.fuel)}%)`;
         canSrv = G.inv.has('fuel') || G.inv.has('repair_kit');
       }
       if (!G.settings.touch) pText += ' [E]';

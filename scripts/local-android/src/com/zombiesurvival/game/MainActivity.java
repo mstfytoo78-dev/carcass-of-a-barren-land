@@ -116,9 +116,9 @@ public class MainActivity extends Activity {
         public String getAppVersion() {
             try {
                 PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
-                return pi.versionName != null ? pi.versionName : "1.6.1";
+                return pi.versionName != null ? pi.versionName : "1.6.2";
             } catch (Throwable e) {
-                return "1.6.1";
+                return "1.6.2";
             }
         }
 
@@ -701,7 +701,7 @@ public class MainActivity extends Activity {
                         conn.setInstanceFollowRedirects(false);
                         conn.setConnectTimeout(25000);
                         conn.setReadTimeout(45000);
-                        conn.setRequestProperty("User-Agent", "JeefatAlQahl-Android/1.6.1");
+                        conn.setRequestProperty("User-Agent", "JeefatAlQahl-Android/1.6.2");
                         if (curUrl.startsWith("https://api.github.com/")) {
                             conn.setRequestProperty("Accept", "application/octet-stream");
                         } else {

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ITEMS } from './items.js';
 import { WATER } from './terrain.js';
-import { part, mergeGeometries, rayCollider2D } from './utils.js';
+import { part, mergeGeometries, rayCollider2D, clamp } from './utils.js';
 import { preloadWeaponGLB, cloneAlignedWeaponGLB } from './glb.js';
 
 const box = (w, h, d, c, o = {}) => part(new THREE.BoxGeometry(w, h, d), c, o);
@@ -508,6 +508,7 @@ export class Weapons {
   }
 
   toggleScope(force) {
+    if (this.G.player && this.G.player.vehicle && !this.G.player.vehLeanOut && force !== false) return;
     const d = this.def;
     const canZoom = d.type === 'gun' && (d.scope || d.zoomFov);
     const next = force !== undefined ? (force && canZoom) : (!this.scoped && canZoom);
@@ -596,9 +597,10 @@ export class Weapons {
 
   fireOnce() {
     const G = this.G;
-    if (G.player.vehicle || G.player.hp <= 0) return;
+    if ((G.player.vehicle && !G.player.vehLeanOut) || G.player.hp <= 0) return;
     this.cancelInspect();
     const d = this.def;
+    if (G.player.vehicle && (d.type === 'place' || d.type === 'hammer' || d.type === 'fishing')) return;
     if (d.type === 'place') {
       if (G.structures.tryPlaceCurrent() && !G.inv.has(this.current)) this.equip('hands');
       return;
@@ -628,12 +630,15 @@ export class Weapons {
     this.cd = d.rate;
     this.swingT = 0.34;
     G.audio.swing();
+    if (G.mp && typeof G.mp.broadcastFire === 'function') {
+      G.mp.broadcastFire(this.current, null, null, false);
+    }
 
     const origin = new THREE.Vector3();
     const dir = new THREE.Vector3();
     this.camera.getWorldPosition(origin);
     this.camera.getWorldDirection(dir);
-    if (G.player.viewMode === 'tp') {
+    if (G.player.viewMode === 'tp' && !G.player.vehLeanOut) {
       const aimPt = origin.clone().addScaledVector(dir, 12);
       origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.1, G.player.pos.z);
       dir.subVectors(aimPt, origin).normalize();
@@ -777,6 +782,9 @@ export class Weapons {
     this.camera.getWorldDirection(dir);
     origin.addScaledVector(dir, 0.5);
     G.particles.shootArrow(origin, dir, d.dmg);
+    if (G.mp && typeof G.mp.broadcastFire === 'function') {
+      G.mp.broadcastFire('bow', origin, origin.clone().addScaledVector(dir, 36), false);
+    }
     if (G.ach) G.ach.inc('shots', 1);
     G.ui.updateAmmo();
   }
@@ -787,7 +795,7 @@ export class Weapons {
     const dir = new THREE.Vector3();
     const origin = new THREE.Vector3();
     this.camera.getWorldDirection(dir);
-    if (G.player.viewMode === 'tp') {
+    if (G.player.viewMode === 'tp' && !G.player.vehLeanOut) {
       origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.15, G.player.pos.z).addScaledVector(dir, 0.75);
     } else {
       this.camera.getWorldPosition(origin);
@@ -821,7 +829,11 @@ export class Weapons {
     this.muzzleT = 0.055;
     this.muzzle.intensity = 10;
     const kick = id === 'sniper' ? 0.055 : id === 'shotgun' ? 0.06 : id === 'm4' ? 0.012 : 0.018;
-    G.player.pitch = Math.min(1.42, G.player.pitch + kick);
+    if (G.player.vehicle && G.player.vehLeanOut) {
+      G.player.driverLookPitch = clamp(G.player.driverLookPitch + kick, -0.78, 0.85);
+    } else {
+      G.player.pitch = Math.min(1.42, G.player.pitch + kick);
+    }
     G.audio.shot(id);
     G.zombies.alertNoise(G.player.pos.x, G.player.pos.z, d.loud || 60);
 
@@ -849,8 +861,8 @@ export class Weapons {
     const baseDir = new THREE.Vector3();
     this.camera.getWorldPosition(origin);
     this.camera.getWorldDirection(baseDir);
-    // In 3rd-person mode, advance ray origin to player's shoulder plane so walls behind the player aren't hit
-    if (G.player.viewMode === 'tp' && !(this.scoped && d.scope)) {
+    // In 3rd-person on-foot mode, advance ray origin to player's shoulder plane so walls behind the player aren't hit
+    if (G.player.viewMode === 'tp' && !G.player.vehLeanOut && !(this.scoped && d.scope)) {
       const aimPt = origin.clone().addScaledVector(baseDir, 90);
       origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.1, G.player.pos.z);
       baseDir.subVectors(aimPt, origin).normalize();
@@ -863,6 +875,7 @@ export class Weapons {
     else if (G.player.stance === 'crouch') this.recoil *= 0.82;
 
     let anyHit = false, anyHead = false;
+    let lastEndPt = null;
     const pellets = d.pellets || 1;
     for (let i = 0; i < pellets; i++) {
       const dir = baseDir.clone();
@@ -878,6 +891,8 @@ export class Weapons {
       const cols = G.grid.query(origin.x + dir.x * 20, origin.z + dir.z * 20, 28);
       for (const c of cols) {
         if (!c.solid || c.disabled) continue;
+        // Never collide passenger drive-by bullets with their own vehicle!
+        if (G.player.vehicle && c.ref === G.player.vehicle) continue;
         const t2 = rayCollider2D(origin.x, origin.z, hdx, hdz, c);
         const t3 = t2 / hLen;
         if (t3 > 0.3 && t3 < maxD) {
@@ -905,7 +920,12 @@ export class Weapons {
         endPt = origin.clone().addScaledVector(dir, Math.min(maxD, 85));
         if (maxD < (d.range || 120)) G.particles.stone(endPt.x, endPt.y, endPt.z);
       }
+      lastEndPt = endPt;
       if (i % 2 === 0 || pellets === 1) G.particles.tracer(muzzleStart, endPt);
+    }
+
+    if (G.mp && typeof G.mp.broadcastFire === 'function') {
+      G.mp.broadcastFire(id, muzzleStart, lastEndPt || muzzleStart.clone().addScaledVector(baseDir, 45), anyHit);
     }
 
     if (anyHit) {
@@ -918,8 +938,9 @@ export class Weapons {
 
   update(dt, moving, sprinting) {
     const G = this.G;
-    const isTP = G.player.viewMode === 'tp' && !(this.scoped && this.def.scope);
-    this.rig.visible = !G.player.vehicle && G.player.hp > 0 && !isTP && !(this.scoped && this.def.scope);
+    const leaning = !!(G.player.vehicle && G.player.vehLeanOut);
+    const isTP = G.player.viewMode === 'tp' && !leaning && !(this.scoped && this.def.scope);
+    this.rig.visible = (!G.player.vehicle || leaning) && G.player.hp > 0 && !isTP && !(this.scoped && this.def.scope);
     if (this.cd > 0) this.cd -= dt;
     if (this.muzzleT > 0) {
       this.muzzleT -= dt;
@@ -951,7 +972,7 @@ export class Weapons {
         }
       }
     }
-    if (this.overheated[this.current] && !G.player.vehicle) {
+    if (this.overheated[this.current] && (!G.player.vehicle || leaning)) {
       this._steamCd -= dt;
       if (this._steamCd <= 0) {
         this._steamCd = 0.25;

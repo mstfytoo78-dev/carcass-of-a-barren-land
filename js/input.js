@@ -194,7 +194,7 @@ export class InputManager {
   actionForKey(code, inVehicle = false) {
     const kb = this.keybinds;
     const list = inVehicle
-      ? ['pause', 'vehExit', 'vehLights', 'viewMode', 'craft']
+      ? ['pause', 'vehExit', 'vehLights', 'viewMode', 'craft', 'reload']
       : ['pause', 'craft', 'jump', 'crouch', 'prone', 'reload', 'interact', 'viewMode', 'flashlight', 'prevWeapon', 'nextWeapon'];
     for (const id of list) {
       if ((kb[id] || DEFAULT_KEYBINDS[id]) === code) return id;
@@ -238,7 +238,7 @@ export class InputManager {
 
   _cycleWeapon(dir) {
     const G = this.G;
-    if (!G.weapons || !G.inv || !G.player || G.player.vehicle) return;
+    if (!G.weapons || !G.inv || !G.player || (G.player.vehicle && G.player.vehSeat !== 'passenger')) return;
     const bar = G.inv.hotbar();
     if (bar.length < 2) return;
     const cur = Math.max(0, bar.indexOf(G.weapons.current));

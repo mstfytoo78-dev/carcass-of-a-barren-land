@@ -372,8 +372,15 @@ function buildVehicleMesh(type, colorOverride) {
     wheels.push({ pivot, mesh: wm, front: i < 2, lx: wheelCoords[i][0], lz: wheelCoords[i][2], baseY: wheelCoords[i][1] });
   }
 
+  const driverSeatLocal = new THREE.Vector3(driverX, seatY, seatZ);
+  const passengerSeatLocal = new THREE.Vector3(-driverX, seatY, seatZ);
+  const passengerEyeLocal = new THREE.Vector3(-driverX, eyeLocal.y, eyeLocal.z);
+  const passengerLeanEyeLocal = new THREE.Vector3(-1.18, eyeLocal.y + 0.08, eyeLocal.z + 0.06);
+  const passengerLeanSeatLocal = new THREE.Vector3(-0.96, seatY + 0.14, seatZ + 0.06);
+
   return {
     root, wheels, beam, nearGlow, headlightOrigin, headlightTarget, nearGlowOrigin, hlMat, eyeLocal,
+    driverSeatLocal, passengerSeatLocal, passengerEyeLocal, passengerLeanEyeLocal, passengerLeanSeatLocal,
     steeringWheel, driverHands, handL, handR, armL, armR, shoulderL, shoulderR, driverBody,
     skinMat, sleeveMat, hairMat,
     speedNeedle, rpmNeedle, fuelNeedle,
@@ -440,6 +447,7 @@ export class Vehicles {
 
     const v = {
       kind: 'vehicle',
+      netId: this.list.length,
       type,
       name: sp.name,
       spec: sp,
@@ -455,6 +463,11 @@ export class Vehicles {
       maxHp: sp.hp,
       lights: false,
       driver: false,
+      passengerLocal: false,
+      remoteDriverId: '',
+      netTargetPos: new THREE.Vector3(x, y, z),
+      netTargetYaw: yaw,
+      netLastRx: 0,
       grounded: true,
       suspY: 0,
       suspVel: 0,
@@ -643,7 +656,40 @@ export class Vehicles {
     for (const v of this.list) {
       const dxP = v.pos.x - px, dzP = v.pos.z - pz;
       const d2P = dxP * dxP + dzP * dzP;
-      v.root.visible = v.driver || d2P < vd2;
+      v.root.visible = v.driver || v.passengerLocal || !!v.remoteDriverId || d2P < vd2;
+
+      // Smooth Co-Op interpolation when a remote teammate is driving this vehicle!
+      if (v.remoteDriverId && !v.driver) {
+        if (Date.now() - (v.netLastRx || 0) > 6500) {
+          v.remoteDriverId = '';
+        } else {
+          v._parkedSleep = false;
+          const rk = Math.min(1, dt * 14);
+          v.pos.x = lerp(v.pos.x, v.netTargetPos.x, rk);
+          v.pos.z = lerp(v.pos.z, v.netTargetPos.z, rk);
+          v.pos.y = this.terrain.getHeight(v.pos.x, v.pos.z);
+          let dyw = v.netTargetYaw - v.yaw;
+          while (dyw > Math.PI) dyw -= Math.PI * 2;
+          while (dyw < -Math.PI) dyw += Math.PI * 2;
+          v.yaw += dyw * rk;
+          for (const w of v.wheels) {
+            if (w.front) w.pivot.rotation.y = v.steer || 0;
+            w.mesh.rotation.x += ((v.speed || 0) / 0.4) * dt;
+          }
+          v.wheelVisual = lerp(v.wheelVisual, -(v.steer || 0) * 2.65, Math.min(1, dt * 12));
+          v.steeringWheel.rotation.z = v.wheelVisual;
+          const kmhR = Math.abs(v.speed || 0) * 3.6;
+          v.speedNeedle.rotation.z = lerp(v.speedNeedle.rotation.z, 2.2 - clamp(kmhR / 120, 0, 1.04) * 4.4, Math.min(1, dt * 10));
+          v.fuelNeedle.rotation.z = 1.2 - clamp(v.fuel / 100, 0, 1) * 2.4;
+          v.driverHands.visible = false;
+          v.armL.visible = false;
+          v.armR.visible = false;
+          v.driverBody.visible = false; // Friend's full 3D Spec-Ops rig sits in the driver seat!
+          this._align(v, dt, 0, 0);
+          this._syncColliders(v);
+          continue;
+        }
+      }
 
       let throttle = 0, steerIn = 0, handbrake = false;
       if (v.driver) {
@@ -956,6 +1002,76 @@ export class Vehicles {
       }
 
       this._align(v, dt, v.bodyPitch, v.bodyRoll);
+    }
+  }
+
+  applyRemoteVehicleState(idx, senderId, pkt) {
+    const v = this.list[idx];
+    if (!v || v.driver) return;
+    const vx = Number(pkt.vx), vz = Number(pkt.vz);
+    if (!Number.isFinite(vx) || !Number.isFinite(vz)) return;
+    const vyw = Number(pkt.vyw) || 0;
+    const jumpDist = Math.hypot(vx - v.pos.x, vz - v.pos.z);
+    v.remoteDriverId = senderId || '';
+    v.netTargetPos.set(vx, Number(pkt.vy) || this.terrain.getHeight(vx, vz), vz);
+    v.netTargetYaw = vyw;
+    v.speed = Number(pkt.vsp) || 0;
+    v.steer = Number(pkt.vst) || 0;
+    if (pkt.vhp !== undefined) v.hp = clamp(Number(pkt.vhp) || v.hp, 0, v.maxHp);
+    if (pkt.vfl !== undefined) v.fuel = clamp(Number(pkt.vfl) || v.fuel, 0, 100);
+    if (pkt.vlt !== undefined && !!pkt.vlt !== !!v.lights) this.toggleLights(v);
+    v.netLastRx = Date.now();
+    v._parkedSleep = false;
+    // Snap immediately if far away (e.g. joining a friend who already drove across the map!)
+    if (jumpDist > 14) {
+      v.pos.copy(v.netTargetPos);
+      v.yaw = vyw;
+      this._align(v, 0.016, 0, 0, true);
+      this._syncColliders(v);
+    }
+  }
+
+  clearRemoteDriver(senderId) {
+    if (!senderId) return;
+    for (const v of this.list) {
+      if (v.remoteDriverId === senderId) {
+        v.remoteDriverId = '';
+        v.speed = 0;
+        v.vel.set(0, 0, 0);
+      }
+    }
+  }
+
+  getNetSnapshot() {
+    return this.list.map((v, i) => ({
+      i,
+      x: Math.round(v.pos.x * 100) / 100,
+      z: Math.round(v.pos.z * 100) / 100,
+      yw: Math.round(v.yaw * 100) / 100,
+      hp: Math.round(v.hp),
+      fl: Math.round(v.fuel),
+      lt: v.lights ? 1 : 0,
+    }));
+  }
+
+  applyNetSnapshot(arr) {
+    if (!Array.isArray(arr)) return;
+    for (const s of arr) {
+      if (!s || typeof s.i !== 'number') continue;
+      const v = this.list[s.i];
+      if (!v || v.driver) continue;
+      if (Number.isFinite(s.x) && Number.isFinite(s.z)) {
+        v.pos.set(s.x, this.terrain.getHeight(s.x, s.z), s.z);
+        v.netTargetPos.copy(v.pos);
+        v.yaw = Number(s.yw) || 0;
+        v.netTargetYaw = v.yaw;
+        if (s.hp !== undefined) v.hp = clamp(Number(s.hp), 0, v.maxHp);
+        if (s.fl !== undefined) v.fuel = clamp(Number(s.fl), 0, 100);
+        if (s.lt !== undefined && !!s.lt !== !!v.lights) this.toggleLights(v);
+        v._parkedSleep = false;
+        this._align(v, 0.016, 0, 0, true);
+        this._syncColliders(v);
+      }
     }
   }
 

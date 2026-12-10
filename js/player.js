@@ -4,9 +4,62 @@ import { WATER, LIMIT } from './terrain.js';
 import { ITEMS } from './items.js';
 import { buildWeaponMesh } from './weapons.js';
 import { getOutfit } from './lobby.js';
+import { isWeaponGLBLoaded } from './glb.js';
 
 const EYE_H = { stand: 1.65, crouch: 1.05, prone: 0.42 };
 export const BODY_H = { stand: 1.72, crouch: 1.08, prone: 0.44 };
+
+// Shared 3rd-person weapon holder (used by both local 3P operator AND remote Co-Op teammates!)
+export function createThirdPersonWeaponHolder(id) {
+  const holder = new THREE.Group();
+  const mesh = buildWeaponMesh(id, false);
+  // Seat each weapon's exact pistol grip / handle DEAD CENTER inside right hand's curled fingers!
+  const gripOffsets = {
+    m4:          [0,  0.056, -0.080],
+    rifle:       [0,  0.056, -0.075],
+    sniper:      [0,  0.044, -0.072],
+    m60:         [0,  0.040, -0.072],
+    shotgun:     [0,  0.008, -0.090],
+    pistol:      [0,  0.012, -0.015],
+    axe:         [0,  0.075,  0.0],
+    hammer:      [0,  0.070,  0.0],
+    pickaxe:     [0,  0.075,  0.0],
+    fishing_rod: [0,  0.045, -0.060],
+    bat:         [0,  0.075,  0.0],
+    machete:     [0,  0.025,  0.0],
+    spear:       [0,  0.020, -0.080],
+    bow:         [0, -0.100, -0.020],
+  };
+  const off = gripOffsets[id];
+  if (off) mesh.position.set(off[0], off[1], off[2]);
+  holder.add(mesh);
+
+  // Attach exact Left Support Handguard / Forend IK anchor sockets for every two-handed weapon!
+  // Pistol ONLY: both hands locked tightly together on the firing grip!
+  const supportAnchors = {
+    m4:          { pos: [0,  0.028, -0.292], palm: [0.22, 0.25, -0.292] },
+    rifle:       { pos: [0,  0.020, -0.312], palm: [0.22, 0.25, -0.312] },
+    sniper:      { pos: [0,  0.008, -0.245], palm: [0.22, 0.25, -0.245] },
+    m60:         { pos: [0,  0.014, -0.330], palm: [0.22, 0.25, -0.330] },
+    shotgun:     { pos: [0,  0.008, -0.315], palm: [0.22, 0.25, -0.315] },
+    pistol:      { pos: [-0.015, -0.010, 0.008], palm: [0.22, -0.01, -0.15] },
+    fishing_rod: { pos: [-0.032,  0.032, -0.085], palm: [0.22, 0.20, -0.085] },
+    spear:       { pos: [0,  0.115, -0.220], palm: [0.20, 0.30, -0.220] },
+  };
+  const sup = supportAnchors[id];
+  if (sup) {
+    const sock = new THREE.Object3D();
+    sock.position.set(sup.pos[0], sup.pos[1], sup.pos[2]);
+    const pref = new THREE.Object3D();
+    pref.position.set(sup.palm[0], sup.palm[1], sup.palm[2]);
+    mesh.add(sock, pref);
+    holder.userData.supportSocket = sock;
+    holder.userData.supportPalmRef = pref;
+  }
+  holder.userData.glbReady = isWeaponGLBLoaded(id);
+  holder.userData.weaponId = id;
+  return holder;
+}
 
 export class Player {
   constructor(G) {
@@ -22,6 +75,8 @@ export class Player {
     this.stamina = 100;
     this.onGround = true;
     this.vehicle = null;
+    this.vehSeat = null; // 'driver' | 'passenger' | null
+    this.vehLeanOut = false;
     this.stepDist = 0;
     this.hurtFlash = 0;
     this.interactTarget = null;
@@ -64,7 +119,9 @@ export class Player {
     this._vehQuat = new THREE.Quaternion();
     this._flipYQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
     this._yawQuat = new THREE.Quaternion();
+    this._pitchQuat = new THREE.Quaternion();
     this._upAxis = new THREE.Vector3(0, 1, 0);
+    this._rightAxis = new THREE.Vector3(1, 0, 0);
 
     this._tpWeapons = {};
     this._tpWeaponMesh = null;
@@ -325,53 +382,10 @@ export class Player {
   syncWeaponMesh(id) {
     if (!this.rig || !this.rig.weaponMount) return;
     if (this._tpWeaponMesh) this.rig.weaponMount.remove(this._tpWeaponMesh);
-    if (!this._tpWeapons[id]) {
-      const holder = new THREE.Group();
-      const mesh = buildWeaponMesh(id, false);
-      // Seat each weapon's exact pistol grip / handle DEAD CENTER inside right hand's curled fingers!
-      const gripOffsets = {
-        m4:          [0,  0.056, -0.080],
-        rifle:       [0,  0.056, -0.075],
-        sniper:      [0,  0.044, -0.072],
-        m60:         [0,  0.040, -0.072],
-        shotgun:     [0,  0.008, -0.090],
-        pistol:      [0,  0.012, -0.015],
-        axe:         [0,  0.075,  0.0],
-        hammer:      [0,  0.070,  0.0],
-        pickaxe:     [0,  0.075,  0.0],
-        fishing_rod: [0,  0.045, -0.060],
-        bat:         [0,  0.075,  0.0],
-        machete:     [0,  0.025,  0.0],
-        spear:       [0,  0.020, -0.080],
-        bow:         [0, -0.100, -0.020],
-      };
-      const off = gripOffsets[id];
-      if (off) mesh.position.set(off[0], off[1], off[2]);
-      holder.add(mesh);
-
-      // Attach exact Left Support Handguard / Forend IK anchor sockets for every two-handed weapon!
-      // Pistol ONLY: both hands locked tightly together on the firing grip!
-      const supportAnchors = {
-        m4:          { pos: [0,  0.028, -0.292], palm: [0.22, 0.25, -0.292] },
-        rifle:       { pos: [0,  0.020, -0.312], palm: [0.22, 0.25, -0.312] },
-        sniper:      { pos: [0,  0.008, -0.245], palm: [0.22, 0.25, -0.245] },
-        m60:         { pos: [0,  0.014, -0.330], palm: [0.22, 0.25, -0.330] },
-        shotgun:     { pos: [0,  0.008, -0.315], palm: [0.22, 0.25, -0.315] },
-        pistol:      { pos: [-0.015, -0.010, 0.008], palm: [0.22, -0.01, -0.15] },
-        fishing_rod: { pos: [-0.032,  0.032, -0.085], palm: [0.22, 0.20, -0.085] },
-        spear:       { pos: [0,  0.115, -0.220], palm: [0.20, 0.30, -0.220] },
-      };
-      const sup = supportAnchors[id];
-      if (sup) {
-        const sock = new THREE.Object3D();
-        sock.position.set(sup.pos[0], sup.pos[1], sup.pos[2]);
-        const pref = new THREE.Object3D();
-        pref.position.set(sup.palm[0], sup.palm[1], sup.palm[2]);
-        mesh.add(sock, pref);
-        holder.userData.supportSocket = sock;
-        holder.userData.supportPalmRef = pref;
-      }
-      this._tpWeapons[id] = holder;
+    const cached = this._tpWeapons[id];
+    const glbNow = isWeaponGLBLoaded(id);
+    if (!cached || (glbNow && !(cached.userData && cached.userData.glbReady))) {
+      this._tpWeapons[id] = createThirdPersonWeaponHolder(id);
     }
     this._tpWeaponMesh = this._tpWeapons[id];
     this.rig.weaponMount.add(this._tpWeaponMesh);
@@ -468,7 +482,11 @@ export class Player {
     const zoomScale = (this.G.weapons && this.G.weapons.scoped) ? (this.G.weapons.def.scope ? 0.32 : 0.65) : 1;
     const sens = (this.G.settings.sens || 0.0024) * zoomScale;
     if (this.vehicle) {
-      if (this.viewMode === 'fp') {
+      if (this.vehSeat === 'passenger' && this.vehLeanOut) {
+        // Leaning out the passenger door window in Attack Stance: FULL 360° yaw + pitch aiming at zombies!
+        this.driverLookYaw -= dx * sens;
+        this.driverLookPitch = clamp(this.driverLookPitch - dy * sens, -0.78, 0.85);
+      } else if (this.viewMode === 'fp') {
         // 1st-Person Interior Vehicle Look: LEFT & RIGHT ONLY (NO up/down pitch!), locked to car's tilt plane!
         this.driverLookYaw = clamp(this.driverLookYaw - dx * sens, -2.45, 2.45);
         this.driverLookPitch = 0;
@@ -531,9 +549,12 @@ export class Player {
     return true;
   }
 
-  enterVehicle(v) {
-    if (this.vehicle) return;
+  enterVehicle(v, seat = 'auto') {
+    if (this.vehicle || !v) return;
+    const resolvedSeat = seat === 'auto' ? (v.remoteDriverId ? 'passenger' : 'driver') : seat;
     this.vehicle = v;
+    this.vehSeat = resolvedSeat;
+    this.vehLeanOut = false;
     this.stance = 'stand';
     this.swimming = false;
     this.underwater = false;
@@ -543,37 +564,93 @@ export class Player {
     this.driverLookYaw = 0;
     this.driverLookPitch = 0;
     this._fpVehInit = false;
-    v.driver = true;
+    if (resolvedSeat === 'passenger') {
+      v.passengerLocal = true;
+    } else {
+      v.driver = true;
+      v.passengerLocal = false;
+      if (this.G.sky.isNight && !v.lights) this.G.vehicles.toggleLights(v);
+    }
     this.bodyRoot.visible = false;
-    // Immediately hide first-person hand/weapon & scope & placement ghost while driving!
+    // Immediately hide first-person hand/weapon & scope & placement ghost while inside cabin!
     if (this.G.weapons) {
       this.G.weapons.triggerDown = false;
       this.G.weapons.toggleScope(false);
       this.G.weapons.rig.visible = false;
     }
     if (this.G.structures) this.G.structures.updateGhost(null, this);
-    if (this.G.sky.isNight && !v.lights) this.G.vehicles.toggleLights(v);
-    this.G.audio.setEngine(true, 0);
-    this.G.ui.setDriveUI(true);
+    this.G.audio.setEngine(true, v.speed || 0);
+    this.G.ui.setDriveUI(true, resolvedSeat);
     if (this.G.ui.syncStanceUI) this.G.ui.syncStanceUI();
     if (this.G.ui.syncSprintUI) this.G.ui.syncSprintUI();
     if (this.G.ui.syncAutoWalkUI) this.G.ui.syncAutoWalkUI();
-    this.G.ui.toast(`ركبت ${v.name} — اسحب الشاشة لتحريك الكاميرا و👁️ لتبديل المنظور`);
+    if (resolvedSeat === 'passenger') {
+      this.G.ui.toast(`🚗 ركبت بجانب صديقك في ${v.name}! اضغط «🔫 هجوم من النافذة» لإطلاق النار`);
+    } else {
+      this.G.ui.toast(`ركبت ${v.name} — اسحب الشاشة لتحريك الكاميرا و👁️ لتبديل المنظور`);
+    }
+    if (this.G.mp && typeof this.G.mp._sendMyStateNow === 'function') {
+      this.G.mp._sendMyStateNow(true);
+    }
+  }
+
+  toggleVehicleLean(force) {
+    if (!this.vehicle || this.vehSeat !== 'passenger' || this.hp <= 0) return false;
+    const next = force !== undefined ? !!force : !this.vehLeanOut;
+    if (this.vehLeanOut === next) return next;
+    this.vehLeanOut = next;
+    this.driverLookPitch = 0;
+    if (next) {
+      // Lean out the passenger window in full attack stance!
+      if (this.G.weapons) {
+        this.G.weapons.rig.visible = !(this.G.weapons.scoped && this.G.weapons.def.scope);
+      }
+      if (this.G.ui && this.G.ui.syncPassengerLeanUI) this.G.ui.syncPassengerLeanUI(true);
+      this.G.ui.toast('🔫 خرجت من نافذة السيارة في وضعية الهجوم! صوّب وأطلق النار على الزومبي');
+    } else {
+      // Duck back safely inside passenger cabin
+      if (this.G.weapons) {
+        this.G.weapons.triggerDown = false;
+        this.G.weapons.toggleScope(false);
+        this.G.weapons.rig.visible = false;
+      }
+      if (this.G.ui && this.G.ui.syncPassengerLeanUI) this.G.ui.syncPassengerLeanUI(false);
+      this.G.ui.toast('🚗 عدت للداخل في المقعد الجانبي');
+    }
+    if (this.G.mp && typeof this.G.mp._sendMyStateNow === 'function') {
+      this.G.mp._sendMyStateNow(true);
+    }
+    return this.vehLeanOut;
   }
 
   exitVehicle() {
     const v = this.vehicle;
     if (!v) return;
-    v.driver = false;
+    const wasPassenger = this.vehSeat === 'passenger';
+    if (wasPassenger) {
+      v.passengerLocal = false;
+    } else {
+      v.driver = false;
+    }
     this.vehicle = null;
+    this.vehSeat = null;
+    this.vehLeanOut = false;
     this._fpVehInit = false;
-    const lx = Math.cos(v.yaw) * 2.5, lz = -Math.sin(v.yaw) * 2.5;
+    const sideSign = wasPassenger ? -1 : 1;
+    const lx = Math.cos(v.yaw) * 2.5 * sideSign, lz = -Math.sin(v.yaw) * 2.5 * sideSign;
     this.pos.set(v.pos.x + lx, this.G.terrain.getHeight(v.pos.x + lx, v.pos.z + lz), v.pos.z + lz);
     this.yaw = v.yaw + Math.PI;
     this.pitch = 0;
-    if (this.G.weapons) this.G.weapons.rig.visible = this.hp > 0 && this.viewMode === 'fp';
+    if (this.G.weapons) {
+      this.G.weapons.triggerDown = false;
+      this.G.weapons.toggleScope(false);
+      this.G.weapons.rig.visible = this.hp > 0 && this.viewMode === 'fp';
+    }
     this.G.audio.setEngine(false, 0);
     this.G.ui.setDriveUI(false);
+    if (this.G.mp && typeof this.G.mp._sendMyStateNow === 'function') {
+      this.G.mp._sendMyStateNow(true);
+    }
   }
 
   interact() {
@@ -1008,12 +1085,32 @@ export class Player {
     if (!v) return;
     this.pos.copy(v.pos);
 
-    if (this.viewMode === 'fp') {
-      // 100% RIGID CABIN-LOCKED 1ST-PERSON DRIVER VIEW:
+    const isPassenger = this.vehSeat === 'passenger';
+    const isLeaning = isPassenger && this.vehLeanOut;
+
+    if (isLeaning) {
+      // LEANING OUT PASSENGER WINDOW IN ATTACK STANCE:
+      // Smoothly mounted outside the passenger door window with full 360° yaw + pitch aiming & gun visibility!
+      v.root.updateMatrixWorld(false);
+      const eye = v.passengerLeanEyeLocal || v.passengerEyeLocal || v.eyeLocal;
+      G.camera.position.copy(eye).applyMatrix4(v.root.matrixWorld);
+      const gPitch = v.groundPitch !== undefined ? v.groundPitch : v.pitch;
+      const gRoll = v.groundRoll !== undefined ? v.groundRoll : v.roll;
+      this._vehEuler.set(gPitch * 0.45, v.yaw, gRoll * 0.45, 'YXZ');
+      this._vehQuat.setFromEuler(this._vehEuler);
+      this._yawQuat.setFromAxisAngle(this._upAxis, this.driverLookYaw);
+      this._pitchQuat.setFromAxisAngle(this._rightAxis, this.driverLookPitch);
+      G.camera.quaternion.copy(this._vehQuat).multiply(this._flipYQuat).multiply(this._yawQuat).multiply(this._pitchQuat);
+      const fwd = this._vehFwd.set(0, 0, -1).applyQuaternion(G.camera.quaternion);
+      this.yaw = Math.atan2(-fwd.x, -fwd.z);
+      this.pitch = Math.asin(clamp(fwd.y, -0.99, 0.99));
+    } else if (this.viewMode === 'fp') {
+      // 100% RIGID CABIN-LOCKED 1ST-PERSON DRIVER / PASSENGER VIEW:
       // Computed directly from post-physics v.root.matrixWorld -> ZERO receding/pull-back at 0..90 km/h,
       // ZERO acceleration wobble, horizontal LEFT/RIGHT look ONLY locked to the car's tilt/flip plane!
       v.root.updateMatrixWorld(false);
-      G.camera.position.copy(v.eyeLocal).applyMatrix4(v.root.matrixWorld);
+      const eye = (isPassenger && v.passengerEyeLocal) ? v.passengerEyeLocal : v.eyeLocal;
+      G.camera.position.copy(eye).applyMatrix4(v.root.matrixWorld);
       const gPitch = v.groundPitch !== undefined ? v.groundPitch : v.pitch;
       const gRoll = v.groundRoll !== undefined ? v.groundRoll : v.roll;
       this._vehEuler.set(gPitch, v.yaw, gRoll, 'YXZ');
@@ -1021,6 +1118,8 @@ export class Player {
       this.driverLookPitch = 0;
       this._yawQuat.setFromAxisAngle(this._upAxis, this.driverLookYaw);
       G.camera.quaternion.copy(this._vehQuat).multiply(this._flipYQuat).multiply(this._yawQuat);
+      this.yaw = v.yaw + Math.PI + this.driverLookYaw;
+      this.pitch = 0;
     } else if (dt > 0) {
       // THIRD-PERSON CHASE CAMERA WITH FULL 360° FREE-LOOK ORBIT!
       const camD = G.settings.vehCam || 7.8;
@@ -1040,6 +1139,7 @@ export class Player {
       );
       G.camera.position.copy(this._camPos);
       G.camera.lookAt(this._camLook);
+      this.yaw = v.yaw + Math.PI;
     }
   }
 
@@ -1065,6 +1165,25 @@ export class Player {
 
     if (this.vehicle) {
       this.bodyRoot.visible = false;
+      const v = this.vehicle;
+      if (this.vehSeat === 'passenger') {
+        // Co-Op Front Passenger: friend drives while passenger rides or leans out the door window to shoot!
+        this.driveInput.throttle = 0;
+        this.driveInput.steer = 0;
+        this.driveInput.brake = false;
+        this.pos.copy(v.pos);
+        G.audio.setEngine(v.fuel > 0 && v.hp > 0, v.speed);
+        this.syncVehicleCamera(0);
+        if (this.vehLeanOut && G.weapons) {
+          G.weapons.update(dt, false, false);
+        } else if (G.weapons) {
+          G.weapons.triggerDown = false;
+          G.weapons.rig.visible = false;
+        }
+        this.interactTarget = null;
+        return;
+      }
+
       const k = this.keys;
       const inp = G.input;
       let thr = uiBlockingInput ? 0 : (inp
@@ -1083,7 +1202,6 @@ export class Player {
       this.driveInput.steer = clamp(str, -1, 1);
       this.driveInput.brake = uiBlockingInput ? true : ((inp ? (inp.isKeyDown('vehBrake') || inp.padDrive.brake) : !!k['Space']) || this.touchDrive.brake);
 
-      const v = this.vehicle;
       this.pos.copy(v.pos);
       G.audio.setEngine(v.fuel > 0 && v.hp > 0, v.speed);
       this.syncVehicleCamera(0);

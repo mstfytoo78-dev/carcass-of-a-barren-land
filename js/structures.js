@@ -547,15 +547,44 @@ export class Structures {
     return true;
   }
 
-  spawnRemotePiece(type, x, y, z, yaw, mat) {
+  _hasStructureAt(type, piece, x, y, z) {
+    for (let i = 0; i < this.list.length; i++) {
+      const s = this.list[i];
+      if (s.type !== type) continue;
+      if (type === 'freebuild' && s.piece !== piece) continue;
+      if (Math.hypot(s.x - x, s.z - z) < 0.35 && Math.abs((s.y || 0) - (y || 0)) < 0.6) return true;
+    }
+    return false;
+  }
+
+  spawnRemotePiece(type, x, y, z, yaw, mat, silent = false) {
     try {
+      const nx = Number(x) || 0, ny = Number(y) || 0, nz = Number(z) || 0, nrot = Number(yaw) || 0;
       if (mat === 'place') {
-        this.place(type, x, z, yaw);
+        const gy = this.G.terrain ? this.G.terrain.getHeight(nx, nz) : ny;
+        if (this._hasStructureAt(type, null, nx, gy, nz)) return null;
+        const created = this.place(type, nx, nz, nrot);
+        if (!silent && created && this.G.audio) this.G.audio.place();
+        return created;
       } else {
-        this.placeFreeBuild(type, mat || 'wood', x, y, z, yaw);
+        if (this._hasStructureAt('freebuild', type, nx, ny, nz)) return null;
+        const created = this.placeFreeBuild(type, mat || 'wood', nx, ny, nz, nrot);
+        if (!silent && created && this.G.audio) this.G.audio.hammerBuild(mat || 'wood');
+        return created;
       }
-      if (this.G.audio) this.G.audio.place();
-    } catch {}
+    } catch { return null; }
+  }
+
+  applyNetSnapshot(arr) {
+    if (!Array.isArray(arr)) return;
+    for (const s of arr) {
+      if (!s) continue;
+      if (s.type === 'freebuild' && s.piece && s.mat) {
+        this.spawnRemotePiece(s.piece, s.x, s.y !== undefined ? s.y : this.G.terrain.getHeight(s.x, s.z), s.z, s.rot || 0, s.mat, true);
+      } else if (s.type) {
+        this.spawnRemotePiece(s.type, s.x, s.y || 0, s.z, s.rot || 0, 'place', true);
+      }
+    }
   }
 
   update(dt) {
