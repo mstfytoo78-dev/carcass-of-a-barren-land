@@ -14,7 +14,7 @@ const $ = (id) => document.getElementById(id);
 
 const CURRENT_RELEASE_NOTES = [
   '• 🎙️ صوت نقي ومستقر بدون صدى أو صرير: تفعيل إلغاء الصدى العتادي (VOICE_COMMUNICATION + AEC) + عزل صوت السماعة التلقائي وموازن صوت ناعم لثبات صوتك وصوت صديقك!',
-  '• 📦 فتح الصناديق بحركة فورتنايت + إسقاط الأغراض ومشاركتها مع صديقك: يمكنك إسقاط أي غرض من الحقيبة على الأرض، وعند فتح الصندوق تتناثر الغنائم بحركة ثلاثية الأبعاد متوهجة يراها صديقك ويتقاسمها معك!',
+  '• 🔫 مجسمات ثلاثية الأبعاد كاملة لكل الأغراض الساقطة (44 مجسماً): الأسلحة والفأس والمعول والمطرقة والساطور وحقيبة الإسعاف والرصاص والخشب والحديد والوقود وغيرها تسقط كمجسمات حقيقية كاملة وليست مربعات، مع إصلاح تناثر غنائم الصناديق داخل المنازل والطوابق!',
   '• 🎯 التقاط دقيق بالمؤشر في منتصف الشاشة: وجّه المؤشر نحو الغرض الذي تريده من بين الأغراض الساقطة على الأرض والتقطه بدقة مع مزامنة فورية مع صديقك!',
 ].join('\n');
 
@@ -1657,7 +1657,7 @@ export class UI {
       $('upd-new-ver').textContent = (this.G.updater && this.G.updater.checking) ? 'جاري الفحص...' : 'أحدث إصدار ✅';
       $('upd-size').textContent = '';
       $('upd-title').textContent = `جيفة القحل v${cur} — أبرز الإضافات الحالية:`;
-      $('upd-notes').textContent = CURRENT_RELEASE_NOTES;
+      $('upd-notes').textContent = tr('release_notes_v168', (this.G && this.G.settings && this.G.settings.lang) || 'ar') || CURRENT_RELEASE_NOTES;
       dlBtn.disabled = false;
       dlBtn.textContent = '🔄 التحقق من وجود تحديث جديد';
       if (brBtn) brBtn.classList.add('hidden');
@@ -2372,8 +2372,8 @@ export class UI {
       if (def.type === 'food' || def.type === 'med') action = `<button class="btn-sm use-btn" data-id="${id}">استخدام</button>`;
       else if (['melee', 'gun', 'bow', 'place', 'hammer', 'fishing'].includes(def.type)) action = `<button class="btn-sm eq-btn" data-id="${id}">تجهيز</button>`;
       const dropBtns = n > 1
-        ? `<button class="btn-sm drop1-btn" data-id="${id}" title="إسقاط 1">⬇️ 1</button><button class="btn-sm del-sm dropall-btn" data-id="${id}" data-n="${n}" title="إسقاط الكل">⬇️ الكل</button>`
-        : `<button class="btn-sm del-sm dropall-btn" data-id="${id}" data-n="1" title="إسقاط على الأرض">⬇️ إسقاط</button>`;
+        ? `<button class="btn-sm drop1-btn" data-id="${id}" title="${tr('drop_one_tip', this.G.settings.lang)}">${tr('drop_one', this.G.settings.lang)}</button><button class="btn-sm del-sm dropall-btn" data-id="${id}" data-n="${n}" title="${tr('drop_all_tip', this.G.settings.lang)}">${tr('drop_all', this.G.settings.lang)}</button>`
+        : `<button class="btn-sm del-sm dropall-btn" data-id="${id}" data-n="1" title="${tr('drop_item_tip', this.G.settings.lang)}">${tr('drop_item', this.G.settings.lang)}</button>`;
       row.innerHTML = `<span class="ir-name">${def.icon} ${def.name} <b>×${n}</b></span><span class="ir-acts" style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">${action}${dropBtns}</span>`;
       invBox.appendChild(row);
     }
@@ -3288,7 +3288,7 @@ export class UI {
       else if (t.kind === 'fish') pText = '🐟 اصطياد السمكة';
       else if (t.kind === 'drop') {
         const ddef = ITEMS[t.itemId];
-        pText = `✋ التقاط: ${ddef ? ddef.icon + ' ' + ddef.name : t.itemId} ×${t.count}`;
+        pText = `${tr('pickup_drop', this.G.settings.lang)} ${ddef ? ddef.icon + ' ' + ddef.name : t.itemId} ×${t.count}`;
       }
       else if (t.kind === 'bag') pText = t.label || '🎒 جمع الغنائم';
       else if (t.kind === 'corpse') pText = '💀 استعادة أغراضك من جثتك';

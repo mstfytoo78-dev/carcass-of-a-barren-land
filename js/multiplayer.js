@@ -1380,6 +1380,7 @@ export class MultiplayerManager {
         vx: Math.round((drop.vx || 0) * 100) / 100,
         vy: Math.round((drop.vy || 0) * 100) / 100,
         vz: Math.round((drop.vz || 0) * 100) / 100,
+        floorY: drop.floorY !== undefined ? Math.round(drop.floorY * 100) / 100 : undefined,
       },
     }, true);
   }
@@ -1412,6 +1413,7 @@ export class MultiplayerManager {
       vx: Math.round((d.vx || 0) * 100) / 100,
       vy: Math.round((d.vy || 0) * 100) / 100,
       vz: Math.round((d.vz || 0) * 100) / 100,
+      floorY: d.floorY !== undefined ? Math.round(d.floorY * 100) / 100 : undefined,
     }));
     this._broadcastRoomPacket({
       type: 'chest_open',
@@ -2060,6 +2062,7 @@ export class MultiplayerManager {
             vx: Number(d.vx) || 0,
             vy: Number(d.vy) || 3.4,
             vz: Number(d.vz) || 0,
+            floorY: d.floorY !== undefined ? Number(d.floorY) : undefined,
           });
         }
         break;
@@ -2068,7 +2071,7 @@ export class MultiplayerManager {
         if (pkt.dropId && this.G.props && this.G.props.takeDrop) {
           const rm = this.G.props.takeDrop(pkt.dropId);
           if (rm && this.G.ui && pkt.name) {
-            this.G.ui.toast(`🎒 ${pkt.name} التقط غرضاً من الأرض`);
+            this.G.ui.toast(`🎒 ${pkt.name} ${tr('toast_peer_pickup', (this.G.settings && this.G.settings.lang) || 'ar')}`);
           }
         }
         break;
@@ -2086,10 +2089,11 @@ export class MultiplayerManager {
                 vx: Number(d.vx) || 0,
                 vy: Number(d.vy) || 4.5,
                 vz: Number(d.vz) || 0,
+                floorY: d.floorY !== undefined ? Number(d.floorY) : undefined,
               });
             }
           }
-          if (this.G.ui && pkt.name) this.G.ui.toast(`📦 ${pkt.name} فتح صندوقاً وتناثرت الغنائم!`);
+          if (this.G.ui && pkt.name) this.G.ui.toast(`📦 ${pkt.name} ${tr('toast_peer_chest', (this.G.settings && this.G.settings.lang) || 'ar')}`);
         }
         break;
       }

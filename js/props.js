@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { mulberry32, part, mergeGeometries, colorize, smoothstep, hash2 } from './utils.js';
+import { mulberry32, part, mergeGeometries, colorize, smoothstep, hash2, pointInCollider } from './utils.js';
 import { HALF, WATER, LIMIT } from './terrain.js';
 import { rollLoot, ITEMS } from './items.js';
+import { buildLootModel } from './lootModels.js';
 
 const CELL = 125;
 const NC = Math.ceil((HALF * 2) / CELL);
@@ -949,6 +950,60 @@ export class Props {
     return 0xe2e8f0; // Common White
   }
 
+  // Solid floor height query for physical drops: respects 1st/2nd/3rd/roof slabs, stairs, OBBs & caves (zero floor tunneling!)
+  _dropFloorHeight(x, z, refY) {
+    let cInfo = null;
+    let h = this.terrain.getHeight(x, z);
+    if (this.G && this.G.caves && this.G.caves.floorInfoAt) {
+      cInfo = this.G.caves.floorInfoAt(x, z, refY);
+      if (cInfo) h = cInfo.floorY;
+    }
+    if (this.grid) {
+      const cols = this.grid.query(x, z, 2.2);
+      for (let i = 0; i < cols.length; i++) {
+        const c = cols[i];
+        if (c.disabled || c.top === undefined) continue;
+        if (c.ref && c.ref.kind === 'crate') continue;
+        if (cInfo && c.top > cInfo.ceilY + 0.5) continue;
+        // Accept any walkable floor/ceiling slab/platform at or below refY + 0.45 (ignore walls taller than drop)
+        if (c.top > refY + 0.45) continue;
+        if (c.minY !== undefined && refY < c.minY - 0.18) continue;
+        const pad = c.solid !== false ? 0.10 : 0.06;
+        if (pointInCollider(x, z, c, pad) && c.top > h) h = c.top;
+      }
+    }
+    return Math.max(h, WATER - 0.15);
+  }
+
+  _hitsDropWall(x, z, y) {
+    if (!this.grid) return false;
+    const cols = this.grid.query(x, z, 1.4);
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      // Building walls leave solid undefined (only floors/ceilings/bushes set solid: false)
+      if (c.disabled || c.solid === false || c.isCeiling) continue;
+      if (c.ref && c.ref.kind === 'crate') continue;
+      if (c.top !== undefined && c.top <= y + 0.24) continue; // floor slab, not a wall
+      if (c.minY !== undefined && c.minY >= y + 0.65) continue; // overhead lintel/upper wall
+      if (pointInCollider(x, z, c, 0.18)) return true;
+    }
+    return false;
+  }
+
+  _dropCeilingHeight(x, z, y) {
+    if (!this.grid) return Infinity;
+    let ceil = Infinity;
+    const cols = this.grid.query(x, z, 1.8);
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      if (c.disabled || c.minY === undefined) continue;
+      if (c.minY > y + 0.15 && c.minY < ceil && pointInCollider(x, z, c, 0.04)) {
+        ceil = c.minY;
+      }
+    }
+    return ceil;
+  }
+
   spawnDrop(itemId, count, x, y, z, opts = {}) {
     const def = ITEMS[itemId];
     const n = Math.max(1, Math.floor(Number(count) || 1));
@@ -959,31 +1014,25 @@ export class Props {
     const col = this._dropRarityColor(itemId);
     const grp = new THREE.Group();
 
-    // Glowing Fortnite-style rarity ground ring + soft vertical loot beam
-    const ringMat = new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.82 });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.20, 0.34, 18), ringMat);
+    // Glowing Fortnite-style rarity ground ring + subtle vertical loot beacon
+    const ringMat = new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.84 });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.36, 18), ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.03;
 
-    const beamMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.20, depthWrite: false, side: THREE.DoubleSide });
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.16, 1.35, 10, 1, true), beamMat);
+    const beamMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.16, 1.35, 10, 1, true), beamMat);
     beam.position.y = 0.70;
 
-    // 3D stylized loot crate/item core with rarity trim
-    const coreGeo = def.type === 'gun' ? new THREE.BoxGeometry(0.46, 0.16, 0.14)
-      : def.type === 'ammo' ? new THREE.BoxGeometry(0.24, 0.18, 0.18)
-      : (def.type === 'food' || def.type === 'med') ? new THREE.BoxGeometry(0.26, 0.20, 0.22)
-      : new THREE.BoxGeometry(0.26, 0.22, 0.26);
-    const coreMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.35, metalness: 0.25, emissive: col, emissiveIntensity: 0.32 });
-    const core = new THREE.Mesh(coreGeo, coreMat);
-    core.position.y = 0.28;
-    core.castShadow = true;
+    // Full detailed 3D item model (weapons, tools, meds, bullets, materials — NEVER a plain square!)
+    const core = buildLootModel(itemId);
+    core.position.y = 0.22;
 
     grp.add(ring, beam, core);
     grp.position.set(x, y, z);
     this.scene.add(grp);
 
-    const floorY = this.terrain.getHeight(x, z);
+    const floorY = opts.floorY !== undefined ? Number(opts.floorY) : this._dropFloorHeight(x, z, y);
     const drop = {
       kind: 'drop',
       id: dropId,
@@ -991,7 +1040,7 @@ export class Props {
       count: n,
       x, y, z,
       vx: Number(opts.vx) || 0,
-      vy: Number(opts.vy) || 3.8,
+      vy: Number(opts.vy) || 3.4,
       vz: Number(opts.vz) || 0,
       floorY,
       bounced: false,
@@ -1004,10 +1053,8 @@ export class Props {
       beam,
       ringMat,
       beamMat,
-      coreMat,
     };
     this.drops.push(drop);
-    // Cap max ground drops to 90 to keep FPS silky smooth
     if (this.drops.length > 90) this.takeDrop(this.drops[0]);
     return drop;
   }
@@ -1342,25 +1389,44 @@ export class Props {
         f.tail.rotation.y = Math.sin(this.wind.value * 9.5 + f.phase) * 0.45;
       }
     }
-    // Animate Fortnite-style physical ground loot drops (parabolic pop + bounce + float/spin + crosshair highlight)
+    // Animate Fortnite-style physical ground loot drops (wall-safe + floor-aware bounce + float/spin + crosshair highlight)
     for (let i = this.drops.length - 1; i >= 0; i--) {
       const d = this.drops[i];
       d.age += dt;
       if (d.age > 900) { this.takeDrop(d); continue; }
       if (!d.settled) {
-        d.vy -= 14.5 * dt;
-        d.x += d.vx * dt;
-        d.z += d.vz * dt;
-        d.y += d.vy * dt;
-        const gh = this.terrain.getHeight(d.x, d.z);
-        d.floorY = Math.max(gh, WATER - 0.15);
+        const sdt = Math.min(dt, 0.05);
+        const prevY = d.y;
+        d.vy -= 14.0 * sdt;
+        const nx = d.x + d.vx * sdt;
+        const nz = d.z + d.vz * sdt;
+        if (this._hitsDropWall(nx, nz, prevY)) {
+          d.vx = -d.vx * 0.40;
+          d.vz = -d.vz * 0.40;
+        } else {
+          d.x = nx;
+          d.z = nz;
+        }
+        let ny = prevY + d.vy * sdt;
+        // Prevent bouncing upward through a ceiling into the floor above
+        if (d.vy > 0) {
+          const ceilY = this._dropCeilingHeight(d.x, d.z, prevY);
+          if (ny + 0.32 > ceilY) {
+            ny = ceilY - 0.32;
+            d.vy = -Math.abs(d.vy) * 0.25;
+          }
+        }
+        // Use prevY (before downward step) so fast drops NEVER tunnel through 2nd/3rd-floor slabs!
+        const gh = this._dropFloorHeight(d.x, d.z, Math.max(prevY, ny));
+        d.floorY = gh;
+        d.y = ny;
         if (d.y <= d.floorY) {
           d.y = d.floorY;
-          if (!d.bounced && Math.abs(d.vy) > 1.8) {
+          if (!d.bounced && Math.abs(d.vy) > 1.6) {
             d.bounced = true;
-            d.vy = Math.abs(d.vy) * 0.34;
-            d.vx *= 0.42;
-            d.vz *= 0.42;
+            d.vy = Math.abs(d.vy) * 0.30;
+            d.vx *= 0.35;
+            d.vz *= 0.35;
           } else {
             d.vx = 0; d.vy = 0; d.vz = 0;
             d.settled = true;
@@ -1368,14 +1434,12 @@ export class Props {
         }
         d.mesh.position.set(d.x, d.y, d.z);
       }
-      const bob = Math.sin(this.wind.value * 3.4 + i) * 0.06;
-      d.core.position.y = 0.30 + bob;
+      const bob = Math.sin(this.wind.value * 3.4 + i) * 0.055;
+      d.core.position.y = 0.22 + bob;
       d.core.rotation.y += dt * (d.highlighted ? 3.2 : 1.5);
-      const sc = d.highlighted ? 1.24 : 1.0;
-      d.core.scale.setScalar(sc);
+      d.core.scale.setScalar(d.highlighted ? 1.24 : 1.0);
       d.ring.scale.setScalar(d.highlighted ? (1.28 + Math.sin(this.wind.value * 8) * 0.1) : 1.0);
-      d.beamMat.opacity = d.highlighted ? 0.42 : 0.18;
-      d.coreMat.emissiveIntensity = d.highlighted ? 0.72 : 0.30;
+      d.beamMat.opacity = d.highlighted ? 0.44 : 0.18;
     }
     // bushes regrow after 2 days
     this._bt = (this._bt || 0) + dt;

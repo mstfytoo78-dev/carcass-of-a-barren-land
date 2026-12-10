@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clamp, lerp, resolveCollisions, ceilingHeightAt, raycastCamera3D, pointInCollider, hasLineOfSight, buildTacticalHand, solveArmIK } from './utils.js';
 import { WATER, LIMIT } from './terrain.js';
 import { ITEMS } from './items.js';
+import { tr } from './i18n.js';
 import { buildWeaponMesh } from './weapons.js';
 import { getOutfit } from './lobby.js';
 import { isWeaponGLBLoaded } from './glb.js';
@@ -665,18 +666,27 @@ export class Player {
       G.weapons.equip('hands');
     }
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
-    const sx = this.pos.x + fx * 0.75;
-    const sy = this.pos.y + 1.15;
-    const sz = this.pos.z + fz * 0.75;
+    const sy = this.pos.y + 1.05;
+    let sx = this.pos.x + fx * 0.65;
+    let sz = this.pos.z + fz * 0.65;
+    let fwdSpd = 2.1;
+    if (G.props._hitsDropWall && G.props._hitsDropWall(sx, sz, sy)) {
+      sx = this.pos.x + fx * 0.22;
+      sz = this.pos.z + fz * 0.22;
+      fwdSpd = 0.7;
+    }
+    const baseFloor = this._floorHeight(this.pos.x, this.pos.z);
     const d = G.props.spawnDrop(itemId, n, sx, sy, sz, {
-      vx: fx * 2.6 + (Math.random() - 0.5) * 0.5,
-      vy: 3.4,
-      vz: fz * 2.6 + (Math.random() - 0.5) * 0.5,
+      vx: fx * fwdSpd + (Math.random() - 0.5) * 0.35,
+      vy: 3.2,
+      vz: fz * fwdSpd + (Math.random() - 0.5) * 0.35,
+      floorY: baseFloor,
     });
     if (G.audio) G.audio.pickup();
     if (G.ui) {
       const def = ITEMS[itemId];
-      G.ui.toast(`⬇️ أسقطت ${def ? def.icon + ' ' + def.name : itemId} ×${n}`);
+      const lang = (G.settings && G.settings.lang) || 'ar';
+      G.ui.toast(`${tr('toast_dropped', lang)} ${def ? def.icon + ' ' + def.name : itemId} ×${n}`);
       G.ui.updateHotbar();
     }
     if (d && G.mp && G.mp.broadcastLootSpawn) G.mp.broadcastLootSpawn(d);
@@ -706,26 +716,33 @@ export class Player {
         G.audio.pickup();
         const burstCol = t.table === 'red' ? 0xfacc15 : t.table === 'green' ? 0x4ade80 : 0xfbbf24;
         if (G.particles) G.particles.burst(t.x, t.y + 0.75, t.z, burstCol, 22, 4.5, 5.5, 0.85, 0.28);
-        if (t.table === 'red') G.ui.toast('🔥 فتحت صندوقاً أحمر نادراً! التقط الأغراض بالمؤشر');
-        else G.ui.toast('📦 فُتح الصندوق وتناثرت الغنائم حوله!');
-        // Fortnite-style fountain pop: eject each rolled item in a clean radial arc onto the ground!
+        const lang = (G.settings && G.settings.lang) || 'ar';
+        if (t.table === 'red') G.ui.toast(tr('toast_crate_red', lang));
+        else G.ui.toast(tr('toast_crate_open', lang));
+        // Fortnite-style fountain pop aimed toward the player so items NEVER clip behind walls or through floors!
         const entries = Object.entries(loot);
         const spawned = [];
-        const baseAng = this.yaw + Math.PI;
+        const toPx = this.pos.x - t.x;
+        const toPz = this.pos.z - t.z;
+        const toAng = Math.atan2(toPx, toPz);
         for (let i = 0; i < entries.length; i++) {
           const [id, n] = entries[i];
-          const ang = baseAng + (i - (entries.length - 1) / 2) * 0.58 + (Math.random() - 0.5) * 0.22;
-          const spd = 2.1 + Math.random() * 1.25;
-          const d = G.props.spawnDrop(id, n, t.x, t.y + 0.72, t.z, {
-            vx: -Math.sin(ang) * spd,
-            vy: 4.6 + Math.random() * 1.4,
-            vz: -Math.cos(ang) * spd,
+          const spread = entries.length > 1 ? ((i / (entries.length - 1)) - 0.5) * 1.15 : 0;
+          const ang = toAng + spread + (Math.random() - 0.5) * 0.18;
+          const spd = 1.05 + Math.random() * 0.65;
+          const sx = t.x + Math.sin(ang) * 0.35;
+          const sz = t.z + Math.cos(ang) * 0.35;
+          const d = G.props.spawnDrop(id, n, sx, t.y + 0.68, sz, {
+            vx: Math.sin(ang) * spd,
+            vy: 3.7 + Math.random() * 0.9,
+            vz: Math.cos(ang) * spd,
+            floorY: t.y,
           });
           if (d) spawned.push(d);
         }
         if (G.mp && G.mp.broadcastChestOpen) G.mp.broadcastChestOpen(t.id, spawned);
       } else {
-        G.ui.toast(`⏳ الصندوق فارغ — يتجدد بعد ${G.ui.fmtTime(t.respawnT)}`);
+        G.ui.toast(`${tr('toast_crate_empty', (G.settings && G.settings.lang) || 'ar')} ${G.ui.fmtTime(t.respawnT)}`);
       }
     } else if (t.kind === 'bush') {
       const loot = G.props.harvestBush(t);
@@ -856,7 +873,7 @@ export class Player {
         if (cosAng < 0.91 && dist > 1.8) continue;
         const perp = Math.sqrt(Math.max(0, dist * dist - proj * proj));
         if (perp > 0.72) continue;
-        if (!hasLineOfSight(this.G.grid, this.pos.x, this.pos.z, d.x, d.z, eyeY, d.y + 0.35, null)) continue;
+        if (dist > 2.4 && !hasLineOfSight(this.G.grid, this.pos.x, this.pos.z, d.x, d.z, eyeY, d.y + 0.45, null)) continue;
         const score = perp * 3.8 + dist * 0.25;
         if (score < bestDropScore) {
           bestDropScore = score;
