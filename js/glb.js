@@ -363,6 +363,7 @@ export function cloneAlignedWeaponGLB(id, template) {
     if (n.isMesh) {
       n.castShadow = true;
       n.receiveShadow = true;
+      n.userData.sharedGLB = true;
     }
   });
   wrap.add(clone);

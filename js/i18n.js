@@ -157,7 +157,7 @@ export const DICT = {
     toast_peer_chest: 'فتح صندوقاً وتناثرت الغنائم!',
     updates_label: 'التحديثات:',
     about_changelog_title: '⚡ أبرز التحديثات في إصدار',
-    release_notes_v168: '• 🔫 نفس مجسمات أسلحتك الـ 3D الحقيقية عند الإسقاط: الآن عند إسقاط أي سلاح أو أداة (AKM، M4A1، PKM، القناص، المسدس، الفأس، الشوزن، المطرقة، المعول، المنجل، القوس وغيرها) يسقط بنفس مجسمه الـ 3D / GLB الحقيقي الذي تحمله بيدك بالضبط!\n• 📦 استقرار الأغراض فوق جميع الطوابق (الأول، الثاني، الثالث والأسطح) بدون اختراق الأرضيات أو الجدران.\n• 🌐 دعم وترجمة كاملة بجميع اللغات الـ 8.',
+    release_notes_v168: '• 🔫 إصلاح اختفاء مجسمات الأسلحة والموارد الساقطة نهائياً: منع حذف مجسمات GLB المشتركة عند الالتقاط وإضافة إضاءة ذاتية وحجم واضح لجميع الأسلحة والموارد الـ 44 حتى تظهر بوضوح داخل الغرف المظلمة وخارجها!\n• 🔇 إخفاء أزرار المايك والصوت والشات عند اللعب الفردي: تظهر هذه الأزرار في اللوبي وداخل اللعبة فقط عند انضمام صديق معك.\n• 📦 استقرار الأغراض فوق جميع الطوابق (الأول، الثاني، الثالث والأسطح) مع مزامنة فورية لصديقك.',
   },
   en: {
     game_title: 'Carcass of a Barren Land',
@@ -303,7 +303,7 @@ export const DICT = {
     toast_peer_chest: 'opened a crate and loot scattered!',
     updates_label: 'Updates:',
     about_changelog_title: '⚡ Highlights in version',
-    release_notes_v168: '• 🔫 Exact In-Hand 3D/GLB Weapon Drops: Dropping any weapon or tool (AKM, M4A1, PKM, Sniper, Pistol, Hatchet/Axe, Shotgun, Hammer, Pickaxe, Machete, Bow & more) now drops the exact same 3D/GLB model you hold in your hands!\n• 📦 Solid multi-floor crate & drop physics across 1st, 2nd, 3rd floors and roofs.\n• 🌐 Complete 8-language localization.',
+    release_notes_v168: '• 🔫 Fixed invisible dropped weapons & resources: prevented shared GLB disposal on pickup and added clear self-lit visibility & larger scale for all 44 dropped weapons and resources indoors and outdoors!\n• 🔇 Clean solo HUD & Lobby: Mic, Speaker, and Chat buttons now stay hidden when playing solo and appear automatically only when a friend joins your squad.\n• 📦 Solid multi-floor crate & drop physics with full co-op sync.',
   },
   tr: {
     game_title: 'Çorak Toprağın Leşi',

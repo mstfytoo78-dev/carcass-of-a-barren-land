@@ -31,15 +31,37 @@ function buildDroppedGameWeapon(itemId) {
   };
   const sc = scaleMap[itemId] || 1.05;
   wMesh.scale.setScalar(sc);
+  const prepareMeshes = () => {
+    wMesh.traverse((n) => {
+      if (!n.isMesh) return;
+      n.frustumCulled = false;
+      n.visible = true;
+      // Clone material so we never mutate 1P/3P weapon materials AND can brighten drops inside dark rooms!
+      if (n.material && !n.userData._dropMatPrepared) {
+        try {
+          const m = n.material.clone();
+          if (m.color) {
+            m.emissive = m.color.clone();
+            m.emissiveIntensity = 0.28;
+          }
+          if (m.metalness !== undefined && m.metalness > 0.42) m.metalness = 0.42;
+          n.material = m;
+          n.userData._dropMatPrepared = true;
+          n.userData.clonedDropMat = true;
+        } catch {}
+      }
+    });
+  };
   const recenter = () => {
     try {
+      prepareMeshes();
       wMesh.position.set(0, 0, 0);
       wMesh.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(wMesh);
       if (!box.isEmpty()) {
         const ctr = new THREE.Vector3();
         box.getCenter(ctr);
-        wMesh.position.set(-ctr.x, -box.min.y + 0.04, -ctr.z);
+        wMesh.position.set(-ctr.x, -box.min.y + 0.05, -ctr.z);
       }
     } catch {}
   };
@@ -50,18 +72,19 @@ function buildDroppedGameWeapon(itemId) {
     wMesh.rotation.set(0, 0, 0.12);
   }
   recenter();
-  preloadWeaponGLB(itemId).then((r) => { if (r) setTimeout(recenter, 0); }).catch(() => {});
+  preloadWeaponGLB(itemId).then((r) => { if (r) setTimeout(recenter, 20); }).catch(() => {});
   wrap.add(wMesh);
   return wrap;
 }
 
 function mk(geo, color, opts = {}) {
+  // Always include subtle self-illumination & capped metalness so resources/meds/ammo are 100% visible even inside dark rooms & caves!
   const mat = new THREE.MeshStandardMaterial({
     color,
-    roughness: opts.roughness !== undefined ? opts.roughness : 0.48,
-    metalness: opts.metalness !== undefined ? opts.metalness : 0.22,
-    emissive: opts.emissive !== undefined ? opts.emissive : 0x000000,
-    emissiveIntensity: opts.emissiveIntensity !== undefined ? opts.emissiveIntensity : 0,
+    roughness: opts.roughness !== undefined ? opts.roughness : 0.45,
+    metalness: opts.metalness !== undefined ? Math.min(opts.metalness, 0.38) : 0.18,
+    emissive: opts.emissive !== undefined ? opts.emissive : color,
+    emissiveIntensity: opts.emissiveIntensity !== undefined ? Math.max(opts.emissiveIntensity, 0.30) : 0.30,
     transparent: !!opts.transparent,
     opacity: opts.opacity !== undefined ? opts.opacity : 1,
   });
@@ -73,6 +96,7 @@ function mk(geo, color, opts = {}) {
   if (opts.ry) m.rotation.y = opts.ry;
   if (opts.rz) m.rotation.z = opts.rz;
   m.castShadow = true;
+  m.frustumCulled = false;
   return m;
 }
 
@@ -430,5 +454,8 @@ export function buildLootModel(itemId) {
     }
   }
 
-  return g;
+  g.scale.multiplyScalar(1.45);
+  const outer = new THREE.Group();
+  outer.add(g);
+  return outer;
 }

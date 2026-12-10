@@ -155,9 +155,9 @@ export class UI {
     $('menu').classList.remove('hidden');
     $('hud').classList.add('hidden');
     if ($('comms-dock')) {
-      $('comms-dock').classList.remove('hidden');
       $('comms-dock').classList.remove('in-world');
     }
+    this._syncCommsDockVisibility();
   }
   hideMenu() {
     $('menu').classList.add('hidden');
@@ -173,9 +173,9 @@ export class UI {
     if ($('onboard-lang-modal')) $('onboard-lang-modal').classList.add('hidden');
     $('hud').classList.remove('hidden');
     if ($('comms-dock')) {
-      $('comms-dock').classList.remove('hidden');
       $('comms-dock').classList.add('in-world');
     }
+    this._syncCommsDockVisibility();
   }
 
   // ----- PUBG/COD Mobile 3D Lobby Profile, Wardrobe, Rankings, Friends & Rotation -----
@@ -1197,7 +1197,21 @@ export class UI {
     if ($('invite-banner')) $('invite-banner').classList.add('hidden');
   }
 
+  _syncCommsDockVisibility() {
+    const dock = $('comms-dock');
+    if (!dock) return;
+    const edOpen = !!($('hud-editor') && !$('hud-editor').classList.contains('hidden'));
+    const mp = this.G && this.G.mp;
+    const hasFriend = !!(mp && mp.remotePlayers && mp.remotePlayers.size > 0);
+    const shouldShow = hasFriend || edOpen;
+    dock.classList.toggle('hidden', !shouldShow);
+    if (!shouldShow && $('chat-drawer')) {
+      $('chat-drawer').classList.add('hidden');
+    }
+  }
+
   syncMultiplayerUI() {
+    this._syncCommsDockVisibility();
     const mp = this.G.mp;
     if (!mp) return;
     const st = mp.getStatusSummary();
@@ -2255,6 +2269,7 @@ export class UI {
 
     document.body.classList.add('editing-hud');
     $('hud-editor').classList.remove('hidden');
+    this._syncCommsDockVisibility();
     const bar = $('ed-bar');
     if (bar) {
       bar.classList.remove('ed-bar-moved', 'ed-dragging');
@@ -2300,6 +2315,7 @@ export class UI {
     document.body.classList.remove('editing-hud');
     document.querySelectorAll('.ctl-item').forEach(el => el.classList.remove('ed-selected'));
     $('hud-editor').classList.add('hidden');
+    this._syncCommsDockVisibility();
 
     if (!this.G.started) {
       $('hud').classList.add('hidden');

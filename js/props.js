@@ -1020,8 +1020,8 @@ export class Props {
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.03;
 
-    const beamMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide });
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.16, 1.35, 10, 1, true), beamMat);
+    const beamMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.11, depthWrite: false, side: THREE.DoubleSide });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.11, 1.15, 10, 1, true), beamMat);
     beam.position.y = 0.70;
 
     // Full detailed 3D item model (weapons, tools, meds, bullets, materials — NEVER a plain square!)
@@ -1069,8 +1069,13 @@ export class Props {
     if (d.mesh) {
       this.scene.remove(d.mesh);
       d.mesh.traverse(o => {
-        if (o.geometry) try { o.geometry.dispose(); } catch {}
-        if (o.material) try { o.material.dispose(); } catch {}
+        // NEVER dispose shared cached GLB geometries/materials (destroys all future drops of that weapon!)
+        if (o.geometry && !(o.userData && o.userData.sharedGLB)) {
+          try { o.geometry.dispose(); } catch {}
+        }
+        if (o.material && (!(o.userData && o.userData.sharedGLB) || (o.userData && o.userData.clonedDropMat))) {
+          try { o.material.dispose(); } catch {}
+        }
       });
     }
     return { id: d.id, itemId: d.itemId, count: d.count, x: d.x, y: d.y, z: d.z };
@@ -1435,11 +1440,11 @@ export class Props {
         d.mesh.position.set(d.x, d.y, d.z);
       }
       const bob = Math.sin(this.wind.value * 3.4 + i) * 0.055;
-      d.core.position.y = 0.22 + bob;
+      d.core.position.y = 0.28 + bob;
       d.core.rotation.y += dt * (d.highlighted ? 3.2 : 1.5);
       d.core.scale.setScalar(d.highlighted ? 1.24 : 1.0);
       d.ring.scale.setScalar(d.highlighted ? (1.28 + Math.sin(this.wind.value * 8) * 0.1) : 1.0);
-      d.beamMat.opacity = d.highlighted ? 0.44 : 0.18;
+      d.beamMat.opacity = d.highlighted ? 0.26 : 0.11;
     }
     // bushes regrow after 2 days
     this._bt = (this._bt || 0) + dt;
