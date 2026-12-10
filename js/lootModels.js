@@ -1,6 +1,57 @@
 // Full 3D Ground Loot Models for ALL 44 Items in «جيفة القحل» (v1.6.8)
 // Every dropped weapon, tool, med, ammo, food, and material renders as a recognizable 3D model — ZERO plain squares!
 import * as THREE from 'three';
+import { buildWeaponMesh } from './weapons.js';
+
+const GAME_WEAPON_IDS = new Set([
+  'axe', 'hammer', 'pickaxe', 'fishing_rod', 'bat', 'spear', 'machete', 'bow',
+  'pistol', 'shotgun', 'rifle', 'm4', 'm60', 'sniper',
+]);
+
+function buildDroppedGameWeapon(itemId) {
+  const wrap = new THREE.Group();
+  const wMesh = buildWeaponMesh(itemId, false);
+  // Scale & center the exact player-held 3D/GLB weapon model so it looks identical to the weapon in your hands!
+  const scaleMap = {
+    pistol: 1.38,
+    axe: 1.15,
+    hammer: 1.12,
+    pickaxe: 1.05,
+    machete: 1.10,
+    bat: 0.95,
+    bow: 0.90,
+    spear: 0.78,
+    fishing_rod: 0.72,
+    shotgun: 1.05,
+    rifle: 1.08,
+    m4: 1.08,
+    m60: 1.04,
+    sniper: 1.02,
+  };
+  const sc = scaleMap[itemId] || 1.05;
+  wMesh.scale.setScalar(sc);
+  const recenter = () => {
+    try {
+      wMesh.position.set(0, 0, 0);
+      wMesh.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(wMesh);
+      if (!box.isEmpty()) {
+        const ctr = new THREE.Vector3();
+        box.getCenter(ctr);
+        wMesh.position.set(-ctr.x, -box.min.y + 0.04, -ctr.z);
+      }
+    } catch {}
+  };
+  // Subtle showcase tilt so rifles, axe, hammer & tools read clearly from every angle
+  if (itemId === 'axe' || itemId === 'hammer' || itemId === 'pickaxe' || itemId === 'bat' || itemId === 'machete') {
+    wMesh.rotation.set(0.32, 0, 0.42);
+  } else {
+    wMesh.rotation.set(0, 0, 0.12);
+  }
+  recenter();
+  wrap.add(wMesh);
+  return wrap;
+}
 
 function mk(geo, color, opts = {}) {
   const mat = new THREE.MeshStandardMaterial({
@@ -24,6 +75,9 @@ function mk(geo, color, opts = {}) {
 }
 
 export function buildLootModel(itemId) {
+  if (GAME_WEAPON_IDS.has(itemId)) {
+    return buildDroppedGameWeapon(itemId);
+  }
   const g = new THREE.Group();
 
   switch (itemId) {

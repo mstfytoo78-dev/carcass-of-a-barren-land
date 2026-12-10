@@ -155,7 +155,7 @@ export const DICT = {
     toast_crate_empty: '⏳ الصندوق فارغ — يتجدد بعد',
     toast_peer_pickup: 'التقط غرضاً من الأرض',
     toast_peer_chest: 'فتح صندوقاً وتناثرت الغنائم!',
-    release_notes_v168: '• 📦 إصلاح اختفاء أغراض الصناديق وسقوطها عبر الطوابق: الأغراض الآن ترتد وتستقر فوق أرضيات كل الطوابق (الأول، الثاني، الثالث والأسطح) ولا تخترق الجدران أبداً.\n• 🧊 مجسمات ثلاثية الأبعاد كاملة (44 غرضاً): كل غرض يسقط على الأرض يظهر كمجسم 3D حقيقي (الأسلحة، الفأس، المعول، المطرقة، المنجل، الرصاص، العلاجات، الطعام والمواد) وليس مربعاً.\n• 🌐 ترجمة كاملة لجميع ميزات الإسقاط والصناديق بجميع اللغات الـ 8 المدعومة.',
+    release_notes_v168: '• 🔫 نفس مجسمات أسلحتك الـ 3D الحقيقية عند الإسقاط: الآن عند إسقاط أي سلاح أو أداة (AKM، M4A1، PKM، القناص، المسدس، الفأس، الشوزن، المطرقة، المعول، المنجل، القوس وغيرها) يسقط بنفس مجسمه الـ 3D / GLB الحقيقي الذي تحمله بيدك بالضبط!\n• 📦 استقرار الأغراض فوق جميع الطوابق (الأول، الثاني، الثالث والأسطح) بدون اختراق الأرضيات أو الجدران.\n• 🌐 دعم وترجمة كاملة بجميع اللغات الـ 8.',
   },
   en: {
     game_title: 'Carcass of a Barren Land',
@@ -299,7 +299,7 @@ export const DICT = {
     toast_crate_empty: '⏳ Crate is empty — refills in',
     toast_peer_pickup: 'picked up an item from the ground',
     toast_peer_chest: 'opened a crate and loot scattered!',
-    release_notes_v168: '• 📦 Fixed indoor & multi-floor crate loot falling through floors/walls: dropped items now bounce and land solidly on 1st, 2nd, 3rd floors and roofs.\n• 🧊 Full 3D Models for all 44 dropped items: every weapon, axe, pickaxe, hammer, machete, ammo, medkit, food, and material renders as a real 3D model instead of a box.\n• 🌐 Complete 8-language localization for all loot, drop, and crate messages.',
+    release_notes_v168: '• 🔫 Exact In-Hand 3D/GLB Weapon Drops: Dropping any weapon or tool (AKM, M4A1, PKM, Sniper, Pistol, Hatchet/Axe, Shotgun, Hammer, Pickaxe, Machete, Bow & more) now drops the exact same 3D/GLB model you hold in your hands!\n• 📦 Solid multi-floor crate & drop physics across 1st, 2nd, 3rd floors and roofs.\n• 🌐 Complete 8-language localization.',
   },
   tr: {
     game_title: 'Çorak Toprağın Leşi',
