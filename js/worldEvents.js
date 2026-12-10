@@ -1,679 +1,1018 @@
-import * as THREE from 'three';
-import { ITEMS } from './items.js';
-import { WATER, LIMIT } from './terrain.js';
+// v1.7.1 World Events:
+// 1. Breakable Glass Windows with Realistic 3D Physics Shatter Shards + Dynamic Sun/Moon/Blood-Moon Floor Light Spill
+// 2. Flare Gun (مسدس النجاة) -> On-Demand Cargo Plane Airdrop with Rich Survival Loot (Synced up to 6 Players, NO Boss)
+// 3. Dedicated Flat-Ground Trader Shop House with Civilian Humanoid Trader, Interior Wall Displays, Daily Restock & Random Discounts (Synced up to 6 Players)
+// 4. Base Defense Auto-Turret & Landmines + Blood Moon Dawn Survival Reward
 
-// v1.7.0 World Events & Tactical Systems for «جيفة القحل»:
-// 1. Breakable Glass Windows + Dynamic Volumetric Sunbeams entering buildings
-// 2. Cargo Plane Airdrop + Parachute Supply Crate + Red Smoke Flare + Juggernaut World Boss
-// 3. Safe Zone Trader Camp (buy rare ammo/meds/turrets/mines & sell resources for Gold)
-// 4. Base Defense Runtime (Auto-Turrets & Landmines) + Blood Moon Wave Survival Rewards
+import * as THREE from 'three';
+import { clamp, lerp, dist2D, canvasTexture } from './utils.js';
+import { ITEMS } from './items.js';
 
 export const TRADER_DEALS = [
-  { id: 'buy_medkit',    label: '🩹 حقيبة إسعاف ×2',     give: { medkit: 2 },      cost: { gold: 2 } },
-  { id: 'buy_sniper_am', label: '🎯 رصاص قناص ×10',      give: { ammo_sniper: 10 }, cost: { gold: 2 } },
-  { id: 'buy_556',       label: '🔫 رصاص 5.56 ×30',      give: { ammo_556: 30 },    cost: { gold: 2 } },
-  { id: 'buy_762',       label: '🔥 رصاص 7.62 ×30',      give: { ammo_762: 30 },    cost: { gold: 2 } },
-  { id: 'buy_fuel',      label: '⛽ وقود ×2',             give: { fuel: 2 },        cost: { scrap: 6 } },
-  { id: 'buy_repair',    label: '🔧 عدة إصلاح ×2',        give: { repair_kit: 2 },  cost: { scrap: 6 } },
-  { id: 'buy_turret',    label: '🤖 برج رشاش آلي ×1',     give: { turret: 1 },      cost: { gold: 4, iron: 4 } },
-  { id: 'buy_mine',      label: '💣 لغم أرضي ×2',         give: { landmine: 2 },    cost: { scrap: 5, coal: 2 } },
-  { id: 'sell_iron',     label: '🪙 بيع 5 حديد ← 2 ذهب',  give: { gold: 2 },        cost: { iron: 5 } },
-  { id: 'sell_scrap',    label: '🪙 بيع 8 خردة ← 2 ذهب',  give: { gold: 2 },        cost: { scrap: 8 } },
+  { id: 'buy_flare_gun',  label: '🚨 مسدس النجاة (فلير غان) + 1 طلقة', cost: { gold: 5 }, give: { flare_gun: 1, flare_ammo: 1 }, maxStock: 1 },
+  { id: 'buy_flare_ammo', label: '🧨 طلقات فلير ×2',                   cost: { gold: 3 }, give: { flare_ammo: 2 },              maxStock: 3 },
+  { id: 'buy_sniper_am',  label: '🟣 رصاص قناص .308 ×12',              cost: { gold: 2 }, give: { ammo_sniper: 12 },            maxStock: 4 },
+  { id: 'buy_556_am',     label: '🟢 رصاص M4 (5.56) ×40',              cost: { gold: 2 }, give: { ammo_556: 40 },               maxStock: 5 },
+  { id: 'buy_762_am',     label: '🟡 رصاص AKM/PKM (7.62) ×40',         cost: { gold: 2 }, give: { ammo_762: 40 },               maxStock: 5 },
+  { id: 'buy_medkit',     label: '🏥 حقيبة إسعاف ×2',                  cost: { gold: 2 }, give: { medkit: 2 },                  maxStock: 4 },
+  { id: 'buy_foodpack',   label: '🥫 طعام معلّب ×3 + 🧴 ماء ×3',       cost: { gold: 1 }, give: { canned: 3, water_bottle: 3 }, maxStock: 6 },
+  { id: 'buy_rod',        label: '🎣 سنارة صيد + 🪓 فأس',              cost: { gold: 2 }, give: { fishing_rod: 1, axe: 1 },     maxStock: 2 },
+  { id: 'buy_fuel',       label: '⛽ وقود ×2 + 🔧 طقم إصلاح',          cost: { gold: 2 }, give: { fuel: 2, repair_kit: 1 },     maxStock: 4 },
+  { id: 'buy_turret',     label: '🔫 برج رشاش آلي (دفاع)',             cost: { gold: 4 }, give: { turret: 1 },                  maxStock: 2 },
+  { id: 'buy_mine',       label: '💣 ألغام أرضية ×3',                  cost: { gold: 2 }, give: { landmine: 3 },                maxStock: 4 },
+  { id: 'sell_scrap',     label: '🪙 بيع 15 خردة ← 2 ذهب',             cost: { scrap: 15 }, give: { gold: 2 },                   maxStock: 8, isSell: true },
+  { id: 'sell_iron',      label: '🪙 بيع 6 حديد ← 2 ذهب',              cost: { iron: 6 },   give: { gold: 2 },                   maxStock: 8, isSell: true },
 ];
+
+// Deterministic day hash so all 6 co-op players roll the exact same daily discount on the same day
+function dayHash(day, seed = 171) {
+  let x = ((day * 2654435761) ^ (seed * 374761393)) >>> 0;
+  x = Math.imul(x ^ (x >>> 15), 2246822507) >>> 0;
+  x = Math.imul(x ^ (x >>> 13), 3266489909) >>> 0;
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+}
+
+function makeLightSpillTexture() {
+  return canvasTexture(128, 128, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(w * 0.5, h * 0.5, 8, w * 0.5, h * 0.5, w * 0.48);
+    g.addColorStop(0, 'rgba(255,255,255,0.85)');
+    g.addColorStop(0.55, 'rgba(255,255,255,0.42)');
+    g.addColorStop(1, 'rgba(255,255,255,0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    // Subtle window mullion cross shadow
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(w * 0.48, 0, w * 0.04, h);
+    ctx.fillRect(0, h * 0.48, w, h * 0.04);
+  });
+}
+
+function makeGlassShardGeo() {
+  // Irregular triangular/faceted glass shard geometry
+  const geo = new THREE.BufferGeometry();
+  const verts = new Float32Array([
+    -0.07, -0.05, 0.008,
+     0.08, -0.02, 0.008,
+     0.01,  0.09, 0.008,
+    -0.07, -0.05, -0.008,
+     0.01,  0.09, -0.008,
+     0.08, -0.02, -0.008,
+  ]);
+  geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
 
 export class WorldEvents {
   constructor(G) {
     this.G = G;
     this.scene = G.scene;
-    this.windows = [];      // { id, x, y, z, w, h, ry, nx, nz, intact, glassMesh, beamMesh, beamMat }
-    this.airdrop = null;    // active airdrop state (plane + chute + crate)
-    this.boss = null;       // active Juggernaut World Boss
-    this.trader = null;     // Safe Zone Trader Camp
-    this._nextDropT = 42;   // first Airdrop arrives ~42s after entering world
-    this._smokeAcc = 0;
-    this._wasBloodMoon = false;
 
-    // Shared materials for glass & sunbeams (high mobile FPS)
+    // 1. Breakable Glass Windows + Dynamic Sun/Moon/Blood-Moon Floor Light Spill + Physics Shards
+    this.windows = [];
+    this.brokenIds = new Set();
+    this.shards = [];
     this._glassMat = new THREE.MeshStandardMaterial({
-      color: 0x9fd8f8,
-      roughness: 0.08,
-      metalness: 0.22,
-      transparent: true,
-      opacity: 0.36,
-      side: THREE.DoubleSide,
-      emissive: 0x3b82f6,
-      emissiveIntensity: 0.08,
+      color: 0xaadfff, roughness: 0.08, metalness: 0.25,
+      transparent: true, opacity: 0.42, side: THREE.DoubleSide, depthWrite: false,
     });
-    this._beamMat = new THREE.MeshBasicMaterial({
-      color: 0xffe49e,
-      transparent: true,
-      opacity: 0.14,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
+    this._shardGeo = makeGlassShardGeo();
+    this._spillTex = makeLightSpillTexture();
 
-    this._spawnTraderCamp();
-  }
-
-  // ===== 1. BREAKABLE GLASS WINDOWS + REALISTIC VOLUMETRIC SUNBEAMS =====
-  registerGlassWindow(x, y, z, w, h, ry, inX = 0, inZ = 0) {
-    const id = this.windows.length;
-    const glassGeo = new THREE.PlaneGeometry(w, h);
-    const glassMesh = new THREE.Mesh(glassGeo, this._glassMat);
-    glassMesh.position.set(x, y, z);
-    glassMesh.rotation.y = ry;
-    this.scene.add(glassMesh);
-
-    // Subtle sunlit volumetric shaft streaming diagonally inward through the window during daytime
-    const beamLen = 3.2;
-    const beamGeo = new THREE.PlaneGeometry(w * 0.92, beamLen);
-    const beamMesh = new THREE.Mesh(beamGeo, this._beamMat);
-    const ilen = Math.hypot(inX, inZ) || 1;
-    const dx = inX / ilen, dz = inZ / ilen;
-    beamMesh.position.set(x + dx * 1.15, y - 0.55, z + dz * 1.15);
-    beamMesh.rotation.y = ry;
-    beamMesh.rotation.x = 0.68;
-    beamMesh.renderOrder = 2;
-    this.scene.add(beamMesh);
-
-    const win = {
-      id, x, y, z, w, h, ry,
-      nx: Math.sin(ry), nz: Math.cos(ry),
-      intact: true,
-      glassMesh,
-      beamMesh,
-    };
-    this.windows.push(win);
-    return win;
-  }
-
-  // Called by Weapons.fire() raycast to check if a bullet hits any intact glass window
-  hitGlassRay(origin, dir, maxDist = 90) {
-    let hit = null, bestT = maxDist;
-    for (let i = 0; i < this.windows.length; i++) {
-      const w = this.windows[i];
-      if (!w.intact) continue;
-      // Quick bounding sphere reject
-      const ocx = w.x - origin.x, ocy = w.y - origin.y, ocz = w.z - origin.z;
-      const proj = ocx * dir.x + ocy * dir.y + ocz * dir.z;
-      if (proj < 0.1 || proj > bestT) continue;
-      const d2 = (ocx - dir.x * proj) ** 2 + (ocy - dir.y * proj) ** 2 + (ocz - dir.z * proj) ** 2;
-      const rad = Math.max(w.w, w.h) * 0.62;
-      if (d2 <= rad * rad) {
-        bestT = proj;
-        hit = w;
-      }
-    }
-    if (hit) {
-      this.shatterWindow(hit, true);
-      return hit;
-    }
-    return null;
-  }
-
-  // Called by melee swing to shatter glass within reach
-  hitGlassSphere(px, py, pz, radius = 2.6) {
-    for (let i = 0; i < this.windows.length; i++) {
-      const w = this.windows[i];
-      if (!w.intact) continue;
-      const d = Math.hypot(w.x - px, w.y - py, w.z - pz);
-      if (d <= radius + Math.max(w.w, w.h) * 0.45) {
-        this.shatterWindow(w, true);
-        return w;
-      }
-    }
-    return null;
-  }
-
-  shatterWindow(winOrId, broadcast = false) {
-    const w = typeof winOrId === 'number' ? this.windows[winOrId] : winOrId;
-    if (!w || !w.intact) return false;
-    w.intact = false;
-    if (w.glassMesh) {
-      this.scene.remove(w.glassMesh);
-      try { w.glassMesh.geometry.dispose(); } catch {}
-      w.glassMesh = null;
-    }
-    if (this.G.particles) {
-      this.G.particles.burst(w.x, w.y, w.z, 0xc8eeff, 20, 4.2, 3.6, 0.85, 0.14);
-      this.G.particles.burst(w.x, w.y, w.z, 0xffffff, 10, 3.2, 2.8, 0.65, 0.10);
-    }
-    if (this.G.audio && this.G.audio.glassBreak) this.G.audio.glassBreak();
-    if (broadcast && this.G.mp && this.G.mp.broadcastWindowBreak) {
-      this.G.mp.broadcastWindowBreak(w.id);
-    }
-    return true;
-  }
-
-  _updateSunbeams() {
-    const sky = this.G.sky;
-    if (!sky) return;
-    const sunY = sky.sunDir ? sky.sunDir.y : 0.4;
-    const dayAmt = Math.max(0, Math.min(1, (sunY - 0.06) / 0.35));
-    const show = dayAmt > 0.04 && !sky.bloodMoon;
-    this._beamMat.opacity = show ? (0.07 + dayAmt * 0.12) : 0;
-    if (sunY < 0.25) this._beamMat.color.setHex(0xffb86c); // warm sunrise/sunset shafts
-    else this._beamMat.color.setHex(0xfff0b8);             // crisp midday sunlight
-    for (let i = 0; i < this.windows.length; i++) {
-      const bm = this.windows[i].beamMesh;
-      if (bm) bm.visible = show;
-    }
-  }
-
-  // ===== 2. CARGO PLANE AIRDROP + JUGGERNAUT WORLD BOSS =====
-  spawnAirdrop() {
-    const G = this.G;
-    if (!G.player || !G.terrain) return;
-    // Pick a dramatic landing point 45–80m from player on dry land
-    let lx = G.player.pos.x + 55, lz = G.player.pos.z + 25;
-    for (let tries = 0; tries < 24; tries++) {
-      const ang = Math.random() * Math.PI * 2;
-      const dist = 42 + Math.random() * 40;
-      const tx = Math.max(-LIMIT + 40, Math.min(LIMIT - 40, G.player.pos.x + Math.cos(ang) * dist));
-      const tz = Math.max(-LIMIT + 40, Math.min(LIMIT - 40, G.player.pos.z + Math.sin(ang) * dist));
-      const h = G.terrain.getHeight(tx, tz);
-      if (h > WATER + 1.4) { lx = tx; lz = tz; break; }
-    }
-    const groundY = G.terrain.getHeight(lx, lz);
-
-    // Clean previous uncollected airdrop if any
-    if (this.airdrop) this._clearAirdrop();
-
-    // Build 3D Cargo Plane
-    const plane = new THREE.Group();
-    const hullMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.55, metalness: 0.45 });
-    const wingMat = new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 0.55, metalness: 0.4 });
-    const fuse = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.2, 12.5), hullMat);
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(1.4, 3.0, 6), hullMat);
-    nose.rotation.x = Math.PI / 2; nose.position.z = 7.7;
-    const wings = new THREE.Mesh(new THREE.BoxGeometry(17.5, 0.35, 3.2), wingMat);
-    wings.position.set(0, 0.4, 0.8);
-    const tailV = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.6, 2.4), wingMat);
-    tailV.position.set(0, 2.0, -5.2);
-    const tailH = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.25, 1.6), wingMat);
-    tailH.position.set(0, 0.9, -5.4);
-    const navL = new THREE.Mesh(new THREE.SphereGeometry(0.26, 6, 6), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
-    navL.position.set(-8.6, 0.4, 0.8);
-    const navR = new THREE.Mesh(new THREE.SphereGeometry(0.26, 6, 6), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
-    navR.position.set(8.6, 0.4, 0.8);
-    plane.add(fuse, nose, wings, tailV, tailH, navL, navR);
-
-    const flyYaw = Math.random() * Math.PI * 2;
-    const dirX = Math.sin(flyYaw), dirZ = Math.cos(flyYaw);
-    const planeY = groundY + 48;
-    plane.position.set(lx - dirX * 130, planeY, lz - dirZ * 130);
-    plane.rotation.y = flyYaw;
-    this.scene.add(plane);
-
-    // Build Parachute + Red/Gold Military Supply Crate
-    const crateGrp = new THREE.Group();
-    const boxMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.45, metalness: 0.35, emissive: 0x7f1d1d, emissiveIntensity: 0.22 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.6, emissive: 0xca8a04, emissiveIntensity: 0.25 });
-    const cBody = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.05, 1.35), boxMat);
-    cBody.position.y = 0.525;
-    cBody.castShadow = true;
-    const cBand1 = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.16, 1.42), trimMat);
-    cBand1.position.y = 0.52;
-    const cLid = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.14, 1.44), trimMat);
-    cLid.position.y = 1.02;
-    crateGrp.add(cBody, cBand1, cLid);
-
-    const chute = new THREE.Group();
-    const canopy = new THREE.Mesh(
-      new THREE.SphereGeometry(2.4, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.52),
-      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7, side: THREE.DoubleSide })
-    );
-    canopy.position.y = 4.2;
-    chute.add(canopy);
-    for (const [cx, cz] of [[-0.6, -0.6], [0.6, -0.6], [-0.6, 0.6], [0.6, 0.6]]) {
-      const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 3.6, 4), new THREE.MeshBasicMaterial({ color: 0xe2e8f0 }));
-      rope.position.set(cx * 1.4, 2.7, cz * 1.4);
-      rope.rotation.z = cx * 0.35;
-      rope.rotation.x = -cz * 0.35;
-      chute.add(rope);
-    }
-    crateGrp.add(chute);
-    crateGrp.visible = false;
-    this.scene.add(crateGrp);
-
-    this.airdrop = {
-      kind: 'airdrop',
-      x: lx, y: planeY - 2, z: lz,
-      groundY,
-      plane, dirX, dirZ, planeT: 0,
-      crateGrp, chute,
-      phase: 'flyin', // 'flyin' -> 'falling' -> 'landed' -> 'opened'
-      opened: false,
-      col: null,
-    };
-
-    if (G.audio && G.audio.planeFlyover) G.audio.planeFlyover();
-    if (G.ui) G.ui.toast('✈️ طائرة إمداد في السماء! راقب الدخان الأحمر والخارطة المصغرة');
-  }
-
-  _clearAirdrop() {
-    const a = this.airdrop;
-    if (!a) return;
-    if (a.plane) this.scene.remove(a.plane);
-    if (a.crateGrp) this.scene.remove(a.crateGrp);
-    if (a.col && this.G.grid) a.col.disabled = true;
+    // 2. Flare Gun Projectiles & On-Demand Airdrop Plane (NO Boss!)
+    this.flares = [];
+    this.plane = null;
     this.airdrop = null;
+    this.boss = null; // Removed per user request (deferred for better custom bosses)
+
+    // 3. Dedicated Flat-Ground Trader Shop House + Civilian Humanoid Trader + Daily Stock & Discounts
+    this.trader = null;
+    this.traderDay = 1;
+    this.traderDiscount = 0; // 0, 20, 25, or 30 (%)
+    this.traderStock = {};
+    this._initTraderDay(1, false);
+
+    // 4. Blood Moon dawn reward tracking
+    this._wasBloodMoon = false;
+    this._bmRewardedDay = -1;
+
+    // 5. Base Defense Auto-Turret & Landmines
+    this._turretTimers = new WeakMap();
+
+    // Ensure boss bar stays hidden
+    const bar = document.getElementById('boss-bar');
+    if (bar) bar.classList.add('hidden');
   }
 
-  openAirdrop() {
-    const a = this.airdrop;
-    const G = this.G;
-    if (!a || a.phase !== 'landed' || a.opened) return false;
-    a.opened = true;
-    a.phase = 'opened';
-    if (G.audio) G.audio.pickup();
-    if (G.particles) G.particles.burst(a.x, a.groundY + 1.0, a.z, 0xfacc15, 32, 5.2, 6.2, 1.0, 0.32);
+  // ==================== 1. BREAKABLE GLASS WINDOWS + REALISTIC LIGHT SPILL ====================
+  registerGlassWindow(opts) {
+    const id = this.windows.length;
+    const { x, y, z, w, h, rotY = 0, floorY } = opts;
 
-    const guns = ['sniper', 'm4', 'm60', 'rifle'];
-    const gun = guns[Math.floor(Math.random() * guns.length)];
-    const rewards = [
-      [gun, 1],
-      ['medkit', 2],
-      ['gold', 5],
-      ['ammo_sniper', 10],
-      ['ammo_556', 30],
-      ['fuel', 2],
-    ];
-    const toAng = G.player ? Math.atan2(G.player.pos.x - a.x, G.player.pos.z - a.z) : 0;
-    const spawned = [];
-    for (let i = 0; i < rewards.length; i++) {
-      const [id, n] = rewards[i];
-      const ang = toAng + ((i / (rewards.length - 1)) - 0.5) * 1.6;
-      const spd = 1.4 + Math.random() * 0.8;
-      const d = G.props.spawnDrop(id, n, a.x + Math.sin(ang) * 0.5, a.groundY + 1.15, a.z + Math.cos(ang) * 0.5, {
-        vx: Math.sin(ang) * spd,
-        vy: 4.3 + Math.random() * 0.9,
-        vz: Math.cos(ang) * spd,
-        floorY: a.groundY,
-      });
-      if (d) spawned.push(d);
+    const frameGrp = new THREE.Group();
+    frameGrp.position.set(x, y, z);
+    frameGrp.rotation.y = rotY;
+
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b2f26, roughness: 0.82 });
+    const t = 0.07;
+    const top = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, t, 0.14), frameMat); top.position.y = h / 2;
+    const bot = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, t, 0.14), frameMat); bot.position.y = -h / 2;
+    const lft = new THREE.Mesh(new THREE.BoxGeometry(t, h, 0.14), frameMat); lft.position.x = -w / 2;
+    const rgt = new THREE.Mesh(new THREE.BoxGeometry(t, h, 0.14), frameMat); rgt.position.x = w / 2;
+    const mullionV = new THREE.Mesh(new THREE.BoxGeometry(0.035, h, 0.08), frameMat);
+    const mullionH = new THREE.Mesh(new THREE.BoxGeometry(w, 0.035, 0.08), frameMat);
+    frameGrp.add(top, bot, lft, rgt, mullionV, mullionH);
+
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.04, h - 0.04), this._glassMat);
+    frameGrp.add(pane);
+    this.scene.add(frameGrp);
+
+    // Realistic floor light spill beneath the window (responds to Sun, Moon & Blood Moon!)
+    const fY = floorY !== undefined ? floorY : (this.G.terrain ? this.G.terrain.getHeight(x, z) : y - h * 0.5 - 0.8);
+    const spillMat = new THREE.MeshBasicMaterial({
+      map: this._spillTex,
+      color: 0xffdf9e,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    const spill = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.45, Math.max(1.5, h * 1.35)), spillMat);
+    spill.rotation.x = -Math.PI / 2;
+    spill.rotation.z = -rotY;
+    // Offset slightly inward/under the window along its normal
+    const nx = Math.sin(rotY), nz = Math.cos(rotY);
+    spill.position.set(x + nx * 0.95, fY + 0.03, z + nz * 0.95);
+    this.scene.add(spill);
+
+    const rec = {
+      id, x, y, z, w, h, rotY, floorY: fY,
+      nx, nz,
+      broken: false,
+      pane, frameGrp, spill, spillMat,
+    };
+    this.windows.push(rec);
+    return rec;
+  }
+
+  hitGlassRay(origin, dir, maxDist = 120) {
+    let hitWin = null, bestD = maxDist;
+    for (const win of this.windows) {
+      if (win.broken) continue;
+      const dx = win.x - origin.x, dy = win.y - origin.y, dz = win.z - origin.z;
+      const proj = dx * dir.x + dy * dir.y + dz * dir.z;
+      if (proj < 0.2 || proj > bestD) continue;
+      const px = origin.x + dir.x * proj;
+      const py = origin.y + dir.y * proj;
+      const pz = origin.z + dir.z * proj;
+      const r = Math.max(win.w, win.h) * 0.58;
+      if ((px - win.x) ** 2 + (py - win.y) ** 2 + (pz - win.z) ** 2 <= r * r) {
+        bestD = proj;
+        hitWin = win;
+      }
     }
-    if (G.ui) G.ui.toast('📦 فتحت صندوق الإنزال الجوي الأسطوري! التقط الغنائم');
-    if (G.mp && G.mp.broadcastChestOpen) G.mp.broadcastChestOpen('airdrop', spawned);
+    if (hitWin) {
+      this.shatterWindow(hitWin.id, true, dir);
+      return hitWin;
+    }
+    return null;
+  }
+
+  hitGlassSphere(cx, cy, cz, radius = 1.5) {
+    for (const win of this.windows) {
+      if (win.broken) continue;
+      const r = radius + Math.max(win.w, win.h) * 0.45;
+      if ((cx - win.x) ** 2 + (cy - win.y) ** 2 + (cz - win.z) ** 2 <= r * r) {
+        const dir = new THREE.Vector3(win.x - cx, 0.2, win.z - cz).normalize();
+        this.shatterWindow(win.id, true, dir);
+      }
+    }
+  }
+
+  shatterWindow(winId, broadcast = true, hitDir = null) {
+    const win = this.windows[winId];
+    if (!win || win.broken) return;
+    win.broken = true;
+    this.brokenIds.add(winId);
+    if (win.pane) win.pane.visible = false;
+    if (this.G.audio && this.G.audio.glassBreak) this.G.audio.glassBreak();
+
+    // Spawn 28 realistic physics glass shards that burst, tumble, bounce & settle on the floor for 4.5-6s, then fade out!
+    const bx = hitDir ? hitDir.x : win.nx;
+    const by = hitDir ? hitDir.y : 0.15;
+    const bz = hitDir ? hitDir.z : win.nz;
+    const count = 28;
+    const cosR = Math.cos(win.rotY), sinR = Math.sin(win.rotY);
+
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: i % 3 === 0 ? 0xe0f7ff : 0x99dcff,
+        roughness: 0.06,
+        metalness: 0.35,
+        transparent: true,
+        opacity: 0.82,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(this._shardGeo, mat);
+      const sc = 0.55 + Math.random() * 1.15;
+      mesh.scale.set(sc, sc * (0.7 + Math.random() * 0.7), 1);
+
+      const lx = (Math.random() - 0.5) * win.w * 0.92;
+      const ly = (Math.random() - 0.5) * win.h * 0.92;
+      mesh.position.set(
+        win.x + lx * cosR,
+        win.y + ly,
+        win.z - lx * sinR
+      );
+      mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+      this.scene.add(mesh);
+
+      const spd = 2.4 + Math.random() * 4.4;
+      const vx = bx * spd + (Math.random() - 0.5) * 2.8;
+      const vy = Math.max(-0.5, by * spd * 0.5) + 0.6 + Math.random() * 2.4;
+      const vz = bz * spd + (Math.random() - 0.5) * 2.8;
+
+      this.shards.push({
+        mesh, mat,
+        vx, vy, vz,
+        rx: (Math.random() - 0.5) * 14,
+        ry: (Math.random() - 0.5) * 14,
+        rz: (Math.random() - 0.5) * 14,
+        floorY: win.floorY + 0.015,
+        settled: false,
+        life: 4.5 + Math.random() * 1.8, // stays on ground 4.5-6.3s then fades
+        maxFade: 1.0,
+      });
+    }
+
+    if (broadcast && this.G.mp && this.G.mp.broadcastWindowBreak) {
+      this.G.mp.broadcastWindowBreak(winId, bx, by, bz);
+    }
+  }
+
+  applyBrokenWindowsSync(ids) {
+    if (!Array.isArray(ids)) return;
+    for (const id of ids) {
+      const win = this.windows[Number(id)];
+      if (win && !win.broken) {
+        win.broken = true;
+        this.brokenIds.add(Number(id));
+        if (win.pane) win.pane.visible = false;
+      }
+    }
+  }
+
+  // ==================== 2. DEDICATED FLAT-GROUND TRADER SHOP HOUSE + CIVILIAN TRADER ====================
+  _initTraderDay(day, notify = false) {
+    this.traderDay = Math.max(1, Number(day) || 1);
+    const seed = (this.G && this.G.worldSeed) ? Number(this.G.worldSeed) : 171;
+    const r = dayHash(this.traderDay, seed);
+    // ~50% chance of a daily discount (20%, 25%, or 30%), otherwise regular prices (0%)
+    if (r < 0.20) this.traderDiscount = 30;
+    else if (r < 0.36) this.traderDiscount = 25;
+    else if (r < 0.52) this.traderDiscount = 20;
+    else this.traderDiscount = 0;
+
+    this.traderStock = {};
+    for (const d of TRADER_DEALS) {
+      this.traderStock[d.id] = d.maxStock;
+    }
+
+    if (notify && this.G && this.G.ui) {
+      const msg = this.traderDiscount > 0
+        ? `🏪 تجدّد مخزون التاجر لليوم ${this.traderDay} مع تخفيض ${this.traderDiscount}%!`
+        : `🏪 تجدّد مخزون التاجر بالكامل لليوم ${this.traderDay}!`;
+      this.G.ui.toast(msg, 4.5);
+      const modal = document.getElementById('trader-modal');
+      if (modal && !modal.classList.contains('hidden')) this.G.ui.renderTraderShop();
+    }
+  }
+
+  getDealCost(deal) {
+    const out = {};
+    for (const [k, n] of Object.entries(deal.cost)) {
+      if (deal.isSell || this.traderDiscount <= 0) {
+        out[k] = n;
+      } else {
+        out[k] = Math.max(1, Math.round(n * (1 - this.traderDiscount / 100)));
+      }
+    }
+    return out;
+  }
+
+  getDealStock(dealId) {
+    if (this.traderStock[dealId] === undefined) {
+      const d = TRADER_DEALS.find(x => x.id === dealId);
+      return d ? d.maxStock : 0;
+    }
+    return this.traderStock[dealId];
+  }
+
+  _findFlatTraderSpot() {
+    const T = this.G.terrain;
+    let bestX = 36, bestZ = 24, bestScore = 1e9;
+    for (let angle = 0; angle < Math.PI * 2; angle += Math.PI / 12) {
+      for (const rad of [28, 38, 48, 58]) {
+        const cx = Math.cos(angle) * rad;
+        const cz = Math.sin(angle) * rad;
+        const h0 = T.getHeight(cx, cz);
+        if (h0 < 2.2 || h0 > 24) continue;
+        // Measure 5-point flatness across 7m x 7m footprint
+        const hs = [
+          h0,
+          T.getHeight(cx + 3.4, cz + 3.0),
+          T.getHeight(cx - 3.4, cz + 3.0),
+          T.getHeight(cx + 3.4, cz - 3.0),
+          T.getHeight(cx - 3.4, cz - 3.0),
+        ];
+        const minH = Math.min(...hs), maxH = Math.max(...hs);
+        const slope = maxH - minH;
+        const score = slope * 10 + Math.abs(rad - 36) * 0.04;
+        if (score < bestScore) {
+          bestScore = score;
+          bestX = cx;
+          bestZ = cz;
+        }
+      }
+    }
+    return { x: bestX, z: bestZ, y: T.getHeight(bestX, bestZ) };
+  }
+
+  _buildCivilianTraderNPC() {
+    // Full articulated humanoid matching player proportions — NO military gear, clear face with eyes & hair!
+    const npc = new THREE.Group();
+    const skin = new THREE.MeshStandardMaterial({ color: 0xd9a882, roughness: 0.72 });
+    const hairM = new THREE.MeshStandardMaterial({ color: 0x241a13, roughness: 0.88 });
+    const shirtM = new THREE.MeshStandardMaterial({ color: 0xe7d9c4, roughness: 0.85 });
+    const jacketM = new THREE.MeshStandardMaterial({ color: 0x7c3f2c, roughness: 0.82 }); // warm civilian merchant jacket
+    const apronM = new THREE.MeshStandardMaterial({ color: 0x4b3621, roughness: 0.86 });
+    const pantsM = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.86 });
+    const bootsM = new THREE.MeshStandardMaterial({ color: 0x261d17, roughness: 0.9 });
+    const eyeWhite = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    const eyePupil = new THREE.MeshBasicMaterial({ color: 0x111827 });
+
+    // Legs & Boots
+    for (const sx of [-0.11, 0.11]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.72, 0.17), pantsM);
+      leg.position.set(sx, 0.44, 0);
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.16, 0.24), bootsM);
+      boot.position.set(sx, 0.08, 0.03);
+      npc.add(leg, boot);
+    }
+
+    // Torso (civilian shirt + open warm jacket + merchant apron)
+    const torso = new THREE.Group();
+    torso.position.y = 0.84;
+    npc.add(torso);
+
+    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.23), shirtM);
+    chest.position.y = 0.28;
+    const jacketL = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.55, 0.25), jacketM);
+    jacketL.position.set(-0.145, 0.28, 0);
+    const jacketR = jacketL.clone(); jacketR.position.x = 0.145;
+    const jacketBack = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.55, 0.08), jacketM);
+    jacketBack.position.set(0, 0.28, -0.10);
+    const apron = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.36, 0.04), apronM);
+    apron.position.set(0, 0.16, 0.125);
+    torso.add(chest, jacketL, jacketR, jacketBack, apron);
+
+    // Arms & Hands resting forward near counter
+    const armL = new THREE.Group();
+    armL.position.set(-0.29, 0.49, 0);
+    const sleeveL = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.44, 0.14), jacketM);
+    sleeveL.position.y = -0.18;
+    const handL = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.12, 0.10), skin);
+    handL.position.y = -0.44;
+    armL.add(sleeveL, handL);
+    armL.rotation.x = -0.58;
+    torso.add(armL);
+
+    const armR = new THREE.Group();
+    armR.position.set(0.29, 0.49, 0);
+    const sleeveR = sleeveL.clone();
+    const handR = handL.clone();
+    armR.add(sleeveR, handR);
+    armR.rotation.x = -0.58;
+    torso.add(armR);
+
+    // Head with clear face, two eyes, eyebrows, nose, mouth, and full civilian hair!
+    const head = new THREE.Group();
+    head.position.set(0, 0.62, 0);
+    torso.add(head);
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.10, 8), skin);
+    neck.position.y = -0.02;
+    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.27, 0.25), skin);
+    skull.position.y = 0.13;
+    // Hair top, back, and sides
+    const hairTop = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.09, 0.27), hairM);
+    hairTop.position.set(0, 0.26, -0.01);
+    const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.19, 0.07), hairM);
+    hairBack.position.set(0, 0.16, -0.115);
+    const hairSideL = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 0.18), hairM);
+    hairSideL.position.set(-0.125, 0.20, -0.03);
+    const hairSideR = hairSideL.clone(); hairSideR.position.x = 0.125;
+
+    // Two clear eyes (+Z is front of trader facing out the shop window!)
+    for (const ex of [-0.058, 0.058]) {
+      const ew = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.036, 0.016), eyeWhite);
+      ew.position.set(ex, 0.155, 0.124);
+      const ep = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.026, 0.020), eyePupil);
+      ep.position.set(ex, 0.154, 0.128);
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.014, 0.022), hairM);
+      brow.position.set(ex, 0.192, 0.126);
+      head.add(ew, ep, brow);
+    }
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.042, 0.032), skin);
+    nose.position.set(0, 0.115, 0.132);
+    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.014, 0.012), new THREE.MeshBasicMaterial({ color: 0x7a4236 }));
+    mouth.position.set(0, 0.068, 0.126);
+
+    head.add(neck, skull, hairTop, hairBack, hairSideL, hairSideR, nose, mouth);
+
+    npc.userData = { head, torso, armR };
+    return npc;
+  }
+
+  spawnTraderCamp() {
+    if (this.trader) return;
+    const spot = this._findFlatTraderSpot();
+    const tx = spot.x, tz = spot.z, ty = spot.y;
+
+    const grp = new THREE.Group();
+    grp.position.set(tx, ty, tz);
+
+    const woodM = new THREE.MeshStandardMaterial({ color: 0x7c5434, roughness: 0.88 });
+    const darkWoodM = new THREE.MeshStandardMaterial({ color: 0x47301d, roughness: 0.9 });
+    const stoneM = new THREE.MeshStandardMaterial({ color: 0x575d66, roughness: 0.92 });
+    const roofM = new THREE.MeshStandardMaterial({ color: 0x3b4d3e, roughness: 0.85 });
+    const awningRed = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.78 });
+    const awningCream = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.8 });
+
+    const addBox = (w, h, d, mat, x, y, z, rx = 0, ry = 0) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.rotation.set(rx, ry, 0);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      grp.add(m);
+      return m;
+    };
+
+    // 1. Solid leveled stone & timber foundation deck (extends 1.6m down into terrain so zero floating edges!)
+    addBox(7.4, 1.8, 6.2, stoneM, 0, -0.78, 0);
+    addBox(7.0, 0.16, 5.8, darkWoodM, 0, 0.16, 0);
+    const floorY = 0.24;
+
+    // 2. Trader Shop House Walls (6.2m wide x 4.6m deep x 3.1m tall)
+    // Back wall (-Z = -2.3), Left wall (-X = -3.1), Right wall (+X = +3.1)
+    addBox(6.2, 3.1, 0.24, woodM, 0, floorY + 1.55, -2.3);
+    addBox(0.24, 3.1, 4.6, woodM, -3.1, floorY + 1.55, 0);
+    addBox(0.24, 3.1, 4.6, woodM, 3.1, floorY + 1.55, 0);
+
+    // Front wall (+Z = +2.3) with WIDE OPEN SERVING WINDOW (x = -1.25..+1.25, y = 1.05..2.45)
+    addBox(1.85, 3.1, 0.24, woodM, -2.175, floorY + 1.55, 2.3); // front left
+    addBox(1.85, 3.1, 0.24, woodM, 2.175, floorY + 1.55, 2.3);  // front right
+    addBox(2.5, 1.05, 0.24, woodM, 0, floorY + 0.525, 2.3);     // below counter
+    addBox(2.5, 0.65, 0.24, woodM, 0, floorY + 2.775, 2.3);     // header above window
+    // Wide serving counter ledge at the window
+    addBox(2.8, 0.12, 0.62, darkWoodM, 0, floorY + 1.08, 2.32);
+
+    // Roof + Striped Front Awning
+    addBox(6.9, 0.24, 5.3, roofM, 0, floorY + 3.22, 0);
+    addBox(6.4, 0.42, 4.7, roofM, 0, floorY + 3.52, 0);
+    for (let i = 0; i < 6; i++) {
+      const sx = -1.25 + i * 0.5;
+      addBox(0.49, 0.08, 1.05, i % 2 === 0 ? awningRed : awningCream, sx, floorY + 2.52, 2.82, 0.24);
+    }
+
+    // Shop Signboard ("متجر التاجر")
+    const signTex = canvasTexture(256, 64, (ctx, w, h) => {
+      ctx.fillStyle = '#3b2414';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = '#fef3c7';
+      ctx.font = 'bold 30px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🏪 متجر التاجر', w / 2, h / 2);
+    });
+    const signMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.3, 0.58),
+      new THREE.MeshBasicMaterial({ map: signTex })
+    );
+    signMesh.position.set(0, floorY + 3.05, 2.48);
+    grp.add(signMesh);
+
+    // Warm Hanging Lanterns (front window + interior warm light)
+    const lanternMat = new THREE.MeshBasicMaterial({ color: 0xffe484 });
+    addBox(0.18, 0.26, 0.18, lanternMat, -1.35, floorY + 2.30, 2.58);
+    addBox(0.18, 0.26, 0.18, lanternMat, 1.35, floorY + 2.30, 2.58);
+    const shopLight = new THREE.PointLight(0xffcf77, 1.8, 16, 1.6);
+    shopLight.position.set(0, floorY + 2.35, 1.1);
+    grp.add(shopLight);
+
+    // 3. INTERIOR WALL DISPLAYS (visible right behind the Trader through the open window!)
+    // Back-left Weapon Rack with mounted 3D Rifles, Shotgun, Pistol & Orange Flare Gun
+    addBox(2.2, 1.5, 0.08, darkWoodM, -1.45, floorY + 1.85, -2.14);
+    const gunMetal = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.45, metalness: 0.65 });
+    const gunWood = new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.78 });
+    const flareOrange = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4, metalness: 0.2 });
+    // Mounted AKM / Rifle #1
+    addBox(1.15, 0.10, 0.08, gunMetal, -1.45, floorY + 2.30, -2.06);
+    addBox(0.38, 0.12, 0.08, gunWood, -1.92, floorY + 2.28, -2.06);
+    addBox(0.08, 0.22, 0.06, gunMetal, -1.42, floorY + 2.15, -2.06);
+    // Mounted Sniper / Shotgun #2
+    addBox(1.35, 0.09, 0.08, gunMetal, -1.45, floorY + 1.85, -2.06);
+    addBox(0.36, 0.11, 0.08, gunWood, -1.95, floorY + 1.83, -2.06);
+    // Mounted Pistol + Bright Orange Flare Gun on bottom rack
+    addBox(0.32, 0.09, 0.07, gunMetal, -1.85, floorY + 1.42, -2.06);
+    addBox(0.09, 0.18, 0.06, gunMetal, -1.96, floorY + 1.32, -2.06);
+    addBox(0.36, 0.11, 0.08, flareOrange, -1.05, floorY + 1.42, -2.06);
+    addBox(0.10, 0.19, 0.07, gunMetal, -1.16, floorY + 1.32, -2.06);
+
+    // Back-right Supply Shelves with Ammo Boxes, Medkits, Canned Food & Water/Soda Bottles!
+    for (const sy of [1.25, 1.75, 2.25]) {
+      addBox(2.2, 0.07, 0.44, darkWoodM, 1.45, floorY + sy, -1.96);
+    }
+    const medWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+    const medRed = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 });
+    const ammoGreen = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.65 });
+    const ammoGold = new THREE.MeshStandardMaterial({ color: 0xca8a04, roughness: 0.45, metalness: 0.5 });
+    const canMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.4, metalness: 0.4 });
+    const waterMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.2, transparent: true, opacity: 0.85 });
+    const sodaMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 });
+
+    // Top shelf: Red/White Medkits & Bandages
+    for (const mx of [0.75, 1.30, 1.85]) {
+      addBox(0.36, 0.24, 0.24, medWhite, mx, floorY + 2.40, -1.95);
+      addBox(0.16, 0.05, 0.26, medRed, mx, floorY + 2.40, -1.95);
+      addBox(0.05, 0.16, 0.26, medRed, mx, floorY + 2.40, -1.95);
+    }
+    // Middle shelf: Ammo Boxes
+    for (let i = 0; i < 4; i++) {
+      const ax = 0.65 + i * 0.52;
+      addBox(0.38, 0.22, 0.24, i % 2 === 0 ? ammoGreen : ammoGold, ax, floorY + 1.90, -1.95);
+    }
+    // Bottom shelf: Food Cans + Water & Soda Bottles
+    for (let i = 0; i < 3; i++) {
+      const can = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.22, 10), canMat);
+      can.position.set(0.62 + i * 0.26, floorY + 1.40, -1.95);
+      grp.add(can);
+    }
+    for (let i = 0; i < 4; i++) {
+      const btl = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.07, 0.28, 10), i % 2 === 0 ? waterMat : sodaMat);
+      btl.position.set(1.52 + i * 0.22, floorY + 1.43, -1.95);
+      grp.add(btl);
+    }
+
+    // 4. Civilian Humanoid Trader standing right inside behind the serving window (+Z = +1.55)
+    const npc = this._buildCivilianTraderNPC();
+    npc.position.set(0, floorY, 1.55);
+    grp.add(npc);
+
+    this.scene.add(grp);
+
+    // Register solid building collider so players & zombies don't walk through the Trader House
+    if (this.G.props && this.G.props.colliders) {
+      this.G.props.colliders.push({
+        minX: tx - 3.35, maxX: tx + 3.35,
+        minZ: tz - 2.55, maxZ: tz + 2.55,
+        minY: ty - 1.0, maxY: ty + 4.2,
+      });
+    }
+
+    // Interaction point is right in front of the open serving window (z + 2.85)
+    this.trader = {
+      kind: 'trader',
+      x: tx,
+      y: ty + floorY,
+      z: tz + 2.85,
+      houseX: tx,
+      houseZ: tz,
+      safeRadius: 14,
+      grp,
+      npc,
+    };
+  }
+
+  executeTrade(dealId, fromRemote = false) {
+    const deal = TRADER_DEALS.find(d => d.id === dealId);
+    if (!deal) return false;
+    const rem = this.getDealStock(dealId);
+    if (rem <= 0) {
+      if (!fromRemote) this.G.ui.toast('📦 نفد هذا الغرض من المخزون — يتجدد غداً!');
+      return false;
+    }
+
+    const effCost = this.getDealCost(deal);
+    if (!fromRemote) {
+      const inv = this.G.inv;
+      for (const [k, n] of Object.entries(effCost)) {
+        if (!inv.has(k, n)) {
+          this.G.ui.toast('❌ مواردك لا تكفي لإتمام الصفقة!');
+          return false;
+        }
+      }
+      for (const [k, n] of Object.entries(effCost)) inv.remove(k, n);
+      for (const [k, n] of Object.entries(deal.give)) inv.add(k, n);
+      this.G.audio.pickup();
+      this.G.ui.toast(`✅ تم الشراء: ${deal.label}`);
+    }
+
+    this.traderStock[dealId] = Math.max(0, rem - 1);
+
+    if (!fromRemote && this.G.mp && this.G.mp.broadcastTraderBuy) {
+      this.G.mp.broadcastTraderBuy(dealId, this.traderDay, this.traderStock[dealId]);
+    }
+
+    if (this.G.ui && this.G.ui.renderTraderShop) this.G.ui.renderTraderShop();
     return true;
   }
 
-  _spawnBoss(x, z) {
-    if (this.boss && this.boss.alive) return;
+  applyTraderSync(day, stockObj, discount) {
+    if (day && Number(day) !== this.traderDay) {
+      this._initTraderDay(Number(day), false);
+    }
+    if (typeof discount === 'number' && Number.isFinite(discount)) {
+      this.traderDiscount = discount;
+    }
+    if (stockObj && typeof stockObj === 'object') {
+      for (const [k, v] of Object.entries(stockObj)) {
+        this.traderStock[k] = Math.max(0, Number(v) || 0);
+      }
+    }
+    const modal = document.getElementById('trader-modal');
+    if (modal && !modal.classList.contains('hidden') && this.G.ui && this.G.ui.renderTraderShop) {
+      this.G.ui.renderTraderShop();
+    }
+  }
+
+  // ==================== 3. FLARE GUN -> ON-DEMAND CARGO PLANE & AIRDROP ====================
+  launchFlare(origin, dir, broadcast = true, forcedDropX = null, forcedDropZ = null) {
     const G = this.G;
-    const y = G.terrain.getHeight(x, z);
+    // Aim upward into the sky even if player fired slightly low
+    const d = dir.clone();
+    d.y = Math.max(0.55, d.y);
+    d.normalize();
+
+    const dropX = forcedDropX !== null ? forcedDropX : clamp(origin.x + d.x * 26, -240, 240);
+    const dropZ = forcedDropZ !== null ? forcedDropZ : clamp(origin.z + d.z * 26, -240, 240);
+
+    // Bright glowing flare orb
     const grp = new THREE.Group();
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0x3f5e42, roughness: 0.72 });
-    const armorMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.55 });
-    const glowMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    grp.position.copy(origin);
+    const core = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 10, 10),
+      new THREE.MeshBasicMaterial({ color: 0xff3b1f })
+    );
+    const halo = new THREE.Mesh(
+      new THREE.SphereGeometry(0.38, 10, 10),
+      new THREE.MeshBasicMaterial({ color: 0xff8833, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    grp.add(core, halo);
+    this.scene.add(grp);
 
-    // Towering 2.2x Juggernaut Boss body
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.6, 0.78), armorMat);
-    torso.position.y = 2.0;
-    torso.castShadow = true;
-    const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.9, 0.86), new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.4, metalness: 0.5 }));
-    chestPlate.position.y = 2.25;
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.76, 0.76), skinMat);
-    head.position.y = 3.2;
-    const helm = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.42, 0.84), armorMat);
-    helm.position.y = 3.45;
-    const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.10, 0.10), glowMat);
-    eyeL.position.set(-0.18, 3.22, 0.37);
-    const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.10, 0.10), glowMat);
-    eyeR.position.set(0.18, 3.22, 0.37);
-    const pauldronL = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.75), armorMat);
-    pauldronL.position.set(-0.92, 2.6, 0);
-    const pauldronR = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.75), armorMat);
-    pauldronR.position.set(0.92, 2.6, 0);
-    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.45, 0.42), skinMat);
-    armL.position.set(-0.92, 1.75, 0.3); armL.rotation.x = -0.8;
-    const armR = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.45, 0.42), skinMat);
-    armR.position.set(0.92, 1.75, 0.3); armR.rotation.x = -0.8;
-    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.48, 1.25, 0.52), armorMat);
-    legL.position.set(-0.34, 0.62, 0);
-    const legR = new THREE.Mesh(new THREE.BoxGeometry(0.48, 1.25, 0.52), armorMat);
-    legR.position.set(0.34, 0.62, 0);
+    this.flares.push({
+      grp,
+      vx: d.x * 34,
+      vy: d.y * 34 + 6,
+      vz: d.z * 34,
+      life: 3.4,
+      smokeT: 0,
+      planeCalled: false,
+      dropX,
+      dropZ,
+    });
 
-    grp.add(torso, chestPlate, head, helm, eyeL, eyeR, pauldronL, pauldronR, armL, armR, legL, legR);
+    if (G.ui) G.ui.toast('🚨 تم إطلاق إشارة النجاة! طائرة الإمداد في طريقها إلى موقعك...', 4.5);
+
+    if (broadcast && G.mp && G.mp.broadcastFlareAirdrop) {
+      G.mp.broadcastFlareAirdrop(origin.x, origin.y, origin.z, d.x, d.y, d.z, dropX, dropZ);
+    }
+  }
+
+  _spawnPlaneTo(dropX, dropZ) {
+    // Replace any previous unlooted crate cleanly if a new flare is fired
+    const startX = dropX - 180;
+    const planeY = this.G.terrain.getHeight(dropX, dropZ) + 46;
+
+    const grp = new THREE.Group();
+    const hullM = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.65, metalness: 0.35 });
+    const wingM = new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 0.7 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(10.5, 2.2, 2.4), hullM);
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.6, 1.8), hullM); nose.position.set(6.0, -0.2, 0);
+    const wings = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.35, 16.5), wingM); wings.position.set(0.5, 0.4, 0);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(1.8, 3.0, 0.3), wingM); tail.position.set(-4.8, 1.8, 0);
+    const tailH = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.25, 5.4), wingM); tailH.position.set(-4.8, 0.8, 0);
+    grp.add(body, nose, wings, tail, tailH);
+    grp.position.set(startX, planeY, dropZ);
+    this.scene.add(grp);
+
+    this.plane = { grp, x: startX, y: planeY, z: dropZ, dropX, dropZ, dropped: false, speed: 46 };
+    if (this.G.audio && this.G.audio.planeFlyover) this.G.audio.planeFlyover();
+  }
+
+  _dropAirdropCrate(x, y, z) {
+    if (this.airdrop && this.airdrop.grp) this.scene.remove(this.airdrop.grp);
+
+    const grp = new THREE.Group();
+    const crateM = new THREE.MeshStandardMaterial({ color: 0x1e40af, roughness: 0.55, metalness: 0.25 });
+    const trimM = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(1.25, 1.05, 1.25), crateM);
+    box.position.y = 0.52;
+    const band = new THREE.Mesh(new THREE.BoxGeometry(1.30, 0.16, 1.30), trimM);
+    band.position.y = 0.52;
+    const chute = new THREE.Mesh(
+      new THREE.SphereGeometry(2.2, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.52),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, side: THREE.DoubleSide, roughness: 0.85 })
+    );
+    chute.position.y = 3.2;
+    grp.add(box, band, chute);
     grp.position.set(x, y, z);
     this.scene.add(grp);
 
-    this.boss = {
-      name: 'الزعيم العملاق (Juggernaut)',
-      x, y, z, yaw: 0,
-      hp: 1200, maxHp: 1200,
-      alive: true,
-      atkCd: 0,
-      animT: 0,
-      mesh: grp, legL, legR, armL, armR,
+    const landY = this.G.terrain.getHeight(x, z);
+    this.airdrop = {
+      kind: 'airdrop',
+      x, y, z, landY,
+      landed: false,
+      opened: false,
+      grp, chute,
+      smokeT: 0,
     };
-    if (G.ui) G.ui.toast('👹 ظهر الزعيم العملاق (Juggernaut) لحراسة الإنزال الجوي!');
+    if (this.G.ui) this.G.ui.toast('📦 تم إسقاط صندوق الإمداد بالمظلة! اتبع الدخان الأحمر', 4.5);
   }
 
-  hitBoss(dmg, hitPos = null) {
-    const b = this.boss;
-    const G = this.G;
-    if (!b || !b.alive) return false;
-    b.hp = Math.max(0, b.hp - dmg);
-    if (G.particles) {
-      const px = hitPos ? hitPos.x : b.x;
-      const py = hitPos ? hitPos.y : b.y + 2.2;
-      const pz = hitPos ? hitPos.z : b.z;
-      G.particles.burst(px, py, pz, 0xef4444, 10, 3.2, 2.5, 0.5, 0.14);
+  openAirdrop(broadcast = true) {
+    if (!this.airdrop || this.airdrop.opened) return;
+    this.airdrop.opened = true;
+    const { x, landY, z } = this.airdrop;
+    if (this.G.audio) this.G.audio.pickup();
+
+    // Rich survival loot requested by Mustafa: lots of food, drinks, ammo, fishing rod, axe & meds!
+    if (broadcast && this.G.props && this.G.props.spawnDrop) {
+      const loot = [
+        ['canned', 5],
+        ['cooked_fish', 3],
+        ['berries', 6],
+        ['water_bottle', 4],
+        ['soda', 3],
+        ['ammo_9mm', 30],
+        ['ammo_556', 45],
+        ['ammo_762', 45],
+        ['ammo_shell', 12],
+        ['ammo_sniper', 10],
+        ['fishing_rod', 1],
+        ['axe', 1],
+        ['medkit', 2],
+        ['bandage', 3],
+      ];
+      loot.forEach(([id, qty], i) => {
+        const ang = (i / loot.length) * Math.PI * 2;
+        const r = 1.0 + (i % 3) * 0.55;
+        this.G.props.spawnDrop(id, qty, x + Math.cos(ang) * r, landY + 0.6, z + Math.sin(ang) * r, true);
+      });
     }
-    if (b.hp <= 0) {
-      b.alive = false;
-      this.scene.remove(b.mesh);
-      if (G.particles) G.particles.burst(b.x, b.y + 1.8, b.z, 0xf97316, 36, 5.5, 5.5, 1.1, 0.35);
-      if (G.audio && G.audio.explosion) G.audio.explosion();
-      if (G.player) {
-        G.player.kills = (G.player.kills || 0) + 1;
-        if (G.achievements && G.achievements.addXp) G.achievements.addXp(350);
-      }
-      if (G.props) {
-        G.props.spawnDrop('gold', 8, b.x, b.y + 1.2, b.z, { vx: 1.2, vy: 4.5, vz: 0.6, floorY: b.y });
-        G.props.spawnDrop('medkit', 2, b.x, b.y + 1.2, b.z, { vx: -1.1, vy: 4.2, vz: 0.9, floorY: b.y });
-      }
-      if (G.ui) G.ui.toast('🏆 قضيت على الزعيم العملاق! +350 XP و 8 ذهب');
+
+    if (this.G.ui) this.G.ui.toast('🎁 تم فتح صندوق الإمداد! طعام وذخيرة ومشروبات وأدوات بانتظارك!', 4.5);
+    if (this.airdrop.grp) this.scene.remove(this.airdrop.grp);
+    this.airdrop = null;
+
+    if (broadcast && this.G.mp && this.G.mp.broadcastAirdropOpen) {
+      this.G.mp.broadcastAirdropOpen();
     }
-    return true;
   }
 
-  // Raycast check against Juggernaut Boss for bullets
-  hitBossRay(origin, dir, maxDist, dmg) {
-    const b = this.boss;
-    if (!b || !b.alive) return false;
-    const cx = b.x - origin.x, cy = (b.y + 2.0) - origin.y, cz = b.z - origin.z;
-    const proj = cx * dir.x + cy * dir.y + cz * dir.z;
-    if (proj < 0.2 || proj > maxDist) return false;
-    const px = origin.x + dir.x * proj;
-    const py = origin.y + dir.y * proj;
-    const pz = origin.z + dir.z * proj;
-    const horiz = Math.hypot(px - b.x, pz - b.z);
-    if (horiz <= 1.05 && py >= b.y && py <= b.y + 3.85) {
-      const isHead = py >= b.y + 2.85;
-      this.hitBoss(isHead ? dmg * 1.7 : dmg, { x: px, y: py, z: pz });
-      return true;
-    }
-    return false;
-  }
-
-  // ===== 3. SAFE ZONE TRADER CAMP =====
-  _spawnTraderCamp() {
-    const G = this.G;
-    if (!G.terrain) return;
-    let tx = 34, tz = -22;
-    for (let r = 28; r <= 75; r += 8) {
-      let found = false;
-      for (let a = 0; a < 12; a++) {
-        const ang = (a / 12) * Math.PI * 2;
-        const cx = Math.cos(ang) * r, cz = Math.sin(ang) * r;
-        const h = G.terrain.getHeight(cx, cz);
-        if (h > WATER + 1.2 && h < 18) { tx = cx; tz = cz; found = true; break; }
-      }
-      if (found) break;
-    }
-    const ty = G.terrain.getHeight(tx, tz);
-    const grp = new THREE.Group();
-
-    // Tactical Safe Zone Tent
-    const tentMat = new THREE.MeshStandardMaterial({ color: 0x3b593f, roughness: 0.78 });
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5, metalness: 0.6 });
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.14, 3.2), tentMat);
-    roof.position.set(0, 2.55, 0);
-    roof.castShadow = true;
-    grp.add(roof);
-    for (const [px, pz] of [[-1.95, -1.45], [1.95, -1.45], [-1.95, 1.45], [1.95, 1.45]]) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.6, 6), poleMat);
-      pole.position.set(px, 1.3, pz);
-      grp.add(pole);
-    }
-    // Counter desk
-    const desk = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.0, 0.8), new THREE.MeshStandardMaterial({ color: 0x7c4a26, roughness: 0.8 }));
-    desk.position.set(0, 0.5, 0.55);
-    grp.add(desk);
-
-    // Warm Glowing Safe Zone Lantern + Sign Beacon
-    const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.20, 8, 8), new THREE.MeshBasicMaterial({ color: 0x4ade80 }));
-    lantern.position.set(1.6, 2.35, 1.3);
-    grp.add(lantern);
-
-    // 3D Trader NPC behind the counter
-    const npc = new THREE.Group();
-    const cloakMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.72 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xd9a074, roughness: 0.65 });
-    const hatMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.88, 0.36), cloakMat);
-    body.position.y = 1.12;
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.38), skinMat);
-    head.position.y = 1.78;
-    const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.16, 8), hatMat);
-    hat.position.y = 2.02;
-    npc.add(body, head, hat);
-    npc.position.set(0, 0, -0.35);
-    grp.add(npc);
-
-    grp.position.set(tx, ty, tz);
-    this.scene.add(grp);
-
-    const traderObj = { kind: 'trader', x: tx, y: ty, z: tz, mesh: grp, npc, safeRadius: 14 };
-    if (G.grid) {
-      traderObj.col = G.grid.add({ kind: 'box', x: tx, z: tz + 0.55, hx: 1.4, hz: 0.5, top: ty + 1.1, ref: traderObj });
-    }
-    this.trader = traderObj;
-  }
-
-  executeTrade(dealId) {
-    const G = this.G;
-    const deal = TRADER_DEALS.find(d => d.id === dealId);
-    if (!deal || !G.inv) return false;
-    for (const [id, need] of Object.entries(deal.cost)) {
-      if ((G.inv.items[id] || 0) < need) {
-        if (G.ui) G.ui.toast('❌ مواردك غير كافية لهذه الصفقة!');
-        return false;
-      }
-    }
-    for (const [id, need] of Object.entries(deal.cost)) G.inv.remove(id, need);
-    for (const [id, qty] of Object.entries(deal.give)) G.inv.add(id, qty);
-    if (G.audio) G.audio.pickup();
-    if (G.ui) {
-      G.ui.toast(`✅ تمت الصفقة: ${deal.label}`);
-      G.ui.updateHotbar();
-      if (G.ui.renderTraderShop) G.ui.renderTraderShop();
-    }
-    return true;
-  }
-
-  // ===== 4. MAIN UPDATE LOOP =====
+  // ==================== 4. MAIN UPDATE LOOP ====================
   update(dt) {
     const G = this.G;
-    this._updateSunbeams();
+    if (!G || !G.player) return;
 
-    // Trader NPC subtle idle animation & Safe Zone zombie repel
-    if (this.trader && this.trader.npc) {
-      this.trader.npc.position.y = Math.sin(performance.now() * 0.0028) * 0.03;
-      if (G.player) {
-        this.trader.npc.rotation.y = Math.atan2(G.player.pos.x - this.trader.x, G.player.pos.z - this.trader.z);
+    // 4a. Daily Trader Restock & Random Daily Discount when a new day starts
+    if (G.sky && G.sky.day && G.sky.day > this.traderDay) {
+      this._initTraderDay(G.sky.day, true);
+    }
+
+    // 4b. Dynamic Window Floor Light Spill (Day Sun / Night Moon / Blood Moon!)
+    if (G.sky && this.windows.length > 0) {
+      const isNight = !!G.sky.isNight;
+      const isBlood = !!G.sky.bloodMoon;
+      const sunY = G.sky.sunDir ? Math.max(0, G.sky.sunDir.y) : 0.4;
+      const px = G.player.pos.x, pz = G.player.pos.z;
+
+      let targetCol = 0xffdf9e;
+      let baseOp = 0;
+      if (!isNight) {
+        targetCol = 0xffdf9e;
+        baseOp = clamp(sunY * 0.42, 0.05, 0.34);
+      } else if (isBlood) {
+        targetCol = 0xff2e2e;
+        baseOp = 0.34;
+      } else {
+        targetCol = 0x9ec5ff;
+        baseOp = 0.22;
       }
-      // Keep zombies outside the Safe Zone perimeter
-      if (G.zombies && Array.isArray(G.zombies.list)) {
-        for (const z of G.zombies.list) {
-          if (!z.alive) continue;
-          const dx = z.pos.x - this.trader.x, dz = z.pos.z - this.trader.z;
-          const d = Math.hypot(dx, dz);
-          if (d < this.trader.safeRadius && d > 0.01) {
-            z.pos.x = this.trader.x + (dx / d) * this.trader.safeRadius;
-            z.pos.z = this.trader.z + (dz / d) * this.trader.safeRadius;
+
+      for (const win of this.windows) {
+        if (!win.spill || !win.spillMat) continue;
+        const d2 = (win.x - px) ** 2 + (win.z - pz) ** 2;
+        if (d2 > 52 * 52) {
+          win.spill.visible = false;
+          continue;
+        }
+        win.spill.visible = baseOp > 0.02;
+        win.spillMat.color.setHex(targetCol);
+        win.spillMat.opacity = win.broken ? Math.min(0.48, baseOp * 1.32) : baseOp;
+      }
+    }
+
+    // 4c. Realistic 3D Physics Glass Shards (fall, tumble, bounce, settle on floor, fade after 4.5-6s)
+    for (let i = this.shards.length - 1; i >= 0; i--) {
+      const s = this.shards[i];
+      s.life -= dt;
+      if (s.life <= 0) {
+        this.scene.remove(s.mesh);
+        s.mat.dispose();
+        this.shards.splice(i, 1);
+        continue;
+      }
+      if (!s.settled) {
+        s.vy -= 14.5 * dt;
+        s.mesh.position.x += s.vx * dt;
+        s.mesh.position.y += s.vy * dt;
+        s.mesh.position.z += s.vz * dt;
+        s.mesh.rotation.x += s.rx * dt;
+        s.mesh.rotation.y += s.ry * dt;
+        s.mesh.rotation.z += s.rz * dt;
+
+        const terrY = G.terrain ? G.terrain.getHeight(s.mesh.position.x, s.mesh.position.z) : s.floorY;
+        const groundY = Math.max(s.floorY, terrY + 0.015);
+        if (s.mesh.position.y <= groundY) {
+          s.mesh.position.y = groundY;
+          if (Math.abs(s.vy) > 1.8) {
+            s.vy = -s.vy * 0.28;
+            s.vx *= 0.45;
+            s.vz *= 0.45;
+            s.rx *= 0.4; s.ry *= 0.4; s.rz *= 0.4;
+          } else {
+            s.settled = true;
+            // Lay shard flat on the ground
+            s.mesh.rotation.x = Math.PI / 2;
           }
         }
       }
-    }
-
-    // Airdrop timer & flight/drop physics
-    if (!this.airdrop || this.airdrop.phase === 'opened') {
-      this._nextDropT -= dt;
-      if (this._nextDropT <= 0) {
-        this._nextDropT = 360; // every 6 minutes
-        this.spawnAirdrop();
+      // Smooth fade out during the last 1.0 second
+      if (s.life < s.maxFade) {
+        const u = clamp(s.life / s.maxFade, 0, 1);
+        s.mat.opacity = 0.82 * u;
+        s.mesh.scale.multiplyScalar(0.985);
       }
     }
+
+    // 4d. Active Flare Gun Projectiles -> Call Cargo Plane
+    for (let i = this.flares.length - 1; i >= 0; i--) {
+      const f = this.flares[i];
+      f.life -= dt;
+      f.vy -= 5.2 * dt;
+      f.grp.position.x += f.vx * dt;
+      f.grp.position.y += f.vy * dt;
+      f.grp.position.z += f.vz * dt;
+      f.smokeT += dt;
+      if (f.smokeT >= 0.05 && G.particles) {
+        f.smokeT = 0;
+        G.particles.burst(f.grp.position.x, f.grp.position.y, f.grp.position.z, 0xff5522, 2, 0.9, -0.4, 0.9, 0.7);
+      }
+      if (!f.planeCalled && f.life < 1.5) {
+        f.planeCalled = true;
+        this._spawnPlaneTo(f.dropX, f.dropZ);
+      }
+      if (f.life <= 0) {
+        this.scene.remove(f.grp);
+        this.flares.splice(i, 1);
+      }
+    }
+
+    // 4e. Cargo Plane Flyover
+    if (this.plane) {
+      const pl = this.plane;
+      pl.x += pl.speed * dt;
+      pl.grp.position.set(pl.x, pl.y, pl.z);
+      if (!pl.dropped && pl.x >= pl.dropX) {
+        pl.dropped = true;
+        this._dropAirdropCrate(pl.dropX, pl.y - 2, pl.dropZ);
+      }
+      if (pl.x > pl.dropX + 210) {
+        this.scene.remove(pl.grp);
+        this.plane = null;
+      }
+    }
+
+    // 4f. Airdrop Parachute & Red Smoke Flare
     if (this.airdrop) {
-      const a = this.airdrop;
-      if (a.plane) {
-        a.planeT += dt;
-        a.plane.position.x += a.dirX * 36 * dt;
-        a.plane.position.z += a.dirZ * 36 * dt;
-        if (a.phase === 'flyin' && Math.hypot(a.plane.position.x - a.x, a.plane.position.z - a.z) < 8) {
-          a.phase = 'falling';
-          a.crateGrp.visible = true;
-          a.crateGrp.position.set(a.x, a.y, a.z);
+      const ad = this.airdrop;
+      if (!ad.landed) {
+        ad.y -= 7.2 * dt;
+        if (ad.y <= ad.landY) {
+          ad.y = ad.landY;
+          ad.landed = true;
+          if (ad.chute) ad.chute.visible = false;
         }
-        if (a.planeT > 14) {
-          this.scene.remove(a.plane);
-          a.plane = null;
-        }
-      }
-      if (a.phase === 'falling') {
-        a.y -= 5.8 * dt;
-        a.crateGrp.position.set(a.x, a.y, a.z);
-        a.crateGrp.rotation.y += dt * 0.4;
-        if (a.y <= a.groundY) {
-          a.y = a.groundY;
-          a.crateGrp.position.set(a.x, a.groundY, a.z);
-          if (a.chute) { a.crateGrp.remove(a.chute); a.chute = null; }
-          a.phase = 'landed';
-          if (G.grid) {
-            a.col = G.grid.add({ kind: 'circle', x: a.x, z: a.z, r: 0.95, top: a.groundY + 1.15, ref: a });
-          }
-          this._spawnBoss(a.x + 3.2, a.z + 2.4);
-        }
-      } else if (a.phase === 'landed') {
-        this._smokeAcc += dt;
-        if (this._smokeAcc > 0.22 && G.particles) {
-          this._smokeAcc = 0;
-          G.particles.burst(a.x, a.groundY + 1.2, a.z, 0xef4444, 2, 0.4, 3.6, 1.4, 0.36);
+        ad.grp.position.set(ad.x, ad.y, ad.z);
+      } else {
+        ad.smokeT += dt;
+        if (ad.smokeT > 0.25 && G.particles) {
+          ad.smokeT = 0;
+          G.particles.burst(ad.x, ad.landY + 1.2, ad.z, 0xef4444, 2, 0.8, 2.2, 1.4, 1.2);
         }
       }
     }
 
-    // Juggernaut Boss AI + HUD Boss Bar
-    if (this.boss && this.boss.alive && G.player) {
-      const b = this.boss;
-      const dx = G.player.pos.x - b.x, dz = G.player.pos.z - b.z;
-      const dist = Math.hypot(dx, dz);
-      b.animT += dt;
-      if (dist < 46 && G.player.hp > 0) {
-        b.yaw = Math.atan2(dx, dz);
-        b.mesh.rotation.y = b.yaw;
-        if (dist > 2.4) {
-          const spd = 4.3;
-          b.x += (dx / dist) * spd * dt;
-          b.z += (dz / dist) * spd * dt;
-          b.y = G.terrain.getHeight(b.x, b.z);
-          b.mesh.position.set(b.x, b.y, b.z);
-          b.legL.rotation.x = Math.sin(b.animT * 6.5) * 0.55;
-          b.legR.rotation.x = -Math.sin(b.animT * 6.5) * 0.55;
-        } else {
-          b.atkCd -= dt;
-          if (b.atkCd <= 0) {
-            b.atkCd = 1.45;
-            G.player.damage(26, 'الزعيم العملاق');
+    // 4g. Trader Safe Zone Repulsion + Subtle Trader Animation
+    if (this.trader) {
+      if (this.trader.npc && this.trader.npc.userData) {
+        const tNow = performance.now() * 0.0025;
+        const { head, torso } = this.trader.npc.userData;
+        if (torso) torso.position.y = 0.84 + Math.sin(tNow) * 0.012;
+        if (head) {
+          const dx = G.player.pos.x - this.trader.houseX;
+          const dz = G.player.pos.z - (this.trader.houseZ + 1.55);
+          if (dx * dx + dz * dz < 14 * 14) {
+            const lookY = clamp(Math.atan2(dx, dz), -0.75, 0.75);
+            head.rotation.y = lerp(head.rotation.y, lookY, Math.min(1, dt * 5));
+          }
+        }
+      }
+      if (G.zombies && G.zombies.list) {
+        for (const z of G.zombies.list) {
+          if (z.dead) continue;
+          const d = dist2D(z.x, z.z, this.trader.houseX, this.trader.houseZ);
+          if (d < this.trader.safeRadius && d > 0.1) {
+            const push = (this.trader.safeRadius - d) * 0.6;
+            z.x += ((z.x - this.trader.houseX) / d) * push;
+            z.z += ((z.z - this.trader.houseZ) / d) * push;
           }
         }
       }
     }
 
-    // Blood Moon Wave Survival Tracking & Dawn Reward
+    // 4h. Blood Moon Dawn Survival Reward
     if (G.sky) {
-      if (G.sky.bloodMoon && !this._wasBloodMoon) {
+      if (G.sky.bloodMoon) {
         this._wasBloodMoon = true;
-        if (G.ui) G.ui.toast('🩸 بدأت موجة القمر الدموي! دافع عن قاعدتك حتى الفجر لمكافأة +250 XP و 6 ذهب');
-      } else if (!G.sky.bloodMoon && this._wasBloodMoon) {
+      } else if (this._wasBloodMoon && !G.sky.isNight && this._bmRewardedDay !== G.sky.day) {
         this._wasBloodMoon = false;
-        if (G.player && G.player.hp > 0) {
-          if (G.inv) G.inv.add('gold', 6);
-          if (G.achievements && G.achievements.addXp) G.achievements.addXp(250);
-          if (G.ui) {
-            G.ui.toast('🌅 نجوت من ليلة القمر الدموي! +250 XP و 6 ذهب');
-            G.ui.updateHotbar();
-          }
+        this._bmRewardedDay = G.sky.day;
+        if (G.player.hp > 0) {
+          G.inv.add('gold', 6);
+          if (G.ach) G.ach.addXp(250, 'النجاة من ليلة القمر الدموي');
+          G.ui.toast('🌅 نجوت من ليلة القمر الدموي! +250 XP و +6 ذهب', 5);
         }
       }
     }
 
-    // Base Defense Auto-Turrets & Landmines
-    this._updateBaseDefenses(dt);
-  }
-
-  _updateBaseDefenses(dt) {
-    const G = this.G;
-    if (!G.structures || !Array.isArray(G.structures.list)) return;
-    const zList = (G.zombies && Array.isArray(G.zombies.list)) ? G.zombies.list : [];
-
-    for (let i = G.structures.list.length - 1; i >= 0; i--) {
-      const s = G.structures.list[i];
-      if (!s || s.hp <= 0) continue;
-
-      if (s.type === 'turret') {
-        s._fireCd = (s._fireCd || 0) - dt;
-        if (s._fireCd > 0) continue;
-        // Find closest zombie or Boss within 22m
-        let best = null, bestD = 22, isBoss = false;
-        for (const z of zList) {
-          if (!z.alive) continue;
-          const d = Math.hypot(z.pos.x - s.x, z.pos.z - s.z);
-          if (d < bestD) { bestD = d; best = z; isBoss = false; }
-        }
-        if (this.boss && this.boss.alive) {
-          const bd = Math.hypot(this.boss.x - s.x, this.boss.z - s.z);
-          if (bd < bestD) { bestD = bd; best = this.boss; isBoss = true; }
-        }
-        if (best) {
-          s._fireCd = 0.42;
-          const tx = isBoss ? best.x : best.pos.x;
-          const ty = (isBoss ? best.y + 2.0 : best.pos.y + 1.2);
-          const tz = isBoss ? best.z : best.pos.z;
-          if (s.mesh) s.mesh.rotation.y = Math.atan2(tx - s.x, tz - s.z);
-          if (G.particles) {
-            G.particles.burst(s.x, s.y + 1.35, s.z, 0xfacc15, 4, 2.5, 1.5, 0.16, 0.08);
-            if (G.particles.tracer) G.particles.tracer(s.x, s.y + 1.35, s.z, tx, ty, tz, 0xfef08a);
+    // 4i. Base Defense Auto-Turret & Landmines
+    if (G.structures && G.structures.list && G.zombies && G.zombies.list) {
+      for (let i = G.structures.list.length - 1; i >= 0; i--) {
+        const s = G.structures.list[i];
+        if (!s || s.hp <= 0) continue;
+        if (s.type === 'landmine') {
+          let triggered = false;
+          for (const z of G.zombies.list) {
+            if (!z.dead && dist2D(z.x, z.z, s.x, s.z) < 1.85) { triggered = true; break; }
           }
-          if (G.audio && G.audio.gunshot) G.audio.gunshot('m4');
-          if (isBoss) this.hitBoss(28, { x: tx, y: ty, z: tz });
-          else if (G.zombies && G.zombies.damage) G.zombies.damage(best, 28, false);
-        }
-      } else if (s.type === 'landmine') {
-        let triggered = false;
-        for (const z of zList) {
-          if (!z.alive) continue;
-          if (Math.hypot(z.pos.x - s.x, z.pos.z - s.z) < 1.95) { triggered = true; break; }
-        }
-        if (!triggered && this.boss && this.boss.alive && Math.hypot(this.boss.x - s.x, this.boss.z - s.z) < 2.3) {
-          triggered = true;
-        }
-        if (triggered) {
-          // Detonate landmine with 5.5m blast radius!
-          if (G.particles) {
-            G.particles.burst(s.x, s.y + 0.4, s.z, 0xf97316, 32, 6.5, 6.0, 0.9, 0.32);
-            G.particles.burst(s.x, s.y + 0.6, s.z, 0xfef08a, 16, 5.0, 4.5, 0.55, 0.22);
-          }
-          if (G.audio && G.audio.explosion) G.audio.explosion();
-          for (const z of zList) {
-            if (!z.alive) continue;
-            if (Math.hypot(z.pos.x - s.x, z.pos.z - s.z) < 5.5) {
-              if (G.zombies && G.zombies.damage) G.zombies.damage(z, 260, false);
+          if (triggered) {
+            if (G.audio && G.audio.explosion) G.audio.explosion();
+            if (G.particles) G.particles.burst(s.x, s.y + 0.5, s.z, 0xff6b00, 28, 8.5, -10, 2.2, 0.85);
+            for (const z of G.zombies.list) {
+              if (!z.dead && dist2D(z.x, z.z, s.x, s.z) < 5.5) {
+                G.zombies.damage(z, 260, false, (z.x - s.x) * 4, (z.z - s.z) * 4, new THREE.Vector3(z.x, z.y + 1, z.z));
+              }
             }
+            G.structures.damage(s, 9999);
           }
-          if (this.boss && this.boss.alive && Math.hypot(this.boss.x - s.x, this.boss.z - s.z) < 5.8) {
-            this.hitBoss(220, { x: this.boss.x, y: this.boss.y + 1.5, z: this.boss.z });
-          }
-          if (G.structures.remove) G.structures.remove(s);
-          else {
-            s.hp = 0;
-            if (s.mesh) this.scene.remove(s.mesh);
-            if (s.col) s.col.disabled = true;
-            G.structures.list.splice(i, 1);
+        } else if (s.type === 'turret') {
+          const cd = (this._turretTimers.get(s) || 0) - dt;
+          if (cd <= 0) {
+            let bestZ = null, bestD = 22;
+            for (const z of G.zombies.list) {
+              if (z.dead) continue;
+              const d = dist2D(z.x, z.z, s.x, s.z);
+              if (d < bestD) { bestD = d; bestZ = z; }
+            }
+            if (bestZ) {
+              this._turretTimers.set(s, 0.38);
+              if (s.mesh) s.mesh.rotation.y = Math.atan2(bestZ.x - s.x, bestZ.z - s.z);
+              if (G.audio) G.audio.shot('m4');
+              if (G.particles) G.particles.burst(s.x, s.y + 1.15, s.z, 0xffd166, 5, 3.0, -2, 0.9, 0.25);
+              G.zombies.damage(bestZ, 34, false, (bestZ.x - s.x) * 0.4, (bestZ.z - s.z) * 0.4, new THREE.Vector3(bestZ.x, bestZ.y + 1.1, bestZ.z));
+            }
+          } else {
+            this._turretTimers.set(s, cd);
           }
         }
       }

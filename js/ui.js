@@ -172,18 +172,42 @@ export class UI {
   }
   renderTraderShop() {
     const inv = this.G.inv ? this.G.inv.items : {};
+    const ev = this.G.events;
+    const disc = ev ? (ev.traderDiscount || 0) : 0;
+    const dayNum = ev ? (ev.traderDay || 1) : 1;
     const wEl = $('trader-wallet');
     if (wEl) {
-      wEl.innerHTML = `<span>🪙 ذهب: <b>${inv.gold || 0}</b></span><span>🔩 خردة: <b>${inv.scrap || 0}</b></span><span>⚙️ حديد: <b>${inv.iron || 0}</b></span><span>🪨 فحم: <b>${inv.coal || 0}</b></span>`;
+      const badge = disc > 0
+        ? `<span style="background:linear-gradient(90deg,#dc2626,#f59e0b);color:#fff;padding:2px 8px;border-radius:999px;font-weight:800;font-size:11px;">🔥 تخفيض اليوم -${disc}%</span>`
+        : `<span style="background:rgba(148,163,184,.2);color:#cbd5e1;padding:2px 8px;border-radius:999px;font-size:11px;">📅 اليوم ${dayNum} • يتجدد المخزون غداً</span>`;
+      wEl.innerHTML = `${badge}<span>🪙 ذهب: <b>${inv.gold || 0}</b></span><span>🔩 خردة: <b>${inv.scrap || 0}</b></span><span>⚙️ حديد: <b>${inv.iron || 0}</b></span>`;
     }
     const list = $('trader-deals-list');
     if (!list) return;
-    list.innerHTML = TRADER_DEALS.map(d => {
-      const costStr = Object.entries(d.cost).map(([k, n]) => `${ITEMS[k] ? ITEMS[k].icon + ' ' + ITEMS[k].name : k} ×${n}`).join(' + ');
-      const can = Object.entries(d.cost).every(([k, n]) => (inv[k] || 0) >= n);
-      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(30,41,59,.78);padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);">
-        <div><div style="font-weight:800;font-size:14px;">${d.label}</div><div style="font-size:12px;color:#94a3b8;">المطلوب: ${costStr}</div></div>
-        <button class="btn-sm ${can ? 'save-sm' : ''} trader-buy-btn" data-deal="${d.id}" ${can ? '' : 'style="opacity:.45"'}>تبديل</button>
+    // Hide items whose stock reached 0 (they reappear when restocked the next day!)
+    const available = TRADER_DEALS.filter(d => !ev || ev.getDealStock(d.id) > 0);
+    if (available.length === 0) {
+      list.innerHTML = `<div style="text-align:center;padding:20px;color:#94a3b8;font-weight:700;">📦 نفد مخزون التاجر لهذا اليوم!<br><span style="font-size:12px;font-weight:400;">عُد في اليوم التالي ليتجدد المخزون بالكامل.</span></div>`;
+      return;
+    }
+    list.innerHTML = available.map(d => {
+      const rem = ev ? ev.getDealStock(d.id) : d.maxStock;
+      const effCost = ev ? ev.getDealCost(d) : d.cost;
+      const costStr = Object.entries(effCost).map(([k, n]) => {
+        const orig = d.cost[k];
+        const nm = ITEMS[k] ? `${ITEMS[k].icon} ${ITEMS[k].name}` : k;
+        if (!d.isSell && orig > n) {
+          return `${nm} <s style="opacity:.55">×${orig}</s> <b style="color:#4ade80;">×${n}</b>`;
+        }
+        return `${nm} ×${n}`;
+      }).join(' + ');
+      const can = Object.entries(effCost).every(([k, n]) => (inv[k] || 0) >= n);
+      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(30,41,59,.82);padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.09);">
+        <div>
+          <div style="font-weight:800;font-size:14px;">${d.label} <span style="font-size:11px;color:#fbbf24;font-weight:700;">(المتبقي: ${rem})</span></div>
+          <div style="font-size:12px;color:#94a3b8;">المطلوب: ${costStr}</div>
+        </div>
+        <button class="btn-sm ${can ? 'save-sm' : ''} trader-buy-btn" data-deal="${d.id}" ${can ? '' : 'style="opacity:.45"'}>${d.isSell ? 'بيع' : 'شراء'}</button>
       </div>`;
     }).join('');
     list.querySelectorAll('.trader-buy-btn').forEach(btn => {
@@ -3199,7 +3223,6 @@ export class UI {
       };
       if (G.events.trader) drawClamped(G.events.trader.x, G.events.trader.z, '#22c55e', '#ffffff', 4.4);
       if (G.events.airdrop && G.events.airdrop.phase !== 'opened') drawClamped(G.events.airdrop.x, G.events.airdrop.z, '#facc15', '#ef4444', 5.0);
-      if (G.events.boss && G.events.boss.alive) drawClamped(G.events.boss.x, G.events.boss.z, '#dc2626', '#fde047', 5.4);
     }
 
     // Co-Op Teammates (bright sky-blue dot clamped to radar rim so friends always locate each other!)

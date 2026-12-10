@@ -28,6 +28,7 @@ export const ITEMS = {
   ammo_762: { name: 'رصاص 7.62', icon: '🟡', type: 'ammo' },
   ammo_sniper: { name: 'رصاص قناص .308', icon: '🟣', type: 'ammo' },
   arrow: { name: 'سهام', icon: '➶', type: 'ammo' },
+  flare_ammo: { name: 'طلقة فلير', icon: '🧨', type: 'ammo' },
   // weapons & tools (melee tools have durability & break; firearms except sniper build heat!)
   hands: { name: 'اليدين', icon: '✊', type: 'melee', dmg: 9, rate: 0.5, reach: 2.0, wood: 1, stone: 0.6 },
   axe: { name: 'فأس', icon: '🪓', type: 'melee', dmg: 24, rate: 0.65, reach: 2.4, wood: 3, stone: 1, maxDur: 45 },
@@ -38,6 +39,7 @@ export const ITEMS = {
   machete: { name: 'ساطور', icon: '🔪', type: 'melee', dmg: 48, rate: 0.5, reach: 2.4, wood: 2, stone: 0.5, maxDur: 60 },
   bow: { name: 'قوس', icon: '🏹', type: 'bow', dmg: 55, rate: 0.9, ammo: 'arrow', mag: 1, reload: 0.6 },
   pistol: { name: 'مسدس', icon: '🔫', type: 'gun', dmg: 38, rate: 0.21, mag: 12, reload: 1.35, spread: 0.011, pellets: 1, ammo: 'ammo_9mm', auto: false, range: 130, loud: 60, heatPerShot: 10 },
+  flare_gun: { name: 'مسدس النجاة (فلير)', icon: '🚨', type: 'gun', isFlare: true, dmg: 12, rate: 1.5, mag: 1, reload: 1.85, spread: 0.004, pellets: 1, ammo: 'flare_ammo', auto: false, range: 260, loud: 120, heatPerShot: 0 },
   shotgun: { name: 'بندقية خرطوش', icon: '💥', type: 'gun', dmg: 18, rate: 0.85, mag: 6, reload: 2.4, spread: 0.07, pellets: 9, ammo: 'ammo_shell', auto: false, range: 45, loud: 90, heatPerShot: 22 },
   rifle: { name: 'رشاش AKM', icon: '🔫', type: 'gun', dmg: 45, rate: 0.098, mag: 30, reload: 2.15, spread: 0.019, pellets: 1, ammo: 'ammo_762', auto: true, range: 210, loud: 95, heatPerShot: 9.5 },
   m4: { name: 'بندقية M4', icon: '🪖', type: 'gun', dmg: 42, rate: 0.082, mag: 30, reload: 1.85, spread: 0.010, pellets: 1, ammo: 'ammo_556', auto: true, range: 230, loud: 90, zoomFov: 50, heatPerShot: 8.0 },
@@ -112,7 +114,7 @@ export const RECIPES = [
 
 export const HOTBAR_ORDER = [
   'hands', 'axe', 'hammer', 'pickaxe', 'fishing_rod', 'machete', 'bat', 'spear', 'bow',
-  'pistol', 'shotgun', 'rifle', 'm4', 'm60', 'sniper',
+  'pistol', 'flare_gun', 'shotgun', 'rifle', 'm4', 'm60', 'sniper',
   'workbench', 'campfire', 'wall', 'spikes', 'torch_post', 'turret', 'landmine',
 ];
 
@@ -126,7 +128,7 @@ export const LOOT = {
   red: [
     ['sniper', 1, 1, 2.4], ['m4', 1, 1, 2.5], ['m60', 1, 1, 2.2], ['rifle', 1, 1, 1.5],
     ['ammo_sniper', 8, 16, 3.2], ['ammo_556', 30, 60, 3.5], ['ammo_762', 45, 90, 3.5],
-    ['medkit', 1, 3, 3.0], ['repair_kit', 1, 2, 1.8], ['fuel', 1, 2, 1.5], ['scrap', 6, 12, 1.5], ['gold', 1, 3, 1.2],
+    ['medkit', 1, 3, 3.0], ['repair_kit', 1, 2, 1.8], ['fuel', 1, 2, 1.5], ['scrap', 6, 12, 1.5], ['gold', 1, 3, 1.2], ['flare_gun', 1, 1, 0.22], ['flare_ammo', 1, 2, 0.35],
   ],
   car: [
     ['scrap', 2, 5, 5], ['fuel', 1, 1, 1.5], ['cloth', 1, 2, 2], ['water_bottle', 1, 1, 1.5], ['soda', 1, 1, 1.5],

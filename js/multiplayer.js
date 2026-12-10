@@ -1385,10 +1385,41 @@ export class MultiplayerManager {
     }, true);
   }
 
-  broadcastWindowBreak(winId) {
+  broadcastWindowBreak(winId, dx = 0, dy = 0.2, dz = 1) {
     if (!this.roomCode) return;
     const me = this._myProfile();
-    this._broadcastRoomPacket({ type: 'win_break', msgId: `wb_${me.id}_${winId}_${Date.now()}`, roomCode: this.roomCode, fromId: me.id, winId }, true);
+    this._broadcastRoomPacket({
+      type: 'win_break', msgId: `wb_${me.id}_${winId}_${Date.now()}`,
+      roomCode: this.roomCode, fromId: me.id, winId,
+      dx: Math.round(dx * 100) / 100, dy: Math.round(dy * 100) / 100, dz: Math.round(dz * 100) / 100,
+    }, true);
+  }
+  broadcastFlareAirdrop(ox, oy, oz, dx, dy, dz, dropX, dropZ) {
+    if (!this.roomCode) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({
+      type: 'flare_airdrop', msgId: `fl_${me.id}_${Date.now()}`,
+      roomCode: this.roomCode, fromId: me.id,
+      ox: Math.round(ox * 100) / 100, oy: Math.round(oy * 100) / 100, oz: Math.round(oz * 100) / 100,
+      dx: Math.round(dx * 100) / 100, dy: Math.round(dy * 100) / 100, dz: Math.round(dz * 100) / 100,
+      dropX: Math.round(dropX * 10) / 10, dropZ: Math.round(dropZ * 10) / 10,
+    }, true);
+  }
+  broadcastAirdropOpen() {
+    if (!this.roomCode) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({
+      type: 'airdrop_open', msgId: `ao_${me.id}_${Date.now()}`,
+      roomCode: this.roomCode, fromId: me.id,
+    }, true);
+  }
+  broadcastTraderBuy(dealId, day, remaining) {
+    if (!this.roomCode) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({
+      type: 'trader_buy', msgId: `tb_${me.id}_${dealId}_${Date.now()}`,
+      roomCode: this.roomCode, fromId: me.id, dealId, day, remaining,
+    }, true);
   }
   broadcastDowned(isDown) {
     if (!this.roomCode) return;
@@ -1458,6 +1489,10 @@ export class MultiplayerManager {
       zs: (this.G.zombies && typeof this.G.zombies.getNetSnapshot === 'function') ? this.G.zombies.getNetSnapshot() : [],
       day: this.G.sky ? this.G.sky.day : 1,
       time: this.G.sky ? Number(this.G.sky.time.toFixed(3)) : 0.3,
+      brokenWindows: (this.G.events && this.G.events.brokenIds) ? [...this.G.events.brokenIds] : [],
+      traderDay: this.G.events ? this.G.events.traderDay : 1,
+      traderDiscount: this.G.events ? this.G.events.traderDiscount : 0,
+      traderStock: this.G.events ? this.G.events.traderStock : {},
       ts: Date.now(),
     };
     if (targetIp) this._sendLan(targetIp, pkt);
@@ -1882,6 +1917,14 @@ export class MultiplayerManager {
             if (pkt.day) this.G.sky.day = Number(pkt.day) || this.G.sky.day;
             if (Number.isFinite(pkt.time)) this.G.sky.time = Number(pkt.time);
           }
+          if (this.G.events) {
+            if (Array.isArray(pkt.brokenWindows) && this.G.events.applyBrokenWindowsSync) {
+              this.G.events.applyBrokenWindowsSync(pkt.brokenWindows);
+            }
+            if (pkt.traderStock && this.G.events.applyTraderSync) {
+              this.G.events.applyTraderSync(pkt.traderDay, pkt.traderStock, pkt.traderDiscount);
+            }
+          }
         }
         break;
       }
@@ -2098,7 +2141,36 @@ export class MultiplayerManager {
       }
       case 'win_break': {
         if (this.G.events && this.G.events.shatterWindow && pkt.winId !== undefined) {
-          this.G.events.shatterWindow(Number(pkt.winId), false);
+          const hDir = (pkt.dx !== undefined) ? new THREE.Vector3(Number(pkt.dx) || 0, Number(pkt.dy) || 0.2, Number(pkt.dz) || 1) : null;
+          this.G.events.shatterWindow(Number(pkt.winId), false, hDir);
+        }
+        break;
+      }
+      case 'flare_airdrop': {
+        if (this.G.events && this.G.events.launchFlare) {
+          const orig = new THREE.Vector3(Number(pkt.ox) || 0, Number(pkt.oy) || 2, Number(pkt.oz) || 0);
+          const dir = new THREE.Vector3(Number(pkt.dx) || 0, Number(pkt.dy) || 0.8, Number(pkt.dz) || 0);
+          if (this.G.audio && this.G.audio.flareLaunch) this.G.audio.flareLaunch();
+          this.G.events.launchFlare(orig, dir, false, Number(pkt.dropX), Number(pkt.dropZ));
+        }
+        break;
+      }
+      case 'airdrop_open': {
+        if (this.G.events && this.G.events.openAirdrop) {
+          this.G.events.openAirdrop(false);
+        }
+        break;
+      }
+      case 'trader_buy': {
+        if (this.G.events && pkt.dealId) {
+          if (pkt.day && Number(pkt.day) !== this.G.events.traderDay && this.G.events.applyTraderSync) {
+            this.G.events.applyTraderSync(Number(pkt.day), null, null);
+          }
+          this.G.events.traderStock[pkt.dealId] = Math.max(0, Number(pkt.remaining) || 0);
+          const modal = document.getElementById('trader-modal');
+          if (modal && !modal.classList.contains('hidden') && this.G.ui && this.G.ui.renderTraderShop) {
+            this.G.ui.renderTraderShop();
+          }
         }
         break;
       }

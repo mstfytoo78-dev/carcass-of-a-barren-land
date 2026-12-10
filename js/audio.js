@@ -288,6 +288,29 @@ export class Audio {
     this._noise(0.55, 220, 'lowpass', 0.85, 0.7, 0, 'weapons');
     this._tone(95, 0.42, 'sawtooth', 0.55, -70, 0, 'weapons');
   }
+  flareLaunch() {
+    if (!this.ctx || !this.master) return;
+    const t = this.ctx.currentTime;
+    // Deep pneumatic thoomp
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(195, t);
+    o.frequency.exponentialRampToValueAtTime(52, t + 0.22);
+    g.gain.setValueAtTime(0.45, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + 0.29);
+    // Rising pyrotechnic flare whistle
+    const w = this.ctx.createOscillator(), wg = this.ctx.createGain();
+    w.type = 'sine';
+    w.frequency.setValueAtTime(640, t + 0.05);
+    w.frequency.exponentialRampToValueAtTime(1480, t + 1.15);
+    wg.gain.setValueAtTime(0.001, t);
+    wg.gain.linearRampToValueAtTime(0.14, t + 0.16);
+    wg.gain.exponentialRampToValueAtTime(0.001, t + 1.25);
+    w.connect(wg); wg.connect(this.master);
+    w.start(t + 0.04); w.stop(t + 1.28);
+  }
   planeFlyover() {
     this._noise(2.2, 180, 'bandpass', 0.26, 0.6, 0, 'ambient');
     this._tone(78, 2.0, 'sawtooth', 0.12, -14, 0, 'ambient');

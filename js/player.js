@@ -1141,7 +1141,7 @@ export class Player {
           armLRX = 0.38 + crouchComp * 0.4 - breathe * 0.02; armLRY = -0.18; armLRZ = -0.08; foreLRX = 0.68;
         }
         if (swing > 0) { armRRX = 1.48 + swing * 0.55; foreRRX = 0.5 - swing * 0.4; }
-      } else if (wid === 'pistol') {
+      } else if (wid === 'pistol' || wid === 'flare_gun') {
         // Pro Modern Isosceles / Weaver Two-Handed Pistol Grip
         armRRX = 1.44 + aimP + crouchComp + rec * 0.4;
         armRRY = 0.26; armRRZ = 0.05; foreRRX = 0.22;

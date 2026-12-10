@@ -234,6 +234,46 @@ export function buildWeaponMesh(id, withHands = false) {
       box(0.046, 0.062, 0.25, dark, { y: 0.08, z: -0.08 }),
       box(0.040, 0.13, 0.062, grip, { y: -0.01, z: 0.02, rx: 0.22 }),
     ]);
+  } else if (id === 'flare_gun') {
+    // High-detail Break-Action Marine Safety Flare Gun (مسدس النجاة - فلير غان)
+    const fOrange = 0xf97316;
+    const fBright = 0xea580c;
+    const fSteel = 0x1e293b;
+    const fDark = 0x0f172a;
+    const fBrass = 0xeab308;
+    const fRed = 0xdc2626;
+    // Chunky polymer receiver & upper breech
+    P.push(box(0.056, 0.074, 0.145, fOrange, { y: 0.064, z: -0.025 }));
+    P.push(box(0.060, 0.032, 0.095, fBright, { y: 0.092, z: -0.045 }));
+    // Thick flared steel/polymer break-action barrel
+    P.push(part(new THREE.CylinderGeometry(0.030, 0.034, 0.21, 14), fOrange, { y: 0.082, z: -0.175, rx: Math.PI / 2 }));
+    P.push(part(new THREE.CylinderGeometry(0.024, 0.024, 0.22, 14), fSteel, { y: 0.082, z: -0.178, rx: Math.PI / 2 }));
+    // Flared muzzle crown ring + hollow bore dark cap
+    P.push(part(new THREE.CylinderGeometry(0.035, 0.031, 0.026, 14), fSteel, { y: 0.082, z: -0.278, rx: Math.PI / 2 }));
+    P.push(part(new THREE.CylinderGeometry(0.021, 0.021, 0.008, 12), fDark, { y: 0.082, z: -0.292, rx: Math.PI / 2 }));
+    // Top ventilated sight rib + bright front blade sight
+    P.push(box(0.016, 0.014, 0.20, fBright, { y: 0.114, z: -0.165 }));
+    P.push(box(0.010, 0.022, 0.018, 0xfef08a, { y: 0.128, z: -0.262 }));
+    // Break-action hinge knuckle & brass pivot pin + top latch
+    P.push(box(0.064, 0.042, 0.048, fSteel, { y: 0.044, z: -0.112 }));
+    P.push(part(new THREE.CylinderGeometry(0.009, 0.009, 0.070, 8), fBrass, { y: 0.044, z: -0.112, rz: Math.PI / 2 }));
+    P.push(box(0.026, 0.016, 0.036, fSteel, { y: 0.112, z: -0.028 }));
+    // Visible red/brass flare cartridge rim at breech
+    P.push(part(new THREE.CylinderGeometry(0.022, 0.022, 0.04, 10), fRed, { y: 0.082, z: -0.082, rx: Math.PI / 2 }));
+    P.push(part(new THREE.CylinderGeometry(0.024, 0.024, 0.012, 10), fBrass, { y: 0.082, z: -0.058, rx: Math.PI / 2 }));
+    // Exposed steel hammer
+    P.push(box(0.016, 0.034, 0.022, fSteel, { y: 0.098, z: 0.048, rx: -0.42 }));
+    // Ergonomic dark rubberized grip + finger ridge + orange heel
+    P.push(box(0.046, 0.135, 0.068, fDark, { y: -0.018, z: 0.022, rx: 0.24 }));
+    P.push(box(0.050, 0.022, 0.074, fOrange, { y: -0.082, z: 0.036, rx: 0.24 }));
+    // Trigger guard & curved steel trigger
+    P.push(box(0.014, 0.009, 0.074, fOrange, { y: 0.008, z: -0.048 }));
+    P.push(box(0.014, 0.042, 0.010, fOrange, { y: 0.026, z: -0.082 }));
+    P.push(box(0.010, 0.028, 0.012, fSteel, { y: 0.028, z: -0.036, rx: -0.35 }));
+    if (withHands) {
+      addArm(0.008, -0.010, 0.018,  1, 'trigger');
+      addArm(-0.010, -0.016, 0.008, -1, 'pistol_support');
+    }
   } else if (id === 'shotgun') {
     P.push(box(0.06, 0.09, 0.32, wood, { y: 0.01, z: 0.18, rx: -0.12 }));
     P.push(box(0.062, 0.085, 0.26, dark, { y: 0.05, z: -0.06 }));
@@ -646,7 +686,6 @@ export class Weapons {
 
     // 1. Check zombies & Cave Dwellers in reach
     if (G.events && G.events.hitGlassSphere) G.events.hitGlassSphere(origin.x + dir.x * 1.4, origin.y + dir.y * 1.4, origin.z + dir.z * 1.4, 1.6);
-    if (G.events && G.events.hitBossRay) G.events.hitBossRay(origin, dir, d.reach + 0.8, d.dmg || 25);
     const zhit = G.zombies.raycast(origin, dir, d.reach + 0.45);
     const chit = G.caves ? G.caves.raycast(origin, dir, d.reach + 0.45) : null;
     if (chit && (!zhit || chit.dist < zhit.dist)) {
@@ -836,7 +875,7 @@ export class Weapons {
     } else {
       G.player.pitch = Math.min(1.42, G.player.pitch + kick);
     }
-    G.audio.shot(id);
+    if (!d.isFlare) G.audio.shot(id);
     G.zombies.alertNoise(G.player.pos.x, G.player.pos.z, d.loud || 60);
 
     // Weapon Overheating (all firearms EXCEPT sniper!)
@@ -871,6 +910,17 @@ export class Weapons {
     }
     const muzzleStart = origin.clone().addScaledVector(baseDir, 0.65);
     muzzleStart.y -= 0.08;
+
+    // v1.7.1: Flare Gun (مسدس النجاة) launches a bright sky flare & calls the Airdrop Cargo Plane!
+    if (d.isFlare) {
+      if (G.audio && G.audio.flareLaunch) G.audio.flareLaunch();
+      if (G.particles) G.particles.burst(muzzleStart.x, muzzleStart.y, muzzleStart.z, 0xff5522, 16, 4.2, -1.2, 2.2, 0.65);
+      if (G.events && G.events.launchFlare) {
+        G.events.launchFlare(muzzleStart, baseDir, true);
+      }
+      G.ui.updateAmmo();
+      return;
+    }
 
     const stanceSpread = G.player.stance === 'prone' ? 0.5 : G.player.stance === 'crouch' ? 0.78 : 1.0;
     if (G.player.stance === 'prone') this.recoil *= 0.6;

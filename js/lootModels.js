@@ -6,7 +6,7 @@ import { preloadWeaponGLB, isWeaponGLBLoaded } from './glb.js';
 
 const GAME_WEAPON_IDS = new Set([
   'axe', 'hammer', 'pickaxe', 'fishing_rod', 'bat', 'spear', 'machete', 'bow',
-  'pistol', 'shotgun', 'rifle', 'm4', 'm60', 'sniper',
+  'pistol', 'flare_gun', 'shotgun', 'rifle', 'm4', 'm60', 'sniper',
 ]);
 
 function buildDroppedGameWeapon(itemId) {
@@ -450,6 +450,17 @@ export function buildLootModel(itemId) {
       break;
     }
 
+    case 'flare_ammo': {
+      const boxM = mat(0xd97706, 0.5, 0.2);
+      const redC = mat(0xef4444, 0.35, 0.15);
+      const brass = mat(0xeab308, 0.28, 0.78);
+      add(new THREE.BoxGeometry(0.20, 0.12, 0.14), boxM, 0, 0.06, 0);
+      for (const sx of [-0.05, 0.05]) {
+        add(new THREE.CylinderGeometry(0.024, 0.024, 0.14, 10), redC, sx, 0.14, 0, Math.PI / 2);
+        add(new THREE.CylinderGeometry(0.026, 0.026, 0.032, 10), brass, sx, 0.14, 0.065, Math.PI / 2);
+      }
+      break;
+    }
     case 'turret': {
       g.add(
         mk(new THREE.CylinderGeometry(0.11, 0.15, 0.14, 8), 0x334155, { y: 0.08 }),
