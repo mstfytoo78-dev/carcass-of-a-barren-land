@@ -1435,6 +1435,11 @@ export class MultiplayerManager {
       fromId: me.id,
       structs: (this.G.structures && typeof this.G.structures.toJSON === 'function') ? this.G.structures.toJSON().slice(0, 80) : [],
       vehs: (this.G.vehicles && typeof this.G.vehicles.getNetSnapshot === 'function') ? this.G.vehicles.getNetSnapshot() : [],
+      drops: (this.G.props && Array.isArray(this.G.props.drops)) ? this.G.props.drops.slice(-60).map(d => ({
+        id: d.id, itemId: d.itemId, count: d.count,
+        x: Math.round(d.x * 100) / 100, y: Math.round(d.y * 100) / 100, z: Math.round(d.z * 100) / 100,
+        floorY: d.floorY !== undefined ? Math.round(d.floorY * 100) / 100 : undefined,
+      })) : [],
       zs: (this.G.zombies && typeof this.G.zombies.getNetSnapshot === 'function') ? this.G.zombies.getNetSnapshot() : [],
       day: this.G.sky ? this.G.sky.day : 1,
       time: this.G.sky ? Number(this.G.sky.time.toFixed(3)) : 0.3,
@@ -1848,6 +1853,15 @@ export class MultiplayerManager {
           }
           if (this.G.zombies && Array.isArray(pkt.zs) && typeof this.G.zombies.applyNetSnapshot === 'function') {
             this.G.zombies.applyNetSnapshot(pkt.zs);
+          }
+          if (this.G.props && Array.isArray(pkt.drops) && typeof this.G.props.spawnDrop === 'function') {
+            for (const d of pkt.drops) {
+              if (!d || !d.id || !d.itemId) continue;
+              this.G.props.spawnDrop(d.itemId, d.count || 1, Number(d.x) || 0, Number(d.y) || 0, Number(d.z) || 0, {
+                id: d.id, vx: 0, vy: 0, vz: 0,
+                floorY: d.floorY !== undefined ? Number(d.floorY) : undefined,
+              });
+            }
           }
           if (this.G.sky) {
             if (pkt.day) this.G.sky.day = Number(pkt.day) || this.G.sky.day;

@@ -155,6 +155,8 @@ export const DICT = {
     toast_crate_empty: '⏳ الصندوق فارغ — يتجدد بعد',
     toast_peer_pickup: 'التقط غرضاً من الأرض',
     toast_peer_chest: 'فتح صندوقاً وتناثرت الغنائم!',
+    updates_label: 'التحديثات:',
+    about_changelog_title: '⚡ أبرز التحديثات في إصدار',
     release_notes_v168: '• 🔫 نفس مجسمات أسلحتك الـ 3D الحقيقية عند الإسقاط: الآن عند إسقاط أي سلاح أو أداة (AKM، M4A1، PKM، القناص، المسدس، الفأس، الشوزن، المطرقة، المعول، المنجل، القوس وغيرها) يسقط بنفس مجسمه الـ 3D / GLB الحقيقي الذي تحمله بيدك بالضبط!\n• 📦 استقرار الأغراض فوق جميع الطوابق (الأول، الثاني، الثالث والأسطح) بدون اختراق الأرضيات أو الجدران.\n• 🌐 دعم وترجمة كاملة بجميع اللغات الـ 8.',
   },
   en: {
@@ -299,6 +301,8 @@ export const DICT = {
     toast_crate_empty: '⏳ Crate is empty — refills in',
     toast_peer_pickup: 'picked up an item from the ground',
     toast_peer_chest: 'opened a crate and loot scattered!',
+    updates_label: 'Updates:',
+    about_changelog_title: '⚡ Highlights in version',
     release_notes_v168: '• 🔫 Exact In-Hand 3D/GLB Weapon Drops: Dropping any weapon or tool (AKM, M4A1, PKM, Sniper, Pistol, Hatchet/Axe, Shotgun, Hammer, Pickaxe, Machete, Bow & more) now drops the exact same 3D/GLB model you hold in your hands!\n• 📦 Solid multi-floor crate & drop physics across 1st, 2nd, 3rd floors and roofs.\n• 🌐 Complete 8-language localization.',
   },
   tr: {
@@ -403,6 +407,8 @@ export const DICT = {
     toast_crate_empty: '⏳ Sandık boş — yenilenme süresi:',
     toast_peer_pickup: 'yerden bir eşya aldı',
     toast_peer_chest: 'bir sandık açtı ve ganimetler saçıldı!',
+    updates_label: 'Güncellemeler:',
+    about_changelog_title: '⚡ Sürüm yenilikleri',
     release_notes_v168: '• 📦 Çok katlı binalarda sandık ganimetlerinin zeminden düşmesi düzeltildi: eşyalar artık 1., 2., 3. kat ve çatılarda sağlam şekilde durur.\n• 🧊 44 eşyanın tamamı için gerçek 3B modeller: silahlar, balta, kazma, çekiç, pala, mermi, sağlık çantası ve malzemeler artık kutu yerine 3B model olarak düşer.\n• 🌐 Tüm ganimet ve sandık bildirimleri 8 dile çevrildi.',
   },
   fr: {
@@ -482,6 +488,8 @@ export const DICT = {
     toast_crate_empty: '⏳ Caisse vide — réapprovisionnement dans',
     toast_peer_pickup: 'a ramassé un objet au sol',
     toast_peer_chest: 'a ouvert une caisse et le butin s’est répandu !',
+    updates_label: 'Mises à jour :',
+    about_changelog_title: '⚡ Nouveautés de la version',
     release_notes_v168: '• 📦 Correction du butin traversant les étages et murs : les objets rebondissent et restent posés sur tous les étages (1er, 2e, 3e et toits).\n• 🧊 Modèles 3D complets pour les 44 objets au sol : armes, hache, pioche, marteau, machette, munitions, soins, nourriture et matériaux.\n• 🌐 Traduction complète des nouveaux textes dans les 8 langues.',
   },
   es: {
@@ -561,6 +569,8 @@ export const DICT = {
     toast_crate_empty: '⏳ Caja vacía — se rellena en',
     toast_peer_pickup: 'recogió un objeto del suelo',
     toast_peer_chest: 'abrió una caja y salió el botín!',
+    updates_label: 'Actualizaciones:',
+    about_changelog_title: '⚡ Novedades de la versión',
     release_notes_v168: '• 📦 Corregido el botín que atravesaba pisos y paredes: los objetos ahora aterrizan firmemente en el 1.er, 2.º, 3.er piso y techos.\n• 🧊 Modelos 3D completos para los 44 objetos caídos: armas, hacha, pico, martillo, machete, munición, botiquines y materiales.\n• 🌐 Traducción completa de todas las novedades en los 8 idiomas.',
   },
   de: {
@@ -640,6 +650,8 @@ export const DICT = {
     toast_crate_empty: '⏳ Kiste leer — füllt sich in',
     toast_peer_pickup: 'hat einen Gegenstand aufgehoben',
     toast_peer_chest: 'hat eine Kiste geöffnet!',
+    updates_label: 'Updates:',
+    about_changelog_title: '⚡ Neuerungen in Version',
     release_notes_v168: '• 📦 Behoben: Beute fällt in mehrstöckigen Gebäuden nicht mehr durch Böden oder Wände (1., 2., 3. Stock & Dächer).\n• 🧊 Vollständige 3D-Modelle für alle 44 Gegenstände: Waffen, Axt, Spitzhacke, Hammer, Machete, Munition, Medizin & Materialien.\n• 🌐 Vollständige 8-Sprachen-Übersetzung aller neuen Texte.',
   },
   ru: {
@@ -719,6 +731,8 @@ export const DICT = {
     toast_crate_empty: '⏳ Ящик пуст — обновление через',
     toast_peer_pickup: 'подобрал предмет с земли',
     toast_peer_chest: 'открыл ящик и добыча разлетелась!',
+    updates_label: 'Обновления:',
+    about_changelog_title: '⚡ Новое в версии',
     release_notes_v168: '• 📦 Исправлено проваливание лута сквозь этажи и стены: предметы теперь надёжно лежат на 1-м, 2-м, 3-м этажах и крышах.\n• 🧊 Полноценные 3D-модели для всех 44 предметов: оружие, топор, кирка, молот, мачете, патроны, аптечки, еда и ресурсы.\n• 🌐 Полный перевод всех новых уведомлений на 8 языков.',
   },
   fa: {
@@ -798,6 +812,8 @@ export const DICT = {
     toast_crate_empty: '⏳ صندوق خالی است — پر شدن پس از',
     toast_peer_pickup: 'وسیله‌ای از زمین برداشت',
     toast_peer_chest: 'صندوقی باز کرد و وسایل پخش شدند!',
+    updates_label: 'به‌روزرسانی‌ها:',
+    about_changelog_title: '⚡ تغییرات نسخه',
     release_notes_v168: '• 📦 رفع افتادن وسایل صندوق از بین طبقات و دیوارها: وسایل اکنون روی طبقه اول، دوم، سوم و پشت‌بام ثابت می‌مانند.\n• 🧊 مدل‌های سه‌بعدی کامل برای هر ۴۴ وسیله: اسلحه‌ها، تبر، کلنگ، چکش، قمه، فشنگ، جعبه کمک‌های اولیه، غذا و مواد.\n• 🌐 ترجمه کامل تمام بخش‌های جدید به هر ۸ زبان.',
   },
 };

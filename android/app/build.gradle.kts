@@ -11,8 +11,8 @@ android {
         applicationId = "com.zombiesurvival.game"
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "1.6.9"
+        versionCode = 28
+        versionName = "1.6.9.1"
     }
 
     signingConfigs {

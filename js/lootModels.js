@@ -2,6 +2,7 @@
 // Every dropped weapon, tool, med, ammo, food, and material renders as a recognizable 3D model — ZERO plain squares!
 import * as THREE from 'three';
 import { buildWeaponMesh } from './weapons.js';
+import { preloadWeaponGLB } from './glb.js';
 
 const GAME_WEAPON_IDS = new Set([
   'axe', 'hammer', 'pickaxe', 'fishing_rod', 'bat', 'spear', 'machete', 'bow',
@@ -49,6 +50,7 @@ function buildDroppedGameWeapon(itemId) {
     wMesh.rotation.set(0, 0, 0.12);
   }
   recenter();
+  preloadWeaponGLB(itemId).then((r) => { if (r) setTimeout(recenter, 0); }).catch(() => {});
   wrap.add(wMesh);
   return wrap;
 }
