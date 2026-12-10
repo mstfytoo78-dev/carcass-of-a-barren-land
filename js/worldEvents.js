@@ -5,7 +5,8 @@
 // 4. Base Defense Auto-Turret & Landmines + Blood Moon Dawn Survival Reward
 
 import * as THREE from 'three';
-import { clamp, lerp, dist2D, canvasTexture } from './utils.js';
+import { clamp, lerp, canvasTexture } from './utils.js';
+const dist2D = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 import { ITEMS } from './items.js';
 
 export const TRADER_DEALS = [
@@ -106,9 +107,13 @@ export class WorldEvents {
   }
 
   // ==================== 1. BREAKABLE GLASS WINDOWS + REALISTIC LIGHT SPILL ====================
-  registerGlassWindow(opts) {
+  registerGlassWindow(x, y, z, w, h, rotY = 0, inX = 0, inZ = 1) {
+    let floorY;
+    if (x && typeof x === 'object') {
+      ({ x, y, z, w, h, rotY = 0, floorY } = x);
+      inX = Math.sin(rotY); inZ = Math.cos(rotY);
+    }
     const id = this.windows.length;
-    const { x, y, z, w, h, rotY = 0, floorY } = opts;
 
     const frameGrp = new THREE.Group();
     frameGrp.position.set(x, y, z);
@@ -142,8 +147,10 @@ export class WorldEvents {
     const spill = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.45, Math.max(1.5, h * 1.35)), spillMat);
     spill.rotation.x = -Math.PI / 2;
     spill.rotation.z = -rotY;
-    // Offset slightly inward/under the window along its normal
-    const nx = Math.sin(rotY), nz = Math.cos(rotY);
+    // Offset slightly inward/under the window into the room!
+    const inLen = Math.hypot(inX, inZ);
+    const nx = inLen > 0.01 ? inX / inLen : Math.sin(rotY);
+    const nz = inLen > 0.01 ? inZ / inLen : Math.cos(rotY);
     spill.position.set(x + nx * 0.95, fY + 0.03, z + nz * 0.95);
     this.scene.add(spill);
 
@@ -577,15 +584,6 @@ export class WorldEvents {
 
     this.scene.add(grp);
 
-    // Register solid building collider so players & zombies don't walk through the Trader House
-    if (this.G.props && this.G.props.colliders) {
-      this.G.props.colliders.push({
-        minX: tx - 3.35, maxX: tx + 3.35,
-        minZ: tz - 2.55, maxZ: tz + 2.55,
-        minY: ty - 1.0, maxY: ty + 4.2,
-      });
-    }
-
     // Interaction point is right in front of the open serving window (z + 2.85)
     this.trader = {
       kind: 'trader',
@@ -598,6 +596,18 @@ export class WorldEvents {
       grp,
       npc,
     };
+
+    // Register solid Trader House wall collider + interactable counter in G.grid!
+    if (this.G.grid && typeof this.G.grid.add === 'function') {
+      this.G.grid.add({
+        kind: 'box', x: tx, z: tz, hx: 3.35, hz: 2.55,
+        solid: true, top: ty + 4.2, ref: { kind: 'wall' },
+      });
+      this.G.grid.add({
+        kind: 'circle', x: tx, z: tz + 2.85, r: 1.15,
+        solid: false, ref: this.trader,
+      });
+    }
   }
 
   executeTrade(dealId, fromRemote = false) {
@@ -780,6 +790,9 @@ export class WorldEvents {
     }
 
     if (this.G.ui) this.G.ui.toast('🎁 تم فتح صندوق الإمداد! طعام وذخيرة ومشروبات وأدوات بانتظارك!', 4.5);
+    if (this.airdrop._gridItem && this.G.grid && typeof this.G.grid.remove === 'function') {
+      this.G.grid.remove(this.airdrop._gridItem);
+    }
     if (this.airdrop.grp) this.scene.remove(this.airdrop.grp);
     this.airdrop = null;
 
@@ -921,6 +934,10 @@ export class WorldEvents {
           ad.y = ad.landY;
           ad.landed = true;
           if (ad.chute) ad.chute.visible = false;
+          if (G.grid && typeof G.grid.add === 'function' && !ad._gridItem) {
+            ad._gridItem = { kind: 'circle', x: ad.x, z: ad.z, r: 0.95, solid: true, top: ad.landY + 1.2, ref: ad };
+            G.grid.add(ad._gridItem);
+          }
         }
         ad.grp.position.set(ad.x, ad.y, ad.z);
       } else {

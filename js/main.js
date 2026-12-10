@@ -472,6 +472,7 @@ class Game {
       this.events = new WorldEvents(this);
       this.props = new Props(this);
       this.props.build(this.seed, save && save.props);
+      this.events.spawnTraderCamp();
 
       this.ui.setLoading(0.60, 'جاري حفر الكهوف المظلمة وتجهيز عفاريت الكهوف...');
       await nextFrame();
