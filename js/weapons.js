@@ -685,7 +685,7 @@ export class Weapons {
     }
 
     // 1. Check zombies & Cave Dwellers in reach
-    if (G.events && G.events.hitGlassSphere) G.events.hitGlassSphere(origin.x + dir.x * 1.4, origin.y + dir.y * 1.4, origin.z + dir.z * 1.4, 1.6);
+    if (G.events && G.events.hitGlassSphere) G.events.hitGlassSphere(origin.x + dir.x * 1.4, origin.y + dir.y * 1.4, origin.z + dir.z * 1.4, 1.6, this.current === 'hands');
     const zhit = G.zombies.raycast(origin, dir, d.reach + 0.45);
     const chit = G.caves ? G.caves.raycast(origin, dir, d.reach + 0.45) : null;
     if (chit && (!zhit || chit.dist < zhit.dist)) {
@@ -822,6 +822,7 @@ export class Weapons {
     this.camera.getWorldPosition(origin);
     this.camera.getWorldDirection(dir);
     origin.addScaledVector(dir, 0.5);
+    if (G.events && G.events.hitGlassRay) G.events.hitGlassRay(origin, dir, 65);
     G.particles.shootArrow(origin, dir, d.dmg);
     if (G.mp && typeof G.mp.broadcastFire === 'function') {
       G.mp.broadcastFire('bow', origin, origin.clone().addScaledVector(dir, 36), false);

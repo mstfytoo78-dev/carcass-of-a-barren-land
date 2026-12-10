@@ -2296,6 +2296,9 @@ export class UI {
       if (rng) rng.value = String(pct);
       if (val) val.textContent = `${pct}%`;
     }
+    const spOn = s.spatial !== false;
+    document.querySelectorAll('#seg-spatial button').forEach(b => b.classList.toggle('active', (b.dataset.spatial === '1') === spOn));
+    if (this.G.audio && this.G.audio.setSpatial) this.G.audio.setSpatial(spOn);
     this._renderLanguages();
   }
 
@@ -2717,7 +2720,20 @@ export class UI {
       });
     }
 
-    // Sound & Audio Mixer sliders (Master, Lobby Music, Weapons, Steps, Craft/Eat, Creatures, Vehicles)
+    // 3D Spatial Surround Audio Toggle
+    const segSp = $('seg-spatial');
+    if (segSp) {
+      segSp.querySelectorAll('button').forEach(b => {
+        b.onclick = () => {
+          G.settings.spatial = b.dataset.spatial === '1';
+          if (G.audio && G.audio.setSpatial) G.audio.setSpatial(G.settings.spatial);
+          G.saveSettings();
+          this._syncSettingsUI();
+          this.toast(G.settings.spatial ? '🎧 تم تفعيل الصوت المحيطي 3D!' : 'تم إيقاف الصوت المحيطي 3D');
+        };
+      });
+    }
+    // Sound & Audio Mixer sliders (Master, Lobby Music, Weapons, Steps, Craft/Eat, Creatures, Vehicles, Friends Voice)
     for (const k of Object.keys(DEFAULT_AUDIO)) {
       const rng = $(`rng-aud-${k}`);
       if (!rng) continue;
@@ -3378,7 +3394,7 @@ export class UI {
       }
       else if (t.kind === 'revive') pText = `💚 إنعاش صديقك ${t.peer && t.peer.name ? t.peer.name : ''}`;
       else if (t.kind === 'airdrop') pText = '📦 فتح صندوق الإنزال الجوي الأسطوري';
-      else if (t.kind === 'trader') pText = '🏪 التحدث مع التاجر (نقطة الأمان)';
+      else if (t.kind === 'trader') pText = (G.events && G.events.isTraderClosed && G.events.isTraderClosed()) ? '🌙 التاجر مغلق ليلاً (يفتح صباحاً)' : '🏪 التحدث مع التاجر (نقطة الأمان)';
       else if (t.kind === 'bag') pText = t.label || '🎒 جمع الغنائم';
       else if (t.kind === 'corpse') pText = '💀 استعادة أغراضك من جثتك';
       else if (t.kind === 'structure' && t.type === 'workbench') pText = '🧰 استخدام طاولة التصنيع';

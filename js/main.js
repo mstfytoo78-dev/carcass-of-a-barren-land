@@ -715,6 +715,7 @@ class Game {
     this.zombies.update(dt);
     if (this.caves) this.caves.update(dt);
     this.props.update(dt, this.camera.position);
+    if (this.audio && this.audio.setListener && this.player) this.audio.setListener(this.player.pos.x, this.player.pos.y + this.player.eyeH, this.player.pos.z, this.player.yaw);
     if (this.events) this.events.update(dt);
     this.structures.update(dt);
     this.particles.update(dt);

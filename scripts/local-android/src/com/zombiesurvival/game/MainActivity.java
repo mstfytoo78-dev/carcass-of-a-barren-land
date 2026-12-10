@@ -118,7 +118,7 @@ public class MainActivity extends Activity {
                 PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
                 return pi.versionName != null ? pi.versionName : "1.6.2";
             } catch (Throwable e) {
-                return "1.7.2";
+                return "1.7.3";
             }
         }
 
@@ -469,6 +469,12 @@ public class MainActivity extends Activity {
         public void voiceSetSpeaker(final boolean enabled) {
             ensureLanVoiceEngine();
             if (lanVoice != null) lanVoice.setSpeakerEnabled(enabled);
+        }
+
+        @JavascriptInterface
+        public void voiceSetVolume(final float vol) {
+            ensureLanVoiceEngine();
+            if (lanVoice != null) lanVoice.setSpeakerVolume(vol);
         }
 
         @JavascriptInterface

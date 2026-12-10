@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { clamp, lerp, canvasTexture } from './utils.js';
 const dist2D = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 import { ITEMS } from './items.js';
+import { buildWeaponMesh } from './weapons.js';
 
 export const TRADER_DEALS = [
   { id: 'buy_flare_gun',  label: '🚨 مسدس النجاة (فلير غان) + 1 طلقة', cost: { gold: 5 }, give: { flare_gun: 1, flare_ammo: 1 }, maxStock: 1 },
@@ -187,12 +188,25 @@ export class WorldEvents {
     return null;
   }
 
-  hitGlassSphere(cx, cy, cz, radius = 1.5) {
+  hitGlassSphere(cx, cy, cz, radius = 1.5, isHands = false) {
     for (const win of this.windows) {
       if (win.broken) continue;
       const r = radius + Math.max(win.w, win.h) * 0.45;
       if ((cx - win.x) ** 2 + (cy - win.y) ** 2 + (cz - win.z) ** 2 <= r * r) {
         const dir = new THREE.Vector3(win.x - cx, 0.2, win.z - cz).normalize();
+        if (isHands) {
+          win.handHits = (win.handHits || 0) + 1;
+          if (win.handHits < 2) {
+            if (this.G.audio && this.G.audio.glassCrack) this.G.audio.glassCrack(win.x, win.y, win.z);
+            if (this.G.particles) this.G.particles.burst(win.x, win.y, win.z, 0xd8f3ff, 6, 1.8, -3, 0.7, 0.45);
+            if (win.pane) {
+              win.pane.material = win.pane.material.clone();
+              win.pane.material.opacity = 0.62;
+              win.pane.material.color.setHex(0xe0f7ff);
+            }
+            return;
+          }
+        }
         this.shatterWindow(win.id, true, dir);
       }
     }
@@ -204,7 +218,7 @@ export class WorldEvents {
     win.broken = true;
     this.brokenIds.add(winId);
     if (win.pane) win.pane.visible = false;
-    if (this.G.audio && this.G.audio.glassBreak) this.G.audio.glassBreak();
+    if (this.G.audio && this.G.audio.glassBreak) this.G.audio.glassBreak(win.x, win.y, win.z);
 
     // Spawn 28 realistic physics glass shards that burst, tumble, bounce & settle on the floor for 4.5-6s, then fade out!
     const bx = hitDir ? hitDir.x : win.nx;
@@ -524,23 +538,60 @@ export class WorldEvents {
     grp.add(shopLight);
 
     // 3. INTERIOR WALL DISPLAYS (visible right behind the Trader through the open window!)
-    // Back-left Weapon Rack with mounted 3D Rifles, Shotgun, Pistol & Orange Flare Gun
-    addBox(2.2, 1.5, 0.08, darkWoodM, -1.45, floorY + 1.85, -2.14);
-    const gunMetal = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.45, metalness: 0.65 });
-    const gunWood = new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.78 });
-    const flareOrange = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4, metalness: 0.2 });
-    // Mounted AKM / Rifle #1
-    addBox(1.15, 0.10, 0.08, gunMetal, -1.45, floorY + 2.30, -2.06);
-    addBox(0.38, 0.12, 0.08, gunWood, -1.92, floorY + 2.28, -2.06);
-    addBox(0.08, 0.22, 0.06, gunMetal, -1.42, floorY + 2.15, -2.06);
-    // Mounted Sniper / Shotgun #2
-    addBox(1.35, 0.09, 0.08, gunMetal, -1.45, floorY + 1.85, -2.06);
-    addBox(0.36, 0.11, 0.08, gunWood, -1.95, floorY + 1.83, -2.06);
-    // Mounted Pistol + Bright Orange Flare Gun on bottom rack
-    addBox(0.32, 0.09, 0.07, gunMetal, -1.85, floorY + 1.42, -2.06);
-    addBox(0.09, 0.18, 0.06, gunMetal, -1.96, floorY + 1.32, -2.06);
-    addBox(0.36, 0.11, 0.08, flareOrange, -1.05, floorY + 1.42, -2.06);
-    addBox(0.10, 0.19, 0.07, gunMetal, -1.16, floorY + 1.32, -2.06);
+    // Back-left Weapon Rack mounting Mustafa's ACTUAL 3D/GLB weapons (AKM, M4, Sniper, Pistol, Flare Gun)!
+    addBox(2.4, 1.65, 0.08, darkWoodM, -1.45, floorY + 1.85, -2.14);
+    const mountRealWeapon = (wid, wx, wy, wz, sc = 1.15) => {
+      try {
+        const wm = buildWeaponMesh(wid, false);
+        const holder = new THREE.Group();
+        holder.position.set(wx, wy, wz);
+        wm.rotation.y = Math.PI / 2;
+        wm.scale.setScalar(sc);
+        holder.add(wm);
+        grp.add(holder);
+        // Wooden rack pegs underneath
+        addBox(0.05, 0.05, 0.14, darkWoodM, wx - 0.28, wy - 0.07, wz - 0.04);
+        addBox(0.05, 0.05, 0.14, darkWoodM, wx + 0.28, wy - 0.07, wz - 0.04);
+      } catch {}
+    };
+    mountRealWeapon('rifle',     -1.45, floorY + 2.38, -1.98, 1.12); // AKM (GLB)
+    mountRealWeapon('m4',        -1.45, floorY + 1.94, -1.98, 1.12); // M4A1 (GLB)
+    mountRealWeapon('pistol',    -1.92, floorY + 1.46, -1.98, 1.25); // Pistol (GLB)
+    mountRealWeapon('flare_gun', -1.02, floorY + 1.46, -1.98, 1.35); // Flare Gun (3D)
+
+    // Front Porch Wooden Step + Solid Support Pillars
+    addBox(3.4, 0.14, 0.95, darkWoodM, 0, 0.06, 3.25);
+    addBox(0.16, 2.5, 0.16, darkWoodM, -2.9, floorY + 1.25, 2.95);
+    addBox(0.16, 2.5, 0.16, darkWoodM,  2.9, floorY + 1.25, 2.95);
+
+    // Night-Time Closing Wooden Shutter + "مغلق ليلاً" Sign over the serving window!
+    const shutterGrp = new THREE.Group();
+    const shutterBoard = new THREE.Mesh(new THREE.BoxGeometry(2.56, 1.42, 0.10), darkWoodM);
+    shutterGrp.add(shutterBoard);
+    const closedTex = canvasTexture(256, 96, (ctx, w, h) => {
+      ctx.fillStyle = '#1e1b4b';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = '#fde68a';
+      ctx.font = 'bold 26px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🌙 مغلق ليلاً', w / 2, h * 0.36);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = 'bold 18px sans-serif';
+      ctx.fillText('يفتح صباحاً للشراء', w / 2, h * 0.72);
+    });
+    const closedSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.75, 0.68),
+      new THREE.MeshBasicMaterial({ map: closedTex })
+    );
+    closedSign.position.z = 0.065;
+    shutterGrp.add(closedSign);
+    shutterGrp.position.set(0, floorY + 1.78, 2.34);
+    shutterGrp.visible = false;
+    grp.add(shutterGrp);
 
     // Back-right Supply Shelves with Ammo Boxes, Medkits, Canned Food & Water/Soda Bottles!
     for (const sy of [1.25, 1.75, 2.25]) {
@@ -595,19 +646,41 @@ export class WorldEvents {
       safeRadius: 14,
       grp,
       npc,
+      shutterGrp,
+      shopLight,
+      closed: false,
     };
 
-    // Register solid Trader House wall collider + interactable counter in G.grid!
+    // Register 100% SOLID walkable floor deck, front step, house walls & pillars in G.grid (ZERO walk-through meshes!)
     if (this.G.grid && typeof this.G.grid.add === 'function') {
+      // Solid walkable wooden foundation deck & front porch
       this.G.grid.add({
-        kind: 'box', x: tx, z: tz, hx: 3.35, hz: 2.55,
-        solid: true, top: ty + 4.2, ref: { kind: 'wall' },
+        kind: 'box', x: tx, z: tz, hx: 3.7, hz: 3.1,
+        solid: false, top: ty + floorY, ref: { kind: 'floor' },
       });
+      // Solid front step
       this.G.grid.add({
-        kind: 'circle', x: tx, z: tz + 2.85, r: 1.15,
+        kind: 'box', x: tx, z: tz + 3.25, hx: 1.75, hz: 0.5,
+        solid: false, top: ty + 0.13, ref: { kind: 'floor' },
+      });
+      // Solid shop cabin walls + counter
+      this.G.grid.add({
+        kind: 'box', x: tx, z: tz, hx: 3.30, hz: 2.50,
+        solid: true, top: ty + floorY + 3.6, ref: { kind: 'wall' },
+      });
+      // Solid front porch pillars
+      this.G.grid.add({ kind: 'box', x: tx - 2.9, z: tz + 2.95, hx: 0.14, hz: 0.14, solid: true, top: ty + floorY + 2.6, ref: { kind: 'wall' } });
+      this.G.grid.add({ kind: 'box', x: tx + 2.9, z: tz + 2.95, hx: 0.14, hz: 0.14, solid: true, top: ty + floorY + 2.6, ref: { kind: 'wall' } });
+      // Interactable Trader window node
+      this.G.grid.add({
+        kind: 'circle', x: tx, z: tz + 2.95, r: 1.35,
         solid: false, ref: this.trader,
       });
     }
+  }
+
+  isTraderClosed() {
+    return !!(this.G && this.G.sky && this.G.sky.isNight);
   }
 
   executeTrade(dealId, fromRemote = false) {
@@ -949,9 +1022,23 @@ export class WorldEvents {
       }
     }
 
-    // 4g. Trader Safe Zone Repulsion + Subtle Trader Animation
+    // 4g. Trader Day/Night Open-Close Schedule + Safe Zone Repulsion + Subtle Trader Animation
     if (this.trader) {
-      if (this.trader.npc && this.trader.npc.userData) {
+      const isNightNow = !!(G.sky && G.sky.isNight);
+      if (this.trader.closed !== isNightNow) {
+        this.trader.closed = isNightNow;
+        if (this.trader.shutterGrp) this.trader.shutterGrp.visible = isNightNow;
+        if (this.trader.npc) this.trader.npc.visible = !isNightNow;
+        if (this.trader.shopLight) this.trader.shopLight.intensity = isNightNow ? 0.35 : 1.8;
+        if (isNightNow) {
+          const modal = document.getElementById('trader-modal');
+          if (modal && !modal.classList.contains('hidden')) {
+            modal.classList.add('hidden');
+            if (G.ui) G.ui.toast('🌙 أغلق التاجر محله مع حلول الليل! يفتح صباحاً.', 4);
+          }
+        }
+      }
+      if (!isNightNow && this.trader.npc && this.trader.npc.userData) {
         const tNow = performance.now() * 0.0025;
         const { head, torso } = this.trader.npc.userData;
         if (torso) torso.position.y = 0.84 + Math.sin(tNow) * 0.012;
@@ -1003,7 +1090,7 @@ export class WorldEvents {
             if (!z.dead && dist2D(z.x, z.z, s.x, s.z) < 1.85) { triggered = true; break; }
           }
           if (triggered) {
-            if (G.audio && G.audio.explosion) G.audio.explosion();
+            if (G.audio && G.audio.explosion) G.audio.explosion(s.x, s.y + 0.5, s.z);
             if (G.particles) G.particles.burst(s.x, s.y + 0.5, s.z, 0xff6b00, 28, 8.5, -10, 2.2, 0.85);
             for (const z of G.zombies.list) {
               if (!z.dead && dist2D(z.x, z.z, s.x, s.z) < 5.5) {

@@ -396,12 +396,15 @@ export class Player {
   }
 
   toggleViewMode() {
-    this.viewMode = this.viewMode === 'fp' ? 'tp' : 'fp';
+    this.viewMode = this.viewMode === 'fp' ? 'tp' : this.viewMode === 'tp' ? 'front' : 'fp';
     this.driverLookYaw = 0;
     this.driverLookPitch = 0;
     if (this.G.ui) {
       if (this.G.ui.syncViewBtn) this.G.ui.syncViewBtn();
-      this.G.ui.toast(this.viewMode === 'tp' ? '🎥 منظور الشخص الثالث' : '👁️ منظور الشخص الأول');
+      const lbl = this.viewMode === 'tp' ? '🎥 منظور الشخص الثالث'
+        : this.viewMode === 'front' ? '🤳 المنظور الأمامي (أمام الشخصية)'
+        : '👁️ منظور الشخص الأول';
+      this.G.ui.toast(lbl);
     }
   }
 
@@ -760,6 +763,10 @@ export class Player {
       return;
     }
     if (t.kind === 'trader') {
+      if (G.events && G.events.isTraderClosed && G.events.isTraderClosed()) {
+        if (G.ui) G.ui.toast('🌙 محل التاجر مغلق ليلاً! عُد في الصباح للشراء.', 3.5);
+        return;
+      }
       if (G.ui && G.ui.openTraderShop) G.ui.openTraderShop();
       return;
     }
@@ -964,7 +971,7 @@ export class Player {
   // Animate full articulated 3rd-person Spec-Ops operator for Stand, Crouch, Prone + Pro Weapon Holds + Warzone Idle Inspect!
   _animateBody(dt, moving, sprinting, speed) {
     const G = this.G;
-    const showBody = !this.vehicle && this.hp > 0 && this.viewMode === 'tp' && !(G.weapons && G.weapons.scoped && G.weapons.def.scope);
+    const showBody = !this.vehicle && this.hp > 0 && (this.viewMode === 'tp' || this.viewMode === 'front') && !(G.weapons && G.weapons.scoped && G.weapons.def.scope);
     this.bodyRoot.visible = showBody;
     if (!showBody) return;
 
@@ -1307,8 +1314,9 @@ export class Player {
       const camD = G.settings.vehCam || 7.8;
       const orbitYaw = v.yaw + this.driverLookYaw;
       const camH = clamp(2.2 + camD * 0.16 - this.driverLookPitch * 3.8, 1.3, 6.8);
-      const backX = v.pos.x - Math.sin(orbitYaw) * camD;
-      const backZ = v.pos.z - Math.cos(orbitYaw) * camD;
+      const dirSign = this.viewMode === 'front' ? 1 : -1;
+      const backX = v.pos.x + dirSign * Math.sin(orbitYaw) * camD;
+      const backZ = v.pos.z + dirSign * Math.cos(orbitYaw) * camD;
       const gh = G.terrain.getHeight(backX, backZ);
       const midGh = G.terrain.getHeight((v.pos.x + backX) * 0.5, (v.pos.z + backZ) * 0.5);
       this._camTarget.set(backX, Math.max(v.pos.y + camH + Math.sin(v.pitch) * 1.1, gh + 1.4, midGh + 1.0), backZ);
@@ -1330,7 +1338,7 @@ export class Player {
 
   _syncSeatedBody(v, isPassenger, isLeaning) {
     if (!this.bodyRoot || !this.rig) return;
-    const showSeated = this.hp > 0 && this.viewMode === 'tp' && !isLeaning;
+    const showSeated = this.hp > 0 && (this.viewMode === 'tp' || this.viewMode === 'front') && !isLeaning;
     this.bodyRoot.visible = showSeated;
     if (!showSeated) return;
 
@@ -1738,6 +1746,34 @@ export class Player {
       G.camera.rotation.y = this.yaw;
       G.camera.rotation.x = this.pitch;
       G.camera.rotation.z = 0;
+    } else if (this.viewMode === 'front' && !isScopeActive) {
+      // Front / Reverse 3rd-Person Camera: looks directly at player's face, weapon & everything behind!
+      const playerCeil = Math.min(
+        ceilingHeightAt(G.grid, this.pos.x, this.pos.z, this.pos.y, 0.36),
+        cInfo ? cInfo.ceilY : Infinity
+      );
+      const desiredDist = this.stance === 'prone' ? 2.4 : this.stance === 'crouch' ? 2.75 : 3.25;
+      const pivotY = Math.min(this.pos.y + Math.max(0.42, this.eyeH - 0.12), playerCeil - 0.25);
+      const cp = Math.cos(clamp(this.pitch, -0.55, 0.55));
+      const sp = Math.sin(clamp(this.pitch, -0.55, 0.55));
+      // Place camera IN FRONT of the player (+fx, +fz)
+      const fdx = fx * cp, fdy = sp * 0.5 + 0.08, fdz = fz * cp;
+      const hitDist = raycastCamera3D(G.grid, this.pos.x, pivotY, this.pos.z, fdx, fdy, fdz, desiredDist);
+      const targetDist = hitDist < desiredDist ? Math.max(0.75, hitDist - 0.28) : desiredDist;
+      const camRate = targetDist < this._tpCamDist ? Math.min(1, dt * 22) : Math.min(1, dt * 8.0);
+      this._tpCamDist = lerp(this._tpCamDist, targetDist, camRate);
+      const camDist = Math.min(this._tpCamDist, targetDist + 0.04);
+
+      const cx = this.pos.x + fdx * camDist;
+      const cz = this.pos.z + fdz * camDist;
+      const camCave = G.caves ? G.caves.floorInfoAt(cx, cz, this.pos.y) : null;
+      const camStructCeil = ceilingHeightAt(G.grid, cx, cz, this.pos.y, 0.24);
+      const maxCamY = Math.min(playerCeil, camStructCeil, camCave ? camCave.ceilY : Infinity) - 0.28;
+      const minCamY = camCave ? (camCave.floorY + 0.32) : (G.terrain.getHeight(cx, cz) + 0.32);
+      const cy = maxCamY > minCamY ? clamp(pivotY + fdy * camDist, minCamY, maxCamY) : Math.max(pivotY + fdy * camDist, minCamY);
+
+      G.camera.position.set(cx, cy, cz);
+      G.camera.lookAt(this.pos.x, pivotY, this.pos.z);
     } else {
       G.camera.position.set(this.pos.x, this.pos.y + this.eyeH + bob, this.pos.z);
       G.camera.rotation.order = 'YXZ';

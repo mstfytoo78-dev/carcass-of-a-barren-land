@@ -72,6 +72,7 @@ public class LanVoiceEngine {
     // Voice capture & non-blocking async playback
     private volatile boolean micEnabled = false;
     private volatile boolean speakerEnabled = true;
+    private volatile float speakerVolume = 1.0f;
     private volatile int activeMicSourceIdx = 0;
     private AudioRecord audioRecord = null;
     private AcousticEchoCanceler echoCanceler = null;
@@ -313,6 +314,16 @@ public class LanVoiceEngine {
 
     public void setSpeakerEnabled(boolean enabled) {
         this.speakerEnabled = enabled;
+    }
+
+    public void setSpeakerVolume(float vol) {
+        float v = Math.max(0f, Math.min(1f, vol));
+        this.speakerVolume = v;
+        synchronized (trackLock) {
+            if (audioTrack != null) {
+                try { audioTrack.setVolume(v); } catch (Throwable ignored) {}
+            }
+        }
     }
 
     private static final int[] MIC_SOURCES = new int[]{
@@ -559,6 +570,7 @@ public class LanVoiceEngine {
                         .setBufferSizeInBytes(Math.max(minBuf, VOICE_FRAME_SAMPLES * 12))
                         .build();
                 audioTrack.setVolume(0.78f);
+                try { audioTrack.setVolume(speakerVolume); } catch (Throwable ignored) {}
                 audioTrack.play();
             } catch (Throwable e) {
                 audioTrack = null;

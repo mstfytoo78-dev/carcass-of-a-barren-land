@@ -8,6 +8,7 @@ export const DEFAULT_AUDIO = {
   craft: 1.0,
   creatures: 1.0,
   vehicles: 1.0,
+  players: 1.0,
 };
 
 export class Audio {
@@ -18,6 +19,8 @@ export class Audio {
     this._windBase = 0.05;
     this._engOn = false;
     this._engSpeed = 0;
+    this.spatial = true;
+    this._lisX = 0; this._lisY = 0; this._lisZ = 0; this._lisYaw = 0;
 
     // Lobby-ONLY background music (<audio src="./assets/lobby_music.mp3">)
     this._bgm = null;
@@ -132,6 +135,10 @@ export class Audio {
     }
     if (this.engGain && this.ctx) {
       this.setEngine(this._engOn, this._engSpeed);
+    }
+    const br = typeof window !== 'undefined' && window.AndroidBridge;
+    if (br && typeof br.voiceSetVolume === 'function') {
+      try { br.voiceSetVolume(Math.max(0, Math.min(1, this.vols.master * this.vols.players))); } catch {}
     }
     if (this._bgm) {
       const v = this._musicVolume();
@@ -278,15 +285,54 @@ export class Audio {
   mine() { this._tone(1400, 0.12, 'triangle', 0.25, -300, 0, 'craft'); this._noise(0.1, 3000, 'highpass', 0.3, 1, 0, 'craft'); }
   treeFall() { this._noise(1.2, 300, 'lowpass', 0.6, 1, 0, 'craft'); this._tone(60, 0.8, 'sine', 0.5, -20, 0.9, 'craft'); }
   pickup() { this._tone(700, 0.08, 'sine', 0.2, 300, 0, 'craft'); this._tone(1100, 0.08, 'sine', 0.15, 200, 0.07, 'craft'); }
-  glassBreak() {
+  setSpatial(enabled) {
+    this.spatial = !!enabled;
+  }
+  setListener(x, y, z, yaw) {
+    this._lisX = x || 0; this._lisY = y || 0; this._lisZ = z || 0; this._lisYaw = yaw || 0;
+  }
+  _spatialWrap(x, y, z, dur = 0.6) {
+    if (!this.ctx || !this.master || !this.spatial || x === undefined) return this.master;
+    const dx = x - this._lisX, dy = (y || 0) - this._lisY, dz = z - this._lisZ;
+    const dist = Math.hypot(dx, dy, dz);
+    const atten = Math.max(0.08, Math.min(1, 1 / (1 + dist * 0.045)));
+    // Right vector for player facing (-sin(yaw), -cos(yaw)) is (cos(yaw), -sin(yaw))
+    const rx = Math.cos(this._lisYaw), rz = -Math.sin(this._lisYaw);
+    const panVal = dist > 0.2 ? Math.max(-0.92, Math.min(0.92, (dx * rx + dz * rz) / dist)) : 0;
+    const g = this.ctx.createGain();
+    g.gain.value = atten;
+    if (typeof this.ctx.createStereoPanner === 'function') {
+      const p = this.ctx.createStereoPanner();
+      p.pan.value = panVal;
+      g.connect(p);
+      p.connect(this.master);
+    } else {
+      g.connect(this.master);
+    }
+    return g;
+  }
+  glassCrack(x, y, z) {
+    const prevM = this.master;
+    if (x !== undefined) this.master = this._spatialWrap(x, y, z, 0.25);
+    this._noise(0.06, 6200, 'highpass', 0.26, 1.2, 0, 'weapons');
+    this._tone(3100, 0.05, 'triangle', 0.14, -600, 0, 'weapons');
+    this.master = prevM;
+  }
+  glassBreak(x, y, z) {
+    const prevM = this.master;
+    if (x !== undefined) this.master = this._spatialWrap(x, y, z, 0.45);
     this._noise(0.18, 5200, 'highpass', 0.45, 0.8, 0, 'weapons');
     this._tone(2400, 0.07, 'triangle', 0.22, -900, 0, 'weapons');
     this._tone(3400, 0.09, 'sine', 0.18, -1400, 0.04, 'weapons');
     this._tone(1850, 0.11, 'triangle', 0.16, -700, 0.08, 'weapons');
+    this.master = prevM;
   }
-  explosion() {
+  explosion(x, y, z) {
+    const prevM = this.master;
+    if (x !== undefined) this.master = this._spatialWrap(x, y, z, 0.8);
     this._noise(0.55, 220, 'lowpass', 0.85, 0.7, 0, 'weapons');
     this._tone(95, 0.42, 'sawtooth', 0.55, -70, 0, 'weapons');
+    this.master = prevM;
   }
   flareLaunch() {
     if (!this.ctx || !this.master) return;
