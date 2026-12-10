@@ -2000,6 +2000,19 @@ export class MultiplayerManager {
     }
   }
 
+  // Called after linking/switching/signing-out of an account so online invites immediately bind to the new Player ID!
+  refreshIdentity() {
+    this._closeInboxStream();
+    this._inboxTopic = '';
+    this._inboxSince = '120s';
+    this._inboxBackoffUntil = 0;
+    if (this._isOnlineSignalReady()) {
+      this._ensureInboxStream();
+      this._pollOnlineInbox();
+    }
+    this._emit();
+  }
+
   _closeInboxStream() {
     if (this._inboxEs) {
       try { this._inboxEs.close(); } catch {}

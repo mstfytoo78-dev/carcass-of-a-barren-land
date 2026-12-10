@@ -6,9 +6,9 @@
 //   3. ⏱️ أطول مدة اتصال (Total Connected Duration + Live Online Presence)
 
 const RANKINGS_KEY = 'zs_rankings_v1';
-const RANKINGS_PEERS_KEY = 'zs_rankings_peers_v1';
+const RANKINGS_PEERS_KEY = 'zs_rankings_peers_v2';
 
-export const RANKINGS_LIVE_URL = 'https://ntfy.sh/jeefat_al_qahl_global_ranks_v1';
+export const RANKINGS_LIVE_URL = 'https://ntfy.sh/jeefat_al_qahl_global_ranks_v2';
 export const RANKINGS_ARCHIVE_URL = 'https://raw.githubusercontent.com/mstfytoo78-dev/carcass-of-a-barren-land/rankings-data/leaderboard.json';
 export const ONLINE_WINDOW_SEC = 180; // Active on server within last 3 minutes -> 🟢 متصل الآن
 
@@ -279,10 +279,19 @@ export class RankingsManager {
     };
   }
 
+  isEligibleForRanking() {
+    const linked = !!(this.G && this.G.account && this.G.account.isLinked());
+    if (!linked) return false;
+    const online = (typeof navigator === 'undefined') ? true : (navigator.onLine !== false);
+    return online;
+  }
+
   _buildWirePayload() {
     const me = this.getPlayerEntry();
+    const prov = (this.G && this.G.account && this.G.account.current && this.G.account.current.provider) || '';
     return JSON.stringify({
-      v: 1,
+      v: 2,
+      auth: prov,
       id: me.id,
       name: me.name,
       av: me.avatar,
@@ -358,7 +367,8 @@ export class RankingsManager {
         }
         if (env.event !== 'message' || !env.message) continue;
         const payload = JSON.parse(env.message);
-        if (payload && payload.v === 1 && this._ingestPeerRecord(payload, env.time || payload.ts || 0)) {
+        const validAuth = payload && ['google', 'discord', 'github'].includes(payload.auth);
+        if (payload && payload.v === 2 && validAuth && this._ingestPeerRecord(payload, env.time || payload.ts || 0)) {
           count++;
         }
       } catch {}
@@ -384,6 +394,7 @@ export class RankingsManager {
   }
 
   async pushToServer(force = false) {
+    if (!this.isEligibleForRanking()) return false;
     const now = Date.now();
     if (!force && now - this._lastPushMs < 35000) return false;
     this._lastPushMs = now;
@@ -469,8 +480,11 @@ export class RankingsManager {
       });
     }
 
-    me.lastSeenText = 'متصل الآن';
-    entries.push(me);
+    const eligible = this.isEligibleForRanking();
+    if (eligible) {
+      me.lastSeenText = 'متصل الآن';
+      entries.push(me);
+    }
 
     const scoreOf = (e) => (cat === 'kills' ? e.kills : cat === 'online' ? e.onlineSec : e.dailySec);
     entries.sort((a, b) => {
@@ -482,14 +496,15 @@ export class RankingsManager {
     });
 
     entries.forEach((e, idx) => { e.rank = idx + 1; });
-    const myEntry = entries.find(e => e.isMe) || me;
+    const myEntry = eligible ? (entries.find(e => e.isMe) || me) : me;
     const onlineCount = entries.filter(e => e.online).length;
 
     return {
       category: cat,
       list: entries,
       myEntry,
-      myRank: myEntry.rank || 1,
+      myRanked: eligible,
+      myRank: eligible ? (myEntry.rank || 1) : 0,
       totalPlayers: entries.length,
       onlineCount,
       serverState: this.serverState,

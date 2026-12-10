@@ -166,29 +166,29 @@
     <button id="btn-play" class="lobby-play-btn" data-i18n="play_now">▶ العب الآن</button>
   </div>
 
-  <!-- First-Run Step 1: One-Time Language Picker Modal (shows ONLY on first launch!) -->
-  <div id="onboard-lang-modal" class="overlay hidden">
-    <div class="card onboard-card">
+  <!-- First-Run Step 1: Full-Screen One-Time Language Picker (shows FIRST on initial launch!) -->
+  <div id="onboard-lang-modal" class="overlay fullscreen-onboard hidden">
+    <div class="card onboard-card onboard-fs-card">
       <div class="onboard-head">
         <div class="onboard-step">1 / 2</div>
-        <h2>🌐 اختر لغتك / Choose Language</h2>
-        <p class="onboard-sub">اختر لغتك المفضلة للمتابعة (يمكنك تغييرها لاحقاً من الإعدادات)</p>
+        <h2 data-i18n="onboard_lang_title">🌐 اختر لغتك المفضلة</h2>
+        <p class="onboard-sub" data-i18n="onboard_lang_sub">اختر اللغة التي تفضلها للعب — يمكنك تغييرها لاحقاً من الإعدادات</p>
       </div>
       <div id="onboard-lang-grid" class="lang-grid"></div>
     </div>
   </div>
 
-  <!-- First-Run Step 2 & Anytime One-Tap Native Account Linking (Google Picker / Discord & GitHub Auto-Return Browser) -->
-  <div id="auth-modal" class="overlay hidden">
-    <div class="card auth-card">
+  <!-- First-Run Step 2 & Anytime Full-Screen Account Sign-In (Google / Discord / GitHub SVG Logos + Sign In Later) -->
+  <div id="auth-modal" class="overlay fullscreen-onboard hidden">
+    <div class="card auth-card auth-fs-card">
       <div class="modal-head">
-        <div>
+        <div class="auth-head-title">
           <span id="auth-step-pill" class="onboard-step hidden">2 / 2</span>
-          <h2 id="auth-modal-title" data-i18n="auth_title">🔐 تسجيل الدخول وربط الحساب</h2>
+          <h2 id="auth-modal-title" data-i18n="auth_title">تسجيل الدخول وربط الحساب</h2>
         </div>
         <button id="btn-auth-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
       </div>
-      <p class="auth-sub" data-i18n="auth_desc">اختر حسابك في Google مباشرة أو سجّل عبر Discord / GitHub وسيتم إعادتك تلقائياً للعبة مع استعادة مستواك وإنجازاتك!</p>
+      <p class="auth-sub" data-i18n="auth_desc">سجّل دخولك عبر Google أو Discord أو GitHub لحفظ تقدمك واستعادة حسابك بالكامل حتى بعد حذف اللعبة، وللدخول في التصنيف العالمي.</p>
 
       <!-- Active Linked Account Summary (when already linked) -->
       <div id="auth-linked-box" class="auth-linked-box hidden">
@@ -200,28 +200,34 @@
         </div>
       </div>
 
-      <!-- One-Tap Native Provider Buttons -->
+      <!-- Branded One-Tap Provider Buttons with Official SVG Logos -->
       <div id="auth-form-wrap">
         <div class="auth-onetap-list">
           <button id="auth-prov-google" class="auth-onetap google" data-prov="google" type="button">
-            <span class="ao-ico">G</span>
+            <span class="ao-ico ao-svg-google" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/><path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/></svg>
+            </span>
             <span class="ao-txt">
-              <strong>المتابعة بحساب Google</strong>
-              <small>تفتح قائمة حسابات Google أمامك — اختر حسابك وسيسجل تلقائياً</small>
+              <strong data-i18n="auth_google_title">تسجيل الدخول عبر Google</strong>
+              <small data-i18n="auth_google_sub">استعادة تلقائية لحسابك القديم عبر بريدك في Google</small>
             </span>
           </button>
           <button id="auth-prov-discord" class="auth-onetap discord" data-prov="discord" type="button">
-            <span class="ao-ico">💬</span>
+            <span class="ao-ico ao-svg-discord" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="#FFFFFF"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>
+            </span>
             <span class="ao-txt">
-              <strong>تسجيل الدخول عبر Discord</strong>
-              <small>يفتح المتصفح ويعود بك تلقائياً إلى اللعبة بعد تسجيل الدخول</small>
+              <strong data-i18n="auth_discord_title">تسجيل الدخول عبر Discord</strong>
+              <small data-i18n="auth_discord_sub">ربط فوري واستعادة بياناتك من حساب Discord</small>
             </span>
           </button>
           <button id="auth-prov-github" class="auth-onetap github" data-prov="github" type="button">
-            <span class="ao-ico">🐙</span>
+            <span class="ao-ico ao-svg-github" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="#FFFFFF"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
+            </span>
             <span class="ao-txt">
-              <strong>تسجيل الدخول عبر GitHub</strong>
-              <small>يفتح المتصفح ويعود بك تلقائياً إلى اللعبة بعد تسجيل الدخول</small>
+              <strong data-i18n="auth_github_title">تسجيل الدخول عبر GitHub</strong>
+              <small data-i18n="auth_github_sub">مزامنة سحابية واستعادة كاملة لحساب GitHub</small>
             </span>
           </button>
         </div>
@@ -333,20 +339,70 @@
     </div>
   </div>
 
-  <!-- Player Profile Customization Modal -->
+  <!-- Pro Shooter-Style Tactical Operator Profile Modal -->
   <div id="profile-modal" class="overlay hidden">
-    <div class="card profile-card">
+    <div class="card profile-card shooter-profile-card">
       <div class="modal-head">
-        <h2>👤 <span data-i18n="edit_profile">تخصيص الملف الشخصي</span></h2>
+        <h2>🎖️ <span data-i18n="edit_profile">الملف الشخصي للمقاتل</span></h2>
         <button id="btn-profile-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
       </div>
-      <div class="form-col">
+
+      <!-- Tactical Operator Hero Banner -->
+      <div class="op-banner">
+        <div class="op-avatar-wrap">
+          <img id="op-avatar-img" class="op-avatar-img hidden" alt="avatar" />
+          <span id="op-avatar-em" class="op-avatar-em">🪖</span>
+          <span id="op-lvl-badge" class="op-lvl-badge">Lv.1</span>
+        </div>
+        <div class="op-meta">
+          <div class="op-name-row">
+            <strong id="op-display-name">أسم لاعب</strong>
+            <span id="op-tier-pill" class="op-tier-pill">🛡️ مجنّد</span>
+          </div>
+          <div class="op-id-row">
+            <span id="op-player-id" class="op-id-code">JQ-100001</span>
+            <button id="btn-op-copy-id" class="op-copy-btn" type="button" data-i18n="prof_copy_id">📋 نسخ ID</button>
+            <span id="op-prov-badge" class="op-prov-badge guest" data-i18n="prof_guest_badge">زائر — غير مربوط</span>
+          </div>
+          <div class="op-xp-wrap">
+            <div class="op-xp-track"><div id="op-xp-fill" class="op-xp-fill" style="width:12%"></div></div>
+            <span id="op-xp-text" class="op-xp-text">0 / 100 XP</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4 Combat KPI Cards -->
+      <div class="op-stats-grid">
+        <div class="op-stat-card">
+          <div class="op-stat-ico">☠️</div>
+          <div id="op-stat-kills" class="op-stat-val">0</div>
+          <div class="op-stat-lbl" data-i18n="prof_kills">قتلى الزومبي</div>
+        </div>
+        <div class="op-stat-card">
+          <div class="op-stat-ico">🏆</div>
+          <div id="op-stat-ach" class="op-stat-val">0 / 1000</div>
+          <div class="op-stat-lbl" data-i18n="prof_achievements">الإنجازات</div>
+        </div>
+        <div class="op-stat-card">
+          <div class="op-stat-ico">⏱️</div>
+          <div id="op-stat-time" class="op-stat-val">0د</div>
+          <div class="op-stat-lbl" data-i18n="prof_playtime">وقت اللعب</div>
+        </div>
+        <div class="op-stat-card">
+          <div class="op-stat-ico">🏅</div>
+          <div id="op-stat-rank" class="op-stat-val">--</div>
+          <div class="op-stat-lbl" data-i18n="prof_rank">التصنيف</div>
+        </div>
+      </div>
+
+      <!-- Operator Identity & Avatar Customization -->
+      <div class="form-col op-edit-section">
         <label class="flabel"><span data-i18n="player_name">اسم اللاعب (فريد بدون تكرار):</span>
           <input type="text" id="inp-profile-name" class="tinput" maxlength="20" placeholder="اكتب اسمك الفريد هنا..." />
         </label>
         <div id="profile-name-err" class="profile-name-err hidden"></div>
         <div id="profile-name-sugs" class="profile-name-sugs hidden"></div>
-        <div class="flabel"><span data-i18n="choose_avatar">اختر صورة أو ارفع صورة من جهازك:</span>
+        <div class="flabel"><span data-i18n="choose_avatar">اختر صورة رمزية أو ارفع صورة من جهازك:</span>
           <div class="photo-row">
             <label class="btn-sm accent-sm photo-btn">
               <span data-i18n="upload_photo">📷 رفع صورة</span>
@@ -357,7 +413,8 @@
           <div id="avatar-grid" class="avatar-grid"></div>
         </div>
       </div>
-      <button id="btn-profile-auth" class="btn" type="button" style="margin-top:10px;width:100%;" data-i18n="account_link_btn">🔗 ربط / استعادة الحساب (Google / Discord / GitHub)</button>
+
+      <button id="btn-profile-auth" class="btn op-auth-cta" type="button" data-i18n="account_link_btn">🔗 ربط / إدارة الحساب (Google / Discord / GitHub)</button>
       <div class="upd-actions" style="margin-top:10px;">
         <button id="btn-profile-save" class="btn primary" data-i18n="save">💾 حفظ</button>
       </div>
@@ -849,39 +906,33 @@
   <!-- Interactive Touch Controls Layout Editor Toolbar (Freely Draggable!) -->
   <div id="hud-editor" class="hidden">
     <div id="ed-bar" class="ed-bar">
-      <div id="ed-drag-handle" class="ed-drag-handle" title="اسحب لتحريك الشريط">⠿ حرّك الشريط</div>
+      <div id="ed-drag-handle" class="ed-drag-handle" data-i18n="ed_drag_bar" title="اسحب لتحريك الشريط">⠿ حرّك الشريط</div>
       <div class="ed-title" id="ed-title">تخصيص الأزرار — اسحب أي زر لتغيير مكانه</div>
       <div class="ed-ctrls">
-        <label>الحجم <input type="range" id="ed-size" min="60" max="155" value="100" /></label>
-        <label>الشفافية <input type="range" id="ed-alpha" min="30" max="100" value="90" /></label>
-        <button id="ed-reset" class="btn-sm">↺ افتراضي</button>
-        <button id="ed-cancel" class="btn-sm">إلغاء</button>
-        <button id="ed-save" class="btn-sm save-sm">💾 حفظ</button>
+        <label><span data-i18n="ed_size">الحجم</span> <input type="range" id="ed-size" min="60" max="155" value="100" /></label>
+        <label><span data-i18n="ed_alpha">الشفافية</span> <input type="range" id="ed-alpha" min="30" max="100" value="90" /></label>
+        <button id="ed-reset" class="btn-sm" data-i18n="ed_reset">↺ افتراضي</button>
+        <button id="ed-cancel" class="btn-sm" data-i18n="cancel">إلغاء</button>
+        <button id="ed-save" class="btn-sm save-sm" data-i18n="save">💾 حفظ</button>
       </div>
     </div>
   </div>
 
-  <!-- In-game HUD -->
+  <!-- In-game HUD (Every single element is independently customizable!) -->
   <div id="hud" class="hidden">
-    <!-- Top-right: Minimap & stats -->
-    <div class="hud-tr">
-      <canvas id="minimap" width="116" height="116"></canvas>
-      <div class="top-info">
-        <div id="day-clock">☀️ اليوم 1 • 07:12</div>
-        <div class="stat-line"><span id="biome-badge">🌲 الغابة</span><span id="kill-count">☠️ 0</span><span id="fps-badge">60 FPS</span></div>
-        <div id="blood-alert" class="hidden">🩸 ليلة القمر الدموي!</div>
-      </div>
+    <!-- Independently Customizable Minimap & Top Info -->
+    <canvas id="minimap" class="ctl-item hud-ctl" data-ctl="minimap" data-group="foot" data-label="الخارطة المصغرة" width="116" height="116"></canvas>
+    <div id="hud-top-info" class="top-info ctl-item hud-ctl" data-ctl="hud-top-info" data-group="foot" data-label="الوقت واليوم والمنطقة">
+      <div id="day-clock">☀️ اليوم 1 • 07:12</div>
+      <div class="stat-line"><span id="biome-badge">🌲 الغابة</span><span id="kill-count">☠️ 0</span><span id="fps-badge">60 FPS</span></div>
+      <div id="blood-alert" class="hidden">🩸 ليلة القمر الدموي!</div>
     </div>
 
-    <!-- Top-left: Quick buttons -->
-    <div class="hud-tl">
-      <div class="quick-btns">
-        <button id="btn-open-pause" class="qbtn" title="إيقاف">⏸️</button>
-        <button id="btn-open-craft" class="qbtn" title="الحقيبة والصناعة" data-i18n="craft_btn">🎒 صناعة</button>
-        <button id="btn-flash" class="qbtn" title="الكشاف">🔦</button>
-        <button id="btn-cam-view" class="qbtn" title="تبديل المنظور (أول/ثالث)">👁️</button>
-      </div>
-    </div>
+    <!-- Independently Customizable Top Quick Buttons (Eye / Flashlight / Craft / Pause) -->
+    <button id="btn-cam-view" class="qbtn ctl-item hud-ctl" data-ctl="btn-cam-view" data-group="foot" data-label="تبديل المنظور (العين)" title="تبديل المنظور (أول/ثالث)">👁️</button>
+    <button id="btn-flash" class="qbtn ctl-item hud-ctl" data-ctl="btn-flash" data-group="foot" data-label="الكشاف (المصباح)" title="الكشاف">🔦</button>
+    <button id="btn-open-craft" class="qbtn ctl-item hud-ctl" data-ctl="btn-open-craft" data-group="foot" data-label="الحقيبة والصناعة" title="الحقيبة والصناعة" data-i18n="craft_btn">🎒 صناعة</button>
+    <button id="btn-open-pause" class="qbtn ctl-item hud-ctl" data-ctl="btn-open-pause" data-group="foot" data-label="زر الإيقاف المؤقت" title="إيقاف">⏸️</button>
 
     <!-- Independently Customizable Vitals Panel (Health / Food / Water / Stamina / Underwater Oxygen) -->
     <div id="vitals-box" class="vitals ctl-item" data-ctl="vitals-box" data-group="foot" data-label="الصحة والطعام والعطش والطاقة">
@@ -892,8 +943,8 @@
       <div id="o2-wrap" class="vbar hidden"><span>🫧</span><div class="track"><div id="bar-o2" class="fill o2"></div></div></div>
     </div>
 
-    <!-- Left-Side Player / Squad Zombie Kill Strip (positioned above Joystick; 6-player Online ready!) -->
-    <div id="squad-kill-bar" class="squad-kill-bar"></div>
+    <!-- Independently Customizable Squad / Player Kill Strip -->
+    <div id="squad-kill-bar" class="squad-kill-bar ctl-item hud-ctl" data-ctl="squad-kill-bar" data-group="foot" data-label="شريط الفريق والقتل"></div>
 
     <!-- Center crosshair & prompts -->
     <div id="crosshair">
@@ -928,8 +979,8 @@
       <div class="heat-top"><span id="heat-label">🔥 حرارة السلاح</span><strong id="heat-pct">0%</strong></div>
       <div class="heat-track"><div id="heat-fill"></div></div>
     </div>
-    <div id="ammo-box" class="hidden"></div>
-    <div id="hotbar"></div>
+    <div id="ammo-box" class="ctl-item hud-ctl hidden" data-ctl="ammo-box" data-group="foot" data-label="عداد الذخيرة"></div>
+    <div id="hotbar" class="ctl-item hud-ctl" data-ctl="hotbar" data-group="foot" data-label="شريط الأدوات والأسلحة"></div>
 
     <!-- Notifications -->
     <div id="toasts"></div>

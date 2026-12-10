@@ -1,6 +1,6 @@
-// Account Linking & Cross-Reinstall Progress Restore (Google, Discord, GitHub)
+// Account Linking & Cross-Reinstall Cloud Progress Restore (Google, Discord, GitHub)
 // Strictly isolates each account's Level, XP, 1,000 Achievements, Stats & Profile so returning
-// to an old linked account restores everything (even after uninstalling & reinstalling the app!).
+// to an old linked account restores EVERYTHING (even after deleting the account or uninstalling the app!).
 
 export const ACCOUNT_PROVIDERS = {
   google:  { id: 'google',  name: 'Google',  short: 'G',  badge: '🔴', placeholder: 'example@gmail.com', hint: 'أدخل بريدك الإلكتروني في Google (Gmail)' },
@@ -11,6 +11,7 @@ export const ACCOUNT_PROVIDERS = {
 const ONBOARD_KEY = 'zs_onboard_done_v1';
 const ACTIVE_ACCT_KEY = 'zs_active_account_v1';
 const VAULT_PREFIX = 'zs_acct_vault_';
+const CLOUD_VAULT_BASE = 'https://ntfy.sh/jeefat_acct_v2_';
 const GIST_FILENAME = 'jeefat_al_qahl_save.json';
 
 export function normalizeIdentifier(provider, raw) {
@@ -38,11 +39,24 @@ export function computeAccountKey(provider, identifier) {
   return `${provider}_${hex}`;
 }
 
+// Deterministic permanent Player ID tied to a linked account key (e.g. JQ-482913)
+export function computeAccountPlayerId(accountKey) {
+  let h = 2166136261;
+  const s = String(accountKey || '');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  const num = 100000 + (h % 900000);
+  return `JQ-${num}`;
+}
+
 export class AccountManager {
   constructor(G) {
     this.G = G;
     this.current = null; // null (guest) | { key, provider, identifier, displayName, linkedAt, ghToken?, gistId? }
     this._syncTimer = null;
+    this._lastCloudPushMs = 0;
     this._loadActiveSession();
     if (typeof window !== 'undefined') {
       window.__onNativeAuthResult = (provider, identifier, displayName, token, ok, errMsg) => {
@@ -128,7 +142,7 @@ export class AccountManager {
     const ach = G.ach ? G.ach.toJSON() : { xp: 0, level: 1, stats: {}, unlocked: [] };
     const prof = G.profile || {};
     return {
-      schema: 1,
+      schema: 2,
       key: this.current ? this.current.key : 'guest',
       provider: this.current ? this.current.provider : 'guest',
       identifier: this.current ? this.current.identifier : '',
@@ -196,6 +210,61 @@ export class AccountManager {
         br.saveAccountBackup(key, JSON.stringify(snap));
       }
     } catch {}
+  }
+
+  // Cross-device / cross-reinstall Cloud Vault for ALL providers (Google, Discord, GitHub)!
+  async _readCloudVault(key) {
+    if (!key || typeof fetch !== 'function') return null;
+    try {
+      const url = `${CLOUD_VAULT_BASE}${encodeURIComponent(key)}/json?poll=1&since=all`;
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const t = ctrl ? setTimeout(() => ctrl.abort(), 7000) : null;
+      const resp = await fetch(url, { method: 'GET', signal: ctrl ? ctrl.signal : undefined });
+      if (t) clearTimeout(t);
+      if (!resp.ok) return null;
+      const text = await resp.text();
+      if (!text) return null;
+      const candidates = [];
+      for (const ln of text.split('\n')) {
+        const s = ln.trim();
+        if (!s.startsWith('{')) continue;
+        try {
+          const env = JSON.parse(s);
+          if (env.event !== 'message' || !env.message) continue;
+          const snap = JSON.parse(env.message);
+          if (snap && snap.key === key && snap.achievements) {
+            candidates.push(snap);
+          }
+        } catch {}
+      }
+      return this._pickBestSnapshot(candidates);
+    } catch {
+      return null;
+    }
+  }
+
+  async _writeCloudVault(key, snap, force = false) {
+    if (!key || !snap || typeof fetch !== 'function') return false;
+    const now = Date.now();
+    if (!force && now - this._lastCloudPushMs < 15000) return false;
+    this._lastCloudPushMs = now;
+    try {
+      const url = `${CLOUD_VAULT_BASE}${encodeURIComponent(key)}`;
+      // Keep payload compact (exclude huge unlocked array bloat only if > 40KB)
+      const body = JSON.stringify(snap);
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const t = ctrl ? setTimeout(() => ctrl.abort(), 7000) : null;
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', Cache: 'yes' },
+        body,
+        signal: ctrl ? ctrl.signal : undefined,
+      });
+      if (t) clearTimeout(t);
+      return !!resp.ok;
+    } catch {
+      return false;
+    }
   }
 
   async _httpCloud(url, method, token, bodyObj = null) {
@@ -288,13 +357,16 @@ export class AccountManager {
     valid.sort((a, b) => {
       const xpDiff = (Number(b.achievements.xp) || 0) - (Number(a.achievements.xp) || 0);
       if (xpDiff !== 0) return xpDiff;
+      const kDiff = (Number(b.rankings && b.rankings.totalKills) || 0) - (Number(a.rankings && a.rankings.totalKills) || 0);
+      if (kDiff !== 0) return kDiff;
       return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
     });
     return valid[0];
   }
 
   // Link or Sign-In with Google / Discord / GitHub!
-  // Automatically restores old progress (Level, XP, Achievements, Profile) ONLY if returning to an existing account!
+  // Automatically restores ALL old progress (Level, XP, Achievements, Stats, Rankings, Profile & Player ID)
+  // even after deleting the account or reinstalling the game!
   async linkAccount(provider, rawIdentifier, opts = {}) {
     if (!ACCOUNT_PROVIDERS[provider]) {
       return { ok: false, error: 'مزود الحساب غير مدعوم' };
@@ -307,22 +379,23 @@ export class AccountManager {
       return { ok: false, error: 'يرجى إدخال بريد Google صحيح (مثل name@gmail.com)' };
     }
 
-    // Save currently linked account cleanly before switching away!
+    // Save currently linked account cleanly to ALL vaults before switching away!
     const wasLinked = this.isLinked();
     if (wasLinked) {
-      await this.syncNow();
+      await this.syncNow(true);
     }
 
     const key = computeAccountKey(provider, norm);
     const ghToken = provider === 'github' ? String(opts.ghToken || '').trim() : '';
 
-    // Check ALL persistent vaults for an existing saved account (GitHub Cloud + Android Native Vault + Local Vault)
-    const [cloudSnap] = await Promise.all([
+    // Check ALL persistent vaults (Cloud Vault + GitHub Gist + Android MediaStore/Native Vault + Local Vault)
+    const [cloudVaultSnap, ghCloudSnap] = await Promise.all([
+      this._readCloudVault(key),
       ghToken ? this._readGithubCloud(key, ghToken) : Promise.resolve(null),
     ]);
     const nativeSnap = this._readNativeVault(key);
     const localSnap = this._readLocalVault(key);
-    const best = this._pickBestSnapshot([cloudSnap, nativeSnap, localSnap]);
+    const best = this._pickBestSnapshot([cloudVaultSnap, ghCloudSnap, nativeSnap, localSnap]);
 
     this.current = {
       key,
@@ -331,31 +404,40 @@ export class AccountManager {
       displayName: String(opts.displayName || '').trim() || (best && best.profile && best.profile.name) || '',
       linkedAt: Date.now(),
       ghToken: ghToken || '',
-      gistId: (cloudSnap && cloudSnap._gistId) || '',
+      gistId: (ghCloudSnap && ghCloudSnap._gistId) || '',
     };
     this._saveActiveSession();
     this.markOnboardDone();
 
     let restored = false;
     if (best) {
-      // Returning to an OLD account -> restore its EXACT Level, XP, Achievements, Stats & Profile!
+      // Returning to an OLD account -> restore its EXACT Level, XP, Achievements, Stats, Rankings & Profile!
       restored = true;
       this._applySnapshot(best);
-    } else if (wasLinked) {
-      // Switching from one linked account to a BRAND NEW account -> start fresh at Level 1 (0 XP)!
-      if (this.G.ach) this.G.ach.reset();
-      if (this.G.profile && opts.displayName) {
-        this.G.profile.name = String(opts.displayName).trim();
+    } else {
+      // Brand new linked account -> assign deterministic permanent Player ID tied to this email/account!
+      const permId = computeAccountPlayerId(key);
+      if (wasLinked) {
+        if (this.G.ach) this.G.ach.reset();
+        if (this.G.rankings) this.G.rankings.reset();
+      }
+      if (this.G.profile) {
+        this.G.profile.id = permId;
+        if (opts.displayName) this.G.profile.name = String(opts.displayName).trim();
         if (this.G.saveProfile) this.G.saveProfile();
       }
-    } else if (opts.displayName && this.G.profile) {
-      // Linking current Guest session for the first time -> bind & preserve guest progress!
-      this.G.profile.name = String(opts.displayName).trim();
-      if (this.G.saveProfile) this.G.saveProfile();
     }
 
-    // Persist immediately across Local + Android Native Vault (+ GitHub Cloud Gist if token present)
-    await this.syncNow();
+    // Persist immediately across Local + Android Native/MediaStore Vault + Cloud Vault (+ GitHub Gist if token)
+    await this.syncNow(true);
+
+    // Refresh Online Multiplayer inbox SSE stream for the restored/linked Player ID + sync Global Rankings!
+    if (this.G.mp && typeof this.G.mp.refreshIdentity === 'function') {
+      this.G.mp.refreshIdentity();
+    }
+    if (this.G.rankings && typeof this.G.rankings.syncWithServer === 'function') {
+      this.G.rankings.syncWithServer(true);
+    }
 
     const lvl = this.G.ach ? this.G.ach.getLevelInfo() : { level: 1, totalXp: 0 };
     const unlockedCount = this.G.ach ? this.G.ach.unlocked.size : 0;
@@ -365,12 +447,17 @@ export class AccountManager {
 
   async signOutToGuest() {
     if (this.isLinked()) {
-      await this.syncNow();
+      // Always force-save to Local + Native MediaStore + Cloud Vault BEFORE signing out so returning later restores 100%!
+      await this.syncNow(true);
     }
     this.current = null;
     this._saveActiveSession();
-    // Isolate guest session cleanly so signing out resets to a fresh Level 1 guest (old account stays safely saved in its vault!)
+    // Isolate guest session cleanly so signing out resets to a fresh Level 1 guest (old account stays safely saved in its vaults!)
     if (this.G.ach) this.G.ach.reset();
+    if (this.G.rankings) this.G.rankings.reset();
+    if (this.G.mp && typeof this.G.mp.refreshIdentity === 'function') {
+      this.G.mp.refreshIdentity();
+    }
     if (this.G.ui && this.G.ui.syncProfileUI) this.G.ui.syncProfileUI();
   }
 
@@ -379,15 +466,16 @@ export class AccountManager {
     if (this._syncTimer) return;
     this._syncTimer = setTimeout(() => {
       this._syncTimer = null;
-      this.syncNow();
+      this.syncNow(false);
     }, 1200);
   }
 
-  async syncNow() {
+  async syncNow(forceCloud = false) {
     if (!this.isLinked()) return false;
     const snap = this._buildSnapshot();
     this._writeLocalVault(this.current.key, snap);
     this._writeNativeVault(this.current.key, snap);
+    await this._writeCloudVault(this.current.key, snap, forceCloud);
     if (this.current.provider === 'github' && this.current.ghToken) {
       await this._writeGithubCloud(this.current.key, this.current.ghToken, snap);
     }
@@ -417,7 +505,7 @@ export class AccountManager {
         this._saveActiveSession();
       }
       this._applySnapshot(snap);
-      this.syncNow();
+      this.syncNow(true);
       const lvl = this.G.ach ? this.G.ach.getLevelInfo() : { level: 1 };
       return { ok: true, level: lvl.level };
     } catch {

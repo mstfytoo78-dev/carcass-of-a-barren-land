@@ -31,7 +31,7 @@ jobs:
           python3 - <<'PY'
           import json, os, time, urllib.request
 
-          LIVE_URL = "https://ntfy.sh/jeefat_al_qahl_global_ranks_v1/json?poll=1&since=all"
+          LIVE_URL = "https://ntfy.sh/jeefat_al_qahl_global_ranks_v2/json?poll=1&since=all"
           OUT_FILE = "data_repo/leaderboard.json"
 
           players = {}
@@ -62,7 +62,7 @@ jobs:
                   if env.get("event") != "message" or not env.get("message"):
                       continue
                   rec = json.loads(env["message"])
-                  if not isinstance(rec, dict) or rec.get("v") != 1:
+                  if not isinstance(rec, dict) or rec.get("v") != 2 or rec.get("auth") not in ("google", "discord", "github"):
                       continue
                   pid = str(rec.get("id", "")).strip()[:24]
                   if len(pid) < 3:

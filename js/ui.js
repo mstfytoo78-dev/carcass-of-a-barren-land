@@ -2,7 +2,7 @@ import { ITEMS, RECIPES, BUILD_MATS, BUILD_PIECES } from './items.js';
 import { clamp } from './utils.js';
 import { formatBytes, APP_VERSION } from './updater.js';
 import { OUTFITS, AVATARS, DEFAULT_PLAYER_NAME } from './lobby.js';
-import { LANGUAGES, applyLanguage } from './i18n.js';
+import { LANGUAGES, applyLanguage, tr } from './i18n.js';
 import { DEFAULT_AUDIO } from './audio.js';
 import { INPUT_ACTIONS, formatKeyCode, formatPadButton } from './input.js';
 import { ACHIEVEMENT_CATEGORIES } from './achievements.js';
@@ -13,24 +13,33 @@ import { normalizeShadowLevel } from './sky.js';
 const $ = (id) => document.getElementById(id);
 
 const CURRENT_RELEASE_NOTES = [
-  '• 🎤 إصلاح الميكروفون بالاتجاهين + منع التقطيع تماماً: تبديل ذكي تلقائي لمصدر المايك لمنع الصمت من جهة واحدة + تشغيل الصوت على خيط خلفي مستقل ومنع إعادة بناء القوائم المخفية!',
-  '• 🧟 مزامنة العالم المشترك بالكامل (الزومبي + القتال + المباني + مسكة السلاح + صوت الرمي): يرى صديقك نفس الزومبي والبناء ومسكة السلاح بكلتا اليدين (IK) ويسمع صوت رميك ويرى الرصاص والوميض!',
-  '• 🚘 مشاركة السيارات + المقعد الجانبي + الخروج من نافذة السيارة في وضعية الهجوم: يرى صديقك سيارتك بالكامل، ويمكنه الركوب بجانبك (أو العكس!) والخروج من شباك الباب لإطلاق النار على الزومبي أثناء القيادة!',
+  '• 🎯 منظور سنايبر دائري مفتوح الجوانب: إزالة السواد الكامل حول الشاشة وإبقاء دائرة المنظار فقط مع رؤية واضحة لليمين واليسار!',
+  '• 🎛️ تخصيص شامل لكل عناصر الشاشة (HUD): يمكنك الآن تحريك وتغيير حجم وشفافية العين والكشاف والحقيبة والإيقاف والخارطة والوقت وشريط الأدوات والذخيرة والمايك وكل الأزرار!',
+  '• 🔐 شاشة دخول كاملة بشعارات Google وDiscord وGitHub + استعادة سحابية كاملة لحسابك القديم + ملف شخصي احترافي مثل ألعاب الشوتر + تصفير التصنيف العالمي ليشمل المسجّلين والمتصلين فقط!',
 ].join('\n');
 
 const DEFAULT_FOOT = {
-  'vitals-box': { x: 11, y: 22, s: 1.0, o: 0.94 },
-  'comms-dock': { x: 74, y: 12, s: 0.94, o: 0.92 },
-  'joy-zone':   { x: 14, y: 74, s: 1.0, o: 0.9 },
-  't-sprint':   { x: 92, y: 36, s: 0.96, o: 0.92 },
-  't-fire':     { x: 89, y: 77, s: 1.0, o: 0.92 },
-  't-jump':     { x: 77, y: 82, s: 1.0, o: 0.9 },
-  't-crouch':   { x: 68, y: 84, s: 0.92, o: 0.9 },
-  't-prone':    { x: 59, y: 84, s: 0.92, o: 0.9 },
-  't-reload':   { x: 88, y: 56, s: 1.0, o: 0.9 },
-  't-scope':    { x: 77, y: 65, s: 1.0, o: 0.9 },
-  't-interact': { x: 64, y: 70, s: 1.0, o: 0.95 },
-  't-service':  { x: 52, y: 70, s: 1.0, o: 0.95 },
+  'btn-cam-view':   { x: 5.5,  y: 7.5, s: 1.0,  o: 0.94 },
+  'btn-flash':      { x: 11.5, y: 7.5, s: 1.0,  o: 0.94 },
+  'btn-open-craft': { x: 19.5, y: 7.5, s: 1.0,  o: 0.94 },
+  'btn-open-pause': { x: 27.5, y: 7.5, s: 1.0,  o: 0.94 },
+  'vitals-box':     { x: 11,   y: 23,  s: 1.0,  o: 0.94 },
+  'squad-kill-bar': { x: 11,   y: 39,  s: 1.0,  o: 0.94 },
+  'comms-dock':     { x: 58,   y: 8.5, s: 0.94, o: 0.92 },
+  'hud-top-info':   { x: 77.5, y: 9.5, s: 0.96, o: 0.94 },
+  'minimap':        { x: 93,   y: 14,  s: 1.0,  o: 0.94 },
+  'ammo-box':       { x: 50,   y: 80,  s: 1.0,  o: 0.94 },
+  'hotbar':         { x: 50,   y: 91,  s: 1.0,  o: 0.96 },
+  'joy-zone':       { x: 14,   y: 74,  s: 1.0,  o: 0.9 },
+  't-sprint':       { x: 92,   y: 36,  s: 0.96, o: 0.92 },
+  't-fire':         { x: 89,   y: 77,  s: 1.0,  o: 0.92 },
+  't-jump':         { x: 77,   y: 82,  s: 1.0,  o: 0.9 },
+  't-crouch':       { x: 68,   y: 84,  s: 0.92, o: 0.9 },
+  't-prone':        { x: 59,   y: 84,  s: 0.92, o: 0.9 },
+  't-reload':       { x: 88,   y: 56,  s: 1.0,  o: 0.9 },
+  't-scope':        { x: 77,   y: 65,  s: 1.0,  o: 0.9 },
+  't-interact':     { x: 64,   y: 70,  s: 1.0,  o: 0.95 },
+  't-service':      { x: 52,   y: 70,  s: 1.0,  o: 0.95 },
 };
 
 const DEFAULT_DRIVE = {
@@ -576,7 +585,8 @@ export class UI {
     const linked = !!(acct && acct.isLinked());
 
     if ($('auth-step-pill')) $('auth-step-pill').classList.toggle('hidden', !isFirstRun);
-    if ($('btn-auth-skip')) $('btn-auth-skip').textContent = isFirstRun ? 'متابعة كزائر (لاحقاً)' : '✕ إغلاق';
+    const _lang = (this.G.settings && this.G.settings.lang) || 'ar';
+    if ($('btn-auth-skip')) $('btn-auth-skip').textContent = isFirstRun ? tr('continue_guest', _lang) : tr('close', _lang);
     if ($('auth-msg')) $('auth-msg').classList.add('hidden');
     if ($('auth-manual-box')) $('auth-manual-box').classList.add('hidden');
     if ($('inp-auth-id')) $('inp-auth-id').value = '';
@@ -681,6 +691,26 @@ export class UI {
     if (listEl) {
       listEl.innerHTML = '';
       const frag = document.createDocumentFragment();
+      const lang = (this.G.settings && this.G.settings.lang) || 'ar';
+      if (!board.myRanked) {
+        const gate = document.createElement('div');
+        gate.className = 'rank-auth-gate';
+        gate.innerHTML = `<span>${esc(tr('rank_login_required', lang))}</span><button type="button" class="btn-sm save-sm" id="btn-rank-login-now">${esc(tr('rank_login_btn', lang))}</button>`;
+        frag.appendChild(gate);
+        setTimeout(() => {
+          const b = $('btn-rank-login-now');
+          if (b) b.onclick = () => {
+            if ($('rankings-modal')) $('rankings-modal').classList.add('hidden');
+            this.openAuthModal(false);
+          };
+        }, 0);
+      }
+      if (!board.list.length) {
+        const empty = document.createElement('div');
+        empty.className = 'rank-real-note';
+        empty.textContent = tr('rank_empty', lang);
+        frag.appendChild(empty);
+      }
       const medals = ['🥇', '🥈', '🥉'];
       for (let i = 0; i < board.list.length; i++) {
         const e = board.list[i];
@@ -919,12 +949,65 @@ export class UI {
 
   openProfileModal() {
     const p = this.G.profile;
+    const lang = (this.G.settings && this.G.settings.lang) || 'ar';
     this._draftAvatar = p.avatar || '🪖';
     this._draftPhoto = p.photo || '';
     $('inp-profile-name').value = p.name || DEFAULT_PLAYER_NAME;
     if ($('profile-name-err')) $('profile-name-err').classList.add('hidden');
     if ($('profile-name-sugs')) $('profile-name-sugs').classList.add('hidden');
     if ($('btn-profile-clear-photo')) $('btn-profile-clear-photo').classList.toggle('hidden', !p.photo);
+
+    // Populate Pro Shooter Tactical Operator Banner & Combat Stats
+    const lvlInfo = (this.G.ach && this.G.ach.getLevelInfo) ? this.G.ach.getLevelInfo() : { level: 1, totalXp: 0, curXp: 0, nextXp: 100 };
+    const lv = lvlInfo.level || 1;
+    const tier = lv >= 50 ? '👑 أسطورة' : lv >= 30 ? '⚔️ قائد' : lv >= 15 ? '🎯 قناص محترف' : lv >= 6 ? '🔥 مقاتل' : '🛡️ مجنّد';
+    if ($('op-display-name')) $('op-display-name').textContent = p.name || DEFAULT_PLAYER_NAME;
+    if ($('op-tier-pill')) $('op-tier-pill').textContent = tier;
+    if ($('op-lvl-badge')) $('op-lvl-badge').textContent = `Lv.${lv}`;
+    if ($('op-player-id')) $('op-player-id').textContent = p.id || 'JQ-100001';
+    if ($('op-avatar-img') && $('op-avatar-em')) {
+      if (p.photo) {
+        $('op-avatar-img').src = p.photo;
+        $('op-avatar-img').classList.remove('hidden');
+        $('op-avatar-em').classList.add('hidden');
+      } else {
+        $('op-avatar-img').classList.add('hidden');
+        $('op-avatar-em').textContent = p.avatar || '🪖';
+        $('op-avatar-em').classList.remove('hidden');
+      }
+    }
+    const pct = lvlInfo.nextXp > 0 ? Math.min(100, Math.round(((lvlInfo.curXp || 0) / lvlInfo.nextXp) * 100)) : 100;
+    if ($('op-xp-fill')) $('op-xp-fill').style.width = `${pct}%`;
+    if ($('op-xp-text')) $('op-xp-text').textContent = `${(lvlInfo.curXp || 0).toLocaleString('en-US')} / ${(lvlInfo.nextXp || 100).toLocaleString('en-US')} XP`;
+
+    const provBadge = $('op-prov-badge');
+    if (provBadge) {
+      const acct = this.G.account;
+      if (acct && acct.isLinked()) {
+        const prov = acct.getProviderInfo();
+        provBadge.className = 'op-prov-badge linked';
+        provBadge.textContent = `✓ ${prov ? prov.name : acct.current.provider}`;
+      } else {
+        provBadge.className = 'op-prov-badge guest';
+        provBadge.textContent = tr('prof_guest_badge', lang);
+      }
+    }
+    const rk = this.G.rankings;
+    const kills = rk ? rk.getPlayerEntry().kills : ((this.G.ach && this.G.ach.stats && this.G.ach.stats.kills) || 0);
+    const achDone = this.G.ach ? this.G.ach.unlocked.size : 0;
+    const playSec = rk ? (rk.data.totalOnlineSec || 0) : 0;
+    const board = rk ? rk.getBoard('kills') : null;
+    if ($('op-stat-kills')) $('op-stat-kills').textContent = Number(kills || 0).toLocaleString('en-US');
+    if ($('op-stat-ach')) $('op-stat-ach').textContent = `${achDone} / 1000`;
+    if ($('op-stat-time')) $('op-stat-time').textContent = formatDurationAr(playSec);
+    if ($('op-stat-rank')) $('op-stat-rank').textContent = (board && board.myRanked && board.myRank > 0) ? `#${board.myRank}` : tr('prof_unranked', lang);
+    if ($('btn-op-copy-id')) {
+      $('btn-op-copy-id').onclick = () => {
+        if (this.G.mp && this.G.mp.copyMyId) this.G.mp.copyMyId();
+        else this.toast(`📋 ${p.id || 'JQ-100001'}`);
+      };
+    }
+
     const grid = $('avatar-grid');
     grid.innerHTML = '';
     for (const av of AVATARS) {
@@ -936,6 +1019,8 @@ export class UI {
         this._draftAvatar = av;
         this._draftPhoto = '';
         if ($('btn-profile-clear-photo')) $('btn-profile-clear-photo').classList.add('hidden');
+        if ($('op-avatar-img')) $('op-avatar-img').classList.add('hidden');
+        if ($('op-avatar-em')) { $('op-avatar-em').textContent = av; $('op-avatar-em').classList.remove('hidden'); }
         grid.querySelectorAll('.av-opt').forEach(x => x.classList.toggle('active', x === b));
       };
       grid.appendChild(b);
@@ -2158,10 +2243,10 @@ export class UI {
     $('touch-foot').classList.toggle('hidden', group !== 'foot');
     $('touch-drive').classList.toggle('hidden', group !== 'drive');
     if (group === 'foot') {
-      $('t-scope').classList.remove('hidden');
-      $('t-interact').classList.remove('hidden');
-      $('t-service').classList.remove('hidden');
-      if ($('comms-dock')) $('comms-dock').classList.remove('hidden');
+      ['t-scope', 't-interact', 't-service', 'comms-dock', 'ammo-box', 'hotbar', 'minimap', 'hud-top-info', 'squad-kill-bar', 'btn-cam-view', 'btn-flash', 'btn-open-craft', 'btn-open-pause'].forEach(id => {
+        if ($(id)) $(id).classList.remove('hidden');
+      });
+      if ($('ammo-box') && !$('ammo-box').textContent.trim()) $('ammo-box').textContent = '🎯 10 / 30';
     } else if (group === 'drive') {
       ['td-left', 'td-right', 'td-gas', 'td-rev', 'td-brake', 'td-lights', 'td-exit', 'btn-veh-lean', 'td-fire', 'td-reload', 'td-scope'].forEach(id => {
         if ($(id)) $(id).classList.remove('hidden');
@@ -2688,8 +2773,8 @@ export class UI {
         e.preventDefault();
         e.stopImmediatePropagation();
         const cfg = this.editorDraft[el.id];
-        const nx = clamp(origX + ((e.clientX - startX) / window.innerWidth) * 100, 6, 94);
-        const ny = clamp(origY + ((e.clientY - startY) / window.innerHeight) * 100, 8, 92);
+        const nx = clamp(origX + ((e.clientX - startX) / window.innerWidth) * 100, 3, 97);
+        const ny = clamp(origY + ((e.clientY - startY) / window.innerHeight) * 100, 4, 96);
         cfg.x = Math.round(nx * 10) / 10;
         cfg.y = Math.round(ny * 10) / 10;
         el.style.left = `${cfg.x}%`;

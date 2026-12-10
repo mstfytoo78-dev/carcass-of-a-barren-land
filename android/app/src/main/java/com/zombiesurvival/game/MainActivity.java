@@ -118,7 +118,7 @@ public class MainActivity extends Activity {
                 PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
                 return pi.versionName != null ? pi.versionName : "1.6.2";
             } catch (Throwable e) {
-                return "1.6.2";
+                return "1.6.5";
             }
         }
 
@@ -1074,21 +1074,142 @@ public class MainActivity extends Activity {
     }
 
     private void launchGoogleAccountPicker() {
-        try {
-            Intent intent = AccountManager.newChooseAccountIntent(
-                    null,
-                    null,
-                    new String[]{"com.google"},
-                    "اختر حساب Google للتسجيل في جيفة القحل",
-                    null,
-                    null,
-                    null
-            );
-            startActivityForResult(intent, GOOGLE_PICK_REQ);
-        } catch (Throwable e) {
-            // Fallback on de-Googled devices without Android Google Account Picker
-            openAuthBrowserDialog("google", "https://accounts.google.com/", "تسجيل الدخول عبر Google");
-        }
+        closeAuthDialog();
+        final Dialog dlg = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        authDialog = dlg;
+
+        float dp = getResources().getDisplayMetrics().density;
+        int p16 = (int) (16 * dp);
+        int p12 = (int) (12 * dp);
+        int p10 = (int) (10 * dp);
+
+        LinearLayout backdrop = new LinearLayout(this);
+        backdrop.setOrientation(LinearLayout.VERTICAL);
+        backdrop.setGravity(Gravity.CENTER);
+        backdrop.setBackgroundColor(Color.parseColor("#E6090F18"));
+        backdrop.setPadding(p16, p16, p16, p16);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(p16, p16, p16, p16);
+        android.graphics.drawable.GradientDrawable cardBg = new android.graphics.drawable.GradientDrawable();
+        cardBg.setColor(Color.parseColor("#FFFFFF"));
+        cardBg.setCornerRadius(18 * dp);
+        card.setBackground(cardBg);
+
+        TextView gLogo = new TextView(this);
+        gLogo.setText("G");
+        gLogo.setTextSize(28f);
+        gLogo.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        gLogo.setTextColor(Color.parseColor("#4285F4"));
+        gLogo.setGravity(Gravity.CENTER);
+        card.addView(gLogo);
+
+        TextView title = new TextView(this);
+        title.setText("تسجيل الدخول باستخدام Google");
+        title.setTextSize(17f);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        title.setTextColor(Color.parseColor("#111827"));
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, (int) (4 * dp), 0, (int) (4 * dp));
+        card.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText("اختر حساب Google من جهازك أو أدخل بريدك لاستعادة حسابك القديم تلقائياً");
+        sub.setTextSize(12.5f);
+        sub.setTextColor(Color.parseColor("#4B5563"));
+        sub.setGravity(Gravity.CENTER);
+        sub.setPadding(0, 0, 0, p12);
+        card.addView(sub);
+
+        Button pickSysBtn = new Button(this);
+        pickSysBtn.setText("📱 اختيار حساب Google من الجهاز");
+        pickSysBtn.setTextColor(Color.WHITE);
+        pickSysBtn.setAllCaps(false);
+        android.graphics.drawable.GradientDrawable blueBg = new android.graphics.drawable.GradientDrawable();
+        blueBg.setColor(Color.parseColor("#1A73E8"));
+        blueBg.setCornerRadius(10 * dp);
+        pickSysBtn.setBackground(blueBg);
+        pickSysBtn.setPadding(p12, p10, p12, p10);
+        pickSysBtn.setOnClickListener(v -> {
+            closeAuthDialog();
+            try {
+                Intent intent = AccountManager.newChooseAccountIntent(
+                        null, null, new String[]{"com.google"},
+                        "اختر حساب Google للتسجيل في جيفة القحل",
+                        null, null, null);
+                startActivityForResult(intent, GOOGLE_PICK_REQ);
+            } catch (Throwable e) {
+                openAuthBrowserDialog("google", "https://accounts.google.com/", "تسجيل الدخول عبر Google");
+            }
+        });
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        btnLp.bottomMargin = p10;
+        card.addView(pickSysBtn, btnLp);
+
+        android.widget.EditText emailInput = new android.widget.EditText(this);
+        emailInput.setHint("name@gmail.com");
+        emailInput.setInputType(android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        emailInput.setTextColor(Color.parseColor("#111827"));
+        emailInput.setHintTextColor(Color.parseColor("#9CA3AF"));
+        emailInput.setSingleLine(true);
+        android.graphics.drawable.GradientDrawable inpBg = new android.graphics.drawable.GradientDrawable();
+        inpBg.setColor(Color.parseColor("#F3F4F6"));
+        inpBg.setStroke((int) (1.2f * dp), Color.parseColor("#D1D5DB"));
+        inpBg.setCornerRadius(10 * dp);
+        emailInput.setBackground(inpBg);
+        emailInput.setPadding(p12, p10, p12, p10);
+        LinearLayout.LayoutParams inpLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        inpLp.bottomMargin = p10;
+        card.addView(emailInput, inpLp);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        Button okBtn = new Button(this);
+        okBtn.setText("✓ متابعة بالبريد");
+        okBtn.setTextColor(Color.WHITE);
+        okBtn.setAllCaps(false);
+        android.graphics.drawable.GradientDrawable greenBg = new android.graphics.drawable.GradientDrawable();
+        greenBg.setColor(Color.parseColor("#16A34A"));
+        greenBg.setCornerRadius(10 * dp);
+        okBtn.setBackground(greenBg);
+        okBtn.setOnClickListener(v -> {
+            String em = emailInput.getText() != null ? emailInput.getText().toString().trim().toLowerCase() : "";
+            if (!em.contains("@") || em.length() < 5) {
+                emailInput.setError("أدخل بريد Google صحيح");
+                return;
+            }
+            closeAuthDialog();
+            String nm = em.substring(0, em.indexOf('@'));
+            emitNativeAuthResult("google", em, nm, "", true, "");
+        });
+
+        Button cancelBtn = new Button(this);
+        cancelBtn.setText("✕ إلغاء");
+        cancelBtn.setTextColor(Color.parseColor("#374151"));
+        cancelBtn.setAllCaps(false);
+        android.graphics.drawable.GradientDrawable grayBg = new android.graphics.drawable.GradientDrawable();
+        grayBg.setColor(Color.parseColor("#E5E7EB"));
+        grayBg.setCornerRadius(10 * dp);
+        cancelBtn.setBackground(grayBg);
+        cancelBtn.setOnClickListener(v -> {
+            closeAuthDialog();
+            emitNativeAuthResult("google", "", "", "", false, "تم إلغاء اختيار حساب Google");
+        });
+
+        LinearLayout.LayoutParams half1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        half1.rightMargin = (int) (6 * dp);
+        LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f);
+        row.addView(okBtn, half1);
+        row.addView(cancelBtn, half2);
+        card.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        int maxW = (int) Math.min(getResources().getDisplayMetrics().widthPixels * 0.88f, 430 * dp);
+        backdrop.addView(card, new LinearLayout.LayoutParams(maxW, ViewGroup.LayoutParams.WRAP_CONTENT));
+        dlg.setContentView(backdrop);
+        dlg.setOnCancelListener(d -> emitNativeAuthResult("google", "", "", "", false, "تم إلغاء اختيار حساب Google"));
+        dlg.show();
     }
 
     private class AuthBrowserBridge {
