@@ -278,6 +278,20 @@ export class Audio {
   mine() { this._tone(1400, 0.12, 'triangle', 0.25, -300, 0, 'craft'); this._noise(0.1, 3000, 'highpass', 0.3, 1, 0, 'craft'); }
   treeFall() { this._noise(1.2, 300, 'lowpass', 0.6, 1, 0, 'craft'); this._tone(60, 0.8, 'sine', 0.5, -20, 0.9, 'craft'); }
   pickup() { this._tone(700, 0.08, 'sine', 0.2, 300, 0, 'craft'); this._tone(1100, 0.08, 'sine', 0.15, 200, 0.07, 'craft'); }
+  glassBreak() {
+    this._noise(0.18, 5200, 'highpass', 0.45, 0.8, 0, 'weapons');
+    this._tone(2400, 0.07, 'triangle', 0.22, -900, 0, 'weapons');
+    this._tone(3400, 0.09, 'sine', 0.18, -1400, 0.04, 'weapons');
+    this._tone(1850, 0.11, 'triangle', 0.16, -700, 0.08, 'weapons');
+  }
+  explosion() {
+    this._noise(0.55, 220, 'lowpass', 0.85, 0.7, 0, 'weapons');
+    this._tone(95, 0.42, 'sawtooth', 0.55, -70, 0, 'weapons');
+  }
+  planeFlyover() {
+    this._noise(2.2, 180, 'bandpass', 0.26, 0.6, 0, 'ambient');
+    this._tone(78, 2.0, 'sawtooth', 0.12, -14, 0, 'ambient');
+  }
   craft() {
     this._noise(0.08, 1500, 'bandpass', 0.4, 2, 0, 'craft');
     this._noise(0.08, 1200, 'bandpass', 0.4, 2, 0.15, 'craft');

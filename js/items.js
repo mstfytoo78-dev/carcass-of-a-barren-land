@@ -51,6 +51,8 @@ export const ITEMS = {
   wall: { name: 'حاجز خشبي', icon: '🧱', type: 'place' },
   spikes: { name: 'فخ أشواك', icon: '📌', type: 'place' },
   torch_post: { name: 'عمود إنارة', icon: '🕯️', type: 'place' },
+  turret:     { name: 'برج رشاش آلي', icon: '🤖', type: 'place' },
+  landmine:   { name: 'لغم أرضي', icon: '💣', type: 'place' },
 };
 
 // Free-Build Construction Materials & House Pieces (used by 🔨 مطرقة البناء)
@@ -103,13 +105,15 @@ export const RECIPES = [
   { id: 'wall', out: 1, need: { wood: 6 }, cat: 'دفاع', reqBench: true },
   { id: 'spikes', out: 1, need: { wood: 4, stone: 2 }, cat: 'دفاع', reqBench: true },
   { id: 'torch_post', out: 1, need: { wood: 3, fiber: 2, cloth: 1 }, cat: 'إضاءة', reqBench: true },
+  { id: 'turret',     out: 1, need: { iron: 5, scrap: 6, gold: 2 }, cat: 'دفاع', reqBench: true },
+  { id: 'landmine',   out: 2, need: { scrap: 4, coal: 2, iron: 1 }, cat: 'دفاع', reqBench: true },
   { id: 'repair_kit', out: 1, need: { scrap: 5, cloth: 2, wood: 2 }, cat: 'مركبات', reqBench: true },
 ];
 
 export const HOTBAR_ORDER = [
   'hands', 'axe', 'hammer', 'pickaxe', 'fishing_rod', 'machete', 'bat', 'spear', 'bow',
   'pistol', 'shotgun', 'rifle', 'm4', 'm60', 'sniper',
-  'workbench', 'campfire', 'wall', 'spikes', 'torch_post',
+  'workbench', 'campfire', 'wall', 'spikes', 'torch_post', 'turret', 'landmine',
 ];
 
 // Green crates = medium building gear; Red crates = top-floor high-tier rare loot!

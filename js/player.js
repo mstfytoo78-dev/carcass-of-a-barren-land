@@ -76,7 +76,9 @@ export class Player {
     this.stamina = 100;
     this.onGround = true;
     this.vehicle = null;
-    this.vehSeat = null; // 'driver' | 'passenger' | null
+    this.vehSeat = null;
+    if (this.bodyRoot) this.bodyRoot.rotation.set(0, this.yaw, 0);
+    if (this._tpWeaponMesh) this._tpWeaponMesh.visible = true; // 'driver' | 'passenger' | null
     this.vehLeanOut = false;
     this.stepDist = 0;
     this.hurtFlash = 0;
@@ -529,9 +531,56 @@ export class Player {
     this.hurtFlash = 0.55;
     this.G.audio.hurt();
     if (this.hp <= 0) {
+      const hasCoopFriend = !!(this.G.mp && this.G.mp.remotePlayers && this.G.mp.remotePlayers.size > 0);
+      if (hasCoopFriend && !this.downed) {
+        if (this.vehicle) this.exitVehicle();
+        this.downed = true;
+        this.downTimer = 35;
+        this.hp = 1;
+        this.stance = 'prone';
+        if (this.G.ui) this.G.ui.toast('🩸 سقطت مصاباً! انتظر صديقك لإنعاشك خلال 35 ثانية');
+        if (this.G.mp && this.G.mp.broadcastDowned) this.G.mp.broadcastDowned(true);
+        return;
+      }
+      this.downed = false;
+      this.downTimer = 0;
       if (this.vehicle) this.exitVehicle();
       this.G.onDeath(source);
     }
+  }
+
+  revive(byName = '') {
+    if (!this.downed) return false;
+    this.downed = false;
+    this.downTimer = 0;
+    this.hp = 45;
+    this.stance = 'stand';
+    if (this.G.audio) this.G.audio.pickup();
+    if (this.G.ui) this.G.ui.toast(byName ? `💚 أنعشك ${byName}! عد للقتال` : '💚 تم إنعاشك!');
+    if (this.G.mp && this.G.mp.broadcastDowned) this.G.mp.broadcastDowned(false);
+    return true;
+  }
+
+  fireHumveeTurret() {
+    const v = this.vehicle;
+    const G = this.G;
+    if (!v || !v.hasTurret || (v.turretCd || 0) > 0) return false;
+    v.turretCd = 0.14;
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(G.camera.quaternion).normalize();
+    const origin = new THREE.Vector3(v.pos.x, v.pos.y + 2.32, v.pos.z);
+    if (v.turretGrp) v.turretGrp.rotation.y = Math.atan2(dir.x, dir.z) - v.yaw;
+    if (G.audio && G.audio.gunshot) G.audio.gunshot('m60');
+    if (G.particles) {
+      G.particles.burst(origin.x + dir.x * 1.1, origin.y + dir.y * 1.1, origin.z + dir.z * 1.1, 0xfacc15, 6, 3.0, 2.0, 0.14, 0.10);
+      if (G.particles.tracer) G.particles.tracer(origin.x, origin.y, origin.z, origin.x + dir.x * 55, origin.y + dir.y * 55, origin.z + dir.z * 55, 0xfef08a);
+    }
+    if (G.events && G.events.hitGlassRay) G.events.hitGlassRay(origin, dir, 75);
+    if (G.events && G.events.hitBossRay && G.events.hitBossRay(origin, dir, 75, 55)) return true;
+    const zhit = G.zombies && G.zombies.raycast ? G.zombies.raycast(origin, dir, 75) : null;
+    if (zhit && zhit.zombie && G.zombies.damage) {
+      G.zombies.damage(zhit.zombie, 55, zhit.head);
+    }
+    return true;
   }
 
   consume(id) {
@@ -699,6 +748,21 @@ export class Player {
     const t = this.interactTarget;
     if (!t) return;
     const G = this.G;
+    if (t.kind === 'revive' && t.peer) {
+      if (G.mp && G.mp.broadcastRevive) G.mp.broadcastRevive(t.peer.id);
+      t.peer.downed = false;
+      if (G.audio) G.audio.pickup();
+      if (G.ui) G.ui.toast(`💚 أنعشت صديقك ${t.peer.name || ''}!`);
+      return;
+    }
+    if (t.kind === 'airdrop') {
+      if (G.events && G.events.openAirdrop) G.events.openAirdrop();
+      return;
+    }
+    if (t.kind === 'trader') {
+      if (G.ui && G.ui.openTraderShop) G.ui.openTraderShop();
+      return;
+    }
     if (t.kind === 'drop') {
       const taken = G.props.takeDrop(t);
       if (taken) {
@@ -830,7 +894,7 @@ export class Player {
       if (r.kind === 'bush' && r.harvested >= 0) continue;
       if (r.kind === 'ore' && !r.alive) continue;
       const isWorkbench = r.kind === 'structure' && r.type === 'workbench';
-      if (!isWorkbench && !['crate', 'bush', 'bag', 'corpse', 'vehicle', 'ore'].includes(r.kind)) continue;
+      if (!isWorkbench && !['crate', 'bush', 'bag', 'corpse', 'vehicle', 'ore', 'airdrop', 'trader'].includes(r.kind)) continue;
       const tx = r.kind === 'vehicle' ? r.pos.x : (r.x !== undefined ? r.x : c.x);
       const tz = r.kind === 'vehicle' ? r.pos.z : (r.z !== undefined ? r.z : c.z);
       const ty = r.kind === 'vehicle' ? r.pos.y : (r.y !== undefined ? r.y : this.pos.y);
@@ -844,6 +908,14 @@ export class Player {
       if (r.kind !== 'ore' && !hasLineOfSight(this.G.grid, this.pos.x, this.pos.z, tx, tz, eyeY, ty + 0.55, r)) continue;
       const score = d - dot * 0.8 - (r.kind === 'corpse' ? 0.5 : 0);
       if (score < bestScore) { bestScore = score; best = r; }
+    }
+    // Co-op Revive detection for downed friends within 3.4m
+    if (this.G.mp && this.G.mp.remotePlayers) {
+      for (const rp of this.G.mp.remotePlayers.values()) {
+        if (!rp.downed) continue;
+        const d = Math.hypot(rp.pos.x - this.pos.x, rp.pos.z - this.pos.z);
+        if (d < 3.4) return { kind: 'revive', peer: rp, x: rp.pos.x, y: rp.pos.y, z: rp.pos.z };
+      }
     }
     // Underwater close fish catching via interact button too!
     if ((this.swimming || this.underwater) && this.G.props && this.G.props.fish) {
@@ -1166,8 +1238,9 @@ export class Player {
       R.weaponMount.rotation.z = lerp(R.weaponMount.rotation.z, mountRZ, rate);
     }
 
+    if (this._tpWeaponMesh) this._tpWeaponMesh.visible = true;
     this.bodyRoot.position.copy(this.pos);
-    this.bodyRoot.rotation.y = this.yaw;
+    this.bodyRoot.rotation.set(0, this.yaw, 0);
 
     // Exact 2-Bone Arm IK for Left Support Hand on ALL two-handed weapons (locked directly onto handguard/forend!)
     const supSock = this._tpWeaponMesh && this._tpWeaponMesh.userData && this._tpWeaponMesh.userData.supportSocket;
@@ -1250,6 +1323,50 @@ export class Player {
       G.camera.lookAt(this._camLook);
       this.yaw = v.yaw + Math.PI;
     }
+
+    // v1.7.0: Seat the player's actual chosen 3D outfit rig inside the vehicle in 3rd-person view!
+    this._syncSeatedBody(v, isPassenger, isLeaning);
+  }
+
+  _syncSeatedBody(v, isPassenger, isLeaning) {
+    if (!this.bodyRoot || !this.rig) return;
+    const showSeated = this.hp > 0 && this.viewMode === 'tp' && !isLeaning;
+    this.bodyRoot.visible = showSeated;
+    if (!showSeated) return;
+
+    v.root.updateMatrixWorld(false);
+    const seatLocal = isPassenger
+      ? (v.passengerSeatLocal || new THREE.Vector3(-0.44, 0.78, -0.05))
+      : (v.driverSeatLocal || new THREE.Vector3(0.44, 0.78, -0.05));
+    if (!this._tmpSeatWorld) this._tmpSeatWorld = new THREE.Vector3();
+    this._tmpSeatWorld.copy(seatLocal).applyMatrix4(v.root.matrixWorld);
+    this.bodyRoot.position.copy(this._tmpSeatWorld);
+    this.bodyRoot.quaternion.copy(v.root.quaternion).multiply(this._flipYQuat);
+
+    if (this._tpWeaponMesh) this._tpWeaponMesh.visible = false;
+
+    const R = this.rig;
+    R.pelvis.position.y = 0.08;
+    R.pelvis.rotation.set(0, 0, 0);
+    R.torso.rotation.set(-0.06, 0, 0);
+    R.head.rotation.set(0, clamp((this.driverLookYaw || 0) * 0.22, -0.45, 0.45), 0);
+    R.legL.rotation.set(1.48, 0, 0);
+    R.legR.rotation.set(1.48, 0, 0);
+    R.shinL.rotation.set(-1.42, 0, 0);
+    R.shinR.rotation.set(-1.42, 0, 0);
+
+    if (!isPassenger) {
+      const stTilt = clamp((v.steer || 0) * 0.35, -0.35, 0.35);
+      R.armR.rotation.set(1.12 + stTilt * 0.25, 0.22, -0.06);
+      R.forearmR.rotation.set(0.44, 0, 0);
+      R.armL.rotation.set(1.12 - stTilt * 0.25, -0.22, 0.06);
+      R.forearmL.rotation.set(0.44, 0, 0);
+    } else {
+      R.armR.rotation.set(0.58, 0.16, 0);
+      R.forearmR.rotation.set(0.72, 0, 0);
+      R.armL.rotation.set(0.58, -0.16, 0);
+      R.forearmL.rotation.set(0.72, 0, 0);
+    }
   }
 
   update(dt) {
@@ -1263,6 +1380,17 @@ export class Player {
     // Survival vitals drain
     this.food = Math.max(0, this.food - dt * 0.09);
     this.water = Math.max(0, this.water - dt * 0.13);
+    if (this.vehicle && this.vehicle.turretCd > 0) this.vehicle.turretCd = Math.max(0, this.vehicle.turretCd - dt);
+    if (this.downed) {
+      this.downTimer -= dt;
+      if (this.downTimer <= 0) {
+        this.downed = false;
+        this.hp = 0;
+        if (this.G.mp && this.G.mp.broadcastDowned) this.G.mp.broadcastDowned(false);
+        this.G.onDeath('نزيف');
+        return;
+      }
+    }
     if (this.food <= 0) this.damage(dt * 2.2, 'الجوع');
     if (this.water <= 0) this.damage(dt * 3.0, 'العطش');
     if (this.food > 70 && this.water > 70 && this.hp < 100) {
@@ -1273,7 +1401,6 @@ export class Player {
     const uiBlockingInput = !!(G.ui && (G.ui.pauseOpen || G.ui.settingsOpen || G.ui.editorMode));
 
     if (this.vehicle) {
-      this.bodyRoot.visible = false;
       const v = this.vehicle;
       if (this.vehSeat === 'passenger') {
         // Co-Op Front Passenger: friend drives while passenger rides or leans out the door window to shoot!

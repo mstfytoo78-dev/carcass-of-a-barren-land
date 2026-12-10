@@ -450,6 +450,22 @@ export function buildLootModel(itemId) {
       break;
     }
 
+    case 'turret': {
+      g.add(
+        mk(new THREE.CylinderGeometry(0.11, 0.15, 0.14, 8), 0x334155, { y: 0.08 }),
+        mk(new THREE.BoxGeometry(0.16, 0.12, 0.18), 0x475569, { y: 0.20 }),
+        mk(new THREE.CylinderGeometry(0.025, 0.025, 0.26, 8), 0x1e293b, { y: 0.21, z: 0.16, rx: Math.PI / 2 }),
+        mk(new THREE.SphereGeometry(0.032, 8, 8), 0xef4444, { y: 0.28, emissive: 0xef4444, emissiveIntensity: 0.9 })
+      );
+      break;
+    }
+    case 'landmine': {
+      g.add(
+        mk(new THREE.CylinderGeometry(0.15, 0.17, 0.07, 12), 0x3f4f3a, { y: 0.04 }),
+        mk(new THREE.CylinderGeometry(0.055, 0.065, 0.03, 10), 0xef4444, { y: 0.09, emissive: 0xef4444, emissiveIntensity: 0.9 })
+      );
+      break;
+    }
     default: {
       // Fallback sculpted supply satchel (never a plain cube)
       g.add(

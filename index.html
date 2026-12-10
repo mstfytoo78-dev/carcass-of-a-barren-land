@@ -888,14 +888,14 @@
             <div class="about-box">
               <div class="about-row"><span data-i18n="game_label">اسم اللعبة:</span><strong data-i18n="game_title">جيفة القحل</strong></div>
               <div class="about-row"><span data-i18n="dev_label">المطور:</span><strong id="about-dev">مصطفى</strong></div>
-              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.6.9.3</strong></div>
+              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.7.0</strong></div>
               <div class="about-row"><span data-i18n="updates_label">التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm" data-i18n="check_updates">🔄 التحقق من التحديثات</button></div>
             </div>
-            <h3 id="about-changelog-title" class="changelog-title">⚡ أبرز التحديثات في إصدار v1.6.9.3:</h3>
+            <h3 id="about-changelog-title" class="changelog-title">⚡ أبرز التحديثات في إصدار v1.7.0:</h3>
             <ul id="about-changelog-list" class="changelog">
-              <li><strong>🔫 مجسمات أسلحتك الـ 3D/GLB الحقيقية عند الإسقاط + مزامنة كاملة مع صديقك:</strong> عند إسقاط أي سلاح أو أداة (AKM، M4A1، PKM، القناص، المسدس، الفأس، الشوزن وغيرها) يسقط بنفس مجسمه الـ 3D الأصلي الذي تحمله بيدك، ويراه صديقك فوراً بنفس الشكل حتى لو انضم لاحقاً!</li>
-              <li><strong>📦 استقرار أغراض الصناديق على كل الطوابق + مجسمات 3D لكل العناصر (44 غرضاً):</strong> أغراض الصناديق والمخزون ترتد وتستقر فوق الطابق الأول والثاني والثالث والأسطح بدون اختراق الأرضيات أو الجدران، وكل عنصر يظهر كمجسم 3D حقيقي.</li>
-              <li><strong>🔇 واجهة نظيفة في اللعب الفردي:</strong> إخفاء أزرار الميكروفون والصوت والشات تلقائياً في اللوبي وداخل اللعبة عند اللعب وحدك، وإظهارها فوراً عند انضمام صديقك فقط + إصلاح ظهور مجسمات الأسلحة والموارد الساقطة بوضوح تام داخل الغرف المظلمة وخارجها.</li>
+              <li><strong>🪟 نوافذ زجاجية حقيقية قابلة للكسر + أشعة شمس واقعية:</strong> تم تفريغ نوافذ المنازل والمباني وتركيب زجاج شفاف يتكسر بشظايا وصوت حقيقي عند الرمي أو الضرب، مع دخول أشعة الشمس الذهبية بواقعية داخل الغرف!</li>
+              <li><strong>✈️ الإنزال الجوي + الزعيم العملاق (Juggernaut):</strong> طائرة شحن تُسقط صندوق إمداد بمظلة ودخان أحمر يحرسه زعيم عملاق بشريط دم ومكافآت نادرة.</li>
+              <li><strong>💚 نظام الإنعاش في اللعب الجماعي + همر عسكرية برشاش سقف + أبراج آلية وألغام + التاجر:</strong> إنعاش صديقك المصاب، همر مدرعة برشاش سقف 360°، برج رشاش آلي وألغام للدفاع في القمر الدموي، ونقطة أمان التاجر لتبديل الذهب والخردة.</li>
             </ul>
           </div>
         </div>
@@ -926,6 +926,14 @@
       <div id="day-clock">☀️ اليوم 1 • 07:12</div>
       <div class="stat-line"><span id="biome-badge">🌲 الغابة</span><span id="kill-count">☠️ 0</span><span id="fps-badge">60 FPS</span></div>
       <div id="blood-alert" class="hidden">🩸 ليلة القمر الدموي!</div>
+    <div id="boss-bar" class="boss-bar hidden">
+      <div class="boss-head"><span id="boss-name">👹 الزعيم العملاق (Juggernaut)</span><span id="boss-hp-txt">1200 / 1200</span></div>
+      <div class="boss-track"><div id="boss-fill" class="boss-fill"></div></div>
+    </div>
+    <button id="btn-humvee-turret" class="hidden" type="button" style="background:linear-gradient(135deg,#b91c1c,#f59e0b);border:2px solid #fde047;color:#fff;font-weight:800;padding:9px 16px;border-radius:999px;position:fixed;right:18px;bottom:155px;z-index:45;box-shadow:0 4px 16px rgba(0,0,0,.5);">🔫 رشاش السقف</button>
+    <div id="downed-bar" class="downed-bar hidden">
+      <span>🩸 أنت مصاب! انتظر صديقك لإنعاشك — </span><strong id="downed-sec">35</strong><span> ث</span>
+    </div>
     </div>
 
     <!-- Independently Customizable Top Quick Buttons (Eye / Flashlight / Craft / Pause) -->
@@ -1102,5 +1110,17 @@
   </div>
 
   <script type="module" src="./js/main.js"></script>
+
+  <!-- v1.7.0 Safe Zone Trader Shop Modal -->
+  <div id="trader-modal" class="overlay hidden">
+    <div class="card" style="max-width:520px;width:92vw;max-height:82vh;display:flex;flex-direction:column;gap:10px;">
+      <div class="modal-head">
+        <h2>🏪 متجر التاجر — نقطة الأمان</h2>
+        <button id="btn-trader-close" class="btn-sm" type="button">✕ إغلاق</button>
+      </div>
+      <div id="trader-wallet" style="display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:#fde68a;background:rgba(15,23,42,.65);padding:8px 12px;border-radius:10px;"></div>
+      <div id="trader-deals-list" style="overflow-y:auto;display:flex;flex-direction:column;gap:8px;max-height:54vh;"></div>
+    </div>
+  </div>
 </body>
 </html>

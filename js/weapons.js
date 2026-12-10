@@ -645,6 +645,8 @@ export class Weapons {
     }
 
     // 1. Check zombies & Cave Dwellers in reach
+    if (G.events && G.events.hitGlassSphere) G.events.hitGlassSphere(origin.x + dir.x * 1.4, origin.y + dir.y * 1.4, origin.z + dir.z * 1.4, 1.6);
+    if (G.events && G.events.hitBossRay) G.events.hitBossRay(origin, dir, d.reach + 0.8, d.dmg || 25);
     const zhit = G.zombies.raycast(origin, dir, d.reach + 0.45);
     const chit = G.caves ? G.caves.raycast(origin, dir, d.reach + 0.45) : null;
     if (chit && (!zhit || chit.dist < zhit.dist)) {
@@ -903,6 +905,8 @@ export class Weapons {
         }
       }
 
+      if (G.events && G.events.hitGlassRay) G.events.hitGlassRay(origin, dir, maxD);
+      if (G.events && G.events.hitBossRay && G.events.hitBossRay(origin, dir, maxD, d.dmg || 32)) { continue; }
       const zhit = G.zombies.raycast(origin, dir, maxD);
       const chit = G.caves ? G.caves.raycast(origin, dir, maxD) : null;
       let endPt;

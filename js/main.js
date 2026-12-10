@@ -4,6 +4,7 @@ import { Terrain, WATER, LIMIT } from './terrain.js';
 import { Sky, SHADOW_LEVELS, normalizeShadowLevel } from './sky.js';
 import { Grass } from './grass.js';
 import { Props } from './props.js';
+import { WorldEvents } from './worldEvents.js';
 import { Structures } from './structures.js';
 import { Vehicles } from './vehicles.js';
 import { Zombies } from './zombies.js';
@@ -468,6 +469,7 @@ class Game {
 
       this.ui.setLoading(0.46, 'جاري بناء المباني الضخمة والصناديق الخضراء والحمراء...');
       await nextFrame();
+      this.events = new WorldEvents(this);
       this.props = new Props(this);
       this.props.build(this.seed, save && save.props);
 
@@ -712,6 +714,7 @@ class Game {
     this.zombies.update(dt);
     if (this.caves) this.caves.update(dt);
     this.props.update(dt, this.camera.position);
+    if (this.events) this.events.update(dt);
     this.structures.update(dt);
     this.particles.update(dt);
     this.grass.update(dt, this.player.pos, this.camera.position);

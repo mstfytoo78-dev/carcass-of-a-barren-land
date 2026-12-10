@@ -2,7 +2,7 @@
 // Checks https://api.github.com/repos/mstfytoo78-dev/carcass-of-a-barren-land/releases/latest
 // Shows corner update badge ONLY when a newer version is published, downloads & installs APK in-app.
 
-export const APP_VERSION = '1.6.9.3';
+export const APP_VERSION = '1.7.0';
 export const GITHUB_OWNER = 'mstfytoo78-dev';
 export const GITHUB_REPO = 'carcass-of-a-barren-land';
 export const RELEASES_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;

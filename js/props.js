@@ -152,23 +152,49 @@ function houseLayout(rng) {
   for (const [px, pz] of [[-w / 2, -d / 2], [w / 2, -d / 2], [-w / 2, d / 2], [w / 2, d / 2]]) {
     P.push(box(0.42, H + 0.1, 0.42, trim, { x: px, y: H / 2, z: pz }));
   }
-  // Thick solid walls
-  P.push(box(w, H, t, wallC, { y: H / 2, z: -d / 2, vary: 0.06 }));
-  P.push(box(t, H, d, wallC, { x: -w / 2, y: H / 2, vary: 0.06 }));
-  P.push(box(t, H, d, wallC, { x: w / 2, y: H / 2, vary: 0.06 }));
-  // Front wall with real framed doorway (door opening x in [0.75..2.25])
-  P.push(box(4.85, H, t, wallC, { x: -1.675, y: H / 2, z: d / 2, vary: 0.06 }));
+  // v1.7.0: Real carved-out open window apertures with breakable glass panes & volumetric sunbeams!
+  const windows = [];
+  const winH = 0.96, winBot = 1.12, winTop = winBot + winH; // [1.12..2.08]
+  // Back wall (z = -d/2): carved windows at x=-2.0 and x=+2.0 (width 1.32 each)
+  P.push(box(1.44, H, t, wallC, { x: -3.38, y: H / 2, z: -d / 2, vary: 0.06 }));
+  P.push(box(2.68, H, t, wallC, { x: 0,     y: H / 2, z: -d / 2, vary: 0.06 }));
+  P.push(box(1.44, H, t, wallC, { x: 3.38,  y: H / 2, z: -d / 2, vary: 0.06 }));
+  for (const wx of [-2.0, 2.0]) {
+    P.push(box(1.32, winBot, t, wallC, { x: wx, y: winBot / 2, z: -d / 2 }));
+    P.push(box(1.32, H - winTop, t, wallC, { x: wx, y: winTop + (H - winTop) / 2, z: -d / 2 }));
+    P.push(box(1.48, 0.10, t + 0.16, trim, { x: wx, y: winBot, z: -d / 2 }));
+    P.push(box(1.44, 0.10, t + 0.10, frame, { x: wx, y: winTop, z: -d / 2 }));
+    windows.push({ x: wx, y: winBot + winH / 2, z: -d / 2, w: 1.30, h: winH, ry: 0, inX: 0, inZ: 1 });
+  }
+  // Left wall (x = -w/2): carved window at z=0 (width 1.40)
+  P.push(box(t, H, 2.90, wallC, { x: -w / 2, y: H / 2, z: -2.15, vary: 0.06 }));
+  P.push(box(t, H, 2.90, wallC, { x: -w / 2, y: H / 2, z:  2.15, vary: 0.06 }));
+  P.push(box(t, winBot, 1.40, wallC, { x: -w / 2, y: winBot / 2, z: 0 }));
+  P.push(box(t, H - winTop, 1.40, wallC, { x: -w / 2, y: winTop + (H - winTop) / 2, z: 0 }));
+  P.push(box(t + 0.16, 0.10, 1.54, trim, { x: -w / 2, y: winBot, z: 0 }));
+  P.push(box(t + 0.10, 0.10, 1.50, frame, { x: -w / 2, y: winTop, z: 0 }));
+  windows.push({ x: -w / 2, y: winBot + winH / 2, z: 0, w: 1.38, h: winH, ry: Math.PI / 2, inX: 1, inZ: 0 });
+  // Right wall (x = +w/2): carved window at z=-0.8 (width 1.40)
+  P.push(box(t, H, 2.10, wallC, { x: w / 2, y: H / 2, z: -2.55, vary: 0.06 }));
+  P.push(box(t, H, 3.70, wallC, { x: w / 2, y: H / 2, z:  1.75, vary: 0.06 }));
+  P.push(box(t, winBot, 1.40, wallC, { x: w / 2, y: winBot / 2, z: -0.8 }));
+  P.push(box(t, H - winTop, 1.40, wallC, { x: w / 2, y: winTop + (H - winTop) / 2, z: -0.8 }));
+  P.push(box(t + 0.16, 0.10, 1.54, trim, { x: w / 2, y: winBot, z: -0.8 }));
+  P.push(box(t + 0.10, 0.10, 1.50, frame, { x: w / 2, y: winTop, z: -0.8 }));
+  windows.push({ x: w / 2, y: winBot + winH / 2, z: -0.8, w: 1.38, h: winH, ry: Math.PI / 2, inX: -1, inZ: 0 });
+  // Front wall with real framed doorway (x in [0.75..2.25]) AND carved window at x=-2.0
+  P.push(box(1.44, H, t, wallC, { x: -3.38, y: H / 2, z: d / 2, vary: 0.06 }));
+  P.push(box(2.09, H, t, wallC, { x: -0.295, y: H / 2, z: d / 2, vary: 0.06 }));
+  P.push(box(1.32, winBot, t, wallC, { x: -2.0, y: winBot / 2, z: d / 2 }));
+  P.push(box(1.32, H - winTop, t, wallC, { x: -2.0, y: winTop + (H - winTop) / 2, z: d / 2 }));
+  P.push(box(1.48, 0.10, t + 0.16, trim, { x: -2.0, y: winBot, z: d / 2 }));
+  P.push(box(1.44, 0.10, t + 0.10, frame, { x: -2.0, y: winTop, z: d / 2 }));
+  windows.push({ x: -2.0, y: winBot + winH / 2, z: d / 2, w: 1.30, h: winH, ry: 0, inX: 0, inZ: -1 });
   P.push(box(1.85, H, t, wallC, { x: 3.175, y: H / 2, z: d / 2, vary: 0.06 }));
   P.push(box(1.6, 0.85, t, wallC, { x: 1.5, y: H - 0.425, z: d / 2 }));
   P.push(box(1.8, 0.16, t + 0.12, frame, { x: 1.5, y: 2.28, z: d / 2 }));
   P.push(box(0.14, 2.28, t + 0.1, frame, { x: 0.72, y: 1.14, z: d / 2 }));
   P.push(box(0.14, 2.28, t + 0.1, frame, { x: 2.28, y: 1.14, z: d / 2 }));
-  // Framed windows with sills & mullions
-  for (const [x, z, ry] of [[-2.0, -d / 2, 0], [2.0, -d / 2, 0], [-w / 2, 0, Math.PI / 2], [w / 2, -0.8, Math.PI / 2], [-2.0, d / 2, 0]]) {
-    P.push(box(1.36, 1.06, t + 0.08, frame, { x, y: 1.62, z, ry }));
-    P.push(box(1.18, 0.88, t + 0.11, win, { x, y: 1.62, z, ry }));
-    P.push(box(1.52, 0.12, t + 0.18, trim, { x, y: 1.06, z, ry }));
-  }
   // Ceiling slab + pitched solid roof seated directly on top of walls
   P.push(box(w + 0.2, 0.18, d + 0.2, 0x4b423a, { y: H + 0.05 }));
   P.push(prism(d / 2 + 0.45, 1.85, w + 0.65, roofC, { y: H + 0.12, vary: 0.07 }));
@@ -190,7 +216,7 @@ function houseLayout(rng) {
   const ceilings = [
     { x: 0, z: 0, hx: w / 2 + 0.25, hz: d / 2 + 0.25, minY: H - 0.05, h: H + 1.95 },
   ];
-  return { parts: P, walls, ceilings, crates: [[-2.6, -2.3, 'green']], floor: { hx: w / 2, hz: d / 2, y: 0.14 }, sleepSpots: [[0.2, -1.2, 0.14]] };
+  return { parts: P, walls, ceilings, windows, crates: [[-2.6, -2.3, 'green']], floor: { hx: w / 2, hz: d / 2, y: 0.14 }, sleepSpots: [[0.2, -1.2, 0.14]] };
 }
 
 function stationLayout() {
@@ -409,26 +435,49 @@ function megaLayout(rng) {
     }
   }
 
-  // Story 1 & Story 2 outer walls (with wide open entrance at front z=+6, x in [-2.4..2.4], plus big window bays!)
+  // v1.7.0: Story 1 & Story 2 outer walls with REAL open carved window bays + breakable glass & sunbeams!
+  const windows = [];
   for (let fl = 0; fl < 2; fl++) {
     const by = fl * fh;
-    P.push(box(w, fh, t, conc, { y: by + fh / 2, z: -d / 2, vary: 0.12 }));
-    P.push(box(t, fh, d, conc, { x: -w / 2, y: by + fh / 2, vary: 0.12 }));
-    P.push(box(t, fh, d, conc, { x: w / 2, y: by + fh / 2, vary: 0.12 }));
-    P.push(box(5.6, fh, t, conc, { x: -5.2, y: by + fh / 2, z: d / 2, vary: 0.12 }));
-    P.push(box(5.6, fh, t, conc, { x: 5.2, y: by + fh / 2, z: d / 2, vary: 0.12 }));
+    const wb = 1.15, wh = 1.45, wt = wb + wh; // window opening y in [by+1.15 .. by+2.60]
+    // Front & Back carved walls (windows at x=-5.2 and x=+5.2, width 2.6)
+    for (const sideZ of [-d / 2, d / 2]) {
+      const isFront = sideZ > 0;
+      const inZ = isFront ? -1 : 1;
+      P.push(box(1.5, fh, t, conc, { x: -7.25, y: by + fh / 2, z: sideZ, vary: 0.12 }));
+      P.push(box(1.5, fh, t, conc, { x:  7.25, y: by + fh / 2, z: sideZ, vary: 0.12 }));
+      if (isFront) {
+        P.push(box(1.5, fh, t, conc, { x: -3.15, y: by + fh / 2, z: sideZ, vary: 0.12 }));
+        P.push(box(1.5, fh, t, conc, { x:  3.15, y: by + fh / 2, z: sideZ, vary: 0.12 }));
+      } else {
+        P.push(box(7.8, fh, t, conc, { x: 0, y: by + fh / 2, z: sideZ, vary: 0.12 }));
+      }
+      for (const wx of [-5.2, 5.2]) {
+        P.push(box(2.6, wb, t, conc, { x: wx, y: by + wb / 2, z: sideZ, vary: 0.10 }));
+        P.push(box(2.6, fh - wt, t, conc, { x: wx, y: by + wt + (fh - wt) / 2, z: sideZ, vary: 0.10 }));
+        P.push(box(2.74, 0.12, t + 0.14, trim, { x: wx, y: by + wb, z: sideZ }));
+        P.push(box(2.70, 0.12, t + 0.10, trim, { x: wx, y: by + wt, z: sideZ }));
+        windows.push({ x: wx, y: by + wb + wh / 2, z: sideZ, w: 2.56, h: wh, ry: 0, inX: 0, inZ });
+      }
+    }
+    // Left & Right carved walls (windows at z=-2.6 and z=+2.6, width 2.4)
+    for (const sideX of [-w / 2, w / 2]) {
+      const inX = sideX < 0 ? 1 : -1;
+      P.push(box(t, fh, 2.2, conc, { x: sideX, y: by + fh / 2, z: -4.9, vary: 0.12 }));
+      P.push(box(t, fh, 2.8, conc, { x: sideX, y: by + fh / 2, z:  0.0, vary: 0.12 }));
+      P.push(box(t, fh, 2.2, conc, { x: sideX, y: by + fh / 2, z:  4.9, vary: 0.12 }));
+      for (const wz of [-2.6, 2.6]) {
+        P.push(box(t, wb, 2.4, conc, { x: sideX, y: by + wb / 2, z: wz, vary: 0.10 }));
+        P.push(box(t, fh - wt, 2.4, conc, { x: sideX, y: by + wt + (fh - wt) / 2, z: wz, vary: 0.10 }));
+        P.push(box(t + 0.14, 0.12, 2.54, trim, { x: sideX, y: by + wb, z: wz }));
+        P.push(box(t + 0.10, 0.12, 2.50, trim, { x: sideX, y: by + wt, z: wz }));
+        windows.push({ x: sideX, y: by + wb + wh / 2, z: wz, w: 2.36, h: wh, ry: Math.PI / 2, inX, inZ: 0 });
+      }
+    }
     if (fl === 1) {
       P.push(box(4.8, 1.0, t, trim, { x: 0, y: by + 0.5, z: d / 2 }));
     } else {
       P.push(box(5.0, 0.6, t + 0.1, trim, { x: 0, y: by + fh - 0.3, z: d / 2 }));
-    }
-    for (const wx of [-5.2, 5.2]) {
-      P.push(box(2.6, 1.4, t + 0.08, dark, { x: wx, y: by + 1.9, z: d / 2 }));
-      P.push(box(2.6, 1.4, t + 0.08, dark, { x: wx, y: by + 1.9, z: -d / 2 }));
-    }
-    for (const wz of [-2.6, 2.6]) {
-      P.push(box(t + 0.08, 1.4, 2.4, dark, { x: -w / 2, y: by + 1.9, z: wz }));
-      P.push(box(t + 0.08, 1.4, 2.4, dark, { x: w / 2, y: by + 1.9, z: wz }));
     }
   }
 
@@ -546,7 +595,7 @@ function megaLayout(rng) {
     [-0.5, 2.2, fh],
     [0.5, -2.4, ry],
   ];
-  return { parts: P, walls, floors, ceilings, crates, sleepSpots };
+  return { parts: P, walls, floors, ceilings, windows, crates, sleepSpots };
 }
 
 function wreckGeo(seed) {
@@ -879,6 +928,13 @@ export class Props {
       const [x, z] = rot(cx, cz);
       const cy = ly !== undefined ? s.h + ly : s.h + (lay.floor && lay.floor.y !== undefined ? lay.floor.y : 0.14);
       this._addCrate(s.x + x, s.z + z, s.rot, table, cy);
+    }
+    if (lay.windows && this.G && this.G.events && this.G.events.registerGlassWindow) {
+      for (const wn of lay.windows) {
+        const [wx, wz] = rot(wn.x, wn.z);
+        const [ix, iz] = rot(wn.inX || 0, wn.inZ || 0);
+        this.G.events.registerGlassWindow(s.x + wx, s.h + wn.y, s.z + wz, wn.w, wn.h, s.rot + (wn.ry || 0), ix, iz);
+      }
     }
     if (lay.sleepSpots) {
       for (const [sx, sz, sy] of lay.sleepSpots) {

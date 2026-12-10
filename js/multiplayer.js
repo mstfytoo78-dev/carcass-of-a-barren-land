@@ -1385,6 +1385,21 @@ export class MultiplayerManager {
     }, true);
   }
 
+  broadcastWindowBreak(winId) {
+    if (!this.roomCode) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({ type: 'win_break', msgId: `wb_${me.id}_${winId}_${Date.now()}`, roomCode: this.roomCode, fromId: me.id, winId }, true);
+  }
+  broadcastDowned(isDown) {
+    if (!this.roomCode) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({ type: 'downed', msgId: `dn_${me.id}_${Date.now()}`, roomCode: this.roomCode, fromId: me.id, name: me.name, downed: !!isDown }, true);
+  }
+  broadcastRevive(targetId) {
+    if (!this.roomCode || !targetId) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({ type: 'revive', msgId: `rv_${me.id}_${Date.now()}`, roomCode: this.roomCode, fromId: me.id, name: me.name, targetId }, true);
+  }
   broadcastLootTake(dropId, itemId, count) {
     if (!this.roomCode || !dropId) return;
     const me = this._myProfile();
@@ -2081,6 +2096,27 @@ export class MultiplayerManager {
         }
         break;
       }
+      case 'win_break': {
+        if (this.G.events && this.G.events.shatterWindow && pkt.winId !== undefined) {
+          this.G.events.shatterWindow(Number(pkt.winId), false);
+        }
+        break;
+      }
+      case 'downed': {
+        const rp = this.remotePlayers.get(senderId);
+        if (rp) rp.downed = !!pkt.downed;
+        if (pkt.downed && this.G.ui && pkt.name) {
+          this.G.ui.toast(`🩸 صديقك ${pkt.name} سقط مصاباً! اذهب لإنعاشه`);
+        }
+        break;
+      }
+      case 'revive': {
+        const me = this._myProfile();
+        if (pkt.targetId === me.id && this.G.player && this.G.player.revive) {
+          this.G.player.revive(pkt.name || '');
+        }
+        break;
+      }
       case 'loot_take': {
         if (pkt.dropId && this.G.props && this.G.props.takeDrop) {
           const rm = this.G.props.takeDrop(pkt.dropId);
@@ -2565,7 +2601,7 @@ export class MultiplayerManager {
 
           if (isLeaningOut) {
             // PASSENGER LEANING OUT WINDOW IN ATTACK STANCE: aims & fires weapon cleanly outside door!
-            rp.rig.root.rotation.y = rp.yaw;
+            rp.rig.root.rotation.set(0, rp.yaw, 0);
             bodyY = -0.66;
             bodyRZ = 0;
             torsoRX = -0.18;
@@ -2583,7 +2619,13 @@ export class MultiplayerManager {
             }
           } else {
             // SEATED INSIDE CABIN (Driver gripping steering wheel OR Passenger seated beside driver!)
-            rp.rig.root.rotation.y = veh.yaw + Math.PI;
+            // v1.7.0: Match vehicle full 3D tilt/quaternion AND keep friend's exact chosen outfit synced!
+            if (rp.outfit && rp.rig.outfitId !== rp.outfit && typeof rp.rig.applyOutfit === 'function') {
+              rp.rig.applyOutfit(rp.outfit);
+              rp.rig.outfitId = rp.outfit;
+            }
+            if (!this._flipYQuat) this._flipYQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+            rp.rig.root.quaternion.copy(veh.root.quaternion).multiply(this._flipYQuat);
             bodyY = -0.80;
             torsoRX = -0.06;
             headRX = 0;
@@ -2602,7 +2644,7 @@ export class MultiplayerManager {
           }
         } else {
           rp.rig.root.position.copy(rp.pos);
-          rp.rig.root.rotation.y = rp.yaw;
+          rp.rig.root.rotation.set(0, rp.yaw, 0);
 
           if (rp.swimming) {
             bodyRX = -1.18;

@@ -9,6 +9,7 @@ import { ACHIEVEMENT_CATEGORIES } from './achievements.js';
 import { ACCOUNT_PROVIDERS } from './account.js';
 import { RANKING_TABS, formatDurationAr } from './rankings.js';
 import { normalizeShadowLevel } from './sky.js';
+import { TRADER_DEALS } from './worldEvents.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -82,6 +83,11 @@ export class UI {
 
     this._bindButtons();
     this._bindLobby();
+    if ($('btn-trader-close')) $('btn-trader-close').onclick = () => $('trader-modal').classList.add('hidden');
+    if ($('btn-humvee-turret')) {
+      const fireT = (e) => { e.preventDefault(); if (this.G.player) this.G.player.fireHumveeTurret(); };
+      $('btn-humvee-turret').addEventListener('pointerdown', fireT);
+    }
     this._bindMultiplayer();
     this._bindAuth();
     this._bindAchievements();
@@ -159,6 +165,32 @@ export class UI {
     }
     this._syncCommsDockVisibility();
   }
+  openTraderShop() {
+    if (!$('trader-modal')) return;
+    $('trader-modal').classList.remove('hidden');
+    this.renderTraderShop();
+  }
+  renderTraderShop() {
+    const inv = this.G.inv ? this.G.inv.items : {};
+    const wEl = $('trader-wallet');
+    if (wEl) {
+      wEl.innerHTML = `<span>🪙 ذهب: <b>${inv.gold || 0}</b></span><span>🔩 خردة: <b>${inv.scrap || 0}</b></span><span>⚙️ حديد: <b>${inv.iron || 0}</b></span><span>🪨 فحم: <b>${inv.coal || 0}</b></span>`;
+    }
+    const list = $('trader-deals-list');
+    if (!list) return;
+    list.innerHTML = TRADER_DEALS.map(d => {
+      const costStr = Object.entries(d.cost).map(([k, n]) => `${ITEMS[k] ? ITEMS[k].icon + ' ' + ITEMS[k].name : k} ×${n}`).join(' + ');
+      const can = Object.entries(d.cost).every(([k, n]) => (inv[k] || 0) >= n);
+      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(30,41,59,.78);padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);">
+        <div><div style="font-weight:800;font-size:14px;">${d.label}</div><div style="font-size:12px;color:#94a3b8;">المطلوب: ${costStr}</div></div>
+        <button class="btn-sm ${can ? 'save-sm' : ''} trader-buy-btn" data-deal="${d.id}" ${can ? '' : 'style="opacity:.45"'}>تبديل</button>
+      </div>`;
+    }).join('');
+    list.querySelectorAll('.trader-buy-btn').forEach(btn => {
+      btn.onclick = () => { if (this.G.events) this.G.events.executeTrade(btn.dataset.deal); };
+    });
+  }
+
   hideMenu() {
     $('menu').classList.add('hidden');
     $('worlds-modal').classList.add('hidden');
@@ -3155,6 +3187,21 @@ export class UI {
       }
     }
 
+    // v1.7.0 Safe Zone Trader (green), Airdrop (gold/red) & Juggernaut Boss (crimson) on Minimap
+    if (G.events) {
+      const drawClamped = (wx, wz, fill, stroke, rad) => {
+        let [mx, my] = toMap(wx, wz);
+        const vx = mx - R, vy = my - R, vd = Math.hypot(vx, vy);
+        if (vd > R - 9) { mx = R + (vx / vd) * (R - 9); my = R + (vy / vd) * (R - 9); }
+        ctx.fillStyle = fill;
+        ctx.beginPath(); ctx.arc(mx, my, rad, 0, Math.PI * 2); ctx.fill();
+        if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.5; ctx.stroke(); }
+      };
+      if (G.events.trader) drawClamped(G.events.trader.x, G.events.trader.z, '#22c55e', '#ffffff', 4.4);
+      if (G.events.airdrop && G.events.airdrop.phase !== 'opened') drawClamped(G.events.airdrop.x, G.events.airdrop.z, '#facc15', '#ef4444', 5.0);
+      if (G.events.boss && G.events.boss.alive) drawClamped(G.events.boss.x, G.events.boss.z, '#dc2626', '#fde047', 5.4);
+    }
+
     // Co-Op Teammates (bright sky-blue dot clamped to radar rim so friends always locate each other!)
     if (G.mp && G.mp.remotePlayers && G.mp.remotePlayers.size > 0) {
       for (const rp of G.mp.remotePlayers.values()) {
@@ -3306,6 +3353,9 @@ export class UI {
         const ddef = ITEMS[t.itemId];
         pText = `${tr('pickup_drop', this.G.settings.lang)} ${ddef ? ddef.icon + ' ' + ddef.name : t.itemId} ×${t.count}`;
       }
+      else if (t.kind === 'revive') pText = `💚 إنعاش صديقك ${t.peer && t.peer.name ? t.peer.name : ''}`;
+      else if (t.kind === 'airdrop') pText = '📦 فتح صندوق الإنزال الجوي الأسطوري';
+      else if (t.kind === 'trader') pText = '🏪 التحدث مع التاجر (نقطة الأمان)';
       else if (t.kind === 'bag') pText = t.label || '🎒 جمع الغنائم';
       else if (t.kind === 'corpse') pText = '💀 استعادة أغراضك من جثتك';
       else if (t.kind === 'structure' && t.type === 'workbench') pText = '🧰 استخدام طاولة التصنيع';
@@ -3330,6 +3380,23 @@ export class UI {
     this.updateAmmo();
     const mapStep = (G.engine && (G.engine.isUltraSmooth || G.engine.ramSaver)) ? 0.12 : 0.075;
     this._mapTick = (this._mapTick || 0) + dt;
+    // v1.7.0 Boss HP Bar, Downed Timer & Humvee Roof Turret button
+    if ($('boss-bar')) {
+      const b = G.events && G.events.boss;
+      const showBoss = !!(b && b.alive && Math.hypot(b.x - p.pos.x, b.z - p.pos.z) < 55);
+      $('boss-bar').classList.toggle('hidden', !showBoss);
+      if (showBoss) {
+        if ($('boss-hp-txt')) $('boss-hp-txt').textContent = `${Math.ceil(b.hp)} / ${b.maxHp}`;
+        if ($('boss-fill')) $('boss-fill').style.width = `${Math.max(0, Math.min(100, (b.hp / b.maxHp) * 100))}%`;
+      }
+    }
+    if ($('downed-bar')) {
+      $('downed-bar').classList.toggle('hidden', !p.downed);
+      if (p.downed && $('downed-sec')) $('downed-sec').textContent = String(Math.max(0, Math.ceil(p.downTimer || 0)));
+    }
+    if ($('btn-humvee-turret')) {
+      $('btn-humvee-turret').classList.toggle('hidden', !(p.vehicle && p.vehicle.hasTurret));
+    }
     if (this._mapTick >= mapStep) { this._mapTick = 0; this._drawMinimap(); }
   }
 }

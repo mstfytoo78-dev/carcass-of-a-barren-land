@@ -7,6 +7,7 @@ const SPECS = {
   pickup: { name: 'شاحنة بيك أب', maxSpeed: 25.0, accel: 10.5, brake: 24, turn: 2.15, hp: 260, fuelBurn: 0.45, color: 0x8c2c24, climb: 1.15, suspTravel: 0.36 },
   jeep:   { name: 'جيب عسكري',   maxSpeed: 25.0, accel: 11.4, brake: 26, turn: 2.45, hp: 320, fuelBurn: 0.50, color: 0x4b572a, climb: 1.28, suspTravel: 0.42 },
   sedan:  { name: 'سيارة سيدان', maxSpeed: 25.0, accel: 10.8, brake: 24, turn: 2.25, hp: 200, fuelBurn: 0.38, color: 0x3b5875, climb: 0.96, suspTravel: 0.28 },
+  humvee: { name: 'همر عسكرية مدرعة', maxSpeed: 24.5, accel: 11.2, brake: 26, turn: 2.35, hp: 380, fuelBurn: 0.52, color: 0x3f4a2c, climb: 1.32, suspTravel: 0.44, hasTurret: true },
 };
 
 const box = (w, h, d, c, o = {}) => part(new THREE.BoxGeometry(w, h, d), c, o);
@@ -381,7 +382,7 @@ function buildVehicleMesh(type, colorOverride) {
   return {
     root, wheels, beam, nearGlow, headlightOrigin, headlightTarget, nearGlowOrigin, hlMat, eyeLocal,
     driverSeatLocal, passengerSeatLocal, passengerEyeLocal, passengerLeanEyeLocal, passengerLeanSeatLocal,
-    steeringWheel, driverHands, handL, handR, armL, armR, shoulderL, shoulderR, driverBody,
+    steeringWheel, driverHands, handL, handR, armL, armR, shoulderL, shoulderR, driverBody, skinMat, sleeveMat,
     skinMat, sleeveMat, hairMat,
     speedNeedle, rpmNeedle, fuelNeedle,
   };
@@ -418,12 +419,12 @@ export class Vehicles {
 
     // 2. Spawn military jeep near the military camp, pickup/sedan near gas station
     for (const site of t.sites) {
-      if (site.type === 'camp') this.spawn('jeep', site.x + 2, site.z + 23, Math.PI, 95);
+      if (site.type === 'camp') this.spawn('humvee', site.x + 2, site.z + 23, Math.PI, 100);
       else if (site.type === 'station') this.spawn('sedan', site.x + 4, site.z + 11, site.rot, 100, undefined, 0x9c8635);
     }
 
     // 3. Scatter 4 more vehicles across road points
-    const types = ['pickup', 'jeep', 'sedan', 'pickup'];
+    const types = ['humvee', 'jeep', 'sedan', 'pickup'];
     const colors = [0x3c5f80, 0x4b572a, 0x7c3333, 0x5d6452];
     const rps = t.roadPoints;
     for (let i = 0; i < types.length && rps.length > 0; i++) {
@@ -439,7 +440,26 @@ export class Vehicles {
 
   spawn(type, x, z, yaw = 0, fuel = 80, hp, color) {
     const sp = SPECS[type] || SPECS.pickup;
-    const built = buildVehicleMesh(type, color);
+    const built = buildVehicleMesh(type === 'humvee' ? 'jeep' : type, color || sp.color);
+    let turretGrp = null;
+    if (type === 'humvee') {
+      turretGrp = new THREE.Group();
+      const tMat = new THREE.MeshStandardMaterial({ color: 0x1e2428, roughness: 0.42, metalness: 0.62 });
+      const shieldMat = new THREE.MeshStandardMaterial({ color: 0x3f4a2c, roughness: 0.55, metalness: 0.35 });
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.50, 0.14, 12), shieldMat);
+      const shield = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.44, 0.08), shieldMat);
+      shield.position.set(0, 0.32, 0.34);
+      const gunBody = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 0.64), tMat);
+      gunBody.position.set(0, 0.38, 0.15);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.92, 8), tMat);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0.40, 0.85);
+      const ammoBox = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.28), new THREE.MeshStandardMaterial({ color: 0x4b572a, roughness: 0.6 }));
+      ammoBox.position.set(-0.18, 0.32, 0.18);
+      turretGrp.add(ring, shield, gunBody, barrel, ammoBox);
+      turretGrp.position.set(0, 1.92, -0.18);
+      (built.body || built.root).add(turretGrp);
+    }
     const y = this.terrain.getHeight(x, z);
     built.root.position.set(x, y, z);
     built.root.rotation.y = yaw;
@@ -475,6 +495,9 @@ export class Vehicles {
       bodyRoll: 0,
       noiseCd: 0,
       ...built,
+      turretGrp,
+      turretCd: 0,
+      hasTurret: !!(sp && sp.hasTurret),
       pitch: 0, roll: 0,
       // v1.2.1: independent 4-corner suspension (FL, FR, RL, RR):
       // cE = body offset from ground, cEV = its velocity, cG/cGV = last ground height / vertical speed
@@ -980,12 +1003,18 @@ export class Vehicles {
       v.steeringWheel.rotation.z = v.wheelVisual;
 
       const hasDriver = !!v.driver;
-      v.driverHands.visible = hasDriver;
-      v.armL.visible = hasDriver;
-      v.armR.visible = hasDriver;
-      // Show seated driver torso/head in 3rd-person, hide in 1st-person driver camera!
-      v.driverBody.visible = hasDriver && (!G.player || G.player.viewMode === 'tp');
-      if (hasDriver) {
+      const showFpHands = hasDriver && G.player && G.player.viewMode === 'fp';
+      // v1.7.0: Never show generic dummy driverBody — player's actual chosen outfit rig sits in the seat in 3rd-person!
+      // In 1st-person cockpit view, sync steering hands & sleeves to the player's chosen outfit colors.
+      v.driverBody.visible = false;
+      v.driverHands.visible = showFpHands;
+      v.armL.visible = showFpHands;
+      v.armR.visible = showFpHands;
+      if (showFpHands && G.player && G.player.bodyMats) {
+        if (v.skinMat) v.skinMat.color.copy(G.player.bodyMats.skin.color);
+        if (v.sleeveMat) v.sleeveMat.color.copy(G.player.bodyMats.jacket.color);
+      }
+      if (showFpHands) {
         v.steeringWheel.parent.updateMatrix();
         v.steeringWheel.updateMatrix();
         const zAxis = this._zAxis || (this._zAxis = new THREE.Vector3(0, 0, 1));

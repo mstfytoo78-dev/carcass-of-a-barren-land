@@ -157,7 +157,24 @@ function buildPieceGeo(piece, matDef) {
   return mergeGeometries(P);
 }
 
-const HP_MAX = { workbench: 180, campfire: 80, wall: 220, spikes: 140, torch_post: 70 };
+function turretGeo() {
+  const P = [
+    part(new THREE.CylinderGeometry(0.26, 0.42, 0.72, 8), 0x334155, { y: 0.36 }),
+    part(new THREE.BoxGeometry(0.46, 0.34, 0.56), 0x475569, { y: 0.95 }),
+    part(new THREE.CylinderGeometry(0.055, 0.06, 0.82, 8), 0x1e293b, { y: 0.98, z: 0.56, rx: Math.PI / 2 }),
+    part(new THREE.BoxGeometry(0.18, 0.14, 0.24), 0x991b1b, { x: 0.26, y: 0.92, z: -0.05 }),
+    part(new THREE.SphereGeometry(0.07, 8, 8), 0xef4444, { y: 1.20 }),
+  ];
+  return mergeGeometries(P);
+}
+function landmineGeo() {
+  const P = [
+    part(new THREE.CylinderGeometry(0.28, 0.32, 0.10, 12), 0x3f4f3a, { y: 0.05 }),
+    part(new THREE.CylinderGeometry(0.10, 0.12, 0.04, 10), 0xef4444, { y: 0.12 }),
+  ];
+  return mergeGeometries(P);
+}
+const HP_MAX = { workbench: 180, campfire: 80, wall: 220, spikes: 140, torch_post: 70, turret: 260, landmine: 40 };
 
 export class Structures {
   constructor(G) {
@@ -171,6 +188,8 @@ export class Structures {
       wall: wallGeo(),
       spikes: spikesGeo(),
       torch_post: torchGeo(),
+      turret: turretGeo(),
+      landmine: landmineGeo(),
     };
     this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
     this.buildMats = {};
@@ -271,6 +290,10 @@ export class Structures {
     } else if (type === 'torch_post') {
       s.col = this.grid.add({ kind: 'circle', x, z, r: 0.22, ref: s });
       s.cols.push(s.col);
+    } else if (type === 'turret') {
+      s.col = this.grid.add({ kind: 'circle', x, z, r: 0.55, top: y + 1.25, ref: s });
+    } else if (type === 'landmine') {
+      s.col = this.grid.add({ kind: 'circle', x, z, r: 0.35, solid: false, ref: s });
     } else if (type === 'spikes') {
       s.col = this.grid.add({ kind: 'circle', x, z, r: 0.9, solid: false, ref: s });
       s.cols.push(s.col);

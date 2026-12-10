@@ -157,7 +157,7 @@ export const DICT = {
     toast_peer_chest: 'فتح صندوقاً وتناثرت الغنائم!',
     updates_label: 'التحديثات:',
     about_changelog_title: '⚡ أبرز التحديثات في إصدار',
-    release_notes_v168: '• 🔫 إصلاح اختفاء مجسمات الأسلحة والموارد الساقطة نهائياً: منع حذف مجسمات GLB المشتركة عند الالتقاط وإضافة إضاءة ذاتية وحجم واضح لجميع الأسلحة والموارد الـ 44 حتى تظهر بوضوح داخل الغرف المظلمة وخارجها!\n• 🔇 إخفاء أزرار المايك والصوت والشات عند اللعب الفردي: تظهر هذه الأزرار في اللوبي وداخل اللعبة فقط عند انضمام صديق معك.\n• 📦 استقرار الأغراض فوق جميع الطوابق (الأول، الثاني، الثالث والأسطح) مع مزامنة فورية لصديقك.',
+    release_notes_v168: '• 🪟 نوافذ زجاجية حقيقية قابلة للكسر + أشعة شمس واقعية: تم تفريغ نوافذ المنازل والمباني وتركيب زجاج شفاف يتكسر بشظايا وصوت حقيقي عند الرمي أو الضرب مع دخول أشعة الشمس الذهبية داخل الغرف!\n• ✈️ الإنزال الجوي + الزعيم العملاق (Juggernaut): طائرة شحن تسقط صندوق إمداد بمظلة ودخان أحمر يحرسه زعيم عملاق بشريط دم ومكافآت نادرة.\n• 💚 نظام الإنعاش في اللعب الجماعي + همر عسكرية برشاش سقف + أبراج آلية وألغام + التاجر: إنعاش صديقك المصاب، همر مدرعة برشاش سقف، دفاعات القمر الدموي، ونقطة أمان التاجر.',
   },
   en: {
     game_title: 'Carcass of a Barren Land',
@@ -303,7 +303,7 @@ export const DICT = {
     toast_peer_chest: 'opened a crate and loot scattered!',
     updates_label: 'Updates:',
     about_changelog_title: '⚡ Highlights in version',
-    release_notes_v168: '• 🔫 Fixed invisible dropped weapons & resources: prevented shared GLB disposal on pickup and added clear self-lit visibility & larger scale for all 44 dropped weapons and resources indoors and outdoors!\n• 🔇 Clean solo HUD & Lobby: Mic, Speaker, and Chat buttons now stay hidden when playing solo and appear automatically only when a friend joins your squad.\n• 📦 Solid multi-floor crate & drop physics with full co-op sync.',
+    release_notes_v168: '• 🪟 Breakable Glass Windows + Realistic Sunbeams: Real carved building windows with translucent glass that shatters with shards & sound on gunshot/melee, plus volumetric golden sunbeams streaming indoors!\n• ✈️ Cargo Plane Airdrop + Juggernaut World Boss: Overhead cargo plane drops a red-smoke supply crate guarded by a giant Juggernaut Boss with a live Boss Health Bar.\n• 💚 Co-Op Knockdown & Revive + Armored Humvee Roof Turret + Auto-Turrets & Landmines + Safe Zone Trader Camp!',
   },
   tr: {
     game_title: 'Çorak Toprağın Leşi',
