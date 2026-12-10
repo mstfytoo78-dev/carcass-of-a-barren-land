@@ -1082,6 +1082,7 @@ export class UI {
   openFriendsModal(tab = 'friends') {
     this.syncProfileUI();
     if (this.G.rankings) this.G.rankings.syncWithServer(false);
+    if (this.G.mp && typeof this.G.mp.pollInboxNow === 'function') this.G.mp.pollInboxNow();
     $('friends-modal').classList.remove('hidden');
     this._selectFriendsTab(tab || this._friendsTab || 'friends');
   }
@@ -1220,6 +1221,27 @@ export class UI {
     if (!list) return;
     if ($('friends-count-lbl')) $('friends-count-lbl').textContent = `${mp.friends.length} صديق`;
     list.innerHTML = '';
+    if (mp.pendingInvite && mp.pendingInvite.roomCode) {
+      const inv = mp.pendingInvite;
+      const invRow = document.createElement('div');
+      invRow.className = 'friend-row';
+      invRow.style.border = '1px solid rgba(74, 222, 128, 0.7)';
+      invRow.style.background = 'rgba(22, 101, 52, 0.28)';
+      invRow.innerHTML = `<div class="fr-left"><span class="fr-av">${inv.fromAvatar || '📩'}</span><div class="fr-meta"><span class="fr-name">📩 دعوة من ${inv.fromName || 'صديق'}</span><span class="fr-sub">${inv.inWorld ? ('🌍 ' + (inv.worldName || 'عالم صديقك')) : '🏠 اللوبي الجماعي'} • غرفة ${inv.roomCode}</span></div></div>`;
+      const acts = document.createElement('div');
+      acts.className = 'fr-acts';
+      const accBtn = document.createElement('button');
+      accBtn.className = 'btn-sm save-sm';
+      accBtn.textContent = '✅ قبول';
+      accBtn.onclick = () => { $('friends-modal').classList.add('hidden'); mp.acceptInvite(inv); };
+      const decBtn = document.createElement('button');
+      decBtn.className = 'btn-sm del-sm';
+      decBtn.textContent = '✕';
+      decBtn.onclick = () => { mp.declineInvite(); this.renderFriendsList(); };
+      acts.append(accBtn, decBtn);
+      invRow.appendChild(acts);
+      list.appendChild(invRow);
+    }
     if (mp.friends.length === 0) {
       list.innerHTML = '<div class="rank-real-note">👥 لا يوجد أصدقاء مضافون بعد — افتح تبويب «➕ إضافة صديق» لإضافة صديق بالرابط أو المعرّف (ID)، أو «📶 واي فاي محلي» للعب مع من حولك فوراً!</div>';
       return;

@@ -3074,7 +3074,7 @@ body.editing-hud #vitals-box {
   position: fixed;
   top: max(12px, env(safe-area-inset-top));
   right: max(12px, env(safe-area-inset-right));
-  z-index: 98;
+  z-index: 9999;
   width: min(350px, calc(100vw - 24px));
   padding: 11px 13px;
   border-radius: 14px;

@@ -135,11 +135,13 @@ let _mpReqSeq = 1;
 const _mpPending = new Map();
 
 async function signalHttp(url, method = 'GET', body = '') {
+  let bridgeRes = null;
   try {
     const br = typeof window !== 'undefined' && window.AndroidBridge;
     if (br && typeof br.rankingsServerRequest === 'function') {
-      if (!window.__mpOrigRankCb) {
-        window.__mpOrigRankCb = window.__onRankServerResp || null;
+      if (!window.__mpRankCbHooked) {
+        window.__mpRankCbHooked = true;
+        const prevCb = window.__onRankServerResp || null;
         window.__onRankServerResp = (reqId, status, text) => {
           if (reqId && String(reqId).startsWith('mp_')) {
             const fn = _mpPending.get(reqId);
@@ -149,11 +151,11 @@ async function signalHttp(url, method = 'GET', body = '') {
             }
             return;
           }
-          if (window.__mpOrigRankCb) window.__mpOrigRankCb(reqId, status, text);
+          if (prevCb) prevCb(reqId, status, text);
         };
       }
       const id = `mp_${_mpReqSeq++}`;
-      return await new Promise((resolve) => {
+      bridgeRes = await new Promise((resolve) => {
         const timer = setTimeout(() => {
           _mpPending.delete(id);
           resolve({ ok: false, status: 0, text: '' });
@@ -164,13 +166,19 @@ async function signalHttp(url, method = 'GET', body = '') {
         });
         br.rankingsServerRequest(id, url, method, body || '');
       });
+      if (bridgeRes && (bridgeRes.ok || (bridgeRes.status >= 400 && bridgeRes.status < 500))) {
+        return bridgeRes;
+      }
     }
   } catch {}
 
   if (typeof fetch === 'function') {
     try {
       const headers = {};
-      if (method === 'POST' && url.startsWith('https://ntfy.sh/')) headers.Cache = 'yes';
+      if (method === 'POST' && url.startsWith('https://ntfy.sh/')) {
+        headers.Cache = 'yes';
+        headers['Content-Type'] = 'text/plain; charset=utf-8';
+      }
       const resp = await fetch(url, {
         method,
         headers,
@@ -179,10 +187,10 @@ async function signalHttp(url, method = 'GET', body = '') {
       const text = resp.ok ? await resp.text() : '';
       return { ok: resp.ok, status: resp.status, text };
     } catch {
-      return { ok: false, status: 0, text: '' };
+      return bridgeRes || { ok: false, status: 0, text: '' };
     }
   }
-  return { ok: false, status: 0, text: '' };
+  return bridgeRes || { ok: false, status: 0, text: '' };
 }
 
 function makeNameTagSprite(name, avatar) {
@@ -274,10 +282,19 @@ export class MultiplayerManager {
     this.netInfo = { online: true, wifi: false, cellular: false, hotspot: false, localIp: '' };
     this._seenMsgIds = new Set();
     // Server-clock-immune ntfy.sh cursors (start with relative window, then advance to exact env.id -> ZERO missed messages!)
-    this._inboxSince = '90s';
-    this._roomSince = '25s';
-    this._inboxAcc = 0;
+    this._inboxSince = '120s';
+    this._roomSince = '30s';
+    this._inboxAcc = 5.0;
     this._roomPollAcc = 0;
+    this._inboxTopic = '';
+    this._inboxEs = null;
+    this._inboxEsOpen = false;
+    this._inboxBackoffUntil = 0;
+    this._roomTopic = '';
+    this._roomEs = null;
+    this._roomEsOpen = false;
+    this._roomBackoffUntil = 0;
+    this._lastSignalStatus = 0;
     this._stateTxAcc = 0;
     this._zSyncAcc = 0;
     this._pingAcc = 0;
@@ -758,6 +775,7 @@ export class MultiplayerManager {
     }
     this._clearRemotePlayers();
     this._closeAllRtc();
+    this._closeRoomStream();
     this.roomCode = null;
     this.roomMode = 'offline';
     this.isHost = true;
@@ -776,8 +794,10 @@ export class MultiplayerManager {
 
   async sendGameInvite(target, forceLan = false) {
     if (!target || !target.id) return { ok: false, message: '⚠️ صديق غير صالح' };
-    const lanPeer = this._findLanPeerById(target.id) || (target.lanIp ? { ip: target.lanIp } : null);
-    const useLan = !!(forceLan || lanPeer);
+    const liveLanPeer = this._findLanPeerById(target.id);
+    const lanPeer = liveLanPeer || (forceLan && target.lanIp ? { ip: target.lanIp } : null);
+    const useLan = !!(forceLan || liveLanPeer);
+    const canOnline = this._isOnlineSignalReady();
 
     if (!useLan) {
       const elig = this.checkOnlineEligibility();
@@ -789,7 +809,7 @@ export class MultiplayerManager {
     const inWorld = !!(this.G && this.G.started && this.G.activeWorld);
     const pkt = {
       type: 'invite',
-      msgId: `${me.id}_${Date.now()}`,
+      msgId: `${me.id}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       fromId: me.id,
       fromName: me.name,
       fromAvatar: me.avatar,
@@ -804,25 +824,38 @@ export class MultiplayerManager {
         ? { x: Math.round(this.G.player.pos.x * 10) / 10, y: Math.round(this.G.player.pos.y * 10) / 10, z: Math.round(this.G.player.pos.z * 10) / 10 }
         : null,
       lanIp: this.netInfo.localIp || '',
-      transport: useLan ? (this.netInfo.online ? 'hybrid' : 'lan') : 'online',
+      transport: useLan ? (canOnline ? 'hybrid' : 'lan') : 'online',
       ts: Date.now(),
     };
 
+    let sentLan = false;
     if (lanPeer && lanPeer.ip) {
       this._sendLan(lanPeer.ip, pkt);
+      sentLan = true;
     }
-    if (!forceLan && this.netInfo.online && me.linked) {
-      await this._sendInboxPacket(target.id, pkt);
+    let sentOnline = false;
+    if (canOnline && (!forceLan || me.linked)) {
+      sentOnline = await this._sendInboxPacket(target.id, pkt);
     }
-    this.roomMode = this.netInfo.online ? (lanPeer ? 'hybrid' : 'online') : 'lan';
+    this.roomMode = canOnline ? (sentLan ? 'hybrid' : 'online') : 'lan';
+    this._ensureRoomStream();
+
+    if (!sentLan && !sentOnline) {
+      const errHint = this._lastSignalStatus === 429
+        ? 'الخادم مزدحم مؤقتاً — انتظر 5 ثوانٍ وحاول مجدداً'
+        : 'تحقق من اتصال الإنترنت لديك وحاول مرة أخرى';
+      return { ok: false, message: `⚠️ فشل إرسال الدعوة إلى «${target.name || target.id}»: ${errHint}` };
+    }
 
     this._addSystemChat(`📩 تم إرسال دعوة انضمام إلى «${target.name || target.id}»`);
     this._notifyUI();
     return {
       ok: true,
-      message: useLan
-        ? `📶 تم إرسال دعوة فورية عبر الواي فاي المحلي إلى «${target.name}»!`
-        : `📩 تم إرسال دعوة أونلاين إلى «${target.name}»!`,
+      message: sentLan && sentOnline
+        ? `📶🌐 تم إرسال الدعوة (محلي + أونلاين) إلى «${target.name}»!`
+        : sentLan
+          ? `📶 تم إرسال دعوة فورية عبر الواي فاي المحلي إلى «${target.name}»!`
+          : `📩 تم إرسال دعوة أونلاين إلى «${target.name}»! بانتظار قبوله...`,
     };
   }
 
@@ -848,12 +881,14 @@ export class MultiplayerManager {
   _presentIncomingInvite(inv) {
     if (!inv || !inv.fromId || !inv.roomCode) return;
     const me = this._myProfile();
-    if (inv.fromId === me.id) return;
+    if (String(inv.fromId).trim().toLowerCase() === String(me.id).trim().toLowerCase()) return;
     this.pendingInvite = inv;
     if (this.G.audio && this.G.audio.pickup) this.G.audio.pickup();
-    if (this.G.ui && this.G.ui.showInviteBanner) {
-      this.G.ui.showInviteBanner(inv);
+    if (this.G.ui) {
+      if (this.G.ui.showInviteBanner) this.G.ui.showInviteBanner(inv);
+      if (this.G.ui.toast) this.G.ui.toast(`📩 وصلتك دعوة لعب من «${inv.fromName || 'صديق'}»! اضغط قبول في الأعلى`);
     }
+    this._notifyUI();
   }
 
   async acceptInvite(invite = this.pendingInvite) {
@@ -1333,18 +1368,40 @@ export class MultiplayerManager {
     }
   }
 
+  _isOnlineSignalReady() {
+    if (this.netInfo && this.netInfo.online) return true;
+    if (typeof navigator !== 'undefined' && navigator.onLine !== false) return true;
+    if (this.G && this.G.rankings && this.G.rankings.serverState === 'online') return true;
+    return false;
+  }
+
   async _sendInboxPacket(targetId, obj, lanIp = '') {
     if (lanIp) this._sendLan(lanIp, obj);
-    const topic = INBOX_PREFIX + cleanTopicId(targetId);
-    if (!topic || !this.netInfo.online) return false;
-    const res = await signalHttp(`${SIGNAL_BASE}/${topic}`, 'POST', JSON.stringify(obj));
-    return !!(res && res.ok);
+    const cleanId = cleanTopicId(targetId);
+    if (!cleanId || !this._isOnlineSignalReady()) return false;
+    const topic = INBOX_PREFIX + cleanId;
+    const payload = JSON.stringify(obj);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await signalHttp(`${SIGNAL_BASE}/${topic}`, 'POST', payload);
+      this._lastSignalStatus = (res && res.status) || 0;
+      if (res && res.ok) return true;
+      if (res && res.status === 429) {
+        await new Promise(r => setTimeout(r, 1200));
+      } else if (attempt === 0) {
+        await new Promise(r => setTimeout(r, 450));
+      }
+    }
+    return false;
   }
 
   async _sendRoomOnline(obj) {
-    if (!this.roomCode || !this.netInfo.online) return false;
+    if (!this.roomCode || !this._isOnlineSignalReady()) return false;
     const topic = ROOM_PREFIX + cleanTopicId(this.roomCode);
     const res = await signalHttp(`${SIGNAL_BASE}/${topic}`, 'POST', JSON.stringify(obj));
+    this._lastSignalStatus = (res && res.status) || 0;
+    if (res && res.status === 429) {
+      this._roomBackoffUntil = Date.now() + 8000;
+    }
     return !!(res && res.ok);
   }
 
@@ -1606,6 +1663,23 @@ export class MultiplayerManager {
           lanIp: senderIp || pkt.lanIp || '',
           transport: via === 'lan' ? 'lan' : (pkt.transport || 'online'),
         });
+        if (senderId) {
+          const ackPkt = {
+            type: 'invite_ack',
+            msgId: `iack_${me.id}_${pkt.msgId || Date.now()}`,
+            fromId: me.id,
+            name: me.name,
+            roomCode: pkt.roomCode || '',
+            ts: Date.now(),
+          };
+          this._sendInboxPacket(senderId, ackPkt, senderIp || pkt.lanIp || '');
+        }
+        break;
+      }
+      case 'invite_ack': {
+        if (this.G.ui && this.G.ui.toast) {
+          this.G.ui.toast(`✅ وصلت دعوتك إلى «${pkt.name || senderId}»!`);
+        }
         break;
       }
       case 'join': {
@@ -1898,22 +1972,131 @@ export class MultiplayerManager {
     }
   }
 
-  async _pollOnlineInbox() {
-    if (this._pollingInbox || !this.netInfo.online) return;
+  _closeInboxStream() {
+    if (this._inboxEs) {
+      try { this._inboxEs.close(); } catch {}
+      this._inboxEs = null;
+    }
+    this._inboxEsOpen = false;
+  }
+
+  _closeRoomStream() {
+    if (this._roomEs) {
+      try { this._roomEs.close(); } catch {}
+      this._roomEs = null;
+    }
+    this._roomEsOpen = false;
+    this._roomTopic = '';
+  }
+
+  _ensureInboxStream() {
+    if (!this._isOnlineSignalReady()) return;
     const me = this._myProfile();
-    if (!me.linked) return;
+    const cleanId = cleanTopicId(me.id);
+    if (!cleanId) return;
+    const topic = INBOX_PREFIX + cleanId;
+    if (this._inboxTopic && this._inboxTopic !== topic) {
+      this._closeInboxStream();
+      this._inboxSince = '120s';
+    }
+    this._inboxTopic = topic;
+    if (this._inboxEs || typeof EventSource !== 'function') return;
+    if (Date.now() < this._inboxBackoffUntil) return;
+    try {
+      const url = `${SIGNAL_BASE}/${topic}/sse?since=${encodeURIComponent(String(this._inboxSince))}`;
+      const es = new EventSource(url);
+      this._inboxEs = es;
+      es.onopen = () => {
+        this._inboxEsOpen = true;
+      };
+      es.onmessage = (ev) => {
+        try {
+          const env = JSON.parse(ev.data);
+          if (env && env.event === 'message') {
+            if (env.id) this._inboxSince = env.id;
+            if (env.message) this._handlePacket(JSON.parse(env.message), '', 'online');
+          }
+        } catch {}
+      };
+      es.onerror = () => {
+        this._closeInboxStream();
+        this._inboxBackoffUntil = Date.now() + 8000;
+      };
+    } catch {
+      this._closeInboxStream();
+    }
+  }
+
+  _ensureRoomStream() {
+    if (!this.roomCode || !this._isOnlineSignalReady()) return;
+    const topic = ROOM_PREFIX + cleanTopicId(this.roomCode);
+    if (this._roomTopic && this._roomTopic !== topic) {
+      this._closeRoomStream();
+      this._roomSince = '30s';
+    }
+    this._roomTopic = topic;
+    if (this._roomEs || typeof EventSource !== 'function') return;
+    if (Date.now() < this._roomBackoffUntil) return;
+    try {
+      const url = `${SIGNAL_BASE}/${topic}/sse?since=${encodeURIComponent(String(this._roomSince))}`;
+      const es = new EventSource(url);
+      this._roomEs = es;
+      es.onopen = () => {
+        this._roomEsOpen = true;
+      };
+      es.onmessage = (ev) => {
+        try {
+          const env = JSON.parse(ev.data);
+          if (env && env.event === 'message') {
+            if (env.id) this._roomSince = env.id;
+            if (env.message) this._handlePacket(JSON.parse(env.message), '', 'online');
+          }
+        } catch {}
+      };
+      es.onerror = () => {
+        this._closeRoomStream();
+        this._roomBackoffUntil = Date.now() + 6000;
+      };
+    } catch {
+      this._closeRoomStream();
+    }
+  }
+
+  pollInboxNow() {
+    this._inboxBackoffUntil = 0;
+    this._ensureInboxStream();
+    this._pollOnlineInbox();
+  }
+
+  async _pollOnlineInbox() {
+    if (this._pollingInbox || !this._isOnlineSignalReady()) return;
+    if (Date.now() < this._inboxBackoffUntil) return;
+    const me = this._myProfile();
+    const cleanId = cleanTopicId(me.id);
+    if (!cleanId) return;
+    const topic = INBOX_PREFIX + cleanId;
+    if (this._inboxTopic && this._inboxTopic !== topic) {
+      this._closeInboxStream();
+      this._inboxSince = '120s';
+    }
+    this._inboxTopic = topic;
+    this._ensureInboxStream();
+
     this._pollingInbox = true;
     try {
-      const topic = INBOX_PREFIX + cleanTopicId(me.id);
       const res = await signalHttp(`${SIGNAL_BASE}/${topic}/json?poll=1&since=${encodeURIComponent(String(this._inboxSince))}`, 'GET');
+      if (res && res.status === 429) {
+        this._inboxBackoffUntil = Date.now() + 15000;
+        return;
+      }
       if (res && res.ok && res.text) {
         const lines = res.text.split('\n');
         for (const ln of lines) {
           if (!ln.trim().startsWith('{')) continue;
           try {
             const env = JSON.parse(ln);
-            if (env.id) this._inboxSince = env.id;
             if (env.event === 'message' && env.message) {
+              if (env.id) this._inboxSince = env.id;
               this._handlePacket(JSON.parse(env.message), '', 'online');
             }
           } catch {}
@@ -1925,19 +2108,25 @@ export class MultiplayerManager {
   }
 
   async _pollOnlineRoom() {
-    if (this._pollingRoom || !this.roomCode || !this.netInfo.online) return;
+    if (this._pollingRoom || !this.roomCode || !this._isOnlineSignalReady()) return;
+    if (Date.now() < this._roomBackoffUntil) return;
+    this._ensureRoomStream();
     this._pollingRoom = true;
     try {
       const topic = ROOM_PREFIX + cleanTopicId(this.roomCode);
       const res = await signalHttp(`${SIGNAL_BASE}/${topic}/json?poll=1&since=${encodeURIComponent(String(this._roomSince))}`, 'GET');
+      if (res && res.status === 429) {
+        this._roomBackoffUntil = Date.now() + 12000;
+        return;
+      }
       if (res && res.ok && res.text) {
         const lines = res.text.split('\n');
         for (const ln of lines) {
           if (!ln.trim().startsWith('{')) continue;
           try {
             const env = JSON.parse(ln);
-            if (env.id) this._roomSince = env.id;
             if (env.event === 'message' && env.message) {
+              if (env.id) this._roomSince = env.id;
               this._handlePacket(JSON.parse(env.message), '', 'online');
             }
           } catch {}
@@ -2078,19 +2267,21 @@ export class MultiplayerManager {
       this.updateLanBeacon();
     }
 
-    // Poll personal Online Inbox every 3.5s (for friend requests & world invites!)
+    // Real-time SSE Inbox stream + gentle fallback poll (20s when SSE is live, 5s if SSE unavailable -> ZERO HTTP 429!)
+    this._ensureInboxStream();
     this._inboxAcc += dt;
-    if (this._inboxAcc >= 3.5) {
+    const inboxRate = this._inboxEsOpen ? 20.0 : 5.0;
+    if (this._inboxAcc >= inboxRate) {
       this._inboxAcc = 0;
       this._pollOnlineInbox();
     }
 
-    // Active Room Sync (State, Host Zombie Sync, Ping, Adaptive Online Room Polling!)
+    // Active Room Sync (Real-time SSE stream + rate-limit-safe adaptive HTTP fallback!)
     if (this.roomCode) {
+      this._ensureRoomStream();
       this._roomPollAcc += dt;
-      // Zero-stutter adaptive poll rate: when LAN UDP or bidirectional WebRTC is flowing smoothly, reduce HTTP polling to 2.2s!
       const fastDirectLink = (now - this._lastLanRxMs < 3800) || (now - this._lastRtcRxMs < 3800);
-      const pollRate = fastDirectLink ? 2.2 : 0.50;
+      const pollRate = this._roomEsOpen ? 12.0 : (fastDirectLink ? 4.0 : (this.remotePlayers.size === 0 ? 3.0 : 1.2));
       if (this._roomPollAcc >= pollRate) {
         this._roomPollAcc = 0;
         this._pollOnlineRoom();
