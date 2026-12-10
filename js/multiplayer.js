@@ -1361,6 +1361,69 @@ export class MultiplayerManager {
     }, false);
   }
 
+  broadcastLootSpawn(drop) {
+    if (!this.roomCode || !drop) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({
+      type: 'loot_spawn',
+      msgId: `lsp_${me.id}_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      roomCode: this.roomCode,
+      fromId: me.id,
+      name: me.name,
+      drop: {
+        id: drop.id,
+        itemId: drop.itemId,
+        count: drop.count,
+        x: Math.round(drop.x * 100) / 100,
+        y: Math.round(drop.y * 100) / 100,
+        z: Math.round(drop.z * 100) / 100,
+        vx: Math.round((drop.vx || 0) * 100) / 100,
+        vy: Math.round((drop.vy || 0) * 100) / 100,
+        vz: Math.round((drop.vz || 0) * 100) / 100,
+      },
+    }, true);
+  }
+
+  broadcastLootTake(dropId, itemId, count) {
+    if (!this.roomCode || !dropId) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({
+      type: 'loot_take',
+      msgId: `ltk_${me.id}_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      roomCode: this.roomCode,
+      fromId: me.id,
+      name: me.name,
+      dropId,
+      itemId,
+      count,
+    }, true);
+  }
+
+  broadcastChestOpen(crateId, drops = []) {
+    if (!this.roomCode) return;
+    const me = this._myProfile();
+    const list = (drops || []).slice(0, 10).map(d => ({
+      id: d.id,
+      itemId: d.itemId,
+      count: d.count,
+      x: Math.round(d.x * 100) / 100,
+      y: Math.round(d.y * 100) / 100,
+      z: Math.round(d.z * 100) / 100,
+      vx: Math.round((d.vx || 0) * 100) / 100,
+      vy: Math.round((d.vy || 0) * 100) / 100,
+      vz: Math.round((d.vz || 0) * 100) / 100,
+    }));
+    this._broadcastRoomPacket({
+      type: 'chest_open',
+      msgId: `cop_${me.id}_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      roomCode: this.roomCode,
+      fromId: me.id,
+      name: me.name,
+      crateId,
+      drops: list,
+    }, true);
+  }
+
   broadcastWorldSync(targetIp = '') {
     if (!this.roomCode || !this.isHost || !this.G.started) return;
     const me = this._myProfile();
@@ -1986,6 +2049,47 @@ export class MultiplayerManager {
           const rtt = Math.max(1, Math.min(999, Math.round(Date.now() - Number(pkt.t))));
           this.pingMs = this.pingMs ? Math.round(this.pingMs * 0.6 + rtt * 0.4) : rtt;
           // Zero-stutter: do NOT trigger full modal DOM rebuild on every ping RTT tick!
+        }
+        break;
+      }
+      case 'loot_spawn': {
+        const d = pkt.drop;
+        if (d && d.id && d.itemId && this.G.props && this.G.props.spawnDrop) {
+          this.G.props.spawnDrop(d.itemId, d.count || 1, Number(d.x) || 0, Number(d.y) || 0, Number(d.z) || 0, {
+            id: d.id,
+            vx: Number(d.vx) || 0,
+            vy: Number(d.vy) || 3.4,
+            vz: Number(d.vz) || 0,
+          });
+        }
+        break;
+      }
+      case 'loot_take': {
+        if (pkt.dropId && this.G.props && this.G.props.takeDrop) {
+          const rm = this.G.props.takeDrop(pkt.dropId);
+          if (rm && this.G.ui && pkt.name) {
+            this.G.ui.toast(`🎒 ${pkt.name} التقط غرضاً من الأرض`);
+          }
+        }
+        break;
+      }
+      case 'chest_open': {
+        if (this.G.props) {
+          if (pkt.crateId !== undefined && this.G.props.openCrateSynced) {
+            this.G.props.openCrateSynced(pkt.crateId);
+          }
+          if (Array.isArray(pkt.drops) && this.G.props.spawnDrop) {
+            for (const d of pkt.drops) {
+              if (!d || !d.id || !d.itemId) continue;
+              this.G.props.spawnDrop(d.itemId, d.count || 1, Number(d.x) || 0, Number(d.y) || 0, Number(d.z) || 0, {
+                id: d.id,
+                vx: Number(d.vx) || 0,
+                vy: Number(d.vy) || 4.5,
+                vz: Number(d.vz) || 0,
+              });
+            }
+          }
+          if (this.G.ui && pkt.name) this.G.ui.toast(`📦 ${pkt.name} فتح صندوقاً وتناثرت الغنائم!`);
         }
         break;
       }

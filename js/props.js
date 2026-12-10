@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32, part, mergeGeometries, colorize, smoothstep, hash2 } from './utils.js';
 import { HALF, WATER, LIMIT } from './terrain.js';
-import { rollLoot } from './items.js';
+import { rollLoot, ITEMS } from './items.js';
 
 const CELL = 125;
 const NC = Math.ceil((HALF * 2) / CELL);
@@ -583,7 +583,7 @@ export class Props {
     };
     this.plainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
     this.oreMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.48 });
-    this.trees = []; this.rocks = []; this.ores = []; this.fish = []; this.bushes = []; this.crates = []; this.bags = []; this.corpses = [];
+    this.trees = []; this.rocks = []; this.ores = []; this.fish = []; this.bushes = []; this.crates = []; this.bags = []; this.corpses = []; this.drops = [];
     this._choppedIds = new Set(); this._minedIds = new Set(); this._minedOreIds = new Set();
     this.sleepSpots = [];
     this.falling = [];
@@ -928,6 +928,107 @@ export class Props {
     return rollLoot(c.table, rolls);
   }
 
+  openCrateSynced(crateId) {
+    const c = this.crates && this.crates[Number(crateId)];
+    if (!c || c.looted) return null;
+    this._markLooted(c);
+    if (this.G.particles) {
+      const col = c.table === 'red' ? 0xfacc15 : c.table === 'green' ? 0x4ade80 : 0xfbbf24;
+      this.G.particles.burst(c.x, c.y + 0.72, c.z, col, 16, 4.2, 5.2, 0.7, 0.25);
+    }
+    return c;
+  }
+
+  _dropRarityColor(itemId) {
+    const def = ITEMS[itemId];
+    if (!def) return 0xe2e8f0;
+    if (['sniper', 'm60', 'rifle', 'm4'].includes(itemId)) return 0xfacc15; // Legendary Gold
+    if (['shotgun', 'pistol', 'bow', 'medkit', 'repair_kit'].includes(itemId)) return 0xc084fc; // Epic Purple
+    if (def.type === 'ammo' || def.type === 'melee' || def.type === 'hammer' || itemId === 'fuel' || itemId === 'metal') return 0x38bdf8; // Rare Blue
+    if (def.type === 'food' || def.type === 'med') return 0x4ade80; // Uncommon Green
+    return 0xe2e8f0; // Common White
+  }
+
+  spawnDrop(itemId, count, x, y, z, opts = {}) {
+    const def = ITEMS[itemId];
+    const n = Math.max(1, Math.floor(Number(count) || 1));
+    if (!def) return null;
+    const dropId = opts.id || ('d_' + Math.random().toString(36).slice(2, 9) + '_' + (Date.now() % 10000));
+    if (this.drops.some(d => d.id === dropId)) return null;
+
+    const col = this._dropRarityColor(itemId);
+    const grp = new THREE.Group();
+
+    // Glowing Fortnite-style rarity ground ring + soft vertical loot beam
+    const ringMat = new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.82 });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.20, 0.34, 18), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.03;
+
+    const beamMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.20, depthWrite: false, side: THREE.DoubleSide });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.16, 1.35, 10, 1, true), beamMat);
+    beam.position.y = 0.70;
+
+    // 3D stylized loot crate/item core with rarity trim
+    const coreGeo = def.type === 'gun' ? new THREE.BoxGeometry(0.46, 0.16, 0.14)
+      : def.type === 'ammo' ? new THREE.BoxGeometry(0.24, 0.18, 0.18)
+      : (def.type === 'food' || def.type === 'med') ? new THREE.BoxGeometry(0.26, 0.20, 0.22)
+      : new THREE.BoxGeometry(0.26, 0.22, 0.26);
+    const coreMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.35, metalness: 0.25, emissive: col, emissiveIntensity: 0.32 });
+    const core = new THREE.Mesh(coreGeo, coreMat);
+    core.position.y = 0.28;
+    core.castShadow = true;
+
+    grp.add(ring, beam, core);
+    grp.position.set(x, y, z);
+    this.scene.add(grp);
+
+    const floorY = this.terrain.getHeight(x, z);
+    const drop = {
+      kind: 'drop',
+      id: dropId,
+      itemId,
+      count: n,
+      x, y, z,
+      vx: Number(opts.vx) || 0,
+      vy: Number(opts.vy) || 3.8,
+      vz: Number(opts.vz) || 0,
+      floorY,
+      bounced: false,
+      settled: false,
+      age: 0,
+      highlighted: false,
+      mesh: grp,
+      core,
+      ring,
+      beam,
+      ringMat,
+      beamMat,
+      coreMat,
+    };
+    this.drops.push(drop);
+    // Cap max ground drops to 90 to keep FPS silky smooth
+    if (this.drops.length > 90) this.takeDrop(this.drops[0]);
+    return drop;
+  }
+
+  takeDrop(dropOrId) {
+    const idx = typeof dropOrId === 'string'
+      ? this.drops.findIndex(d => d.id === dropOrId)
+      : this.drops.indexOf(dropOrId);
+    if (idx < 0) return null;
+    const d = this.drops[idx];
+    this.drops.splice(idx, 1);
+    if (d.mesh) {
+      this.scene.remove(d.mesh);
+      d.mesh.traverse(o => {
+        if (o.geometry) try { o.geometry.dispose(); } catch {}
+        if (o.material) try { o.material.dispose(); } catch {}
+      });
+    }
+    return { id: d.id, itemId: d.itemId, count: d.count, x: d.x, y: d.y, z: d.z };
+  }
+
   _setBush(b, visible, harvestedDay) {
     b.harvested = visible ? -1 : harvestedDay;
     b.mesh.setMatrixAt(b.idx, visible ? b.matrix : this._zero);
@@ -1240,6 +1341,41 @@ export class Props {
       if (f.tail) {
         f.tail.rotation.y = Math.sin(this.wind.value * 9.5 + f.phase) * 0.45;
       }
+    }
+    // Animate Fortnite-style physical ground loot drops (parabolic pop + bounce + float/spin + crosshair highlight)
+    for (let i = this.drops.length - 1; i >= 0; i--) {
+      const d = this.drops[i];
+      d.age += dt;
+      if (d.age > 900) { this.takeDrop(d); continue; }
+      if (!d.settled) {
+        d.vy -= 14.5 * dt;
+        d.x += d.vx * dt;
+        d.z += d.vz * dt;
+        d.y += d.vy * dt;
+        const gh = this.terrain.getHeight(d.x, d.z);
+        d.floorY = Math.max(gh, WATER - 0.15);
+        if (d.y <= d.floorY) {
+          d.y = d.floorY;
+          if (!d.bounced && Math.abs(d.vy) > 1.8) {
+            d.bounced = true;
+            d.vy = Math.abs(d.vy) * 0.34;
+            d.vx *= 0.42;
+            d.vz *= 0.42;
+          } else {
+            d.vx = 0; d.vy = 0; d.vz = 0;
+            d.settled = true;
+          }
+        }
+        d.mesh.position.set(d.x, d.y, d.z);
+      }
+      const bob = Math.sin(this.wind.value * 3.4 + i) * 0.06;
+      d.core.position.y = 0.30 + bob;
+      d.core.rotation.y += dt * (d.highlighted ? 3.2 : 1.5);
+      const sc = d.highlighted ? 1.24 : 1.0;
+      d.core.scale.setScalar(sc);
+      d.ring.scale.setScalar(d.highlighted ? (1.28 + Math.sin(this.wind.value * 8) * 0.1) : 1.0);
+      d.beamMat.opacity = d.highlighted ? 0.42 : 0.18;
+      d.coreMat.emissiveIntensity = d.highlighted ? 0.72 : 0.30;
     }
     // bushes regrow after 2 days
     this._bt = (this._bt || 0) + dt;

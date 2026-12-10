@@ -13,9 +13,9 @@ import { normalizeShadowLevel } from './sky.js';
 const $ = (id) => document.getElementById(id);
 
 const CURRENT_RELEASE_NOTES = [
-  '• 🎯 منظور سنايبر دائري مفتوح الجوانب: إزالة السواد الكامل حول الشاشة وإبقاء دائرة المنظار فقط مع رؤية واضحة لليمين واليسار!',
-  '• 🎛️ تخصيص شامل لكل عناصر الشاشة (HUD): يمكنك الآن تحريك وتغيير حجم وشفافية العين والكشاف والحقيبة والإيقاف والخارطة والوقت وشريط الأدوات والذخيرة والمايك وكل الأزرار!',
-  '• 🔐 شاشة دخول كاملة بشعارات Google وDiscord وGitHub + استعادة سحابية كاملة لحسابك القديم + ملف شخصي احترافي مثل ألعاب الشوتر + تصفير التصنيف العالمي ليشمل المسجّلين والمتصلين فقط!',
+  '• 🎙️ صوت نقي ومستقر بدون صدى أو صرير: تفعيل إلغاء الصدى العتادي (VOICE_COMMUNICATION + AEC) + عزل صوت السماعة التلقائي وموازن صوت ناعم لثبات صوتك وصوت صديقك!',
+  '• 📦 فتح الصناديق بحركة فورتنايت + إسقاط الأغراض ومشاركتها مع صديقك: يمكنك إسقاط أي غرض من الحقيبة على الأرض، وعند فتح الصندوق تتناثر الغنائم بحركة ثلاثية الأبعاد متوهجة يراها صديقك ويتقاسمها معك!',
+  '• 🎯 التقاط دقيق بالمؤشر في منتصف الشاشة: وجّه المؤشر نحو الغرض الذي تريده من بين الأغراض الساقطة على الأرض والتقطه بدقة مع مزامنة فورية مع صديقك!',
 ].join('\n');
 
 const DEFAULT_FOOT = {
@@ -2371,7 +2371,10 @@ export class UI {
       let action = '';
       if (def.type === 'food' || def.type === 'med') action = `<button class="btn-sm use-btn" data-id="${id}">استخدام</button>`;
       else if (['melee', 'gun', 'bow', 'place', 'hammer', 'fishing'].includes(def.type)) action = `<button class="btn-sm eq-btn" data-id="${id}">تجهيز</button>`;
-      row.innerHTML = `<span class="ir-name">${def.icon} ${def.name} <b>×${n}</b></span>${action}`;
+      const dropBtns = n > 1
+        ? `<button class="btn-sm drop1-btn" data-id="${id}" title="إسقاط 1">⬇️ 1</button><button class="btn-sm del-sm dropall-btn" data-id="${id}" data-n="${n}" title="إسقاط الكل">⬇️ الكل</button>`
+        : `<button class="btn-sm del-sm dropall-btn" data-id="${id}" data-n="1" title="إسقاط على الأرض">⬇️ إسقاط</button>`;
+      row.innerHTML = `<span class="ir-name">${def.icon} ${def.name} <b>×${n}</b></span><span class="ir-acts" style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">${action}${dropBtns}</span>`;
       invBox.appendChild(row);
     }
     invBox.querySelectorAll('.use-btn').forEach(b => b.onclick = () => {
@@ -2381,6 +2384,14 @@ export class UI {
     invBox.querySelectorAll('.eq-btn').forEach(b => b.onclick = () => {
       this.G.weapons.equip(b.dataset.id);
       this.toggleCraft(false);
+    });
+    invBox.querySelectorAll('.drop1-btn').forEach(b => b.onclick = () => {
+      if (this.G.player && this.G.player.dropItem) this.G.player.dropItem(b.dataset.id, 1);
+      this.renderCraft();
+    });
+    invBox.querySelectorAll('.dropall-btn').forEach(b => b.onclick = () => {
+      if (this.G.player && this.G.player.dropItem) this.G.player.dropItem(b.dataset.id, Number(b.dataset.n) || 1);
+      this.renderCraft();
     });
 
     // Workbench proximity check: ONLY 3 tools (🪓 فأس، 🔨 مطرقة، 🧰 صندوق المعدات) are craftable in hand;
@@ -3275,6 +3286,10 @@ export class UI {
       } else if (t.kind === 'bush') pText = '🫐 قطف التوت والألياف';
       else if (t.kind === 'ore') pText = `⛏️ تعدين ${t.label || 'خام مغمور'}`;
       else if (t.kind === 'fish') pText = '🐟 اصطياد السمكة';
+      else if (t.kind === 'drop') {
+        const ddef = ITEMS[t.itemId];
+        pText = `✋ التقاط: ${ddef ? ddef.icon + ' ' + ddef.name : t.itemId} ×${t.count}`;
+      }
       else if (t.kind === 'bag') pText = t.label || '🎒 جمع الغنائم';
       else if (t.kind === 'corpse') pText = '💀 استعادة أغراضك من جثتك';
       else if (t.kind === 'structure' && t.type === 'workbench') pText = '🧰 استخدام طاولة التصنيع';

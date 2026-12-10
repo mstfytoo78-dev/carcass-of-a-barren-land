@@ -81,6 +81,13 @@ public class LanVoiceEngine {
     private final Object trackLock = new Object();
     private final LinkedBlockingQueue<short[]> playQueue = new LinkedBlockingQueue<>(18);
     private volatile boolean playThreadRunning = false;
+    // Acoustic echo-ducking & anti-squeal feedback protection state
+    private volatile long lastRemotePlayMs = 0L;
+    private volatile float remotePlayEnv = 0f;
+    private float hpPrevIn = 0f;
+    private float hpPrevOut = 0f;
+    private float lpPrevOut = 0f;
+    private float smoothGain = 1.15f;
 
     public LanVoiceEngine(Context ctx, Listener listener) {
         this.ctx = ctx.getApplicationContext();
@@ -309,9 +316,9 @@ public class LanVoiceEngine {
     }
 
     private static final int[] MIC_SOURCES = new int[]{
-            MediaRecorder.AudioSource.MIC,
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
             MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC,
             MediaRecorder.AudioSource.DEFAULT
     };
 
@@ -349,7 +356,8 @@ public class LanVoiceEngine {
             }
             if (AutomaticGainControl.isAvailable()) {
                 autoGain = AutomaticGainControl.create(sid);
-                if (autoGain != null) autoGain.setEnabled(true);
+                // Keep hardware AGC OFF so it never pumps room/speaker echo into a feedback squeal
+                if (autoGain != null) autoGain.setEnabled(false);
             }
         } catch (Throwable ignored) {}
     }
@@ -411,16 +419,47 @@ public class LanVoiceEngine {
             }
             if (read <= 0) continue;
 
-            long sumSq = 0;
+            // Pass 1: Measure raw mic amplitude & apply 120Hz HPF + gentle anti-squeal LPF
+            long rawSumSq = 0;
             int frameMaxAbs = 0;
+            float[] filtered = new float[read];
             for (int i = 0; i < read; i++) {
+                float x = (float) pcm[i];
                 int rawAbs = Math.abs((int) pcm[i]);
                 if (rawAbs > frameMaxAbs) frameMaxAbs = rawAbs;
-                // Clean 2.6x voice clarity boost with safe 16-bit clamp
-                int boosted = (int) (pcm[i] * 2.6f);
-                if (boosted > 32767) boosted = 32767;
-                else if (boosted < -32768) boosted = -32768;
-                short s = (short) boosted;
+                float hp = 0.89f * (hpPrevOut + x - hpPrevIn);
+                hpPrevIn = x;
+                hpPrevOut = hp;
+                float lp = lpPrevOut + 0.62f * (hp - lpPrevOut);
+                lpPrevOut = lp;
+                filtered[i] = lp;
+                rawSumSq += (long) (lp * lp);
+            }
+
+            // Pass 2: Smooth bounded auto-leveler (max 1.55x) + Echo-Ducking while remote speaker is active
+            double frameRmsRaw = Math.sqrt((double) rawSumSq / read);
+            long sinceRemote = System.currentTimeMillis() - lastRemotePlayMs;
+            boolean remoteActive = sinceRemote >= 0 && sinceRemote < 220L && remotePlayEnv > 350f;
+            float targetGain = 1.18f;
+            if (frameRmsRaw > 450.0) {
+                targetGain = (float) Math.max(0.55, Math.min(1.55, 3400.0 / frameRmsRaw));
+            }
+            smoothGain = smoothGain * 0.86f + targetGain * 0.14f;
+            float duck = 1.0f;
+            if (remoteActive) {
+                if (frameRmsRaw < Math.max(1200.0, remotePlayEnv * 0.65)) {
+                    duck = 0.12f;
+                } else {
+                    duck = 0.55f;
+                }
+            }
+            float effGain = smoothGain * duck;
+
+            long sumSq = 0;
+            for (int i = 0; i < read; i++) {
+                float norm = (filtered[i] * effGain) / 24000.0f;
+                float limited = (float) Math.tanh(norm) * 24000.0f;
+                short s = (short) Math.max(-30000, Math.min(30000, Math.round(limited)));
                 sumSq += (long) s * s;
                 mulaw[i] = linearToMulaw(s);
             }
@@ -445,8 +484,9 @@ public class LanVoiceEngine {
                 }
             }
 
-            int rms = (int) Math.min(100, Math.sqrt((double) sumSq / read) / 72.0);
-            boolean activeSpeech = rms >= 1 || frameMaxAbs >= 90;
+            int rms = (int) Math.min(100, Math.sqrt((double) sumSq / read) / 85.0);
+            int gatePeak = remoteActive ? 1150 : 420;
+            boolean activeSpeech = (rms >= (remoteActive ? 6 : 3)) && (frameMaxAbs >= gatePeak);
             if (activeSpeech) silentFrames = 0;
             else silentFrames++;
 
@@ -504,7 +544,7 @@ public class LanVoiceEngine {
                 int minBuf = AudioTrack.getMinBufferSize(
                         VOICE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
                 AudioAttributes attrs = new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build();
                 AudioFormat fmt = new AudioFormat.Builder()
@@ -518,7 +558,7 @@ public class LanVoiceEngine {
                         .setTransferMode(AudioTrack.MODE_STREAM)
                         .setBufferSizeInBytes(Math.max(minBuf, VOICE_FRAME_SAMPLES * 12))
                         .build();
-                audioTrack.setVolume(AudioTrack.getMaxVolume());
+                audioTrack.setVolume(0.78f);
                 audioTrack.play();
             } catch (Throwable e) {
                 audioTrack = null;
@@ -554,11 +594,20 @@ public class LanVoiceEngine {
         if (!speakerEnabled || len <= 0) return;
         ensurePlayThread();
         short[] pcm = new short[len];
+        long playSumSq = 0;
         for (int i = 0; i < len; i++) {
-            int s = (int) (mulawToLinear(mulaw[off + i]) * 1.55f);
-            if (s > 32767) s = 32767;
-            else if (s < -32768) s = -32768;
-            pcm[i] = (short) s;
+            float raw = (float) mulawToLinear(mulaw[off + i]);
+            float limited = (float) Math.tanh((raw * 0.95f) / 24500.0f) * 24500.0f;
+            short sv = (short) Math.max(-28000, Math.min(28000, Math.round(limited)));
+            pcm[i] = sv;
+            playSumSq += (long) sv * sv;
+        }
+        float playRms = (float) Math.sqrt((double) playSumSq / len);
+        if (playRms > 180f) {
+            lastRemotePlayMs = System.currentTimeMillis();
+            remotePlayEnv = remotePlayEnv * 0.6f + playRms * 0.4f;
+        } else {
+            remotePlayEnv *= 0.85f;
         }
         // Non-blocking enqueue so WebView / UDP RX threads NEVER stall or cause frame stutter!
         while (!playQueue.offer(pcm)) {

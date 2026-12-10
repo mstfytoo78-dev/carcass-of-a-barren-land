@@ -653,18 +653,77 @@ export class Player {
     }
   }
 
+  // Drop an item from player inventory onto the ground (visible & pickable by both you and co-op friends!)
+  dropItem(itemId, amount = 1) {
+    const G = this.G;
+    if (!G || !G.inv || !G.props || !itemId || itemId === 'hands') return false;
+    const have = G.inv.count ? G.inv.count(itemId) : (G.inv.items[itemId] || 0);
+    const n = Math.min(have, Math.max(1, Math.floor(Number(amount) || 1)));
+    if (n <= 0) return false;
+    G.inv.remove(itemId, n);
+    if (G.weapons && G.weapons.current === itemId && !(G.inv.items[itemId] > 0)) {
+      G.weapons.equip('hands');
+    }
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+    const sx = this.pos.x + fx * 0.75;
+    const sy = this.pos.y + 1.15;
+    const sz = this.pos.z + fz * 0.75;
+    const d = G.props.spawnDrop(itemId, n, sx, sy, sz, {
+      vx: fx * 2.6 + (Math.random() - 0.5) * 0.5,
+      vy: 3.4,
+      vz: fz * 2.6 + (Math.random() - 0.5) * 0.5,
+    });
+    if (G.audio) G.audio.pickup();
+    if (G.ui) {
+      const def = ITEMS[itemId];
+      G.ui.toast(`⬇️ أسقطت ${def ? def.icon + ' ' + def.name : itemId} ×${n}`);
+      G.ui.updateHotbar();
+    }
+    if (d && G.mp && G.mp.broadcastLootSpawn) G.mp.broadcastLootSpawn(d);
+    return true;
+  }
+
   interact() {
     if (this.hp <= 0) return;
     if (this.vehicle) { this.exitVehicle(); return; }
     const t = this.interactTarget;
     if (!t) return;
     const G = this.G;
+    if (t.kind === 'drop') {
+      const taken = G.props.takeDrop(t);
+      if (taken) {
+        G.audio.pickup();
+        G.inv.add(taken.itemId, taken.count);
+        G.ui.gainToast(taken.itemId, taken.count);
+        G.ui.updateHotbar();
+        if (G.mp && G.mp.broadcastLootTake) G.mp.broadcastLootTake(taken.id, taken.itemId, taken.count);
+      }
+      return;
+    }
     if (t.kind === 'crate') {
       const loot = G.props.lootCrate(t);
       if (loot) {
         G.audio.pickup();
-        if (t.table === 'red') G.ui.toast('🔥 فتحت صندوقاً أحمر نادراً!');
-        for (const [id, n] of Object.entries(loot)) { G.inv.add(id, n); G.ui.gainToast(id, n); }
+        const burstCol = t.table === 'red' ? 0xfacc15 : t.table === 'green' ? 0x4ade80 : 0xfbbf24;
+        if (G.particles) G.particles.burst(t.x, t.y + 0.75, t.z, burstCol, 22, 4.5, 5.5, 0.85, 0.28);
+        if (t.table === 'red') G.ui.toast('🔥 فتحت صندوقاً أحمر نادراً! التقط الأغراض بالمؤشر');
+        else G.ui.toast('📦 فُتح الصندوق وتناثرت الغنائم حوله!');
+        // Fortnite-style fountain pop: eject each rolled item in a clean radial arc onto the ground!
+        const entries = Object.entries(loot);
+        const spawned = [];
+        const baseAng = this.yaw + Math.PI;
+        for (let i = 0; i < entries.length; i++) {
+          const [id, n] = entries[i];
+          const ang = baseAng + (i - (entries.length - 1) / 2) * 0.58 + (Math.random() - 0.5) * 0.22;
+          const spd = 2.1 + Math.random() * 1.25;
+          const d = G.props.spawnDrop(id, n, t.x, t.y + 0.72, t.z, {
+            vx: -Math.sin(ang) * spd,
+            vy: 4.6 + Math.random() * 1.4,
+            vz: -Math.cos(ang) * spd,
+          });
+          if (d) spawned.push(d);
+        }
+        if (G.mp && G.mp.broadcastChestOpen) G.mp.broadcastChestOpen(t.id, spawned);
       } else {
         G.ui.toast(`⏳ الصندوق فارغ — يتجدد بعد ${G.ui.fmtTime(t.respawnT)}`);
       }
@@ -775,6 +834,39 @@ export class Player {
         if (!f.alive) continue;
         const d3 = Math.hypot(f.x - this.pos.x, f.y - eyeY, f.z - this.pos.z);
         if (d3 < 2.6 && d3 < bestScore) { bestScore = d3; best = f; }
+      }
+    }
+    // Crosshair-precise targeting for physical ground loot drops (selects the EXACT item under center crosshair!)
+    if (this.G.props && this.G.props.drops && this.G.props.drops.length) {
+      const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+      const rx = fx * cp, ry = sp, rz = fz * cp;
+      let bestDrop = null;
+      let bestDropScore = Infinity;
+      for (const d of this.G.props.drops) {
+        d.highlighted = false;
+        const dx = d.x - this.pos.x;
+        const dy = (d.y + 0.30) - eyeY;
+        const dz = d.z - this.pos.z;
+        const dist = Math.hypot(dx, dy, dz);
+        if (dist > 4.2 || dist < 0.05) continue;
+        const proj = dx * rx + dy * ry + dz * rz;
+        if (proj < 0.15) continue;
+        const cosAng = proj / dist;
+        // Center-crosshair cone (~24° max, strongly preferring the item directly under the crosshair!)
+        if (cosAng < 0.91 && dist > 1.8) continue;
+        const perp = Math.sqrt(Math.max(0, dist * dist - proj * proj));
+        if (perp > 0.72) continue;
+        if (!hasLineOfSight(this.G.grid, this.pos.x, this.pos.z, d.x, d.z, eyeY, d.y + 0.35, null)) continue;
+        const score = perp * 3.8 + dist * 0.25;
+        if (score < bestDropScore) {
+          bestDropScore = score;
+          bestDrop = d;
+        }
+      }
+      if (bestDrop) {
+        bestDrop.highlighted = true;
+        // Prefer directly aimed ground drop over nearby crates/bushes when crosshair is right on it!
+        if (!best || bestDropScore < 1.35) best = bestDrop;
       }
     }
     return best;
