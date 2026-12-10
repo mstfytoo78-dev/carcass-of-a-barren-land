@@ -302,6 +302,9 @@ export class MultiplayerManager {
     this._netInfoAcc = 0;
     this._pollingInbox = false;
     this._pollingRoom = false;
+    this._voiceBatchBuf = [];
+    this._voiceBatchTimer = null;
+    this._joinedAcked = false;
     this._lastLanRxMs = 0;
     this._lastRtcRxMs = 0;
     this._lastOnlineZSyncMs = 0;
@@ -781,7 +784,7 @@ export class MultiplayerManager {
     this.isHost = true;
     this.hostId = me.id;
     this.hostLanIp = this.netInfo.localIp || '';
-    this.roomMode = this.netInfo.online ? 'hybrid' : 'lan';
+    this.roomMode = this._isOnlineSignalReady() ? 'hybrid' : 'lan';
     this._roomSince = '15s';
     this.updateLanBeacon();
     this._notifyUI();
@@ -924,7 +927,7 @@ export class MultiplayerManager {
     this.pendingInvite = null;
     if (this.G.ui && this.G.ui.hideInviteBanner) this.G.ui.hideInviteBanner();
 
-    const isLan = !!(inv.lanIp && (inv.transport === 'lan' || inv.transport === 'hybrid' || this.lanPeers.has(inv.lanIp) || !this.netInfo.online));
+    const isLan = !!(inv.lanIp && (inv.transport === 'lan' || inv.transport === 'hybrid' || this.lanPeers.has(inv.lanIp) || !this._isOnlineSignalReady()));
     if (!isLan) {
       const elig = this.checkOnlineEligibility();
       if (!elig.ok) {
@@ -939,8 +942,10 @@ export class MultiplayerManager {
     this.hostId = inv.fromId;
     this.hostLanIp = isLan ? inv.lanIp : '';
     // Keep hybrid mode whenever internet is available so AP-isolated Wi-Fi routers NEVER drop chat/voice/positions!
-    this.roomMode = isLan ? (this.netInfo.online ? 'hybrid' : 'lan') : 'online';
-    this._roomSince = '15s';
+    this.roomMode = isLan ? (this._isOnlineSignalReady() ? 'hybrid' : 'lan') : 'online';
+    this._roomSince = '30s';
+    this._roomBackoffUntil = 0;
+    this._joinedAcked = false;
     this._ensureRoomStream();
 
     // Register host as a remote teammate immediately WITH exact hostPos so they appear on frame 1!
@@ -970,11 +975,28 @@ export class MultiplayerManager {
       lanIp: this.netInfo.localIp || '',
       ts: Date.now(),
     };
-    this._broadcastRoomPacket(joinPkt);
+    this._syncLobbySquad();
+    this._broadcastRoomPacket(joinPkt, false);
     if (this.hostLanIp) this._sendLan(this.hostLanIp, joinPkt);
+    // Dual-path guarantee: mirror join directly to Host's Inbox so Host NEVER misses it!
+    if (this._isOnlineSignalReady()) {
+      this._sendInboxPacket(inv.fromId, joinPkt, this.hostLanIp);
+      setTimeout(() => {
+        if (this.roomCode === inv.roomCode && !this._joinedAcked) {
+          this._broadcastRoomPacket({ ...joinPkt, msgId: `${me.id}_jr1_${Date.now()}`, ts: Date.now() }, false);
+          this._sendInboxPacket(inv.fromId, { ...joinPkt, msgId: `${me.id}_ji1_${Date.now()}`, ts: Date.now() }, this.hostLanIp);
+        }
+      }, 1800);
+      setTimeout(() => {
+        if (this.roomCode === inv.roomCode && !this._joinedAcked) {
+          this._broadcastRoomPacket({ ...joinPkt, msgId: `${me.id}_jr2_${Date.now()}`, ts: Date.now() }, false);
+          this._sendInboxPacket(inv.fromId, { ...joinPkt, msgId: `${me.id}_ji2_${Date.now()}`, ts: Date.now() }, this.hostLanIp);
+        }
+      }, 4200);
+    }
 
     // Try WebRTC direct P2P channel with host for lowest internet ping!
-    if (this.netInfo.online && typeof RTCPeerConnection === 'function') {
+    if (this._isOnlineSignalReady() && typeof RTCPeerConnection === 'function') {
       this._startWebRtcOffer(inv.fromId);
     }
 
@@ -1158,6 +1180,15 @@ export class MultiplayerManager {
     this._appendChat(msg);
     if (this.roomCode) {
       this._broadcastRoomPacket(msg, false);
+      // Mirror chat to teammates' inboxes when on online relay so messages NEVER drop!
+      if (this._isOnlineSignalReady() && this.remotePlayers.size > 0) {
+        const hasFast = (Date.now() - this._lastLanRxMs < 3800) || (Date.now() - this._lastRtcRxMs < 3800);
+        if (!hasFast) {
+          for (const rp of this.remotePlayers.values()) {
+            this._sendInboxPacket(rp.id, msg, rp.lanIp || '');
+          }
+        }
+      }
     }
     return true;
   }
@@ -1238,8 +1269,23 @@ export class MultiplayerManager {
     if (this.hostLanIp && !lanIps.includes(this.hostLanIp)) lanIps.push(this.hostLanIp);
     // Always enable online voice chunk emission whenever a room is active & internet is available
     // (guarantees clear voice even if LAN router isolates UDP between devices!)
-    const hasOnline = !!this.roomCode && (this.netInfo.online || this._rtcPeers.size > 0);
+    const hasOnline = !!this.roomCode && (this._isOnlineSignalReady() || this._rtcPeers.size > 0);
     try { br.voiceSetTargets(lanIps.join(','), hasOnline); } catch {}
+  }
+
+  _flushVoiceBatch() {
+    this._voiceBatchTimer = null;
+    if (!this._voiceBatchBuf.length || !this.roomCode || !this._isOnlineSignalReady()) {
+      this._voiceBatchBuf.length = 0;
+      return;
+    }
+    const me = this._myProfile();
+    const chunks = this._voiceBatchBuf.splice(0, 8);
+    const pkt = { type: 'voice_batch', msgId: `vb_${me.id}_${Date.now()}`, fromId: me.id, chunks, ts: Date.now() };
+    this._sendRoomOnline(pkt, false);
+    if (this._voiceBatchBuf.length > 0) {
+      this._voiceBatchTimer = setTimeout(() => this._flushVoiceBatch(), 420);
+    }
   }
 
   _handleLocalVoiceChunk(b64Mulaw, level) {
@@ -1250,8 +1296,7 @@ export class MultiplayerManager {
 
     const now = Date.now();
     const pkt = { type: 'voice', msgId: `v_${me.id}_${now}`, fromId: me.id, d: b64Mulaw, ts: now };
-    // 1. Direct WebRTC P2P DataChannel — only treat as verified bidirectional if peer actually sent us data recently!
-    //    (Prevents half-open symmetric NAT DataChannels from swallowing voice and causing one-way silence!)
+    // 1. Direct WebRTC P2P DataChannel (0ms ultra-low latency when bidirectional!)
     let sentBidirectionalRtc = false;
     for (const rtc of this._rtcPeers.values()) {
       if (rtc.dc && rtc.dc.readyState === 'open') {
@@ -1261,9 +1306,13 @@ export class MultiplayerManager {
         } catch {}
       }
     }
-    // 2. Reliable Online Room channel whenever bidirectional WebRTC isn't confirmed (receiver suppresses echo if LAN UDP already played!)
-    if (!sentBidirectionalRtc && this.netInfo.online) {
-      this._sendRoomOnline(pkt);
+    // 2. Online HTTP Relay: batch voice chunks every ~420ms so voice flows smoothly WITHOUT triggering ntfy.sh HTTP 429!
+    if (!sentBidirectionalRtc && this._isOnlineSignalReady()) {
+      this._voiceBatchBuf.push(b64Mulaw);
+      if (this._voiceBatchBuf.length > 10) this._voiceBatchBuf.shift();
+      if (!this._voiceBatchTimer) {
+        this._voiceBatchTimer = setTimeout(() => this._flushVoiceBatch(), 400);
+      }
     }
   }
 
@@ -1542,15 +1591,26 @@ export class MultiplayerManager {
     return false;
   }
 
-  async _sendRoomOnline(obj) {
+  async _sendRoomOnline(obj, reliable = false) {
     if (!this.roomCode || !this._isOnlineSignalReady()) return false;
     const topic = ROOM_PREFIX + cleanTopicId(this.roomCode);
-    const res = await signalHttp(`${SIGNAL_BASE}/${topic}`, 'POST', JSON.stringify(obj));
-    this._lastSignalStatus = (res && res.status) || 0;
-    if (res && res.status === 429) {
-      this._roomBackoffUntil = Date.now() + 8000;
+    const payload = JSON.stringify(obj);
+    for (let attempt = 0; attempt < (reliable ? 2 : 1); attempt++) {
+      const res = await signalHttp(`${SIGNAL_BASE}/${topic}`, 'POST', payload);
+      this._lastSignalStatus = (res && res.status) || 0;
+      if (res && res.ok) return true;
+      if (res && res.status === 429) {
+        this._roomBackoffUntil = Date.now() + 2500;
+        if (reliable && attempt === 0) {
+          await new Promise(r => setTimeout(r, 750));
+          continue;
+        }
+      }
+      if (reliable && attempt === 0) {
+        await new Promise(r => setTimeout(r, 450));
+      }
     }
-    return !!(res && res.ok);
+    return false;
   }
 
   _broadcastRoomPacket(obj, fastOnly = false) {
@@ -1583,19 +1643,21 @@ export class MultiplayerManager {
     // 3. Reliable Online HTTPS Room channel:
     //    - ALWAYS delivered for reliable events (!fastOnly: chat, join, join_ack, outfit, world_start, world_sync, fire, zhit, zdead, struct, leave)!
     //    - For fastOnly (state/zsync/ping): throttled separately per type when online & bidirectional WebRTC isn't active!
-    if (this.netInfo.online && this.roomCode) {
+    if (this._isOnlineSignalReady() && this.roomCode) {
       if (!fastOnly) {
-        this._sendRoomOnline(obj);
+        this._sendRoomOnline(obj, true);
       } else if (!allRtcBidirectional) {
-        if (obj.type === 'zsync') {
-          if (!this._lastOnlineZSyncMs || now - this._lastOnlineZSyncMs >= 580) {
+        if (obj.type === 'ping') {
+          // Skip ping over HTTP relay to preserve ntfy.sh rate budget for player state, voice & chat!
+        } else if (obj.type === 'zsync') {
+          if (!this._lastOnlineZSyncMs || now - this._lastOnlineZSyncMs >= 1350) {
             this._lastOnlineZSyncMs = now;
-            this._sendRoomOnline(obj);
+            this._sendRoomOnline(obj, false);
           }
         } else {
-          if (!this._lastOnlineFastMs || now - this._lastOnlineFastMs >= 420) {
+          if (!this._lastOnlineFastMs || now - this._lastOnlineFastMs >= 720) {
             this._lastOnlineFastMs = now;
-            this._sendRoomOnline(obj);
+            this._sendRoomOnline(obj, false);
           }
         }
       }
@@ -1863,14 +1925,20 @@ export class MultiplayerManager {
         };
         if (senderIp) this._sendLan(senderIp, ack);
         this._broadcastRoomPacket(ack, false);
+        if (this._isOnlineSignalReady()) {
+          this._sendInboxPacket(senderId, ack, senderIp || pkt.lanIp || '');
+        }
+        this._syncLobbySquad();
         this._sendMyStateNow(true);
         if (this.isHost && this.G.started) {
+          this.notifySquadWorldStart();
           this.broadcastWorldSync(senderIp || pkt.lanIp || '');
         }
         this._notifyUI();
         break;
       }
       case 'join_ack': {
+        this._joinedAcked = true;
         const rp = this._ensureRemotePlayer(senderId, {
           name: pkt.name, avatar: pkt.avatar, outfit: pkt.outfit,
           lanIp: senderIp || pkt.lanIp || '', transport: via, isHost: !!pkt.isHost,
@@ -1882,6 +1950,7 @@ export class MultiplayerManager {
           if (rp.rig) rp.rig.root.position.copy(rp.pos);
         }
         if (rp && pkt.weapon) rp.weapon = pkt.weapon;
+        this._syncLobbySquad();
         this._syncVoiceTargets();
         this._notifyUI();
         break;
@@ -1973,6 +2042,7 @@ export class MultiplayerManager {
         });
         if (!rp) return;
         if (rp.lanIp && rp.lanIp !== prevLanIp) this._syncVoiceTargets();
+        this._joinedAcked = true;
         rp.lastSeen = Date.now();
         rp.inWorld = true;
         if (pkt.o && rp.rig && typeof rp.rig.applyOutfit === 'function' && rp.rig.outfitId !== pkt.o) {
@@ -2100,6 +2170,21 @@ export class MultiplayerManager {
             const br = typeof window !== 'undefined' && window.AndroidBridge;
             if (br && typeof br.voicePlayChunk === 'function') {
               try { br.voicePlayChunk(senderId, pkt.d); } catch {}
+            }
+          }
+          this._markSpeaking(senderId);
+        }
+        break;
+      }
+      case 'voice_batch': {
+        if (Array.isArray(pkt.chunks) && this.speakerEnabled) {
+          const lastLanV = this._lanVoiceRxByPeer.get(senderId) || 0;
+          if (via !== 'online' || Date.now() - lastLanV > 900) {
+            const br = typeof window !== 'undefined' && window.AndroidBridge;
+            if (br && typeof br.voicePlayChunk === 'function') {
+              for (const ch of pkt.chunks) {
+                if (ch) { try { br.voicePlayChunk(senderId, ch); } catch {} }
+              }
             }
           }
           this._markSpeaking(senderId);
@@ -2326,7 +2411,7 @@ export class MultiplayerManager {
       };
       es.onerror = () => {
         this._closeRoomStream();
-        this._roomBackoffUntil = Date.now() + 6000;
+        this._roomBackoffUntil = Date.now() + 2500;
       };
     } catch {
       this._closeRoomStream();
@@ -2387,7 +2472,7 @@ export class MultiplayerManager {
       const topic = ROOM_PREFIX + cleanTopicId(this.roomCode);
       const res = await signalHttp(`${SIGNAL_BASE}/${topic}/json?poll=1&since=${encodeURIComponent(String(this._roomSince))}`, 'GET');
       if (res && res.status === 429) {
-        this._roomBackoffUntil = Date.now() + 12000;
+        this._roomBackoffUntil = Date.now() + 2500;
         return;
       }
       if (res && res.ok && res.text) {
@@ -2566,7 +2651,7 @@ export class MultiplayerManager {
       this._ensureRoomStream();
       this._roomPollAcc += dt;
       const fastDirectLink = (now - this._lastLanRxMs < 3800) || (now - this._lastRtcRxMs < 3800);
-      const pollRate = this._roomEsOpen ? 12.0 : (fastDirectLink ? 4.0 : (this.remotePlayers.size === 0 ? 3.0 : 1.2));
+      const pollRate = this._roomEsOpen ? 4.5 : (fastDirectLink ? 3.0 : 0.95);
       if (this._roomPollAcc >= pollRate) {
         this._roomPollAcc = 0;
         this._pollOnlineRoom();
