@@ -915,6 +915,29 @@ export class LobbyStage {
       const op = buildSpecOpsOperatorRig(list[i].outfit || 'ranger', false);
       op.root.position.set(sl.x, 0.20, sl.z);
       op.root.rotation.y = sl.yaw;
+      // Add crisp floating nametag above each joined friend in Lobby so teammates are instantly recognizable!
+      try {
+        if (typeof document !== 'undefined' && document.createElement) {
+          const c = document.createElement('canvas');
+          c.width = 256; c.height = 64;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = 'rgba(10, 15, 22, 0.80)';
+          ctx.strokeStyle = 'rgba(74, 222, 128, 0.85)';
+          ctx.lineWidth = 3;
+          ctx.fillRect(10, 10, 236, 44);
+          ctx.strokeRect(10, 10, 236, 44);
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 24px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const lbl = `${list[i].avatar || '🪖'} ${String(list[i].name || 'صديق').slice(0, 14)}`;
+          ctx.fillText(lbl, 128, 32);
+          const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false }));
+          sp.scale.set(1.35, 0.34, 1);
+          sp.position.set(0, 2.08, 0);
+          op.root.add(sp);
+        }
+      } catch {}
       this.scene.add(op.root);
       this.squadMeshes.push(op.root);
     }

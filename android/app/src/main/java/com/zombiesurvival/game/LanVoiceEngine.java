@@ -326,11 +326,12 @@ public class LanVoiceEngine {
         }
     }
 
+    // Prefer MIC/VOICE_RECOGNITION first so Android NEVER forces earpiece/call mode or proximity black-screen (e.g., during WhatsApp calls)
     private static final int[] MIC_SOURCES = new int[]{
-            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
             MediaRecorder.AudioSource.MIC,
-            MediaRecorder.AudioSource.DEFAULT
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.DEFAULT,
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION
     };
 
     private AudioRecord openMicSource(int startIdx) {
@@ -496,8 +497,8 @@ public class LanVoiceEngine {
             }
 
             int rms = (int) Math.min(100, Math.sqrt((double) sumSq / read) / 85.0);
-            int gatePeak = remoteActive ? 1150 : 420;
-            boolean activeSpeech = (rms >= (remoteActive ? 6 : 3)) && (frameMaxAbs >= gatePeak);
+            int gatePeak = remoteActive ? 900 : 240;
+            boolean activeSpeech = (rms >= (remoteActive ? 5 : 2)) && (frameMaxAbs >= gatePeak);
             if (activeSpeech) silentFrames = 0;
             else silentFrames++;
 
@@ -555,7 +556,7 @@ public class LanVoiceEngine {
                 int minBuf = AudioTrack.getMinBufferSize(
                         VOICE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
                 AudioAttributes attrs = new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build();
                 AudioFormat fmt = new AudioFormat.Builder()

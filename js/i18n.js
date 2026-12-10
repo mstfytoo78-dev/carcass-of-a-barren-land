@@ -161,7 +161,7 @@ export const DICT = {
     toast_peer_chest: 'فتح صندوقاً وتناثرت الغنائم!',
     updates_label: 'التحديثات:',
     about_changelog_title: '⚡ أبرز التحديثات في إصدار',
-    release_notes_v168: '• 🪟 نوافذ زجاجية حقيقية قابلة للكسر + أشعة شمس واقعية: تم تفريغ نوافذ المنازل والمباني وتركيب زجاج شفاف يتكسر بشظايا وصوت حقيقي عند الرمي أو الضرب مع دخول أشعة الشمس الذهبية داخل الغرف!\n• ✈️ الإنزال الجوي + الزعيم العملاق (Juggernaut): طائرة شحن تسقط صندوق إمداد بمظلة ودخان أحمر يحرسه زعيم عملاق بشريط دم ومكافآت نادرة.\n• 💚 نظام الإنعاش في اللعب الجماعي + همر عسكرية برشاش سقف + أبراج آلية وألغام + التاجر: إنعاش صديقك المصاب، همر مدرعة برشاش سقف، دفاعات القمر الدموي، ونقطة أمان التاجر.',
+    release_notes_v168: '• 🌐 إعادة بناء طور الأونلاين مع الأصدقاء بالكامل: محرك اتصال فوري جديد (WSS MQTT) لظهور شخصيتك ولبستك بدقة في اللوبي والعالم ومزامنة فورية بدون انقطاع.\n• 🎤 إصلاح شامل للمايك والشات بين الطرفين: صوت واضح بالاتجاهين ودردشة كتابية فورية مع بطاقات أسماء للأصدقاء في اللوبي والعالم.\n• 📱 إصلاح الشاشة السوداء أثناء المكالمات وشريط القائمة السفلي: منع تفعيل مستشعر التقارب وإخفاء شريط النظام السفلي بوضع ملء الشاشة التام.',
   },
   en: {
     game_title: 'Carcass of a Barren Land',
@@ -311,7 +311,7 @@ export const DICT = {
     toast_peer_chest: 'opened a crate and loot scattered!',
     updates_label: 'Updates:',
     about_changelog_title: '⚡ Highlights in version',
-    release_notes_v168: '• 🪟 Breakable Glass Windows + Realistic Sunbeams: Real carved building windows with translucent glass that shatters with shards & sound on gunshot/melee, plus volumetric golden sunbeams streaming indoors!\n• ✈️ Cargo Plane Airdrop + Juggernaut World Boss: Overhead cargo plane drops a red-smoke supply crate guarded by a giant Juggernaut Boss with a live Boss Health Bar.\n• 💚 Co-Op Knockdown & Revive + Armored Humvee Roof Turret + Auto-Turrets & Landmines + Safe Zone Trader Camp!',
+    release_notes_v168: '• 🌐 Rebuilt Online Co-Op Engine: New real-time WSS MQTT transport with failover for instant character, exact outfit, and world sync in both Lobby & World.\n• 🎤 Two-Way Mic Voice & Chat Overhaul: Clear two-way speakerphone voice chat with zero packet truncation, instant text chat, and 3D Lobby nametags.\n• 📱 Proximity Black-Screen & Bottom Nav Bar Fix: Switched voice audio to media speaker routing and enforced sticky immersive fullscreen so the bottom navigation bar stays hidden.',
   },
   tr: {
     game_title: 'Çorak Toprağın Leşi',
@@ -421,7 +421,7 @@ export const DICT = {
     toast_peer_chest: 'bir sandık açtı ve ganimetler saçıldı!',
     updates_label: 'Güncellemeler:',
     about_changelog_title: '⚡ Sürüm yenilikleri',
-    release_notes_v168: '• 📦 Çok katlı binalarda sandık ganimetlerinin zeminden düşmesi düzeltildi: eşyalar artık 1., 2., 3. kat ve çatılarda sağlam şekilde durur.\n• 🧊 44 eşyanın tamamı için gerçek 3B modeller: silahlar, balta, kazma, çekiç, pala, mermi, sağlık çantası ve malzemeler artık kutu yerine 3B model olarak düşer.\n• 🌐 Tüm ganimet ve sandık bildirimleri 8 dile çevrildi.',
+    release_notes_v168: '• 🌐 Yenilenen Çevrimiçi Co-Op Motoru: Lobi ve dünyada karakter, kıyafet ve dünya senkronizasyonu için yeni gerçek zamanlı WSS MQTT bağlantısı.\n• 🎤 Çift Yönlü Mikrofon ve Sohbet İyileştirmesi: Kesintisiz sesli sohbet, anlık yazılı sohbet ve 3B lobi isim etiketleri.\n• 📱 Yakınlık Sensörü Siyah Ekran ve Alt Çubuk Düzeltmesi: Aramalar sırasında siyah ekran engellendi ve alt gezinme çubuğu tam ekranda kalıcı olarak gizlendi.',
   },
   fr: {
     game_title: 'Carcasse Aride',
@@ -506,7 +506,7 @@ export const DICT = {
     toast_peer_chest: 'a ouvert une caisse et le butin s’est répandu !',
     updates_label: 'Mises à jour :',
     about_changelog_title: '⚡ Nouveautés de la version',
-    release_notes_v168: '• 📦 Correction du butin traversant les étages et murs : les objets rebondissent et restent posés sur tous les étages (1er, 2e, 3e et toits).\n• 🧊 Modèles 3D complets pour les 44 objets au sol : armes, hache, pioche, marteau, machette, munitions, soins, nourriture et matériaux.\n• 🌐 Traduction complète des nouveaux textes dans les 8 langues.',
+    release_notes_v168: '• 🌐 Moteur Co-Op en ligne reconstruit : nouveau transport temps réel WSS MQTT pour une synchronisation instantanée des personnages, tenues et du monde.\n• 🎤 Micro bidirectionnel et chat refondus : voix claire sur haut-parleur sans coupure, chat texte instantané et étiquettes 3D dans le lobby.\n• 📱 Correctif écran noir (capteur de proximité) et barre inférieure : audio vocal sur haut-parleur média et plein écran immersif persistant.',
   },
   es: {
     game_title: 'Carroña del Yermo',
@@ -591,7 +591,7 @@ export const DICT = {
     toast_peer_chest: 'abrió una caja y salió el botín!',
     updates_label: 'Actualizaciones:',
     about_changelog_title: '⚡ Novedades de la versión',
-    release_notes_v168: '• 📦 Corregido el botín que atravesaba pisos y paredes: los objetos ahora aterrizan firmemente en el 1.er, 2.º, 3.er piso y techos.\n• 🧊 Modelos 3D completos para los 44 objetos caídos: armas, hacha, pico, martillo, machete, munición, botiquines y materiales.\n• 🌐 Traducción completa de todas las novedades en los 8 idiomas.',
+    release_notes_v168: '• 🌐 Motor Co-Op Online reconstruido: nuevo transporte WSS MQTT en tiempo real para sincronización instantánea de personajes, atuendos y mundo.\n• 🎤 Micrófono bidireccional y chat mejorados: voz clara sin cortes, chat instantáneo y etiquetas 3D en el lobby.\n• 📱 Solución de pantalla negra y barra inferior: audio por altavoz multimedia y pantalla completa inmersiva permanente.',
   },
   de: {
     game_title: 'Ödland-Überleben',
@@ -676,7 +676,7 @@ export const DICT = {
     toast_peer_chest: 'hat eine Kiste geöffnet!',
     updates_label: 'Updates:',
     about_changelog_title: '⚡ Neuerungen in Version',
-    release_notes_v168: '• 📦 Behoben: Beute fällt in mehrstöckigen Gebäuden nicht mehr durch Böden oder Wände (1., 2., 3. Stock & Dächer).\n• 🧊 Vollständige 3D-Modelle für alle 44 Gegenstände: Waffen, Axt, Spitzhacke, Hammer, Machete, Munition, Medizin & Materialien.\n• 🌐 Vollständige 8-Sprachen-Übersetzung aller neuen Texte.',
+    release_notes_v168: '• 🌐 Neu aufgebauter Online-Co-Op: Neuer Echtzeit-WSS-MQTT-Transport für sofortige Charakter-, Outfit- und Weltsynchronisierung in Lobby & Welt.\n• 🎤 Zwei-Wege-Mikrofon & Chat überarbeitet: Klare Sprachübertragung, sofortiger Textchat und 3D-Namensschilder in der Lobby.\n• 📱 Näherungssensor- & Navigationsleisten-Fix: Medien-Lautsprecher-Routing ohne schwarzen Bildschirm und dauerhafter Vollbildmodus.',
   },
   ru: {
     game_title: 'Падаль Пустоши',
@@ -761,7 +761,7 @@ export const DICT = {
     toast_peer_chest: 'открыл ящик и добыча разлетелась!',
     updates_label: 'Обновления:',
     about_changelog_title: '⚡ Новое в версии',
-    release_notes_v168: '• 📦 Исправлено проваливание лута сквозь этажи и стены: предметы теперь надёжно лежат на 1-м, 2-м, 3-м этажах и крышах.\n• 🧊 Полноценные 3D-модели для всех 44 предметов: оружие, топор, кирка, молот, мачете, патроны, аптечки, еда и ресурсы.\n• 🌐 Полный перевод всех новых уведомлений на 8 языков.',
+    release_notes_v168: '• 🌐 Переработанный онлайн кооператив: новый транспорт WSS MQTT в реальном времени для мгновенной синхронизации персонажей, костюмов и мира.\n• 🎤 Двусторонний микрофон и чат: чистая голосовая связь без потерь, мгновенный текстовый чат и 3D-имена в лобби.\n• 📱 Исправление чёрного экрана и нижней панели: голосовой вывод через медиа-динамик и постоянный полноэкранный режим.',
   },
   fa: {
     game_title: 'لاشه‌ی برهوت',
@@ -846,7 +846,7 @@ export const DICT = {
     toast_peer_chest: 'صندوقی باز کرد و وسایل پخش شدند!',
     updates_label: 'به‌روزرسانی‌ها:',
     about_changelog_title: '⚡ تغییرات نسخه',
-    release_notes_v168: '• 📦 رفع افتادن وسایل صندوق از بین طبقات و دیوارها: وسایل اکنون روی طبقه اول، دوم، سوم و پشت‌بام ثابت می‌مانند.\n• 🧊 مدل‌های سه‌بعدی کامل برای هر ۴۴ وسیله: اسلحه‌ها، تبر، کلنگ، چکش، قمه، فشنگ، جعبه کمک‌های اولیه، غذا و مواد.\n• 🌐 ترجمه کامل تمام بخش‌های جدید به هر ۸ زبان.',
+    release_notes_v168: '• 🌐 بازسازی کامل بخش آنلاین و بازی با دوستان: موتور ارتباطی فوری WSS MQTT برای نمایش دقیق شخصیت، لباس و همگام‌سازی کامل در لابی و جهان بازی.\n• 🎤 اصلاح کامل میکروفون و چت دوطرفه: صدای شفاف بدون قطعی، چت متنی آنی و برچسب نام سه‌بعدی دوستان در لابی.\n• 📱 رفع سیاه شدن صفحه هنگام تماس و نوار پایین سیستم: جلوگیری از فعال شدن سنسور مجاورت و مخفی‌سازی دائمی نوار پایین در حالت تمام‌صفحه.',
   },
 };
 

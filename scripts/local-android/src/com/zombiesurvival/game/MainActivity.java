@@ -118,7 +118,7 @@ public class MainActivity extends Activity {
                 PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
                 return pi.versionName != null ? pi.versionName : "1.6.2";
             } catch (Throwable e) {
-                return "1.7.4";
+                return "1.7.4.1";
             }
         }
 
@@ -580,6 +580,7 @@ public class MainActivity extends Activity {
                 emitVoiceMicState(false, "تم رفض إذن الميكروفون");
             }
         }
+        hideSystemBars();
     }
 
     private void ensureNotificationPermission() {
@@ -871,6 +872,7 @@ public class MainActivity extends Activity {
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         webView.setBackgroundColor(0xFF0B1015);
         setContentView(webView);
+        installImmersiveBarGuards();
         hideSystemBars();
 
         WebSettings s = webView.getSettings();
@@ -1437,34 +1439,76 @@ public class MainActivity extends Activity {
             fileChooserCallback.onReceiveValue(result);
             fileChooserCallback = null;
         }
+        hideSystemBars();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void installImmersiveBarGuards() {
+        try {
+            Window w = getWindow();
+            w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            w.setStatusBarColor(Color.TRANSPARENT);
+            w.setNavigationBarColor(Color.TRANSPARENT);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                w.setNavigationBarContrastEnforced(false);
+            }
+            final View decor = w.getDecorView();
+            if (decor != null) {
+                decor.setOnSystemUiVisibilityChangeListener(visibility -> {
+                    if ((visibility & View.SYSTEM_UI_FLAG_HIDE_NAVIGATION) == 0
+                            || (visibility & View.SYSTEM_UI_FLAG_FULLSCREEN) == 0) {
+                        decor.postDelayed(this::hideSystemBars, 350);
+                    }
+                });
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    decor.setOnApplyWindowInsetsListener((v, insets) -> {
+                        boolean navVis = insets.isVisible(WindowInsets.Type.navigationBars());
+                        boolean imeVis = insets.isVisible(WindowInsets.Type.ime());
+                        if (navVis && !imeVis) {
+                            v.postDelayed(this::hideSystemBars, 650);
+                        }
+                        return v.onApplyWindowInsets(insets);
+                    });
+                }
+            }
+        } catch (Throwable ignored) {}
     }
 
     @SuppressWarnings("deprecation")
     private void hideSystemBars() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            getWindow().setDecorFitsSystemWindows(false);
-            WindowInsetsController c = getWindow().getInsetsController();
-            if (c != null) {
-                c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
-                c.setSystemBarsBehavior(
-                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        try {
+            Window w = getWindow();
+            w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                w.setDecorFitsSystemWindows(false);
+                WindowInsetsController c = w.getInsetsController();
+                if (c != null) {
+                    c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                    c.setSystemBarsBehavior(
+                            WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                }
             }
-        } else {
-            getWindow().getDecorView().setSystemUiVisibility(
-                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_FULLSCREEN
-            );
-        }
+            View decor = w.getDecorView();
+            if (decor != null) {
+                decor.setSystemUiVisibility(
+                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                | View.SYSTEM_UI_FLAG_FULLSCREEN
+                );
+            }
+        } catch (Throwable ignored) {}
     }
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) hideSystemBars();
+        if (hasFocus) {
+            hideSystemBars();
+            if (webView != null) webView.postDelayed(this::hideSystemBars, 250);
+        }
     }
 
     @SuppressWarnings("deprecation")

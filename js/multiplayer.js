@@ -14,11 +14,287 @@ import { getOutfit, DEFAULT_PLAYER_NAME, buildSpecOpsOperatorRig } from './lobby
 import { createThirdPersonWeaponHolder } from './player.js';
 import { isWeaponGLBLoaded } from './glb.js';
 import { lerp, clamp, solveArmIK } from './utils.js';
+import { tr } from './i18n.js';
 
 const FRIENDS_KEY = 'zs_friends_v1';
 const SIGNAL_BASE = 'https://ntfy.sh';
 const INBOX_PREFIX = 'jeefat_al_qahl_inbox_v1_';
 const ROOM_PREFIX = 'jeefat_al_qahl_room_v1_';
+const NTFY_MAX_BYTES = 3600; // ntfy.sh silently converts bodies >4096B into attachment.json!
+const MQTT_BROKERS = [
+  'wss://broker.hivemq.com:8884/mqtt',
+  'wss://broker.emqx.io:8084/mqtt',
+];
+const MQTT_INBOX_PREFIX = 'jq/v2/inbox/';
+const MQTT_ROOM_PREFIX = 'jq/v2/room/';
+
+// Zero-Dependency Real-Time MQTT 3.1.1 over WSS Client (Sub-100ms latency, ZERO HTTP 429, 64KB+ payloads!)
+const _utf8Enc = typeof TextEncoder === 'function' ? new TextEncoder() : null;
+const _utf8Dec = typeof TextDecoder === 'function' ? new TextDecoder('utf-8') : null;
+
+function _encUtf8(str) {
+  if (_utf8Enc) return _utf8Enc.encode(str);
+  const out = [];
+  for (let i = 0; i < str.length; i++) {
+    let c = str.charCodeAt(i);
+    if (c < 0x80) out.push(c);
+    else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+    else out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+  }
+  return new Uint8Array(out);
+}
+
+function _decUtf8(bytes) {
+  if (_utf8Dec) return _utf8Dec.decode(bytes);
+  let s = '';
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return s;
+}
+
+function _mqttVarInt(n) {
+  const out = [];
+  do {
+    let b = n % 128;
+    n = Math.floor(n / 128);
+    if (n > 0) b |= 0x80;
+    out.push(b);
+  } while (n > 0);
+  return out;
+}
+
+function _mqttStr(s) {
+  const b = _encUtf8(String(s || ''));
+  const out = new Uint8Array(2 + b.length);
+  out[0] = (b.length >> 8) & 0xff;
+  out[1] = b.length & 0xff;
+  out.set(b, 2);
+  return out;
+}
+
+function _concatU8(parts) {
+  let total = 0;
+  for (const p of parts) total += p.length;
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const p of parts) { out.set(p, off); off += p.length; }
+  return out;
+}
+
+export class MqttRealtimeTransport {
+  constructor(onMessage, onStateChange = null) {
+    this.onMessage = onMessage;
+    this.onStateChange = onStateChange;
+    this.ws = null;
+    this.connected = false;
+    this.brokerIdx = 0;
+    this.topics = new Set();
+    this._pid = 1;
+    this._rxBuf = new Uint8Array(0);
+    this._outQueue = [];
+    this._pingTimer = null;
+    this._connectTimer = null;
+    this._reconnectTimer = null;
+    this._lastRxMs = 0;
+    this._closedManually = false;
+  }
+
+  isConnected() {
+    return !!(this.connected && this.ws && this.ws.readyState === 1);
+  }
+
+  ensureConnected() {
+    if (typeof WebSocket !== 'function') return;
+    if (this.ws && (this.ws.readyState === 0 || this.ws.readyState === 1)) return;
+    this._closedManually = false;
+    this._connectNow();
+  }
+
+  reconnectNow() {
+    this._clearTimers();
+    try { if (this.ws) this.ws.close(); } catch {}
+    this.ws = null;
+    this.connected = false;
+    this._closedManually = false;
+    this._connectNow();
+  }
+
+  _clearTimers() {
+    if (this._pingTimer) { clearInterval(this._pingTimer); this._pingTimer = null; }
+    if (this._connectTimer) { clearTimeout(this._connectTimer); this._connectTimer = null; }
+    if (this._reconnectTimer) { clearTimeout(this._reconnectTimer); this._reconnectTimer = null; }
+  }
+
+  _connectNow() {
+    if (typeof WebSocket !== 'function' || this._closedManually) return;
+    this._clearTimers();
+    const url = MQTT_BROKERS[this.brokerIdx % MQTT_BROKERS.length];
+    try {
+      const ws = new WebSocket(url, ['mqtt']);
+      ws.binaryType = 'arraybuffer';
+      this.ws = ws;
+      this.connected = false;
+      this._rxBuf = new Uint8Array(0);
+
+      this._connectTimer = setTimeout(() => {
+        if (!this.connected && this.ws === ws) {
+          this.brokerIdx = (this.brokerIdx + 1) % MQTT_BROKERS.length;
+          try { ws.close(); } catch {}
+        }
+      }, 4800);
+
+      ws.onopen = () => {
+        if (this.ws !== ws) return;
+        const cid = 'jq_' + Math.random().toString(36).slice(2, 10) + '_' + (Date.now() % 10000);
+        const body = _concatU8([_mqttStr('MQTT'), new Uint8Array([4, 2, 0, 25]), _mqttStr(cid)]);
+        const pkt = _concatU8([new Uint8Array([0x10, ..._mqttVarInt(body.length)]), body]);
+        try { ws.send(pkt); } catch {}
+      };
+
+      ws.onmessage = (ev) => {
+        if (this.ws !== ws) return;
+        this._lastRxMs = Date.now();
+        const chunk = ev.data instanceof ArrayBuffer ? new Uint8Array(ev.data) : new Uint8Array(0);
+        if (!chunk.length) return;
+        this._rxBuf = this._rxBuf.length ? _concatU8([this._rxBuf, chunk]) : chunk;
+        this._drainRx();
+      };
+
+      ws.onerror = () => {
+        if (this.ws !== ws) return;
+        if (!this.connected) this.brokerIdx = (this.brokerIdx + 1) % MQTT_BROKERS.length;
+      };
+
+      ws.onclose = () => {
+        if (this.ws !== ws) return;
+        const wasConnected = this.connected;
+        this.connected = false;
+        this.ws = null;
+        this._clearTimers();
+        if (wasConnected && this.onStateChange) {
+          try { this.onStateChange(false); } catch {}
+        }
+        if (!this._closedManually) {
+          this._reconnectTimer = setTimeout(() => this._connectNow(), wasConnected ? 1500 : 2800);
+        }
+      };
+    } catch {
+      this.brokerIdx = (this.brokerIdx + 1) % MQTT_BROKERS.length;
+      this._reconnectTimer = setTimeout(() => this._connectNow(), 3000);
+    }
+  }
+
+  _drainRx() {
+    while (this._rxBuf.length >= 2) {
+      const b0 = this._rxBuf[0];
+      let mult = 1, remLen = 0, idx = 1, complete = false;
+      while (idx < this._rxBuf.length && idx <= 4) {
+        const b = this._rxBuf[idx++];
+        remLen += (b & 0x7f) * mult;
+        mult *= 128;
+        if ((b & 0x80) === 0) { complete = true; break; }
+      }
+      if (!complete) return;
+      const totalLen = idx + remLen;
+      if (this._rxBuf.length < totalLen) return;
+
+      const pktType = b0 >> 4;
+      const flags = b0 & 0x0f;
+      const body = this._rxBuf.subarray(idx, totalLen);
+      this._rxBuf = totalLen < this._rxBuf.length ? this._rxBuf.slice(totalLen) : new Uint8Array(0);
+
+      if (pktType === 2) { // CONNACK
+        if (this._connectTimer) { clearTimeout(this._connectTimer); this._connectTimer = null; }
+        this.connected = true;
+        this._lastRxMs = Date.now();
+        for (const t of this.topics) this._sendSubscribe(t);
+        while (this._outQueue.length > 0 && this.isConnected()) {
+          const item = this._outQueue.shift();
+          this._sendPublish(item.topic, item.payload);
+        }
+        this._pingTimer = setInterval(() => {
+          if (!this.isConnected()) return;
+          if (Date.now() - this._lastRxMs > 45000) {
+            this.reconnectNow();
+            return;
+          }
+          try { this.ws.send(new Uint8Array([0xc0, 0x00])); } catch {}
+        }, 18000);
+        if (this.onStateChange) {
+          try { this.onStateChange(true); } catch {}
+        }
+      } else if (pktType === 3) { // PUBLISH
+        if (body.length >= 2) {
+          const tLen = (body[0] << 8) | body[1];
+          const qos = (flags >> 1) & 3;
+          const pOff = 2 + tLen + (qos > 0 ? 2 : 0);
+          if (pOff <= body.length) {
+            const topic = _decUtf8(body.subarray(2, 2 + tLen));
+            const payload = _decUtf8(body.subarray(pOff));
+            if (this.onMessage) {
+              try { this.onMessage(topic, payload); } catch {}
+            }
+          }
+        }
+      }
+    }
+  }
+
+  _sendSubscribe(topic) {
+    if (!this.isConnected()) return;
+    const pid = this._pid = (this._pid % 65000) + 1;
+    const body = _concatU8([new Uint8Array([(pid >> 8) & 0xff, pid & 0xff]), _mqttStr(topic), new Uint8Array([0])]);
+    const pkt = _concatU8([new Uint8Array([0x82, ..._mqttVarInt(body.length)]), body]);
+    try { this.ws.send(pkt); } catch {}
+  }
+
+  _sendUnsubscribe(topic) {
+    if (!this.isConnected()) return;
+    const pid = this._pid = (this._pid % 65000) + 1;
+    const body = _concatU8([new Uint8Array([(pid >> 8) & 0xff, pid & 0xff]), _mqttStr(topic)]);
+    const pkt = _concatU8([new Uint8Array([0xa2, ..._mqttVarInt(body.length)]), body]);
+    try { this.ws.send(pkt); } catch {}
+  }
+
+  _sendPublish(topic, payloadStr) {
+    if (!this.isConnected()) return false;
+    const body = _concatU8([_mqttStr(topic), _encUtf8(payloadStr)]);
+    const pkt = _concatU8([new Uint8Array([0x30, ..._mqttVarInt(body.length)]), body]);
+    try { this.ws.send(pkt); return true; } catch { return false; }
+  }
+
+  subscribe(topic) {
+    if (!topic) return;
+    const isNew = !this.topics.has(topic);
+    this.topics.add(topic);
+    this.ensureConnected();
+    if (isNew && this.isConnected()) this._sendSubscribe(topic);
+  }
+
+  unsubscribe(topic) {
+    if (!topic || !this.topics.has(topic)) return;
+    this.topics.delete(topic);
+    if (this.isConnected()) this._sendUnsubscribe(topic);
+  }
+
+  publish(topic, payloadStr, queueIfOffline = false) {
+    if (!topic) return false;
+    if (this.isConnected()) return this._sendPublish(topic, payloadStr);
+    this.ensureConnected();
+    if (queueIfOffline) {
+      this._outQueue.push({ topic, payload: payloadStr });
+      if (this._outQueue.length > 24) this._outQueue.shift();
+    }
+    return false;
+  }
+
+  close() {
+    this._closedManually = true;
+    this._clearTimers();
+    this.connected = false;
+    try { if (this.ws) this.ws.close(); } catch {}
+    this.ws = null;
+  }
+}
 const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
@@ -308,7 +584,15 @@ export class MultiplayerManager {
     this._lastLanRxMs = 0;
     this._lastRtcRxMs = 0;
     this._lastOnlineZSyncMs = 0;
+    this._lastMqttFastMs = 0;
+    this._lastMqttZSyncMs = 0;
+    this._lastNtfyVoiceMs = 0;
+    this._lobbyPingAcc = 0;
+    this._joiningWorld = false;
+    this._pendingWorldSync = null;
     this._lanVoiceRxByPeer = new Map();
+    this._mqttInboxTopic = '';
+    this._mqttRoomTopic = '';
 
     // Reusable scratch vectors for remote 2-Bone Arm IK & vehicle seat positioning (zero per-frame GC!)
     this._ikTargetL = new THREE.Vector3();
@@ -321,10 +605,29 @@ export class MultiplayerManager {
     this._webVoiceStream = null;
     this._webVoiceCtx = null;
 
+    // Primary Real-Time Online Transport (WSS MQTT 3.1.1 — 100ms push, ZERO 429, 64KB+ payloads!)
+    this._mqtt = new MqttRealtimeTransport(
+      (_topic, payload) => {
+        try {
+          if (payload && payload.trim().startsWith('{')) {
+            this._handlePacket(JSON.parse(payload), '', 'online');
+          }
+        } catch {}
+      },
+      (isUp) => {
+        if (isUp && this.roomCode) {
+          this._syncVoiceTargets();
+          if (this.G && this.G.started) this._sendMyStateNow(true);
+        }
+        this._notifyUI();
+      }
+    );
+
     this._loadFriends();
     this._bindNativeCallbacks();
     this._initNativeTransport();
     this._bindLifecycleEvents();
+    this._syncMqttSubscriptions();
   }
 
   _bindLifecycleEvents() {
@@ -332,6 +635,8 @@ export class MultiplayerManager {
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden) {
           this._refreshNetworkInfo();
+          if (this._mqtt && !this._mqtt.isConnected()) this._mqtt.reconnectNow();
+          this._syncMqttSubscriptions();
           this._closeInboxStream();
           if (this.roomCode) this._closeRoomStream();
           this.pollInboxNow();
@@ -342,6 +647,8 @@ export class MultiplayerManager {
     if (typeof window !== 'undefined' && window.addEventListener) {
       window.addEventListener('online', () => {
         this._refreshNetworkInfo();
+        if (this._mqtt && !this._mqtt.isConnected()) this._mqtt.reconnectNow();
+        this._syncMqttSubscriptions();
         this.pollInboxNow();
         if (this.roomCode) this._ensureRoomStream();
       });
@@ -786,6 +1093,7 @@ export class MultiplayerManager {
     this.hostLanIp = this.netInfo.localIp || '';
     this.roomMode = this._isOnlineSignalReady() ? 'hybrid' : 'lan';
     this._roomSince = '15s';
+    this._syncMqttSubscriptions();
     this.updateLanBeacon();
     this._notifyUI();
     return this.roomCode;
@@ -807,6 +1115,9 @@ export class MultiplayerManager {
     this._closeAllRtc();
     this._closeRoomStream();
     this.roomCode = null;
+    this._pendingWorldSync = null;
+    this._joiningWorld = false;
+    this._syncMqttSubscriptions();
     this.roomMode = 'offline';
     this.isHost = true;
     this.hostId = me.id;
@@ -946,6 +1257,8 @@ export class MultiplayerManager {
     this._roomSince = '30s';
     this._roomBackoffUntil = 0;
     this._joinedAcked = false;
+    this._pendingWorldSync = null;
+    this._syncMqttSubscriptions();
     this._ensureRoomStream();
 
     // Register host as a remote teammate immediately WITH exact hostPos so they appear on frame 1!
@@ -1006,8 +1319,9 @@ export class MultiplayerManager {
     this._notifyUI();
 
     // If friend is ALREADY inside a world -> show loading bar & enter their exact world right next to them!
-    if (inv.inWorld && inv.worldSeed && this.G && typeof this.G.joinCoopWorld === 'function') {
-      await this.G.joinCoopWorld(inv);
+    if (inv.inWorld && inv.worldSeed && this.G && typeof this.G.joinCoopWorld === 'function' && !this._joiningWorld) {
+      this._joiningWorld = true;
+      try { await this.G.joinCoopWorld(inv); } finally { this._joiningWorld = false; }
     } else {
       if (this.G.ui) this.G.ui.toast(`🎮 انضممت إلى فرقة «${inv.fromName}» في اللوبي! سيتم نقلك تلقائياً عند بدء العالم`);
     }
@@ -1029,7 +1343,7 @@ export class MultiplayerManager {
   notifySquadWorldStart() {
     if (!this.roomCode || !this.isHost || !this.G.activeWorld) return;
     const me = this._myProfile();
-    this._broadcastRoomPacket({
+    const pkt = {
       type: 'world_start',
       msgId: `${me.id}_ws_${Date.now()}`,
       fromId: me.id,
@@ -1042,11 +1356,17 @@ export class MultiplayerManager {
       worldSeed: this.G.seed || 123456,
       worldDay: this.G.sky ? this.G.sky.day : 1,
       worldTime: this.G.sky ? this.G.sky.time : 0.3,
-      hostPos: this.G.player ? { x: this.G.player.pos.x, y: this.G.player.pos.y, z: this.G.player.pos.z } : null,
+      hostPos: this.G.player ? { x: Math.round(this.G.player.pos.x * 100) / 100, y: Math.round(this.G.player.pos.y * 100) / 100, z: Math.round(this.G.player.pos.z * 100) / 100 } : null,
       lanIp: this.netInfo.localIp || '',
       transport: this.roomMode,
       ts: Date.now(),
-    });
+    };
+    this._broadcastRoomPacket(pkt, false);
+    if (this._isOnlineSignalReady()) {
+      for (const rp of this.remotePlayers.values()) {
+        this._sendInboxPacket(rp.id, pkt, rp.lanIp || '');
+      }
+    }
     this.updateLanBeacon();
   }
 
@@ -1130,6 +1450,12 @@ export class MultiplayerManager {
       this.notifySquadWorldStart();
       this.broadcastWorldSync();
     }
+    // Apply any world_sync snapshot that arrived while our loading screen was still finishing!
+    if (this._pendingWorldSync && !this.isHost) {
+      const snap = this._pendingWorldSync;
+      this._pendingWorldSync = null;
+      this._applyWorldSyncPacket(snap);
+    }
     // Immediately announce our exact position, outfit & weapon to all teammates + request full world snapshot if Guest!
     if (this.roomCode) {
       this._sendMyStateNow(true);
@@ -1182,7 +1508,7 @@ export class MultiplayerManager {
       this._broadcastRoomPacket(msg, false);
       // Mirror chat to teammates' inboxes when on online relay so messages NEVER drop!
       if (this._isOnlineSignalReady() && this.remotePlayers.size > 0) {
-        const hasFast = (Date.now() - this._lastLanRxMs < 3800) || (Date.now() - this._lastRtcRxMs < 3800);
+        const hasFast = (this._mqtt && this._mqtt.isConnected()) || (Date.now() - this._lastLanRxMs < 3800) || (Date.now() - this._lastRtcRxMs < 3800);
         if (!hasFast) {
           for (const rp of this.remotePlayers.values()) {
             this._sendInboxPacket(rp.id, msg, rp.lanIp || '');
@@ -1273,21 +1599,6 @@ export class MultiplayerManager {
     try { br.voiceSetTargets(lanIps.join(','), hasOnline); } catch {}
   }
 
-  _flushVoiceBatch() {
-    this._voiceBatchTimer = null;
-    if (!this._voiceBatchBuf.length || !this.roomCode || !this._isOnlineSignalReady()) {
-      this._voiceBatchBuf.length = 0;
-      return;
-    }
-    const me = this._myProfile();
-    const chunks = this._voiceBatchBuf.splice(0, 8);
-    const pkt = { type: 'voice_batch', msgId: `vb_${me.id}_${Date.now()}`, fromId: me.id, chunks, ts: Date.now() };
-    this._sendRoomOnline(pkt, false);
-    if (this._voiceBatchBuf.length > 0) {
-      this._voiceBatchTimer = setTimeout(() => this._flushVoiceBatch(), 420);
-    }
-  }
-
   _handleLocalVoiceChunk(b64Mulaw, level) {
     this.micLevel = Number(level) || 0;
     const me = this._myProfile();
@@ -1295,24 +1606,30 @@ export class MultiplayerManager {
     if (!b64Mulaw || !this.roomCode) return;
 
     const now = Date.now();
-    const pkt = { type: 'voice', msgId: `v_${me.id}_${now}`, fromId: me.id, d: b64Mulaw, ts: now };
-    // 1. Direct WebRTC P2P DataChannel (0ms ultra-low latency when bidirectional!)
+    const pkt = { type: 'voice', msgId: `v_${me.id}_${now}_${Math.random().toString(36).slice(2, 5)}`, fromId: me.id, d: b64Mulaw, ts: now };
+    const json = JSON.stringify(pkt);
+    // 1. Direct WebRTC P2P DataChannel (ultra-low latency when bidirectional!)
     let sentBidirectionalRtc = false;
     for (const rtc of this._rtcPeers.values()) {
       if (rtc.dc && rtc.dc.readyState === 'open') {
         try {
-          rtc.dc.send(JSON.stringify(pkt));
+          rtc.dc.send(json);
           if (rtc.lastRx && now - rtc.lastRx < 6500) sentBidirectionalRtc = true;
         } catch {}
       }
     }
-    // 2. Online HTTP Relay: batch voice chunks every ~420ms so voice flows smoothly WITHOUT triggering ntfy.sh HTTP 429!
-    if (!sentBidirectionalRtc && this._isOnlineSignalReady()) {
-      this._voiceBatchBuf.push(b64Mulaw);
-      if (this._voiceBatchBuf.length > 10) this._voiceBatchBuf.shift();
-      if (!this._voiceBatchTimer) {
-        this._voiceBatchTimer = setTimeout(() => this._flushVoiceBatch(), 400);
-      }
+    if (sentBidirectionalRtc) return;
+
+    // 2. Real-Time WSS MQTT Room (instant ~100ms voice, ZERO 429, ZERO 4KB truncation!)
+    if (this._mqtt && this._mqtt.isConnected() && this._mqttRoomTopic) {
+      this._mqtt.publish(this._mqttRoomTopic, json, false);
+      return;
+    }
+
+    // 3. Fallback ntfy.sh HTTP Relay: strictly 1 chunk (<3600 bytes) per POST so ntfy.sh NEVER turns it into attachment.json!
+    if (this._isOnlineSignalReady() && json.length <= NTFY_MAX_BYTES && now - this._lastNtfyVoiceMs >= 520) {
+      this._lastNtfyVoiceMs = now;
+      this._sendRoomNtfyOnly(pkt, false);
     }
   }
 
@@ -1572,29 +1889,92 @@ export class MultiplayerManager {
     return false;
   }
 
+  _syncMqttSubscriptions() {
+    if (!this._mqtt || !this._isOnlineSignalReady()) return;
+    const me = this._myProfile();
+    const cleanId = cleanTopicId(me.id);
+    const nextInbox = cleanId ? (MQTT_INBOX_PREFIX + cleanId) : '';
+    if (this._mqttInboxTopic && this._mqttInboxTopic !== nextInbox) {
+      this._mqtt.unsubscribe(this._mqttInboxTopic);
+      this._mqttInboxTopic = '';
+    }
+    if (nextInbox && this._mqttInboxTopic !== nextInbox) {
+      this._mqttInboxTopic = nextInbox;
+      this._mqtt.subscribe(nextInbox);
+    }
+
+    const nextRoom = this.roomCode ? (MQTT_ROOM_PREFIX + cleanTopicId(this.roomCode)) : '';
+    if (this._mqttRoomTopic && this._mqttRoomTopic !== nextRoom) {
+      this._mqtt.unsubscribe(this._mqttRoomTopic);
+      this._mqttRoomTopic = '';
+    }
+    if (nextRoom && this._mqttRoomTopic !== nextRoom) {
+      this._mqttRoomTopic = nextRoom;
+      this._mqtt.subscribe(nextRoom);
+    }
+  }
+
+  _fitNtfyPayload(obj) {
+    let payload = JSON.stringify(obj);
+    if (payload.length <= NTFY_MAX_BYTES) return payload;
+    // Trim heavy world_sync arrays for ntfy.sh fallback so ntfy NEVER turns it into attachment.json!
+    if (obj && obj.type === 'world_sync') {
+      const slim = {
+        ...obj,
+        structs: Array.isArray(obj.structs) ? obj.structs.slice(0, 12) : [],
+        drops: Array.isArray(obj.drops) ? obj.drops.slice(-12) : [],
+        zs: Array.isArray(obj.zs) ? obj.zs.slice(0, 10) : [],
+      };
+      payload = JSON.stringify(slim);
+      if (payload.length <= NTFY_MAX_BYTES) return payload;
+      const tiny = {
+        type: 'world_sync', msgId: obj.msgId, fromId: obj.fromId,
+        day: obj.day, time: obj.time, brokenWindows: (obj.brokenWindows || []).slice(0, 30),
+        traderDay: obj.traderDay, traderDiscount: obj.traderDiscount, traderStock: obj.traderStock,
+        ts: obj.ts,
+      };
+      payload = JSON.stringify(tiny);
+      if (payload.length <= NTFY_MAX_BYTES) return payload;
+    }
+    return '';
+  }
+
   async _sendInboxPacket(targetId, obj, lanIp = '') {
     if (lanIp) this._sendLan(lanIp, obj);
     const cleanId = cleanTopicId(targetId);
     if (!cleanId || !this._isOnlineSignalReady()) return false;
-    const topic = INBOX_PREFIX + cleanId;
     const payload = JSON.stringify(obj);
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const res = await signalHttp(`${SIGNAL_BASE}/${topic}`, 'POST', payload);
-      this._lastSignalStatus = (res && res.status) || 0;
-      if (res && res.ok) return true;
-      if (res && res.status === 429) {
-        await new Promise(r => setTimeout(r, 1200));
-      } else if (attempt === 0) {
-        await new Promise(r => setTimeout(r, 450));
+    // 1. Instant WSS MQTT Inbox push (~100ms, ZERO 429!)
+    let sentMqtt = false;
+    if (this._mqtt) {
+      sentMqtt = this._mqtt.publish(MQTT_INBOX_PREFIX + cleanId, payload, true);
+    }
+    // 2. Redundant ntfy.sh HTTP Inbox mirror (always <3600B)
+    let sentNtfy = false;
+    if (payload.length <= NTFY_MAX_BYTES) {
+      const topic = INBOX_PREFIX + cleanId;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const res = await signalHttp(`${SIGNAL_BASE}/${topic}`, 'POST', payload);
+        this._lastSignalStatus = (res && res.status) || 0;
+        if (res && res.ok) { sentNtfy = true; break; }
+        if (res && res.status === 429) {
+          if (sentMqtt) break;
+          await new Promise(r => setTimeout(r, 1200));
+        } else if (attempt === 0 && !sentMqtt) {
+          await new Promise(r => setTimeout(r, 450));
+        } else {
+          break;
+        }
       }
     }
-    return false;
+    return sentMqtt || sentNtfy;
   }
 
-  async _sendRoomOnline(obj, reliable = false) {
+  async _sendRoomNtfyOnly(obj, reliable = false) {
     if (!this.roomCode || !this._isOnlineSignalReady()) return false;
+    const payload = this._fitNtfyPayload(obj);
+    if (!payload) return false;
     const topic = ROOM_PREFIX + cleanTopicId(this.roomCode);
-    const payload = JSON.stringify(obj);
     for (let attempt = 0; attempt < (reliable ? 2 : 1); attempt++) {
       const res = await signalHttp(`${SIGNAL_BASE}/${topic}`, 'POST', payload);
       this._lastSignalStatus = (res && res.status) || 0;
@@ -1611,6 +1991,22 @@ export class MultiplayerManager {
       }
     }
     return false;
+  }
+
+  async _sendRoomOnline(obj, reliable = false) {
+    if (!this.roomCode || !this._isOnlineSignalReady()) return false;
+    const payload = JSON.stringify(obj);
+    let sentMqtt = false;
+    if (this._mqtt && this._mqttRoomTopic) {
+      sentMqtt = this._mqtt.publish(this._mqttRoomTopic, payload, reliable);
+    }
+    // Only mirror to ntfy.sh for critical control packets or when MQTT is not yet connected
+    const mirrorNtfy = !sentMqtt || (reliable && ['join', 'join_ack', 'chat', 'world_start', 'outfit', 'leave'].includes(obj.type));
+    let sentNtfy = false;
+    if (mirrorNtfy) {
+      sentNtfy = await this._sendRoomNtfyOnly(obj, reliable && !sentMqtt);
+    }
+    return sentMqtt || sentNtfy;
   }
 
   _broadcastRoomPacket(obj, fastOnly = false) {
@@ -1640,24 +2036,40 @@ export class MultiplayerManager {
       }
     }
 
-    // 3. Reliable Online HTTPS Room channel:
-    //    - ALWAYS delivered for reliable events (!fastOnly: chat, join, join_ack, outfit, world_start, world_sync, fire, zhit, zdead, struct, leave)!
-    //    - For fastOnly (state/zsync/ping): throttled separately per type when online & bidirectional WebRTC isn't active!
+    // 3. Real-Time Online Transport (Primary WSS MQTT @ 8Hz state + instant events, Fallback ntfy.sh <3600B!)
     if (this._isOnlineSignalReady() && this.roomCode) {
+      const mqttUp = !!(this._mqtt && this._mqtt.isConnected() && this._mqttRoomTopic);
       if (!fastOnly) {
         this._sendRoomOnline(obj, true);
       } else if (!allRtcBidirectional) {
-        if (obj.type === 'ping') {
-          // Skip ping over HTTP relay to preserve ntfy.sh rate budget for player state, voice & chat!
-        } else if (obj.type === 'zsync') {
-          if (!this._lastOnlineZSyncMs || now - this._lastOnlineZSyncMs >= 1350) {
-            this._lastOnlineZSyncMs = now;
-            this._sendRoomOnline(obj, false);
+        if (mqttUp) {
+          if (obj.type === 'ping') {
+            this._mqtt.publish(this._mqttRoomTopic, json, false);
+          } else if (obj.type === 'zsync') {
+            if (!this._lastMqttZSyncMs || now - this._lastMqttZSyncMs >= 350) {
+              this._lastMqttZSyncMs = now;
+              this._mqtt.publish(this._mqttRoomTopic, json, false);
+            }
+          } else {
+            if (!this._lastMqttFastMs || now - this._lastMqttFastMs >= 125) {
+              this._lastMqttFastMs = now;
+              this._mqtt.publish(this._mqttRoomTopic, json, false);
+            }
           }
         } else {
-          if (!this._lastOnlineFastMs || now - this._lastOnlineFastMs >= 720) {
-            this._lastOnlineFastMs = now;
-            this._sendRoomOnline(obj, false);
+          // MQTT temporarily offline -> rate-limit-safe ntfy.sh fallback
+          if (obj.type === 'ping') {
+            // Skip ping on ntfy fallback
+          } else if (obj.type === 'zsync') {
+            if (!this._lastOnlineZSyncMs || now - this._lastOnlineZSyncMs >= 1450) {
+              this._lastOnlineZSyncMs = now;
+              this._sendRoomNtfyOnly(obj, false);
+            }
+          } else {
+            if (!this._lastOnlineFastMs || now - this._lastOnlineFastMs >= 800) {
+              this._lastOnlineFastMs = now;
+              this._sendRoomNtfyOnly(obj, false);
+            }
           }
         }
       }
@@ -1907,7 +2319,12 @@ export class MultiplayerManager {
         this._syncVoiceTargets();
         this._addSystemChat(`🟢 انضم «${pkt.name}» إلى التجربة!`);
         if (this.G.ui) this.G.ui.toast(`🟢 انضم «${pkt.name}» إلى عالمك!`);
-        // Reply with our exact position, outfit & weapon so joiner sees us immediately on BOTH LAN and Online!
+        // Reply with our exact position, outfit, weapon, world state & squad roster so joiner sees everyone immediately!
+        const inW = !!(this.G && this.G.started && this.G.activeWorld);
+        const roster = [];
+        for (const r of this.remotePlayers.values()) {
+          if (r.id !== senderId) roster.push({ id: r.id, name: r.name, avatar: r.avatar, outfit: r.outfit });
+        }
         const ack = {
           type: 'join_ack',
           msgId: `ja_${me.id}_${Date.now()}`,
@@ -1917,9 +2334,16 @@ export class MultiplayerManager {
           outfit: me.outfit,
           weapon: (this.G.weapons && this.G.weapons.current) || 'hands',
           isHost: this.isHost,
-          pos: (this.G.started && this.G.player)
+          roomCode: this.roomCode,
+          inWorld: inW,
+          worldName: inW ? (this.G.activeWorld.name || `عالم ${me.name}`) : '',
+          worldSeed: inW ? (this.G.seed || 123456) : 0,
+          worldDay: (inW && this.G.sky) ? this.G.sky.day : 1,
+          worldTime: (inW && this.G.sky) ? this.G.sky.time : 0.3,
+          pos: (inW && this.G.player)
             ? { x: Math.round(this.G.player.pos.x * 100) / 100, y: Math.round(this.G.player.pos.y * 100) / 100, z: Math.round(this.G.player.pos.z * 100) / 100 }
             : null,
+          members: roster.slice(0, 5),
           lanIp: this.netInfo.localIp || '',
           ts: Date.now(),
         };
@@ -1938,6 +2362,7 @@ export class MultiplayerManager {
         break;
       }
       case 'join_ack': {
+        if (this.roomCode && pkt.roomCode && pkt.roomCode !== this.roomCode) break;
         this._joinedAcked = true;
         const rp = this._ensureRemotePlayer(senderId, {
           name: pkt.name, avatar: pkt.avatar, outfit: pkt.outfit,
@@ -1950,9 +2375,34 @@ export class MultiplayerManager {
           if (rp.rig) rp.rig.root.position.copy(rp.pos);
         }
         if (rp && pkt.weapon) rp.weapon = pkt.weapon;
+        if (Array.isArray(pkt.members)) {
+          for (const m of pkt.members) {
+            if (m && m.id && m.id !== me.id) {
+              this._ensureRemotePlayer(m.id, { name: m.name, avatar: m.avatar, outfit: m.outfit, transport: via });
+            }
+          }
+        }
         this._syncLobbySquad();
         this._syncVoiceTargets();
         this._notifyUI();
+        // If Host is already inside a world while we were still in Lobby, auto-enter Host's world seamlessly!
+        if (!this.isHost && pkt.isHost && pkt.inWorld && pkt.worldSeed && this.G && !this.G.started && !this._joiningWorld && typeof this.G.joinCoopWorld === 'function') {
+          this._joiningWorld = true;
+          Promise.resolve(this.G.joinCoopWorld({
+            fromId: senderId, fromName: pkt.name, fromAvatar: pkt.avatar, fromOutfit: pkt.outfit,
+            roomCode: this.roomCode, inWorld: true, worldName: pkt.worldName, worldSeed: pkt.worldSeed,
+            worldDay: pkt.worldDay, worldTime: pkt.worldTime, hostPos: pkt.pos, lanIp: senderIp || pkt.lanIp || '',
+          })).finally(() => { this._joiningWorld = false; });
+        }
+        break;
+      }
+      case 'lobby_ping': {
+        if (!this.roomCode || (pkt.roomCode && pkt.roomCode !== this.roomCode)) break;
+        this._joinedAcked = true;
+        this._ensureRemotePlayer(senderId, {
+          name: pkt.name, avatar: pkt.avatar, outfit: pkt.outfit,
+          lanIp: senderIp || pkt.lanIp || '', transport: via, isHost: !!pkt.isHost,
+        });
         break;
       }
       case 'world_ready': {
@@ -1963,37 +2413,9 @@ export class MultiplayerManager {
         break;
       }
       case 'world_sync': {
-        if (!this.isHost && this.G.started) {
-          if (this.G.structures && Array.isArray(pkt.structs) && typeof this.G.structures.applyNetSnapshot === 'function') {
-            this.G.structures.applyNetSnapshot(pkt.structs);
-          }
-          if (this.G.vehicles && Array.isArray(pkt.vehs) && typeof this.G.vehicles.applyNetSnapshot === 'function') {
-            this.G.vehicles.applyNetSnapshot(pkt.vehs);
-          }
-          if (this.G.zombies && Array.isArray(pkt.zs) && typeof this.G.zombies.applyNetSnapshot === 'function') {
-            this.G.zombies.applyNetSnapshot(pkt.zs);
-          }
-          if (this.G.props && Array.isArray(pkt.drops) && typeof this.G.props.spawnDrop === 'function') {
-            for (const d of pkt.drops) {
-              if (!d || !d.id || !d.itemId) continue;
-              this.G.props.spawnDrop(d.itemId, d.count || 1, Number(d.x) || 0, Number(d.y) || 0, Number(d.z) || 0, {
-                id: d.id, vx: 0, vy: 0, vz: 0,
-                floorY: d.floorY !== undefined ? Number(d.floorY) : undefined,
-              });
-            }
-          }
-          if (this.G.sky) {
-            if (pkt.day) this.G.sky.day = Number(pkt.day) || this.G.sky.day;
-            if (Number.isFinite(pkt.time)) this.G.sky.time = Number(pkt.time);
-          }
-          if (this.G.events) {
-            if (Array.isArray(pkt.brokenWindows) && this.G.events.applyBrokenWindowsSync) {
-              this.G.events.applyBrokenWindowsSync(pkt.brokenWindows);
-            }
-            if (pkt.traderStock && this.G.events.applyTraderSync) {
-              this.G.events.applyTraderSync(pkt.traderDay, pkt.traderStock, pkt.traderDiscount);
-            }
-          }
+        if (!this.isHost) {
+          if (this.G.started) this._applyWorldSyncPacket(pkt);
+          else this._pendingWorldSync = pkt;
         }
         break;
       }
@@ -2015,8 +2437,12 @@ export class MultiplayerManager {
       }
       case 'world_start': {
         if (!this.roomCode || pkt.roomCode !== this.roomCode || this.isHost) return;
+        if (this._joiningWorld) return;
+        if (this.G && this.G.started && this.G.seed === Number(pkt.worldSeed)) return;
         if (this.G && typeof this.G.joinCoopWorld === 'function') {
-          this.G.joinCoopWorld({ ...pkt, lanIp: senderIp || pkt.lanIp || '' });
+          this._joiningWorld = true;
+          Promise.resolve(this.G.joinCoopWorld({ ...pkt, lanIp: senderIp || pkt.lanIp || '' }))
+            .finally(() => { this._joiningWorld = false; });
         }
         break;
       }
@@ -2315,17 +2741,52 @@ export class MultiplayerManager {
     }
   }
 
+  _applyWorldSyncPacket(pkt) {
+    if (!pkt || !this.G || !this.G.started) return;
+    if (this.G.structures && Array.isArray(pkt.structs) && typeof this.G.structures.applyNetSnapshot === 'function') {
+      this.G.structures.applyNetSnapshot(pkt.structs);
+    }
+    if (this.G.vehicles && Array.isArray(pkt.vehs) && typeof this.G.vehicles.applyNetSnapshot === 'function') {
+      this.G.vehicles.applyNetSnapshot(pkt.vehs);
+    }
+    if (this.G.zombies && Array.isArray(pkt.zs) && typeof this.G.zombies.applyNetSnapshot === 'function') {
+      this.G.zombies.applyNetSnapshot(pkt.zs);
+    }
+    if (this.G.props && Array.isArray(pkt.drops) && typeof this.G.props.spawnDrop === 'function') {
+      for (const d of pkt.drops) {
+        if (!d || !d.id || !d.itemId) continue;
+        this.G.props.spawnDrop(d.itemId, d.count || 1, Number(d.x) || 0, Number(d.y) || 0, Number(d.z) || 0, {
+          id: d.id, vx: 0, vy: 0, vz: 0,
+          floorY: d.floorY !== undefined ? Number(d.floorY) : undefined,
+        });
+      }
+    }
+    if (this.G.sky) {
+      if (pkt.day) this.G.sky.day = Number(pkt.day) || this.G.sky.day;
+      if (Number.isFinite(pkt.time)) this.G.sky.time = Number(pkt.time);
+    }
+    if (this.G.events) {
+      if (Array.isArray(pkt.brokenWindows) && this.G.events.applyBrokenWindowsSync) {
+        this.G.events.applyBrokenWindowsSync(pkt.brokenWindows);
+      }
+      if (pkt.traderStock && this.G.events.applyTraderSync) {
+        this.G.events.applyTraderSync(pkt.traderDay, pkt.traderStock, pkt.traderDiscount);
+      }
+    }
+  }
+
   // Called after linking/switching/signing-out of an account so online invites immediately bind to the new Player ID!
   refreshIdentity() {
     this._closeInboxStream();
     this._inboxTopic = '';
     this._inboxSince = '120s';
     this._inboxBackoffUntil = 0;
+    this._syncMqttSubscriptions();
     if (this._isOnlineSignalReady()) {
       this._ensureInboxStream();
       this._pollOnlineInbox();
     }
-    this._emit();
+    this._notifyUI();
   }
 
   _closeInboxStream() {
@@ -2637,24 +3098,47 @@ export class MultiplayerManager {
       this.updateLanBeacon();
     }
 
-    // Real-time SSE Inbox stream + gentle fallback poll (20s when SSE is live, 5s if SSE unavailable -> ZERO HTTP 429!)
-    this._ensureInboxStream();
+    // Keep Real-Time WSS MQTT connected & subscribed to Inbox + Room!
+    this._syncMqttSubscriptions();
+    const mqttUp = !!(this._mqtt && this._mqtt.isConnected());
+
+    // Backup ntfy.sh Inbox stream/poll (25s when MQTT or SSE is live, 5s if neither -> ZERO HTTP 429!)
+    if (!mqttUp) this._ensureInboxStream();
     this._inboxAcc += dt;
-    const inboxRate = this._inboxEsOpen ? 20.0 : 5.0;
+    const inboxRate = (mqttUp || this._inboxEsOpen) ? 25.0 : 5.0;
     if (this._inboxAcc >= inboxRate) {
       this._inboxAcc = 0;
       this._pollOnlineInbox();
     }
 
-    // Active Room Sync (Real-time SSE stream + rate-limit-safe adaptive HTTP fallback!)
+    // Active Room Sync (Primary WSS MQTT push + backup ntfy.sh fallback when MQTT unavailable!)
     if (this.roomCode) {
-      this._ensureRoomStream();
+      if (!mqttUp) this._ensureRoomStream();
       this._roomPollAcc += dt;
-      const fastDirectLink = (now - this._lastLanRxMs < 3800) || (now - this._lastRtcRxMs < 3800);
-      const pollRate = this._roomEsOpen ? 4.5 : (fastDirectLink ? 3.0 : 0.95);
+      const fastDirectLink = mqttUp || (now - this._lastLanRxMs < 3800) || (now - this._lastRtcRxMs < 3800);
+      const pollRate = mqttUp ? 12.0 : (this._roomEsOpen ? 4.5 : (fastDirectLink ? 3.0 : 1.0));
       if (this._roomPollAcc >= pollRate) {
         this._roomPollAcc = 0;
         this._pollOnlineRoom();
+      }
+
+      // Keep Lobby squad presence & outfit alive every 5s while waiting in Lobby
+      if (!this.G.started) {
+        this._lobbyPingAcc += dt;
+        if (this._lobbyPingAcc >= 5.0) {
+          this._lobbyPingAcc = 0;
+          const me = this._myProfile();
+          this._broadcastRoomPacket({
+            type: 'lobby_ping',
+            fromId: me.id,
+            name: me.name,
+            avatar: me.avatar,
+            outfit: me.outfit,
+            isHost: this.isHost,
+            roomCode: this.roomCode,
+            lanIp: this.netInfo.localIp || '',
+          }, true);
+        }
       }
 
       // Send local player state (15 Hz over LAN/WebRTC P2P + automatic throttled Online relay inside _broadcastRoomPacket!)
