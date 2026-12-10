@@ -321,6 +321,32 @@ export class MultiplayerManager {
     this._loadFriends();
     this._bindNativeCallbacks();
     this._initNativeTransport();
+    this._bindLifecycleEvents();
+  }
+
+  _bindLifecycleEvents() {
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) {
+          this._refreshNetworkInfo();
+          this._closeInboxStream();
+          if (this.roomCode) this._closeRoomStream();
+          this.pollInboxNow();
+          if (this.roomCode) this._ensureRoomStream();
+        }
+      });
+    }
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('online', () => {
+        this._refreshNetworkInfo();
+        this.pollInboxNow();
+        if (this.roomCode) this._ensureRoomStream();
+      });
+      window.addEventListener('pagehide', () => {
+        this._closeInboxStream();
+        this._closeRoomStream();
+      });
+    }
   }
 
   get myId() {
@@ -694,8 +720,9 @@ export class MultiplayerManager {
       }
     }
 
-    // Direct Player ID format (JQ-xxxxxx) works even if peer wasn't cached yet
-    const looksLikeId = /^jq-[a-z0-9]{4,}$/i.test(q);
+    // Direct Player ID format (JQ-xxxxxx or bare 5-7 digits) works even if peer wasn't cached yet
+    const normalizedIdQuery = /^\d{5,7}$/.test(q) ? `JQ-${q}` : q;
+    const looksLikeId = /^jq-[a-z0-9]{4,}$/i.test(normalizedIdQuery);
     if (!match && !looksLikeId) {
       return {
         ok: false,
@@ -703,8 +730,8 @@ export class MultiplayerManager {
       };
     }
 
-    const targetId = match ? match.id : q.toUpperCase();
-    const targetName = match ? match.name : q.toUpperCase();
+    const targetId = match ? match.id : normalizedIdQuery.toUpperCase();
+    const targetName = match ? match.name : normalizedIdQuery.toUpperCase();
     this._upsertFriend({
       id: targetId,
       name: targetName,
@@ -914,6 +941,7 @@ export class MultiplayerManager {
     // Keep hybrid mode whenever internet is available so AP-isolated Wi-Fi routers NEVER drop chat/voice/positions!
     this.roomMode = isLan ? (this.netInfo.online ? 'hybrid' : 'lan') : 'online';
     this._roomSince = '15s';
+    this._ensureRoomStream();
 
     // Register host as a remote teammate immediately WITH exact hostPos so they appear on frame 1!
     const hostRp = this._ensureRemotePlayer(inv.fromId, {
@@ -2258,6 +2286,20 @@ export class MultiplayerManager {
         }
       }
       if (changed) this._notifyUI();
+      // Prune disconnected ghost teammates who stopped sending packets (45s in-world, 120s in lobby)
+      if (this.roomCode && this.remotePlayers.size > 0) {
+        const timeoutMs = this.G && this.G.started ? 45000 : 120000;
+        for (const [rid, rp] of [...this.remotePlayers.entries()]) {
+          if (rp.lastSeen && now - rp.lastSeen > timeoutMs) {
+            const rName = rp.name || rid;
+            this._removeRemotePlayer(rid);
+            this._syncVoiceTargets();
+            this._addSystemChat(`📡 انقطع اتصال «${rName}»`);
+            if (this.G.ui && this.G.ui.toast) this.G.ui.toast(`📡 انقطع اتصال «${rName}»`);
+            this._notifyUI();
+          }
+        }
+      }
     }
 
     // Keep LAN beacon updated every 3s

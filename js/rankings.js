@@ -60,13 +60,19 @@ function ensureNativeCallback() {
   }
 }
 
+let _rkBackoffUntil = 0;
+
 async function serverRequest(url, method = 'GET', body = '') {
+  if (url.startsWith('https://ntfy.sh/') && Date.now() < _rkBackoffUntil) {
+    return { ok: false, status: 429, text: '' };
+  }
   ensureNativeCallback();
+  let bridgeRes = null;
   try {
     const br = typeof window !== 'undefined' && window.AndroidBridge;
     if (br && typeof br.rankingsServerRequest === 'function') {
       const id = `rk_${_reqSeq++}`;
-      return await new Promise((resolve) => {
+      bridgeRes = await new Promise((resolve) => {
         const timer = setTimeout(() => {
           _pendingReqs.delete(id);
           resolve({ ok: false, status: 0, text: '' });
@@ -77,6 +83,13 @@ async function serverRequest(url, method = 'GET', body = '') {
         });
         br.rankingsServerRequest(id, url, method, body || '');
       });
+      if (bridgeRes && bridgeRes.status === 429) {
+        _rkBackoffUntil = Date.now() + 30000;
+        return bridgeRes;
+      }
+      if (bridgeRes && (bridgeRes.ok || (bridgeRes.status >= 400 && bridgeRes.status < 500))) {
+        return bridgeRes;
+      }
     }
   } catch {}
 
@@ -85,19 +98,21 @@ async function serverRequest(url, method = 'GET', body = '') {
       const headers = {};
       if (method === 'POST' && url.startsWith('https://ntfy.sh/')) {
         headers.Cache = 'yes';
+        headers['Content-Type'] = 'text/plain; charset=utf-8';
       }
       const resp = await fetch(url, {
         method,
         headers,
         body: method !== 'GET' && body ? body : undefined,
       });
+      if (resp.status === 429) _rkBackoffUntil = Date.now() + 30000;
       const text = resp.ok ? await resp.text() : '';
       return { ok: resp.ok, status: resp.status, text };
     } catch {
-      return { ok: false, status: 0, text: '' };
+      return bridgeRes || { ok: false, status: 0, text: '' };
     }
   }
-  return { ok: false, status: 0, text: '' };
+  return bridgeRes || { ok: false, status: 0, text: '' };
 }
 
 export class RankingsManager {

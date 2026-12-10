@@ -1,195 +1,74 @@
-# 🧟 جيفة القحل — 3D Survival Android (v1.6.2)
+# 🧟 Carcass of a Barren Land (*Jifat Al-Qahl*) — 3D Survival (v1.6.4)
 
-لعبة بقاء على قيد الحياة ثلاثية الأبعاد (3D) للأندرويد والمتصفح — تدعم اللعب الفردي، الأونلاين عن بُعد، والواي فاي المحلي بدون إنترنت!
+A 3D open-world zombie survival game built for Android and Web with Three.js. Play solo, team up with friends online over the internet, or connect over local Wi-Fi / phone hotspot with zero internet required.
 
-## 🔥 أبرز إصلاحات وتطويرات تحديث v1.6.2
-- **🎤 إصلاح صوت الميكروفون بالاتجاهين + منع التقطيع تماماً عند دخول الأصدقاء ([LanVoiceEngine.java](scripts/local-android/src/com/zombiesurvival/game/LanVoiceEngine.java) + [js/multiplayer.js](js/multiplayer.js) + [js/ui.js](js/ui.js)):**
-  - **إصلاح الصمت من جهة واحدة:** تغيير أولوية مصدر التسجيل إلى `MIC -> VOICE_RECOGNITION -> VOICE_COMMUNICATION -> DEFAULT` مع مراقب صمت تلقائي (`Dead-Mic Watchdog`) يبدّل المصدر تلقائياً إذا أخرجت شريحة الهاتف أصفاراً، وإضافة تضخيم تلقائي (`AutomaticGainControl`)، والتحقق من استقبال WebRTC بالاتجاهين (`slot.lastRx`) قبل إيقاف الترحيل الأونلاين + مانع صدى LAN (`_lanVoiceRxByPeer`).
-  - **صفر تقطيع عند دخول صديقك:** نقل `AudioTrack.write()` من خيط WebView إلى خيط تشغيل خلفي غير حاجب (`jq-voice-play` مع صفّ مؤقت `LinkedBlockingQueue`)، ومنع إعادة بناء قوائم الأصدقاء والشات المخفية عند كل إشارة شبكة أو Ping، وخفض وتيرة الاستطلاع التكيّفي عند عمل LAN/WebRTC!
-- **🧟 مزامنة العالم المشترك بالكامل (الزومبي + القتال + المباني + مسكة السلاح + صوت الرمي) ([js/zombies.js](js/zombies.js) + [js/structures.js](js/structures.js) + [js/weapons.js](js/weapons.js) + [js/audio.js](js/audio.js)):**
-  - **زومبي مشتركون بالكامل (`zsync` / `zhit` / `zdead`):** يسيطر المضيف على توليد وحركة الزومبي وملاحقة أقرب لاعب (المضيف أو الضيف!) وتُزامن الإصابات والقتل بسلاسة ليرى الصديقان نفس الزومبي في نفس المكان!
-  - **مباني مشتركة عند الانضمام (`world_sync`) ولحظياً (`struct`):** يرى الضيف فور دخوله جميع الجدران والبيوت وطاولات التصنيع الموجودة مسبقاً وأي قطعة تُبنى مباشرة مع منع التكرار.
-  - **مسكة سلاح حقيقية بكلتا اليدين (2-Bone Arm IK) + صوت ورصاص ووميض الأصدقاء (`fire` + `Audio.shot3D`):** استخدام نفس `createThirdPersonWeaponHolder` و`solveArmIK` وتحديث مجسمات GLB للاعبين البعيدين، وبث كل طلقة وضربة ليسمع صديقك صوت سلاحك حسب المسافة ويرى الرصاص ووميض الفوهة وارتداد السلاح!
-- **🚘 مشاركة السيارات + الركوب في المقعد الجانبي + الخروج من شباك الباب في وضعية الهجوم ([js/vehicles.js](js/vehicles.js) + [js/player.js](js/player.js) + [js/ui.js](js/ui.js)):**
-  - **رؤية السيارة المتحركة واللاعب بداخلها:** مزامنة فورية للسيارة التي يقودها صديقك (موضع، دوران، عجلات، أضواء) بالاتجاهين مع إجلاس مجسم صديقك ثلاثي الأبعاد خلف المقود!
-  - **المقعد الجانبي + هجوم من شباك الباب (`#btn-veh-lean`):** اقترب من سيارة يقودها صديقك (سواء كنت مضيفاً أو ضيفاً!) واركب بجانبه في المقعد الأمامي (`🚗 ركوب بجانب صديقك`)، ثم اضغط **«🔫 هجوم من النافذة»** (أو `Q` على الكيبورد) للخروج من نافذة الباب في وضعية هجوم كاملة (`360°` تصويب + إطلاق نار + تلقيم + منظار + تبديل أسلحة بدون اصطدام بهيكل السيارة، مع رؤية السائق لك خارجاً من النافذة وتطلق النار!).
+Created and maintained by **Mustafa** ([`mstfytoo78-dev/carcass-of-a-barren-land`](https://github.com/mstfytoo78-dev/carcass-of-a-barren-land)).
 
-## ✨ أبرز إصلاحات وتطويرات تحديث v1.6.1
-- **👥 إصلاح جذري لطور الأونلاين والظهور المتبادل + تحديث الملابس الفوري + المايك والشات ([js/multiplayer.js](js/multiplayer.js) + [js/lobby.js](js/lobby.js) + [LanVoiceEngine.java](scripts/local-android/src/com/zombiesurvival/game/LanVoiceEngine.java)):**
-  - استخدام نفس مجسم المقاتل ثلاثي الأبعاد الكامل (`buildSpecOpsOperatorRig`) مع الخوذة والدرع والسلاح وحركات الجري والانبطاح والسباحة لجميع اللاعبين في اللوبي والعالم (لك ولصديقك بالاتجاهين!) مع مزامنة فورية لتغيير الملابس (`broadcastOutfitChange`) وتحديد مواقع الأصدقاء على الرادار (`#minimap`).
-  - استبدال مؤشر الوقت المحلي بمؤشر `ntfy.sh` الدقيق (`env.id`) مع بث هجين متزامن (`LAN UDP + WebRTC P2P + Online Relay`) لمنع فقدان حزم الموقع والشات والصوت، مع تضخيم وتنقية صوت الميكروفون ومكبر الصوت وتقليل التأخير الصوتي.
-- **⏸️ قائمة توقف جديدة + حفظ تلقائي + عالم لا يتوقف في اللعب الجماعي (`#pause-modal` + [js/main.js](js/main.js) + [js/ui.js](js/ui.js)):**
-  - إعادة ترتيب قائمة التوقف بعمودين: **الأزرار على اليسار** (`▶ متابعة`، `⚙️ الإعدادات`، `🏠 العودة للوبي`، `🚪 الخروج`) مع **إزالة زر الحفظ اليدوي** وتفعيل الحفظ التلقائي الكامل عند التوقف أو الخروج أو كل 25 ثانية، و**قائمة الأصدقاء المتصلين على اليمين** للدعوة السريعة بضغطة واحدة!
-  - **استمرارية العالم في الجماعي:** عند وجود صديق معك في العالم وفتح قائمة التوقف لا يتجمد العالم بل يستمر اللعب والزومبي والوقت بشكل طبيعي؛ وعند خروج صديقك (أو اللعب الفردي) يعود التوقف المؤقت لتجميد العالم كالمعتاد.
-- **🎒 مخزون ملء الشاشة بشفافية 40% + صناعة اليد (3 أدوات فقط) ([js/items.js](js/items.js) + [js/ui.js](js/ui.js)):**
-  - مخزون بملء الشاشة بالكامل مع خلفية زجاجية بشفافية ~40% (`rgba(10,16,24,0.42)`) لمراقبة الزومبي ومحيطك أثناء فتح الحقيبة.
-  - حصر صناعة اليد بـ **3 أدوات فقط**: **🪓 فأس**، **🔨 مطرقة البناء**، و**🧰 صندوق/طاولة المعدات**؛ ونقل جميع الأسلحة والعلاج والذخيرة والسنارة والأطعمة وباقي الأدوات لتُصنع داخل **صندوق المعدات**.
-- **🛠️ تخصيص الشات والمايك قرب الخارطة + شريط تخصيص قابل للتحريك + قائمة الأصدقاء (BETA):**
-  - إزالة شريط حالة الاتصال (`#net-ping-pill`) ونقل أزرار الشات والمايك والصوت (`#comms-dock`) قرب الخارطة مع إمكانية تخصيص مكانها وحجمها وشفافيتها في محرر الأزرار.
-  - إضافة مقبض سحب للشريط العلوي في محرر الأزرار (`#ed-drag-handle`) لتحريكه بحرية وترتيب الأزرار التي خلفه.
-  - قائمة **👥 الأصدقاء (تجريبي BETA)** بملء الشاشة الكامل: الشريط الجانبي للتبويبات الثلاثة على اليسار وقوائم الأصدقاء والإضافة والواي فاي المحلي بوضوح كامل على اليمين.
+---
 
-## 🌐📶 أبرز مميزات وإصلاحات تحديث v1.6.0
-- **فتح طور الأونلاين والواي فاي المحلي ([js/multiplayer.js](js/multiplayer.js) + [LanVoiceEngine.java](scripts/local-android/src/com/zombiesurvival/game/LanVoiceEngine.java) + [js/coop.js](js/coop.js)):**
-  - **اللعب عن بُعد (أونلاين عبر الإنترنت):** اتصال مباشر منخفض التأخير عبر **WebRTC P2P DataChannel** (بنق ممتاز على نفس المزوّد والنطاق) مع مسار ترحيل HTTPS احتياطي — متاح للحسابات المربوطة (`Google / Discord / GitHub`) بأسماء فريدة.
-  - **اللعب المحلي عبر نفس الراوتر أو نقطة الاتصال (Wi-Fi / Hotspot — بدون إنترنت!):** اكتشاف تلقائي فوري (`UDP 45911`) واتصال مباشر (`UDP 45912`) ببنق `2–15ms` يعمل **مع أو بدون إنترنت** ولكلٍّ من **الحسابات المربوطة والزوار**!
-  - **منع تكرار أسماء اللاعبين (`validateUniquePlayerName`):** يرفض النظام تلقائياً أي اسم مطابق للاعب آخر مع اقتراح بدائل بأرقام حتى يغيّر اللاعب اسمه لقبول الدخول للتجربة.
-- **قائمة الأصدقاء الكاملة + دعوات العالم المباشرة (`#friends-modal` + `#invite-banner`):**
-  - نسخ المعرّف (`ID`)، مشاركة دعوة عبر نظام أندرويد (واتساب/تيليغرام/ديسكورد)، وداخل **«➕ إضافة صديق»** خانتان واضحتان: **🔗 إضافة صديق عن طريق رابط انضمام** و **🆔 إضافة صديق عن طريق الـ ID أو اسم المعرّف**.
-  - إرسال دعوة من اللوبي أو من داخل عالمك فتظهر لصديقك في **شريط أعلى اليمين (`#invite-banner`)** مع اسمه وسؤال *«هل تريد الانضمام إلى التجربة معه في عالمه؟»* (`✅ قبول` يفتح شريط التحميل وينقله مباشرة لعالم صديقه بجانبه للعب معاً، و`✕ رفض` يُخفي الشريط فقط).
-- **💬🎤 الشات والميكروفون في اللوبي وبالعالم (`#comms-dock` + `#chat-panel`):**
-  - دردشة نصية فورية مع عبارات تكتيكية سريعة + ميكروفون صوتي حقيقي بترميز G.711 µ-law (`AudioRecord` + `AudioTrack` + إلغاء الصدى Hardware Echo Canceler) يعمل في اللوبي وداخل العالم مع عرض شخصيات الأصدقاء 3D!
-- **🚀 إصلاح جذري لفشل تنزيل التحديثات ([MainActivity.java](scripts/local-android/src/com/zombiesurvival/game/MainActivity.java) + [js/updater.js](js/updater.js)):**
-  - تحميل متعدد المسارات يبدأ تلقائياً بمسار **GitHub API Asset CDN** (`api.github.com -> release-assets.githubusercontent.com`) لتجاوز تقييد/بطء `github.com/140.82.121.4` مع 3 محاولات تلقائية ومهلة موسّعة (`25s/45s`) وزر احتياطي **«🌐 تنزيل عبر المتصفح»**.
+## 🔥 What's New in v1.6.4
 
-## 🏊 أبرز مميزات وإصلاحات تحديث v1.5.8
-- **السباحة والغوص الكامل + موارد الأعماق + سنارة الصيد + سباحة وغرق الزومبي:**
-  - يبدأ اللاعب بالسباحة تلقائياً عند ارتفاع الماء فوق بطنه (`1.12م`) في [js/player.js](js/player.js): **النظر للأسفل** يغوص بك إلى أعماق البحيرات والأنهار، **النظر للأعلى** (أو زر القفز) يصعد بك إلى السطح، وعند الاقتراب من الشاطئ يضع اللاعب قدميه بسلاسة على الأرض ويمشي، مع حركات سباحة كاملة بالمنظورين الأول والثالث، شريط أكسجين (`#o2-wrap`)، وتأثير شفافية تحت الماء (`#underwater-veil` + سطح ماء مزدوج الوجه في [js/terrain.js](js/terrain.js)).
-  - **موارد الأعماق والأسماك (`js/props.js` + `js/items.js`):** عروق **الفحم الحجري (`coal`)**، **خام الحديد (`iron`)**، و**الذهب الخالص (`gold`)** في قاع البحيرات العميقة (قابلة للتعدين والسبك لصنع خردة وذخيرة وإسعاف!)، وأسراب **أسماك ثلاثية الأبعاد** متحركة تحت الماء.
-  - **🎣 سنارة الصيد (`fishing_rod`):** قابلة للصنع باليد مباشرة (`خشب + ألياف + حجر`) مع مجسم 3D كامل، رمي عوّامة ثلاثية الأبعاد وخيط مشدود، غطس العوّامة عند علوق السمكة وسحب **سمك طازج (`raw_fish`)** قابل للشواء (`سمك مشوي`) + فرصة سحب معادن غارقة!
-  - **سباحة وغرق الزومبي ([js/zombies.js](js/zombies.js)):** بعض الزومبي يستطيعون السباحة وملاحقتك في الماء بحركة سباحة أفقية، بينما يغرق الزومبي الثقيل وغير القادر على السباحة مع فقاعات حتى يموت داخل الماء!
-- **إصلاح جذري لليدين ومسك الأسلحة بالمنظور الأول ([js/weapons.js](js/weapons.js)):**
-  - تصحيح اتجاه الإبهامين والأصابع (إلغاء انعكاس اليدين نهائياً) ولحام الساعدين رياضياً بالمرفقين والكتفين بدون أي انفصال (`0.00م` فجوة!).
-  - ضبط مسكة جميع الأسلحة الطويلة (`M4`، `AKM`، `قناص`، `بيكيسي PKM`، `بندقية خرطوش`، `رمح`): **اليد اليسرى تمسك بمقدمة السلاح** و**اليد اليمنى تمسك بمقبض الرمي**، بينما **المسدس (`pistol`)** تمسك فيه **كلتا اليدين معاً بمقبض الرمي**.
-- **قناص 3D جديد + استبدال الرشاش الثقيل برشاش «بيكيسي PKM» (`assets/sniper.glb` + `assets/pkm.glb`):**
-  - ترقية [js/glb.js](js/glb.js) لدعم شجرة عُقد ومصفوفات glTF 2.0 الكاملة (`node.matrix` و `TRS`) لتشغيل مجسم **القناص الجديد** (`3,296` رأساً، ضرر `135`) ورشاش **«بيكيسي PKM»** (`110,881` رأساً مع شريط طلقات 7.62×54R النحاسي وصندوق الذخيرة، ضرر `52`).
-- **إعادة تصميم واجهة «🏅 التصنيف» (`index.html` + `css/style.css` + `js/ui.js`):**
-  - إزالة المربع الكبير (`#rank-podium`) الذي كان يحجب اللاعبين، وترتيب أقسام التصنيف الثلاثة وبطاقة ترتيبك في **شريط جانبي أنيق على اليمين** مقابل **قائمة طويلة بملء الارتفاع على اليسار** لعرض جميع اللاعبين الحقيقيين بوضوح تام!
+- **Full Native Multiplayer & Voice Sync for GitHub Actions APKs:** Synced `LanVoiceEngine.java`, `MainActivity.java`, and `UpdateFileProvider.java` into the main Gradle `android/` project so every official release APK built by GitHub Actions ships with offline LAN UDP discovery (`45911`/`45912`), bidirectional voice chat with AGC and Dead-Mic Watchdog, native invite sharing/copying, and the fast multi-path GitHub API asset updater.
+- **Ghost Teammate Cleanup:** Automatically removes disconnected teammates who drop out without leaving cleanly, preventing frozen avatars and keeping solo/co-op pause behavior accurate.
+- **Instant Reconnect on App Resume:** Reconnects real-time SSE inbox and room streams the moment you switch back into the game (for example after copying a friend's ID or join link from WhatsApp/Telegram).
+- **Friendlier Friend IDs & Rate-Limit Protection:** Accepts bare numeric player IDs (like `123456` → `JQ-123456`) when adding friends, opens the room stream immediately on invite accept, and adds `fetch()` fallback + HTTP `429` backoff to live rankings.
 
-## 🔫 أبرز مميزات تحديث v1.5.7
-- **تحديث وترقية 3 أسلحة نارية بمجسمات 3D واقعية جديدة (`GLB v2`):**
-  - **المسدس (`pistol`):** استبدال المجسم القديم بمجسم كولت 3D عالي الدقة ([assets/colt-handgun.glb](assets/colt-handgun.glb)، `19,484` رأساً بخامة PBR 2048px مدمجة) ورفع الضرر إلى `38`.
-  - **بندقية M4 (`m4`):** استبدال المجسم القديم ببندقية M4A1 ثلاثية الأبعاد ([assets/m4a1.glb](assets/m4a1.glb)، `29,044` رأساً و11 خامة PBR فولاذية، تظهر في اللعب واللوبي 3D!) ورفع الضرر إلى `42`.
-  - **رشاش AKM (`rifle`):** استبدال المجسم القديم برشاش AKM ثلاثي الأبعاد ([assets/akm.glb](assets/akm.glb)، `17,858` رأساً و12 خامة فولاذ وخشب PBR وتحديث الاسم إلى «رشاش AKM») ورفع الضرر إلى `45`.
-  - تطوير [js/glb.js](js/glb.js) إلى محمّل متعدد الأسلحة (`WEAPON_GLB_CONFIG` + `preloadAllWeaponGLBs`) يضبط المحاذاة والإضاءة تلقائياً في المنظورين الأول والثالث وفي اللوبي.
-- **ربط «🏅 التصنيف» مباشرة بسيرفر حي للاعبين الحقيقيين فقط (صفر لاعبين وهميين!):**
-  - حذف جميع اللاعبين الوهميين نهائياً من [js/rankings.js](js/rankings.js) وربط اللعبة بسيرفر HTTPS مباشر (`ntfy.sh` + أرشيف دائم تلقائي عبر [.github/workflows/sync-rankings.yml](.github/workflows/sync-rankings.yml)) وجسر أندرويد غير متزامن (`AndroidBridge.rankingsServerRequest` في `MainActivity.java` و `MainActivity.kt`) بحيث يظهر **اللاعبون الحقيقيون فقط** الذين ثبّتوا اللعبة مع حالة الاتصال المباشر (`🟢 متصل الآن` / `⚪ آخر ظهور`)!
-  - تحسين واجهة التصنيف في [js/ui.js](js/ui.js) بشارة حالة السيرفر وزر تحديث فوري وبطاقات واضحة تعرض جميع إحصائيات كل لاعب (`🔥 لعب اليوم`، `☠️ قتل الزومبي`، `⏱️ مدة الاتصال`).
-- **تحديث خانة الأصدقاء (`#btn-friends` + `#friends-modal`):**
-  - تحديث شارة وعبارة قائمة الأصدقاء إلى **«قريباً جداً — سيقترب الوضع أونلاين!»**.
+### Recently in v1.6.3
+- **Instant Online Invites (SSE + Hybrid Delivery):** Replaced aggressive HTTP polling on `ntfy.sh` with real-time `EventSource` SSE streaming, hybrid LAN + Online invite delivery with automatic retries, sender delivery receipts (`invite_ack`), inbox polling regardless of account-link state, and top-layer (`z-index: 9999`) invite banners plus an in-modal invite card.
+- **Fixed Automated APK Builds:** Fixed the `secrets` expression inside `.github/workflows/build-apk.yml` so tagged releases automatically compile, sign, and publish APK updates for the in-game auto-updater.
 
-## 🪓 أبرز مميزات وإصلاحات تحديث v1.5.6
-- **فأس تخييم ثلاثي الأبعاد جديد (`assets/camping-hatchet.glb`):**
-  - إنشاء محمّل GLB v2 أصلي خفيف بدون مكتبات خارجية في [js/glb.js](js/glb.js) مع دعم كامل لخامات PBR المدمجة (`diffuse`, `orm`, `normal`) وذاكرة تخزين مشتركة.
-  - استبدال الفأس القديم في [js/weapons.js](js/weapons.js) بالمجسم الجديد (`14,075` رأساً) بمحاذاة دقيقة لنصل الفأس والمقبض المنحني داخل يد اللاعب في المنظورين الأول والثالث، مع دعم MIME `model/gltf-binary` في `MainActivity.java`.
-- **إصلاح جذري للظلال داخل اللعبة (`أخف ظل` ← `أقوى ظل` بدون تكسّر أو مربعات):**
-  - إعادة ضبط جميع مستويات الظلال في [js/sky.js](js/sky.js) و [js/main.js](js/main.js) و [js/engine.js](js/engine.js) لاستخدام خرائط ظل ناعمة (`PCFSoftShadowMap` بدقة `1024–2048px` ونطاق مركّز حول اللاعب `30–40م`) ومنع وضع تخفيف الذاكرة من خفض الظلال إلى مربعات بدائية، مع إعادة ترجمة الشادرات فورياً عند تغيير مستوى الظل داخل اللعب.
-- **خانة «🏅 التصنيف» الجديدة على الجهة اليمنى في اللوبي (`#btn-rankings` + `#rankings-modal`):**
-  - إنشاء نظام [js/rankings.js](js/rankings.js) (`RankingsManager`) لمتابعة وقت لعبك اليومي، وإجمالي قتل الزومبي، وإجمالي مدة اتصالك باللعبة لحظياً مع حفظها ضمن نسخ حسابك في [js/account.js](js/account.js).
-  - واجهة تصنيف بملء الشاشة بثلاثة أقسام (**🔥 الأكثر لعباً يومياً**، **☠️ أكثر قاتلي الزومبي**، **⏱️ أطول مدة اتصال**) ومنصة تتويج للأوائل الثلاثة وشريط ترتيبك المباشر.
-- **ماء أزرق متحرك في الدقة العالية والفائقة + لمعان شمس ناعم عند الابتعاد:**
-  - تطوير شادر الماء في [js/terrain.js](js/terrain.js) بأمواج زرقاء متحركة على **عالي (`high`)** و**فائق (`ultra`)** تعكس أشعة الشمس أثناء حركتها مع ترشيح مسافة سلس يحافظ على نعومة الماء ولمعان الشمس من بعيد بدون تشويش.
-- **حجب دوائر أشعة الشمس خلف الأسقف والجدران المغلقة (`isCelestialOccluded3D`):**
-  - إضافة فحص تصادم ثلاثي الأبعاد لأشعة الشمس والقمر في [js/utils.js](js/utils.js) و [js/sky.js](js/sky.js) وفتحات النوافذ الحقيقية في [js/structures.js](js/structures.js) بحيث تختفي دوائر عدسة الشمس تماماً داخل البيوت ذات السقف المغلق وتمر فقط عبر النوافذ والأبواب والشقوق والأسقف المنهارة.
+---
 
-## ✨ أبرز مميزات تحديث v1.5.5
-- **🔐 تسجيل دخول فوري بضغطة واحدة (Google Picker + متصفح عودة تلقائية لـ Discord و GitHub):**
-  - النقر على **Google** يفتح قائمة حسابات Google الأصلية في أندرويد مباشرة أمام اللعبة (`AccountManager.newChooseAccountIntent` في `MainActivity.java` و `MainActivity.kt`) وبمجرد اختيار حسابك يتم تسجيل الدخول واستعادة مستواك وإنجازاتك تلقائياً.
-  - النقر على **Discord** أو **GitHub** يفتح متصفحاً كاملاً داخل التطبيق وعند إتمام تسجيل الدخول يُغلق المتصفح ويعود بك تلقائياً إلى اللعبة مع ربط الحساب (مع دعم روابط العودة `jeefatalqahl://auth` وخيار الإدخال اليدوي/النسخ الاحتياطي JSON في قائمة قابلة للطي).
-- **☀️ تطوير شامل للجرافيك + تتبع أشعة على «فائق» + خيار HDR:**
-  - **متوسط (`medium`) فما فوق:** انعكاس دائري واقعي كعدسة الكاميرا (`#lens-flare`) عند النظر إلى **الشمس أو القمر** (`Sky.updateOpticalEffects` + `UI.updateOpticalOverlay`) مع انعكاس محسّن على سطح الماء.
-  - **عالي (`high`) فما فوق:** معالجة ألوان وتكيّف إضاءة تلقائي (`Sun-Glare Eye Adaptation`) عند النظر للشمس فتُغمّق البيئة المحيطة تلقائياً وتعود لطبيعتها فور الابتعاد عنها.
-  - **فائق (`ultra` — تتبع أشعة):** مياه ثلاثية الأبعاد متحركة بأمواج حقيقية مع لمعان الشمس والقمر على الماء وانعكاس النجوم المتلألئة ليلاً في [js/terrain.js](js/terrain.js).
-  - **خيار HDR جديد (`#seg-hdr`):** يعزز نطاق الألوان والتباين في السماء والماء والعالم واللوبي.
-- **🌑 5 مستويات للظلال + تطور جرافيك اللوبي 3D تلقائياً:**
-  - 5 مستويات للظلال في [js/sky.js](js/sky.js): `إيقاف` ← `خفيف` ← `متوسط` ← `عالي` ← `أقوى ظل` مع تثبيت حواف الظلال (`Texel-Snapping`)، ودعم **ظل اللاعب في المنظورين الأول والثالث** (`Player.fpShadowProxy` في [js/player.js](js/player.js)) و**ظلال المباني** (`Props.applyShadows` في [js/props.js](js/props.js)).
-  - رفع مستوى الجرافيك أو الظلال أو HDR يطوّر جرافيك اللوبي ثلاثي الأبعاد فوراً (`LobbyStage.applyGraphics` في [js/lobby.js](js/lobby.js): ظلال حقيقية + أرضية عاكسة فائقة + أشعة ضوئية حجمية + ذرات ثلج متلألئة).
-- **🌍 شاشة إنشاء عالم بملء الشاشة بالكامل + «المطور: مصطفى»:**
-  - إعادة تصميم `#create-world-modal` و `#worlds-modal` بملء الشاشة بالكامل (`100vw × 100dvh`) بدون أي قصّ: زر البدء في الأعلى يساراً، زر الإغلاق المصغّر في الأعلى يميناً، حقول الاسم والبذرة وحفظ المعدات يميناً، ومعاينة حية للعالم يساراً.
-  - إضافة **`المطور: مصطفى`** داخل `الإعدادات ← ℹ️ حول اللعبة` فقط (`#about-dev`) مع إبقاء اسم اللاعب الافتراضي كما هو (`أسم لاعب`).
+## 🎮 Core Features
 
-## 🏆 أبرز مميزات تحديث v1.5.4
-- **نظام 1,000 إنجاز حقيقي + مستوى الحساب وشريط الخبرة (XP):**
-  - إنشاء وحدة [js/achievements.js](js/achievements.js) التي تولّد **1,000 إنجاز** قابلة للتوسعة مستقبلاً عبر 10 فئات (القتال والزومبي، التصويب على الرأس، الكهوف، قطع الأشجار والصبار، البناء الحر، الصناعة والأكل، الصناديق والكنوز الحمراء، المركبات والدهس، البقاء والأيام، النخبة) بمكافآت خبرة متدرجة (`20 XP`، `50 XP`، `100 XP`، حتى `2000 XP`).
-  - كل إنجاز يُتمّه اللاعب يضيف XP مباشرة ويرفع **مستوى الحساب (Level)** مع شريط مستوى حي في بطاقة اللاعب باللوبي (`#lobby-profile`)، وشاشة إنجازات كاملة (`#achievements-modal`) مقسمة حسب الفئات ومُرقّمة لتعمل بسلاسة فائقة، ولافتات إنجاز وترقية مستوى حية (`#ach-banner`) مع مؤثرات صوتية مخصصة في [js/audio.js](js/audio.js).
-- **معالج التشغيل الأول (مرة واحدة فقط):**
-  - عند تشغيل اللعبة لأول مرة فقط (`!localStorage.getItem('zs_onboard_done_v1')`) تظهر نافذة اختيار اللغة بأعلام الدول (`#onboard-lang-modal`)، وفور اختيار اللغة تختفي تلقائياً وتفتح نافذة تسجيل الدخول وربط الحساب (`#auth-modal`)، ولا تتكرر تلقائياً في المرات اللاحقة.
-- **ربط الحساب (Google / Discord / GitHub) واستعادة التقدم بالكامل بعد الحذف وإعادة التثبيت:**
-  - وحدة [js/account.js](js/account.js) تعزل بيانات كل حساب بشكل مستقل (المستوى، الخبرة، الإنجازات، الإحصائيات، والملف الشخصي) وتستعيد التقدم بالكامل فقط عند العودة إلى نفس الحساب القديم عبر 3 طبقات حفظ متكاملة:
-    1. **مزامنة GitHub Cloud Gist** عبر الجسر الأصلي `AndroidBridge.cloudSyncRequest` (تعمل حتى بين أجهزة مختلفة).
-    2. **خزنة أندرويد الأصلية** (`AndroidBridge.saveAccountBackup` / `loadAccountBackup` في `MainActivity.java` و `MainActivity.kt`) بحفظ متعدد في `SharedPreferences` و `filesDir/accounts/` (مشمولة بـ Android Auto Backup) ومجلد `Documents/JeefatAlQahl/accounts/`.
-    3. **خزنة محلية معزولة + تصدير/استيراد نسخة احتياطية JSON** بضغطة زر.
+### 🌐 Online Co-Op, Offline LAN & Voice Chat
+- **Online Multiplayer (up to 6 players):** Low-latency WebRTC P2P DataChannels backed by real-time SSE/HTTPS signaling, unique username enforcement, a full Friends Hub (add by ID, username, or deep link `jeefatalqahl://join`), live world invites, text chat with quick tactical callouts, and bidirectional voice chat.
+- **Zero-Internet Local Co-Op (Wi-Fi / Hotspot):** Automatic LAN discovery (`UDP 45911`) and direct gameplay/voice packets (`UDP 45912`) at 2–15ms ping—works for both linked accounts and guests even with no internet connection.
+- **Shared World Sync:** Synchronized zombies (`zsync`/`zhit`/`zdead`), shared structures on join and in real time, 3D weapon holds with 2-Bone Arm IK (`solveArmIK`), 3D distance-attenuated gunshots (`Audio.shot3D`), muzzle flashes, live outfit changes, and non-freezing co-op pause menus with auto-save.
+- **Bidirectional Microphone Engine (`LanVoiceEngine.java`):** Hardware echo cancellation, Automatic Gain Control, Dead-Mic Watchdog fallback across Android audio sources, and a non-blocking playback queue (`LinkedBlockingQueue`) for zero WebView stutter.
 
-## ✨ أبرز مميزات وإصلاحات تحديث v1.5.3
-- **ثبات تام 100% لكاميرا السيارة بالمنظور الأول أثناء الانطلاق (`0.00م` تأخير):**
-  - إصلاح تراجع/ابتعاد الكاميرا عند التسارع عبر نقل مزامنة الكاميرا [`Player.syncVehicleCamera`](js/player.js) بعد `vehicles.update(dt)` مباشرة في [js/main.js](js/main.js) وربط موضع الكاميرا بمصفوفة مقصورة المركبة (`v.root.matrixWorld`) مع إلغاء ميلان الانطلاق (`bodyPitch = 0`) في المنظور الأول.
-- **واجهة إعدادات احترافية بملء الشاشة (`100vw × 100dvh`) + إصلاح كامل لجميع القوائم والزوايا:**
-  - إعادة تصميم شاشة الإعدادات في [css/style.css](css/style.css) لتملأ الشاشة بالكامل مع تمرير لمسي مستقل للشريط الجانبي ومنطقة المحتوى دون أي قصّ أو خروج للعناصر خارج الزوايا، وتدقيق جميع النوافذ الثانوية لتعمل بسلاسة على شاشات الهواتف الأفقية.
-- **تخصيص قائمة الصحة والجوع والعطش والطاقة (`#vitals-box`):**
-  - فصل شريط الصحة والعطش والطاقة إلى عنصر قابل للتخصيص بالكامل (`موقع` + `حجم` + `شفافية`) داخل محرر أزرار اللمس في [js/ui.js](js/ui.js).
-- **شريط اسم اللاعب وعدد قتل الزومبي فوق عصا الحركة (`#squad-kill-bar`):**
-  - يظهر على الجهة اليسرى مباشرة فوق عصا الحركة ويتوهج مع شارة `+1 💀` عند القضاء على كل زومبي أو عفريت كهف (جاهز مستقبلاً لعرض حتى 6 لاعبين عند تفعيل الأونلاين).
-- **تحديث اللوبي 3D (منصة 6 لاعبين + شجرة كريسماس مضيئة + حائط عدّاد 2027) + بنية Co-Op مخفية:**
-  - تكبير الدائرة تحت اللاعب في [js/lobby.js](js/lobby.js) (`r = 2.55م`) لتتسع لـ 6 لاعبين، وإضافة شجرة كريسماس ثلاثية الأبعاد بـ 42 مصباحاً ملوناً متلألئاً ونجمة ذهبية دوّارة، وحائط خلفي يحمل عبارة **`2027`** وتحتها العدّاد المباشر لعدد الأيام المتبقية حتى عام 2027.
-  - تجهيز البنية التحتية للعب الجماعي (`6 لاعبين` + حفظ العالم المشترك عند خروج أي عضو على جهاز أي لاعب مشارك) في [js/coop.js](js/coop.js) وإبقائها **مخفية ومعطّلة** (`ONLINE_COOP_ENABLED = false`) لحين الطلب بتفعيلها.
+### 🔫 3D Weapons, Vehicles & Combat
+- **Real 3D GLB Weapons:** Custom-aligned glTF 2.0 models (`camping-hatchet.glb`, `colt-handgun.glb`, `m4a1.glb`, `akm.glb`, `sniper.glb`, `pkm.glb`) rendered in first-person, third-person, and the 3D lobby, complete with Warzone-style idle weapon inspections, weapon overheating (except sniper), and tool durability.
+- **Shared Vehicles & Window Lean-Out Combat:** Hollow, detailed vehicles with moving steering wheels and hands, 90 km/h smooth acceleration, stable first-person cabin camera, 3D OBB collisions, and a passenger seat where teammates can lean out the window (`Q` or `#btn-veh-lean`) for 360° aiming, firing, reloading, and scoping while on the move.
+- **First-Person & Third-Person Views:** Seamless switching between 1st and 3rd person, crouch/prone stances with real ceiling/stair clearance, smart 3rd-person camera zoom under roofs, and a chest-mounted tactical flashlight.
 
-## 🎯 مميزات وإصلاحات تحديث v1.5.2
-- **مصباح تكتيكي مثبّت على صدر اللاعب (`FP & TP`):** مجسم مصباح ثلاثي الأبعاد على صدر الشخصية بعدسة مضيئة، وضوء قوي ومركز ينطلق مباشرة أمام الصدر بدون أي إعاقة من جسم اللاعب أو سلاحه في منظوري الشخص الأول والثالث!
-- **تقريب تلقائي ذكي لكاميرا الشخص الثالث تحت الأسقف والمباني:** فحص ارتفاع السقف ثلاثي الأبعاد (`ceilingHeightAt` + `raycastCamera3D`) في [js/utils.js](js/utils.js) و [js/player.js](js/player.js) يُقرّب الكاميرا بسلاسة عند دخول أي منزل أو مبنى أو تحت درج أو كهف أو غرفة بناء حر، دون إظهار السقف من الخارج.
-- **إعادة هندسة مبنى الصندوق الأحمر والدرج والجدران (`100%` صلبة):**
-  - استبدال الدرج القديم بدرج خرساني احترافي بـ 12 درجة متصلة (`0.00م` فجوة مع الطابق الثاني والسطح) مع درابزين فولاذي بدون أي بلوكات مخفية أو جدران وهمية.
-  - فيزياء واقعية كاملة تحت الدرج حسب وضعية اللاعب (`BODY_H`: الوقوف `1.72م` ← الانحناء `1.08م` ← الانبطاح `0.44م`) حيث يتوقف اللاعب فقط عند ملامسة رأسه للدرج ويتقدم أكثر عند الانحناء ثم الانبطاح!
-  - تصحيح جميع الأعمدة الـ 8 والغرفة العلوية فوق السطح التي تربط سارية الإرسال، وإزالة الحاجز الوهمي تحت برج المراقبة في المعسكر.
-- **ثبات تام لكاميرا السيارة بالمنظور الأول + تسارع تدريجي حتى `90 كم/س`:**
-  - إلغاء اهتزاز الكاميرا عند الانطلاق في المنظور الأول داخل السيارة، وتقييد النظر إلى **اليمين واليسار فقط** على محور ميلان السيارة (حتى لو انقلبت!)، مع بقاء كاميرا الشخص الثالث الحرة 360° كما هي.
-  - تسارع تدريجي واقعي يبدأ بسلاسة من السكون ويصل بسلاسة حتى **90 كم/س** (`25.0 م/ث`).
-- **إصلاح زر التحديث المباشر في الشاشة الرئيسية:** النقر على زر التحديث في الزاوية العليا يفتح نافذة التحديث مباشرة أمامك ويفحص GitHub تلقائياً دون الحاجة للدخول للإعدادات.
-- **قفل المشي التلقائي على عصا الحركة (`🔒`) + زر ركض مخصص تحت الخريطة (`🏃`):**
-  - سحب عصا الحركة للأمام يُظهر أيقونة القفل فوقها؛ اسحب نفس الإصبع نحو القفل لقفل المشي التلقائي للأمام.
-  - فصل الركض عن المشي العادي عبر زر ركض مخصص تحت الخريطة (`#t-sprint`) قابل للتخصيص بالكامل في محرر أزرار اللمس.
-- **دعم كامل للكيبورد ويد تحكم Xbox و PlayStation مع خانة تخصيص جديدة:**
-  - مدير إدخال موحّد [js/input.js](js/input.js) يدعم الكيبورد والماوس ويد تحكم Xbox و PlayStation عبر Web Gamepad API بكشف تلقائي للرموز (`A/B/X/Y` و `✕/○/□/△`) وتعديل الحساسية والمنطقة الميتة.
-  - خانة جديدة `🕹️ الكيبورد والكنترولر` داخل الإعدادات لتخصيص جميع أزرار الكيبورد ويد التحكم بضغطة زر.
+### 🌍 Open World, Caves, Underwater & Building
+- **1000×1000m Multi-Biome Map:** Forest, snow biome with falling snow, desert with destructible cacti, asphalt roads, 3-story solid buildings with climbable stairs, and rare red loot chests.
+- **Deep Underground Caves (-12m):** 5 excavated mountain caves with massive underground caverns, solid stone pillars, skeletons, and torch-wielding Cave Dwellers with their own eerie vocalizations.
+- **Swimming, Diving & Fishing:** Automatic swimming in deep water, diving to mine underwater coal, iron, and gold veins, animated fish schools, a craftable fishing rod (`fishing_rod`) with 3D bobber physics, and zombies that either swim after you or sink and drown.
+- **Crafting Bench & Free-Form Building:** Hand-craft the axe, building hammer, and crafting bench; use the bench for firearms, ammo, medical gear, and tools; build bases freely with 7 architectural pieces (floors, walls, doors, windows, corners, roofs, stairs) across wood, stone, and metal.
 
-## ⚡ مميزات تحديث v1.5.1 (الأداء الفائق والذاكرة)
-- **إصلاح جذري للتقطيع وتجمّد اللعبة (Zero-Freeze Architecture):**
-  - نظام إضاءة مجمّع `LightPool` في [js/engine.js](js/engine.js) يُبقي المشهد على 4 إضاءات نقطية وإضاءتين كاشفتين فقط بدلاً من 46 إضاءة ديناميكية — **صفر إعادة ترجمة للشادرات** أثناء اللعب أو إشعال النيران أو قتل العفاريت!
-  - تهيئة مسبقة للشادرات (`renderer.compile`) أثناء شاشة التحميل لمنع أي تجمّد في أول الإطارات.
-  - تخطي ذكي للفيزياء على المركبات المتوقفة، وإخفاء الكيانات والكهوف البعيدة تلقائياً، وحفظ تلقائي فوري بتعقيد $O(1)$ كل 45 ثانية، وإلغاء تخصيصات GC داخل حلقة السماء والجسيمات والخطوط الليزرية.
-  - تنظيم تحديث الخريطة المصغرة (`Canvas2D`) لمنع تجمّد معالج العرض في Android WebView.
-- **محرك الرسومات «⚡ فائق السلاسة (تجريبي BETA)» (`الإعدادات ← 🖼️ الجرافيك`):**
-  - خط تظليل سريع (`MeshLambertMaterial`) قابل للتبديل الفوري دون فقدان الألوان أو الملابس.
-  - دقة ديناميكية تكيفية (Adaptive DRS) تضبط الدقة تلقائياً لثبات الإطارات، وتحديث ذكي للظلال كل إطارين (`BasicShadowMap`)، وسماء سريعة بمرحلتين للغيوم، وإلغاء ضبابية الواجهة الثقيلة (`backdrop-filter`) على أندرويد، مع شارة `⚡ FPS` حية.
-- **ميزة «🧠 تخفيف الضغط على الذاكرة العشوائية (RAM)» + زر «🧹 تنظيف الذاكرة الآن»:**
-  - تفعيل `android:largeHeap="true"` في ملفات أندرويد، وتفريغ ذاكرة اللوبي ثلاثي الأبعاد (`LobbyStage.dispose()`) فور دخول العالم، وتقليص تجمّع العشب والجسيمات، وتحرير الهندسة المؤقتة عند بناء العالم (`mergeGeometries` / `colorize`).
-  - جسر Android Native (`AndroidBridge.trimMemory()` و `AndroidBridge.getMemoryInfo()`) لعرض الذاكرة المتاحة وتنظيف الكاش وذاكرة النظام بضغطة زر.
+### ⚡ Graphics Engine, Progression & Controls
+- **Zero-Freeze Graphics Architecture:** Pooled lighting (`LightPool`), shader pre-compilation, optional Ultra-Smooth (BETA) renderer with Adaptive DRS, RAM saver with native `trimMemory()`, HDR mode, sun/moon lens flare & eye adaptation, 5-level `PCFSoftShadowMap` shadows, and animated water reflections.
+- **1,000 Achievements & Account Sync:** Level/XP progression across 10 achievement categories, one-tap sign-in via Google Picker, Discord, or GitHub, and cross-reinstall cloud/native save recovery.
+- **Live Real-Players Rankings:** Tracks daily playtime, total zombie kills, and total connected time for real players only (zero bots), archived automatically every 4 hours to the `rankings-data` branch.
+- **8 Languages & Full Input Support:** Arabic, English, Turkish, French, Spanish, German, Russian, and Persian with automatic RTL/LTR layout, customizable touch HUD editor, keyboard/mouse, and Xbox/PlayStation gamepad support.
+- **In-Game Auto-Updater (`js/updater.js`):** Checks GitHub Releases automatically, shows update notifications, and downloads/installs new APKs directly inside the app.
 
-## مميزات تحديث v1.5.0 السابقة
-- **لوبي 3D تفاعلي مثل PUBG Mobile و COD Mobile + موسيقى خلفية حصرية للوبي:**
-  - شخصية عمليات خاصة ثلاثية الأبعاد مفصّلة (خوذة تكتيكية + نظارات عاكسة + سترة درع ومخازن + راديو + ركبتان وقفازات قتالية) في وسط الشاشة مع إمكانية التدوير 360° بالسحب.
-  - زر تغيير ملابس الشخصية (`🧥 الملابس` — 6 أزياء متكاملة) في الشريط الجانبي الأيمن وينعكس فوراً في اللوبي والمنظور الثالث وأثناء القيادة.
-  - بطاقة ملف شخصي في الزاوية اليسرى العليا باسم افتراضي (`أسم لاعب`) قابل للتغيير مع اختيار أيقونة أو رفع صورة من جهازك.
-  - زر معلومات التحديث في الزاوية اليمنى العليا (يُظهر تفاصيل الإصدار ويتحول لزر تحديث نابض عند توفر إصدار جديد).
-  - قائمة أصدقاء (`👥 الأصدقاء`) مع إشعار «قريباً سيُضاف الأونلاين واللعب الجماعي!» ومعرّف اللاعب (`Player ID`).
-  - موسيقى خلفية (`assets/lobby_music.mp3`) تعمل **في اللوبي فقط** وتتوقف تلقائياً داخل اللعب.
-- **حركات تفقد السلاح الاحترافية (مثل Warzone) كل 10 ثواني + وقفة قتالية احترافية:**
-  - تحسين وقفة الشخصية ومسك الأسلحة النارية واليدوية باحترافية في المنظور الثالث واللوبي.
-  - عند الثبات على الشاشة لمدة 10 ثواني دون حركة، تقوم الشخصية تلقائياً بحركات فحص وتفقد احترافية متجددة لأي سلاح بيدها (4 أنماط مختلفة في المنظور الأول والثالث، و3 أنماط في اللوبي) مع إلغاء فوري عند الحركة أو الإطلاق.
-- **نظام «🧰 طاولة التصنيع»:**
-  - لا يمكن صناعة الأسلحة والذخيرة والأدوات المتقدمة باليد مباشرة — يجب أولاً صناعة **طاولة التصنيع** ووضعها على الأرض ثم الوقوف بجانبها أو التفاعل معها!
-- **«🔨 مطرقة البناء الحر» (تُصنع باليد مباشرة!):**
-  - ابنِ منزلك بالكامل بحرية تامة باستخدام **7 قطع معمارية** (`أرضية 3×3م`، `جدار كامل`، `جدار بباب حقيقي`، `نافذة`، `زاوية 90°`، `سقف علوي`، `درج`) بـ **3 مواد** (`🪵 خشب`، `🪨 حجر`، `🔩 حديد`) مع محاذاة ذكية وتدوير 90° ودليل بناء مدمج (`❓ كيف أبني`) داخل شريط المطرقة وحفظ كامل مع العالم!
-- **كهوف عميقة وضخمة تحت الأرض (-12م) + هياكل عظمية ميتة + عفاريت الكهوف:**
-  - 5 كهوف حجرية عميقة تحت الأرض بطول 66م وقاعة جوفية هائلة (26×34م بارتفاع 9.2م) مع مدخل محفور فعلياً في الجبل و4 أعمدة صخرية صلبة و7 هياكل عظمية بشرية ميتة وصناديق كنوز حمراء نادرة.
-  - يسكن الكهوف **عفاريت خضراء البشرة بأذنين طويلتين** يحملون **رمحاً وشعلة نارية مضيئة** ويتحدثون بلغة غريبة غير مفهومة مختلفة تماماً عن أصوات الزومبي!
-- **تصادم وجدران وأرضيات صلبة 100%:**
-  - تدقيق شامل وإصلاح أي جدار أو أرضية وهمية داخل الكهوف والمباني الضخمة والبناء الحر مع معالج تصادم ثنائي التمرير وفحص ارتفاع رأسي (`minY`/`top`) للرؤية والرصاص والكاميرا.
-- **خانة اللغات 🌐 بأعلام الدول وخانة الصوت 🔊 الشاملة داخل الإعدادات:**
-  - 8 لغات بأعلام الدول (`🇮🇶 العربية`، `🇺🇸 English`، `🇹🇷 Türkçe`، `🇫🇷 Français`، `🇪🇸 Español`، `🇩🇪 Deutsch`، `🇷🇺 Русский`، `🇮🇷 فارسی`) مع تبديل فوري لاتجاه الواجهة (RTL/LTR).
-  - تحكم مستقل في كل فئة صوتية: الصوت العام، موسيقى اللوبي، الأسلحة، الخطوات والطبيعة، الأكل والصناعة والبناء، الزومبي وعفاريت الكهوف، والمركبات.
+---
 
-## المميزات الأساسية الأخرى
-- **عالم مفتوح متعدد البيئات (1000×1000 متر):** غابة، منطقة ثلجية بتساقط ثلوج، صحراء بالصبار، طرق إسفلتية ومبانٍ ضخمة 3 طوابق.
-- **مركبات مجوّفة مفصّلة + تدمير الأشجار والصبار + أضواء +60%:** مقود ويدان متحركتان، عدّادات حية، كاميرا منظور أول ثابتة وحرية تدوير 360°، وتصادم 3D دقيق بدون حواجز مخفية.
-- **منظور الشخص الأول والثالث (`👁️`/`🎥`) + الانحناء (`🦵`) والانبطاح (`🛌`) + متانة الأدوات + سخونة الأسلحة النارية (ما عدا القناص).**
-- **عوالم متعددة + خيار حفظ المعدات عند الموت (تفعيل / إلغاء مع سقوط جثة 3D) + تحديث تلقائي وإشعارات أندرويد 🔔 عبر GitHub Releases** ([`mstfytoo78-dev/carcass-of-a-barren-land`](https://github.com/mstfytoo78-dev/carcass-of-a-barren-land)).
+## 📜 Release History
 
-## بناء ملف APK
-- **تلقائياً عبر GitHub Actions:** المسار [build-apk.yml](.github/workflows/build-apk.yml).
-- **مباشرة على هاتف أندرويد:** عبر السكربت [build_apk_on_device.sh](scripts/build_apk_on_device.sh).
+| Version | Highlights |
+| :--- | :--- |
+| **v1.6.4** | Synced `LanVoiceEngine.java` & `MainActivity.java` to Gradle/CI, ghost teammate pruning, SSE auto-reconnect on resume, bare numeric friend IDs, rankings 429 backoff, English README. |
+| **v1.6.3** | Real-time SSE inbox/room streaming, hybrid LAN+Online invites with `invite_ack`, HTTP 429 protection, fixed `build-apk.yml` CI workflow. |
+| **v1.6.0 – v1.6.2** | Online WebRTC P2P + offline LAN multiplayer, bidirectional voice chat, full world/zombie/structure/vehicle co-op sync, passenger window lean-out combat, co-op pause menu & auto-save. |
+| **v1.5.6 – v1.5.8** | Full 3D GLB weapon lineup (Hatchet, Colt, M4A1, AKM, Sniper, PKM), swimming/diving/fishing, underwater ores, real-players live rankings server, soft shadows & solar occlusion. |
+| **v1.5.4 – v1.5.5** | 1,000 achievements + XP/levels, Google/Discord/GitHub account sync & restore, HDR, lens flare, 5 shadow levels, fullscreen world creator. |
+| **v1.5.0 – v1.5.3** | 3D PUBG/COD-style 6-player lobby with music, Spec-Ops rig & 2-Bone Arm IK, deep caves & Cave Dwellers, free-form building, Zero-Freeze engine, chest flashlight, Xbox/PS gamepad support. |
+| **v1.0.0 – v1.4.0** | Initial Android & Web 3D release, vehicles & OBB physics, snow/desert biomes, 3-story buildings, 1st/3rd person, crouch/prone, and GitHub Releases in-app auto-updater. |
 
-## التشغيل محلياً
+---
+
+## 🛠️ Building & Running Locally
+
+### Build Android APK
+- **Automatic (GitHub Actions):** Push to `main` or push a version tag (`v*`) to trigger [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml).
+- **Directly on an Android device:** Run [`scripts/build_apk_on_device.sh`](scripts/build_apk_on_device.sh).
+
+### Run in a Desktop Browser
 ```bash
 python -m http.server 8000
 ```
-ثم افتح المتصفح على `http://127.0.0.1:8000`.
+Then open `http://127.0.0.1:8000` in your browser.

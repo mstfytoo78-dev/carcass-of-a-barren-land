@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.ZombieSurvival" parent="Theme.AppCompat.NoActionBar">
+    <style name="Theme.ZombieSurvival" parent="@android:style/Theme.Black.NoTitleBar.Fullscreen">
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowBackground">@android:color/black</item>
     </style>

@@ -14,7 +14,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 
 /**
- * Lightweight ContentProvider that exposes downloaded update APKs
+ * Lightweight zero-dependency ContentProvider that exposes downloaded update APKs
  * from cache/updates/ to the Android PackageInstaller via content:// URI.
  */
 public class UpdateFileProvider extends ContentProvider {
