@@ -2,7 +2,7 @@
 // Every dropped weapon, tool, med, ammo, food, and material renders as a recognizable 3D model — ZERO plain squares!
 import * as THREE from 'three';
 import { buildWeaponMesh } from './weapons.js';
-import { preloadWeaponGLB } from './glb.js';
+import { preloadWeaponGLB, isWeaponGLBLoaded } from './glb.js';
 
 const GAME_WEAPON_IDS = new Set([
   'axe', 'hammer', 'pickaxe', 'fishing_rod', 'bat', 'spear', 'machete', 'bow',
@@ -55,6 +55,9 @@ function buildDroppedGameWeapon(itemId) {
   const recenter = () => {
     try {
       prepareMeshes();
+      // Detach temporarily so Box3().setFromObject() ALWAYS measures in pure LOCAL space (never world coords!)
+      const prevParent = wMesh.parent;
+      if (prevParent) prevParent.remove(wMesh);
       wMesh.position.set(0, 0, 0);
       wMesh.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(wMesh);
@@ -63,6 +66,7 @@ function buildDroppedGameWeapon(itemId) {
         box.getCenter(ctr);
         wMesh.position.set(-ctr.x, -box.min.y + 0.05, -ctr.z);
       }
+      if (prevParent) prevParent.add(wMesh);
     } catch {}
   };
   // Subtle showcase tilt so rifles, axe, hammer & tools read clearly from every angle
@@ -72,7 +76,9 @@ function buildDroppedGameWeapon(itemId) {
     wMesh.rotation.set(0, 0, 0.12);
   }
   recenter();
-  preloadWeaponGLB(itemId).then((r) => { if (r) setTimeout(recenter, 20); }).catch(() => {});
+  if (!isWeaponGLBLoaded(itemId)) {
+    preloadWeaponGLB(itemId).then((r) => { if (r) setTimeout(recenter, 20); }).catch(() => {});
+  }
   wrap.add(wMesh);
   return wrap;
 }
