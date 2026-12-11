@@ -535,6 +535,98 @@ export class Zombies {
     return targets;
   }
 
+  // Smart Navigation Helper: routes zombies through building doorways, inside houses to search,
+  // and smoothly up/down multi-story staircases when the player is on an upper floor or rooftop!
+  _getSmartNavTarget(z, tx, ty, tz) {
+    const blds = this.G.props && this.G.props.navBuildings;
+    if (!blds || blds.length === 0) return { x: tx, z: tz, navigating: false };
+
+    let tgtBld = null;
+    let zBld = null;
+    for (let bi = 0; bi < blds.length; bi++) {
+      const b = blds[bi];
+      if (!tgtBld && Math.abs(tx - b.cx) <= b.hx + 0.5 && Math.abs(tz - b.cz) <= b.hz + 0.5) {
+        tgtBld = b;
+      }
+      if (!zBld && Math.abs(z.pos.x - b.cx) <= b.hx + 0.35 && Math.abs(z.pos.z - b.cz) <= b.hz + 0.35) {
+        zBld = b;
+      }
+      if (tgtBld && zBld) break;
+    }
+
+    // 1. Target is inside/atop a building and zombie is OUTSIDE -> route cleanly through the doorway!
+    if (tgtBld && zBld !== tgtBld && tgtBld.doors.length > 0) {
+      let bestDoor = tgtBld.doors[0];
+      let bestD = Infinity;
+      for (const dr of tgtBld.doors) {
+        const dd = Math.hypot(dr.outX - z.pos.x, dr.outZ - z.pos.z);
+        if (dd < bestD) { bestD = dd; bestDoor = dr; }
+      }
+      // First approach outside threshold, then step straight inside through the doorway!
+      if (bestD > 1.75) {
+        return { x: bestDoor.outX, z: bestDoor.outZ, navigating: true };
+      }
+      return { x: bestDoor.inX, z: bestDoor.inZ, navigating: true };
+    }
+
+    // 2. Zombie is INSIDE a building while target is OUTSIDE on ground -> exit via doorway if blocked!
+    if (zBld && tgtBld !== zBld && zBld.doors.length > 0 && Math.abs(ty - z.pos.y) < 1.5) {
+      // If zombie is on an upper floor, descend stairs first!
+      if (zBld.stairs.length > 0 && z.pos.y > zBld.baseY + 1.8) {
+        for (const st of zBld.stairs) {
+          if (Math.abs(st.toY - z.pos.y) < 2.0 && st.fromY < z.pos.y - 0.8) {
+            const dTop = Math.hypot(st.topX - z.pos.x, st.topZ - z.pos.z);
+            if (z.pos.y > st.toY - 0.6 && dTop > 1.4) return { x: st.topX, z: st.topZ, navigating: true };
+            if (z.pos.y > (st.fromY + st.toY) * 0.5) return { x: st.midX, z: st.midZ, navigating: true };
+            return { x: st.botX, z: st.botZ, navigating: true };
+          }
+        }
+      }
+      if (!z.canSee) {
+        const dr = zBld.doors[0];
+        const dIn = Math.hypot(dr.inX - z.pos.x, dr.inZ - z.pos.z);
+        if (dIn > 1.6) return { x: dr.inX, z: dr.inZ, navigating: true };
+        return { x: dr.outX, z: dr.outZ, navigating: true };
+      }
+    }
+
+    // 3. Multi-story Staircase CLIMBING (Player on upper floor or rooftop!)
+    const activeBld = zBld || tgtBld;
+    if (activeBld && activeBld.stairs.length > 0) {
+      const dyUp = ty - z.pos.y;
+      if (dyUp > 1.1) {
+        for (const st of activeBld.stairs) {
+          if (Math.abs(st.fromY - z.pos.y) < 2.0 && st.toY > z.pos.y + 0.8) {
+            const dBot = Math.hypot(st.botX - z.pos.x, st.botZ - z.pos.z);
+            if (z.pos.y < st.fromY + 0.65 && dBot > 1.45) {
+              return { x: st.botX, z: st.botZ, navigating: true };
+            }
+            if (z.pos.y < (st.fromY + st.toY) * 0.52) {
+              return { x: st.midX, z: st.midZ, navigating: true };
+            }
+            return { x: st.topX, z: st.topZ, navigating: true };
+          }
+        }
+      } else if (dyUp < -1.5) {
+        // Descend staircase to chase player downstairs!
+        for (const st of activeBld.stairs) {
+          if (Math.abs(st.toY - z.pos.y) < 2.0 && st.fromY < z.pos.y - 0.8) {
+            const dTop = Math.hypot(st.topX - z.pos.x, st.topZ - z.pos.z);
+            if (z.pos.y > st.toY - 0.65 && dTop > 1.45) {
+              return { x: st.topX, z: st.topZ, navigating: true };
+            }
+            if (z.pos.y > (st.fromY + st.toY) * 0.48) {
+              return { x: st.midX, z: st.midZ, navigating: true };
+            }
+            return { x: st.botX, z: st.botZ, navigating: true };
+          }
+        }
+      }
+    }
+
+    return { x: tx, z: tz, navigating: false };
+  }
+
   update(dt) {
     const G = this.G;
     const p = G.player;
@@ -807,17 +899,26 @@ export class Zombies {
         G.audio.groan(clamp((1 - localDist / 36) * 0.58, 0.04, 0.58), this._voicePitch(z), z.alert ? 'aggro' : 'idle');
       }
 
-      // target movement
+      // target movement with Smart Doorway Entry, Interior Search & Multi-Story Staircase Climbing!
+      if (z.steerT > 0) z.steerT -= dt;
       let moveSpd = 0;
       let targetYaw = z.yaw;
+      let navGoalX = z.pos.x, navGoalZ = z.pos.z;
       if (z.alert) {
-        const tx = z.canSee ? tgt.pos.x : z.alertPos.x;
-        const tz = z.canSee ? tgt.pos.z : z.alertPos.z;
-        const tdx = tx - z.pos.x, tdz = tz - z.pos.z;
+        const rawTx = z.canSee ? tgt.pos.x : z.alertPos.x;
+        const rawTy = z.canSee ? tgt.pos.y : z.alertPos.y;
+        const rawTz = z.canSee ? tgt.pos.z : z.alertPos.z;
+        const nav = this._getSmartNavTarget(z, rawTx, rawTy, rawTz);
+        navGoalX = nav.x;
+        navGoalZ = nav.z;
+        const tdx = navGoalX - z.pos.x, tdz = navGoalZ - z.pos.z;
         const td = Math.hypot(tdx, tdz);
-        targetYaw = Math.atan2(tdx, tdz);
+        const goalDist = Math.hypot(rawTx - z.pos.x, rawTz - z.pos.z);
+        const goalDy = Math.abs(rawTy - z.pos.y);
+        targetYaw = Math.atan2(tdx, tdz) + ((z.steerT > 0 && !nav.navigating) ? (z.steerAng || 0) : (z.steerT > 0 ? (z.steerAng || 0) * 0.55 : 0));
 
         const nightBoost = blood ? 1.25 : night ? 1.12 : 1.0;
+        const maxLost = nav.navigating ? 14.0 : 10.5;
         if (z.spec.ranged && z.canSee && dist < 17 && dist > 6) {
           // spitter only spits with live unobstructed line of sight
           moveSpd = z.spec.speed * 0.35;
@@ -831,8 +932,17 @@ export class Zombies {
             G.particles.spitAcid(origin, aim, z.spec.dmg);
             if (localDist < 36) G.audio.spit();
           }
-        } else if (td > 1.45 && z.lostT < 5.0) {
+        } else if ((nav.navigating || goalDist > 1.45 || goalDy > 1.2) && z.lostT < maxLost) {
           moveSpd = z.spec.chase * nightBoost;
+        } else if (!z.canSee && z.lostT < maxLost) {
+          // Reached last known spot inside/near building -> actively search around before giving up!
+          z.searchT = (z.searchT || 0) - dt;
+          if (z.searchT <= 0) {
+            z.searchT = 1.1 + Math.random() * 1.2;
+            z.searchYaw = z.yaw + (Math.random() < 0.5 ? 1 : -1) * (0.9 + Math.random() * 1.2);
+          }
+          targetYaw = z.searchYaw || z.yaw;
+          moveSpd = z.spec.speed * 0.65;
         } else if (!z.canSee) {
           z.alert = false;
           z.lostT = 0;
@@ -847,7 +957,7 @@ export class Zombies {
         moveSpd = z.spec.speed * 0.45;
       }
 
-      z.yaw = angleLerp(z.yaw, targetYaw, Math.min(1, dt * 6));
+      z.yaw = angleLerp(z.yaw, targetYaw, Math.min(1, dt * 8.5));
       const curGround = this.terrain.getHeight(z.pos.x, z.pos.z);
       const curWaterDepth = WATER - curGround;
       const inDeepWater = curWaterDepth > 1.15;
@@ -862,6 +972,7 @@ export class Zombies {
       // knockback decay + movement
       z.vel.x *= Math.max(0, 1 - dt * 6);
       z.vel.z *= Math.max(0, 1 - dt * 6);
+      const prevZX = z.pos.x, prevZZ = z.pos.z;
       z.pos.x += (Math.sin(z.yaw) * effSpd + z.vel.x) * dt;
       z.pos.z += (Math.cos(z.yaw) * effSpd + z.vel.z) * dt;
 
@@ -880,6 +991,26 @@ export class Zombies {
 
       // collisions with walls/props
       const hitCol = resolveCollisions(this.grid, z.pos, 0.42 * z.spec.scale, null, null, z.pos.y);
+
+      // Multi-angle obstacle-avoidance steering when blocked by walls, corners, furniture, or doorways!
+      if (z.alert && effSpd > 0.8 && (hitCol || Math.hypot(z.pos.x - prevZX, z.pos.z - prevZZ) < effSpd * dt * 0.3)) {
+        if ((z.steerT || 0) <= 0.05) {
+          const baseYaw = Math.atan2(navGoalX - z.pos.x, navGoalZ - z.pos.z);
+          const probes = [0.65, -0.65, 1.25, -1.25, 1.85, -1.85];
+          let chosen = (i % 2 === 0 ? 0.95 : -0.95);
+          for (let pi = 0; pi < probes.length; pi++) {
+            const ang = baseYaw + probes[pi];
+            const px = z.pos.x + Math.sin(ang) * 1.4;
+            const pz = z.pos.z + Math.cos(ang) * 1.4;
+            if (this.hasLOS(z.pos.x, z.pos.z, px, pz, z.pos.y + 0.9, z.pos.y + 0.9)) {
+              chosen = probes[pi];
+              break;
+            }
+          }
+          z.steerAng = chosen;
+          z.steerT = 0.5;
+        }
+      }
       if (hitCol && hitCol.ref && hitCol.ref.kind === 'structure' && hitCol.ref.type === 'wall' && z.atkCd <= 0) {
         z.atkCd = 1.1;
         G.structures.damage(hitCol.ref, z.spec.dmg);

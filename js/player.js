@@ -401,9 +401,9 @@ export class Player {
     this.driverLookPitch = 0;
     if (this.G.ui) {
       if (this.G.ui.syncViewBtn) this.G.ui.syncViewBtn();
-      const lbl = this.viewMode === 'tp' ? '🎥 منظور الشخص الثالث'
-        : this.viewMode === 'front' ? '🤳 المنظور الأمامي (أمام الشخصية)'
-        : '👁️ منظور الشخص الأول';
+      const lbl = this.viewMode === 'tp' ? t('view_tp')
+        : this.viewMode === 'front' ? t('view_front')
+        : t('view_fp');
       this.G.ui.toast(lbl);
     }
   }

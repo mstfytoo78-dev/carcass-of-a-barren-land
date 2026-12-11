@@ -678,7 +678,11 @@ export class Weapons {
     const dir = new THREE.Vector3();
     this.camera.getWorldPosition(origin);
     this.camera.getWorldDirection(dir);
-    if (G.player.viewMode === 'tp' && !G.player.vehLeanOut) {
+    if (G.player.viewMode === 'front' && !G.player.vehLeanOut) {
+      const cp = Math.cos(G.player.pitch), sp = Math.sin(G.player.pitch);
+      origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.1, G.player.pos.z);
+      dir.set(-Math.sin(G.player.yaw) * cp, sp, -Math.cos(G.player.yaw) * cp).normalize();
+    } else if (G.player.viewMode === 'tp' && !G.player.vehLeanOut) {
       const aimPt = origin.clone().addScaledVector(dir, 12);
       origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.1, G.player.pos.z);
       dir.subVectors(aimPt, origin).normalize();
@@ -837,7 +841,11 @@ export class Weapons {
     const dir = new THREE.Vector3();
     const origin = new THREE.Vector3();
     this.camera.getWorldDirection(dir);
-    if (G.player.viewMode === 'tp' && !G.player.vehLeanOut) {
+    if (G.player.viewMode === 'front' && !G.player.vehLeanOut) {
+      const cp = Math.cos(G.player.pitch), sp = Math.sin(G.player.pitch);
+      dir.set(-Math.sin(G.player.yaw) * cp, sp, -Math.cos(G.player.yaw) * cp).normalize();
+      origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.15, G.player.pos.z).addScaledVector(dir, 0.75);
+    } else if (G.player.viewMode === 'tp' && !G.player.vehLeanOut) {
       origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.15, G.player.pos.z).addScaledVector(dir, 0.75);
     } else {
       this.camera.getWorldPosition(origin);
@@ -904,7 +912,11 @@ export class Weapons {
     this.camera.getWorldPosition(origin);
     this.camera.getWorldDirection(baseDir);
     // In 3rd-person on-foot mode, advance ray origin to player's shoulder plane so walls behind the player aren't hit
-    if (G.player.viewMode === 'tp' && !G.player.vehLeanOut && !(this.scoped && d.scope)) {
+    if (G.player.viewMode === 'front' && !G.player.vehLeanOut && !(this.scoped && d.scope)) {
+      const cp = Math.cos(G.player.pitch), sp = Math.sin(G.player.pitch);
+      origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.1, G.player.pos.z);
+      baseDir.set(-Math.sin(G.player.yaw) * cp, sp, -Math.cos(G.player.yaw) * cp).normalize();
+    } else if (G.player.viewMode === 'tp' && !G.player.vehLeanOut && !(this.scoped && d.scope)) {
       const aimPt = origin.clone().addScaledVector(baseDir, 90);
       origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.1, G.player.pos.z);
       baseDir.subVectors(aimPt, origin).normalize();
@@ -994,8 +1006,8 @@ export class Weapons {
   update(dt, moving, sprinting) {
     const G = this.G;
     const leaning = !!(G.player.vehicle && G.player.vehLeanOut);
-    const isTP = G.player.viewMode === 'tp' && !leaning && !(this.scoped && this.def.scope);
-    this.rig.visible = (!G.player.vehicle || leaning) && G.player.hp > 0 && !isTP && !(this.scoped && this.def.scope);
+    const isExtCam = (G.player.viewMode === 'tp' || G.player.viewMode === 'front') && !leaning && !(this.scoped && this.def.scope);
+    this.rig.visible = (!G.player.vehicle || leaning) && G.player.hp > 0 && !isExtCam && !(this.scoped && this.def.scope);
     if (this.cd > 0) this.cd -= dt;
     if (this.muzzleT > 0) {
       this.muzzleT -= dt;
@@ -1047,7 +1059,13 @@ export class Weapons {
       this.flash.intensity = active ? 26 : 0;
       if (p && p.setChestLampOn) p.setChestLampOn(active);
       if (active) {
-        this.camera.getWorldDirection(this._flDir).normalize();
+        if (p.viewMode === 'front') {
+          // In Front View, camera looks backward at player's face — aim flashlight FORWARD along player facing!
+          const cp = Math.cos(p.pitch), sp = Math.sin(p.pitch);
+          this._flDir.set(-Math.sin(p.yaw) * cp, sp, -Math.cos(p.yaw) * cp).normalize();
+        } else {
+          this.camera.getWorldDirection(this._flDir).normalize();
+        }
         if (p.getChestLampOrigin) {
           p.getChestLampOrigin(this._flOrigin);
         } else {
@@ -1055,7 +1073,7 @@ export class Weapons {
           this._flOrigin.set(p.pos.x, chestY, p.pos.z);
         }
         // Offset slightly forward along beam so the player's chest/arms/weapon NEVER obstruct or glare the cone!
-        this.flash.position.copy(this._flOrigin).addScaledVector(this._flDir, 0.38);
+        this.flash.position.copy(this._flOrigin).addScaledVector(this._flDir, 0.42);
         this.flashTarget.position.copy(this.flash.position).addScaledVector(this._flDir, 26);
         this.flashTarget.updateMatrixWorld(false);
       }

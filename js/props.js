@@ -216,7 +216,7 @@ function houseLayout(rng) {
   const ceilings = [
     { x: 0, z: 0, hx: w / 2 + 0.25, hz: d / 2 + 0.25, minY: H - 0.05, h: H + 1.95 },
   ];
-  return { parts: P, walls, ceilings, windows, crates: [[-2.6, -2.3, 'green']], floor: { hx: w / 2, hz: d / 2, y: 0.14 }, sleepSpots: [[0.2, -1.2, 0.14]] };
+  return { parts: P, walls, ceilings, windows, crates: [[-2.6, -2.3, 'green']], floor: { hx: w / 2, hz: d / 2, y: 0.14 }, sleepSpots: [[0.2, -1.2, 0.14]], nav: { hx: w / 2, hz: d / 2, doors: [{ out: [1.5, d / 2 + 1.35], in: [1.5, d / 2 - 1.45], y: 0.14 }], stairs: [] } };
 }
 
 function stationLayout() {
@@ -367,6 +367,7 @@ function ruinLayout(rng) {
     crates: [[-2.4, -2.0, 'green', 0.16], [2.4, 1.8, 'car', 0.16]],
     floor: { hx: w / 2, hz: d / 2, y: 0.16 },
     sleepSpots: [[-1.6, 0.6, 0.16]],
+    nav: { hx: w / 2, hz: d / 2, doors: [{ out: [0.2, d / 2 + 1.35], in: [0.2, d / 2 - 1.45], y: 0.16 }], stairs: [] },
   };
 }
 
@@ -407,7 +408,7 @@ function warehouseLayout() {
   const ceilings = [
     { x: -2.5, z: 0, hx: 4.65, hz: d / 2 + 0.35, minY: H - 0.12, h: H + 0.35 },
   ];
-  return { parts: P, walls, ceilings, crates: [[-2.4, -3.5, 'green', 0.16], [3.6, 3.2, 'green', 0.16], [-1.8, 2.8, 'car', 0.16]], floor: { hx: w / 2, hz: d / 2, y: 0.16 }, sleepSpots: [[1.0, -2.5, 0.16]] };
+  return { parts: P, walls, ceilings, crates: [[-2.4, -3.5, 'green', 0.16], [3.6, 3.2, 'green', 0.16], [-1.8, 2.8, 'car', 0.16]], floor: { hx: w / 2, hz: d / 2, y: 0.16 }, sleepSpots: [[1.0, -2.5, 0.16]], nav: { hx: w / 2, hz: d / 2, doors: [{ out: [0, d / 2 + 1.45], in: [0, d / 2 - 1.7], y: 0.16 }], stairs: [] } };
 }
 
 // Huge 3-Story Multi-Floor Building (Ground 0.16m -> Floor 2 at 3.6m -> Top Roof Floor at 7.2m)
@@ -595,7 +596,17 @@ function megaLayout(rng) {
     [-0.5, 2.2, fh],
     [0.5, -2.4, ry],
   ];
-  return { parts: P, walls, floors, ceilings, windows, crates, sleepSpots };
+  return {
+    parts: P, walls, floors, ceilings, windows, crates, sleepSpots,
+    nav: {
+      hx: w / 2, hz: d / 2,
+      doors: [{ out: [0, d / 2 + 1.6], in: [0, d / 2 - 1.8], y: 0.16 }],
+      stairs: [
+        { fromY: 0.16, toY: fh, bot: [6.1, 4.45], mid: [6.1, 0.15], top: [6.1, -4.35] },
+        { fromY: fh, toY: ry, bot: [-6.1, -4.45], mid: [-6.1, -0.15], top: [-6.1, 4.35] },
+      ],
+    },
+  };
 }
 
 function wreckGeo(seed) {
@@ -894,6 +905,32 @@ export class Props {
     this.scene.add(mesh);
     if (!this.buildingMeshes) this.buildingMeshes = [];
     this.buildingMeshes.push(mesh);
+    if (lay.nav) {
+      if (!this.navBuildings) this.navBuildings = [];
+      const doors = (lay.nav.doors || []).map((dr) => {
+        const [ox, oz] = rot(dr.out[0], dr.out[1]);
+        const [ix, iz] = rot(dr.in[0], dr.in[1]);
+        return { outX: s.x + ox, outZ: s.z + oz, inX: s.x + ix, inZ: s.z + iz, y: s.h + (dr.y || 0.16) };
+      });
+      const stairs = (lay.nav.stairs || []).map((st) => {
+        const [bx, bz] = rot(st.bot[0], st.bot[1]);
+        const [mx, mz] = rot(st.mid[0], st.mid[1]);
+        const [tx, tz] = rot(st.top[0], st.top[1]);
+        return {
+          fromY: s.h + st.fromY, toY: s.h + st.toY,
+          botX: s.x + bx, botZ: s.z + bz,
+          midX: s.x + mx, midZ: s.z + mz,
+          topX: s.x + tx, topZ: s.z + tz,
+        };
+      });
+      this.navBuildings.push({
+        type: s.type,
+        cx: s.x, cz: s.z, baseY: s.h,
+        hx: odd ? lay.nav.hz : lay.nav.hx,
+        hz: odd ? lay.nav.hx : lay.nav.hz,
+        doors, stairs,
+      });
+    }
     for (const w of lay.walls) {
       const [x, z] = rot(w.x, w.z);
       const col = { kind: 'box', x: s.x + x, z: s.z + z, hx: odd ? w.hz : w.hx, hz: odd ? w.hx : w.hz, ref: { kind: 'building' } };
