@@ -4019,3 +4019,60 @@ body.editing-hud .ctl-item.hud-ctl.ed-selected {
   border-radius: 999px; z-index: 46; pointer-events: none;
   box-shadow: 0 4px 18px rgba(0,0,0,0.5);
 }
+
+/* v1.7.5 One-Time Red Alert Notice Modal & Solo Centered Pause Screen */
+.offline-notice-card {
+  max-width: 440px;
+  width: 90vw;
+  background: linear-gradient(160deg, #5c0a0a 0%, #991b1b 52%, #7f1d1d 100%) !important;
+  border: 2px solid #f87171 !important;
+  box-shadow: 0 20px 55px rgba(220, 38, 38, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+  text-align: center;
+  padding: 24px 22px !important;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.offline-notice-icon {
+  font-size: 40px;
+  line-height: 1;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.45));
+}
+.offline-notice-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 900;
+  color: #fee2e2;
+  letter-spacing: 0.3px;
+}
+.offline-notice-msg {
+  margin: 4px 0 8px;
+  font-size: 16.5px;
+  font-weight: 800;
+  line-height: 1.65;
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(254, 202, 202, 0.32);
+  border-radius: 12px;
+  padding: 14px 16px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.offline-notice-btn {
+  min-width: 150px;
+  background: linear-gradient(180deg, #ef4444, #b91c1c) !important;
+  border: 1px solid #fecaca !important;
+  color: #ffffff !important;
+  font-weight: 900;
+  font-size: 15px;
+  padding: 10px 24px;
+  border-radius: 12px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.pause-screen {
+  max-width: 440px !important;
+}
+.pause-layout {
+  grid-template-columns: 1fr !important;
+}

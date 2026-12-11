@@ -1,6 +1,6 @@
 // Active 6-Player Co-Op (Online + Offline LAN) & Shared World Persistence Foundation!
 
-export const ONLINE_COOP_ENABLED = true;
+export const ONLINE_COOP_ENABLED = false;
 export const MAX_SQUAD_PLAYERS = 6;
 
 // 6-Player Tactical Semi-Circle Formation on the Enlarged Lobby Platform (Host at slot 0 center-front!)

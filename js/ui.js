@@ -26,7 +26,6 @@ const DEFAULT_FOOT = {
   'btn-open-pause': { x: 27.5, y: 7.5, s: 1.0,  o: 0.94 },
   'vitals-box':     { x: 11,   y: 23,  s: 1.0,  o: 0.94 },
   'squad-kill-bar': { x: 11,   y: 39,  s: 1.0,  o: 0.94 },
-  'comms-dock':     { x: 58,   y: 8.5, s: 0.94, o: 0.92 },
   'hud-top-info':   { x: 77.5, y: 9.5, s: 0.96, o: 0.94 },
   'minimap':        { x: 93,   y: 14,  s: 1.0,  o: 0.94 },
   'ammo-box':       { x: 50,   y: 80,  s: 1.0,  o: 0.94 },
@@ -157,13 +156,26 @@ export class UI {
     $('load-text').textContent = text;
   }
   hideLoading() { $('loading').classList.add('hidden'); }
+  showOfflineNoticeOnce() {
+    try {
+      if (localStorage.getItem('zs_offline_notice_v175') === '1') return;
+    } catch {}
+    const modal = $('offline-notice-modal');
+    if (!modal) return;
+    const btn = $('btn-offline-notice-ok');
+    if (btn && !btn._boundOfflineNotice) {
+      btn._boundOfflineNotice = true;
+      btn.onclick = () => {
+        try { localStorage.setItem('zs_offline_notice_v175', '1'); } catch {}
+        modal.classList.add('hidden');
+      };
+    }
+    modal.classList.remove('hidden');
+  }
   showMenu() {
     $('menu').classList.remove('hidden');
     $('hud').classList.add('hidden');
-    if ($('comms-dock')) {
-      $('comms-dock').classList.remove('in-world');
-    }
-    this._syncCommsDockVisibility();
+    this.showOfflineNoticeOnce();
   }
   openTraderShop() {
     if (!$('trader-modal')) return;
@@ -2316,7 +2328,7 @@ export class UI {
     $('touch-foot').classList.toggle('hidden', group !== 'foot');
     $('touch-drive').classList.toggle('hidden', group !== 'drive');
     if (group === 'foot') {
-      ['t-scope', 't-interact', 't-service', 'comms-dock', 'ammo-box', 'hotbar', 'minimap', 'hud-top-info', 'squad-kill-bar', 'btn-cam-view', 'btn-flash', 'btn-open-craft', 'btn-open-pause'].forEach(id => {
+      ['t-scope', 't-interact', 't-service', 'ammo-box', 'hotbar', 'minimap', 'hud-top-info', 'squad-kill-bar', 'btn-cam-view', 'btn-flash', 'btn-open-craft', 'btn-open-pause'].forEach(id => {
         if ($(id)) $(id).classList.remove('hidden');
       });
       if ($('ammo-box') && !$('ammo-box').textContent.trim()) $('ammo-box').textContent = '🎯 10 / 30';
