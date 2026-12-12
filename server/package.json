@@ -1,0 +1,16 @@
+{
+  "name": "jeefat-alqahl-online-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "خادم أونلاين (WebSocket Relay) للعبة جيفة القحل - أصدقاء / دعوات / شات / مزامنة لحظية",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
