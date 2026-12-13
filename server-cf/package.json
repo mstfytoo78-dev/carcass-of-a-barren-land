@@ -1,0 +1,13 @@
+{
+  "name": "jeefat-alqahl-online-relay-cloudflare",
+  "version": "1.7.7",
+  "private": true,
+  "description": "Cloudflare Workers + Durable Object WebSocket relay for جيفة القحل (free plan, no credit card)",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
