@@ -1323,6 +1323,11 @@ export class MultiplayerManager {
     const me = this._myProfile();
     this._broadcastRoomPacket({ type: 'downed', msgId: `dn_${me.id}_${Date.now()}`, roomCode: this.roomCode, fromId: me.id, name: me.name, downed: !!isDown }, true);
   }
+  broadcastSleep() {
+    if (!this.roomCode) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({ type: 'sleep', msgId: `sl_${me.id}_${Date.now()}`, roomCode: this.roomCode, fromId: me.id, name: me.name }, true);
+  }
   broadcastRevive(targetId) {
     if (!this.roomCode || !targetId) return;
     const me = this._myProfile();
@@ -1827,6 +1832,14 @@ export class MultiplayerManager {
         if (rp) rp.downed = !!pkt.downed;
         if (pkt.downed && this.G.ui && pkt.name) {
           this.G.ui.toast(`🩸 صديقك ${pkt.name} سقط مصاباً! اذهب لإنعاشه`);
+        }
+        break;
+      }
+      case 'sleep': {
+        const sky = this.G.sky;
+        if (sky && this.G.player) {
+          if (!this.isCoopGuest() && sky.isNight && !sky.bloodMoon) sky.skipToMorning();
+          if (this.G.ui) this.G.ui.toast(`🛏️ ${pkt.name || 'صديقك'} نام وتخطّى الليل`);
         }
         break;
       }

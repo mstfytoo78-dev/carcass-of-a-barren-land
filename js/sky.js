@@ -234,6 +234,10 @@ export class Sky {
     const h = Math.floor(this.hours), m = Math.floor((this.hours - h) * 60);
     return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
   }
+  skipToMorning() {
+    if (this.time >= 0.5) this.day++;
+    this.time = 0.27;
+  }
   get nightIndex() { return this.time >= 0.5 ? this.day : this.day - 1; }
 
   update(dt, center, caveDark = 0) {

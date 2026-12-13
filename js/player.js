@@ -876,7 +876,49 @@ export class Player {
       this.enterVehicle(t);
     } else if (t.kind === 'structure' && t.type === 'workbench') {
       G.ui.toggleCraft(true);
+    } else if (t.kind === 'structure' && t.type === 'bed') {
+      this.trySleep();
     }
+  }
+
+  trySleep(fromNet = false) {
+    const G = this.G;
+    const sky = G.sky;
+    if (!sky || this.hp <= 0) return false;
+    if (sky.bloodMoon) { G.ui.toast('🩸 لا يمكنك النوم أثناء القمر الأحمر! الزومبي في هيجان'); return false; }
+    if (!sky.isNight) { G.ui.toast('☀️ لا يمكنك النوم إلا في الليل'); return false; }
+    if (!fromNet && G.zombies && G.zombies.list) {
+      for (const z of G.zombies.list) {
+        if (!z.alive || z.sleeping) continue;
+        if (Math.hypot(z.pos.x - this.pos.x, z.pos.z - this.pos.z) < 22) { G.ui.toast('⚠️ لا يمكنك النوم، هناك أعداء قريبون!'); return false; }
+      }
+    }
+    if (this._sleeping) return false;
+    this._sleeping = true;
+    let ov = document.getElementById('sleep-fade');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'sleep-fade';
+      ov.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:9999;transition:opacity 1.1s ease;display:flex;align-items:center;justify-content:center;color:#cfd8ff;font-size:28px;font-family:inherit';
+      document.body.appendChild(ov);
+    }
+    ov.textContent = '💤';
+    requestAnimationFrame(() => { ov.style.opacity = '1'; });
+    setTimeout(() => {
+      if (!fromNet) {
+        sky.skipToMorning();
+        this.hp = Math.min(100, this.hp + 30);
+        this.stamina = 100;
+        this.food = Math.max(5, this.food - 10);
+        this.water = Math.max(5, this.water - 10);
+        if (G.mp && G.mp.broadcastSleep) G.mp.broadcastSleep();
+        if (G.save) G.save();
+      }
+      if (G.ui) { G.ui.toast('🌅 نمت جيداً وتخطيت الليل'); if (G.ui.updateHotbar) G.ui.updateHotbar(); }
+      ov.style.opacity = '0';
+      this._sleeping = false;
+    }, 1800);
+    return true;
   }
 
   _floorHeight(x, z) {
@@ -911,7 +953,7 @@ export class Player {
       seen.add(r);
       if (r.kind === 'bush' && r.harvested >= 0) continue;
       if (r.kind === 'ore' && !r.alive) continue;
-      const isWorkbench = r.kind === 'structure' && r.type === 'workbench';
+      const isWorkbench = r.kind === 'structure' && (r.type === 'workbench' || r.type === 'bed');
       if (!isWorkbench && !['crate', 'bush', 'bag', 'corpse', 'vehicle', 'ore', 'airdrop', 'trader'].includes(r.kind)) continue;
       const tx = r.kind === 'vehicle' ? r.pos.x : (r.x !== undefined ? r.x : c.x);
       const tz = r.kind === 'vehicle' ? r.pos.z : (r.z !== undefined ? r.z : c.z);

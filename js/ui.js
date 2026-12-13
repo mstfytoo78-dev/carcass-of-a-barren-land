@@ -3421,6 +3421,7 @@ export class UI {
       else if (t.kind === 'bag') pText = t.label || '🎒 جمع الغنائم';
       else if (t.kind === 'corpse') pText = '💀 استعادة أغراضك من جثتك';
       else if (t.kind === 'structure' && t.type === 'workbench') pText = '🧰 استخدام طاولة التصنيع';
+      else if (t.kind === 'structure' && t.type === 'bed') pText = '🛏️ النوم وتخطي الليل';
       else if (t.kind === 'vehicle') {
         pText = t.remoteDriverId
           ? `🚗 ركوب بجانب صديقك في ${t.name} (المقعد الجانبي)`
