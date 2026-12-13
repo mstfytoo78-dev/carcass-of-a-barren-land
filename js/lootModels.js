@@ -451,13 +451,12 @@ export function buildLootModel(itemId) {
     }
 
     case 'flare_ammo': {
-      const boxM = mat(0xd97706, 0.5, 0.2);
-      const redC = mat(0xef4444, 0.35, 0.15);
-      const brass = mat(0xeab308, 0.28, 0.78);
-      add(new THREE.BoxGeometry(0.20, 0.12, 0.14), boxM, 0, 0.06, 0);
+      g.add(mk(new THREE.BoxGeometry(0.20, 0.12, 0.14), 0xd97706, { y: 0.06, roughness: 0.5, metalness: 0.2 }));
       for (const sx of [-0.05, 0.05]) {
-        add(new THREE.CylinderGeometry(0.024, 0.024, 0.14, 10), redC, sx, 0.14, 0, Math.PI / 2);
-        add(new THREE.CylinderGeometry(0.026, 0.026, 0.032, 10), brass, sx, 0.14, 0.065, Math.PI / 2);
+        g.add(
+          mk(new THREE.CylinderGeometry(0.024, 0.024, 0.14, 10), 0xef4444, { x: sx, y: 0.14, rx: Math.PI / 2, roughness: 0.35, metalness: 0.15 }),
+          mk(new THREE.CylinderGeometry(0.026, 0.026, 0.032, 10), 0xeab308, { x: sx, y: 0.14, z: 0.065, rx: Math.PI / 2, roughness: 0.28, metalness: 0.78 })
+        );
       }
       break;
     }

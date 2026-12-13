@@ -858,7 +858,7 @@ export class WorldEvents {
       loot.forEach(([id, qty], i) => {
         const ang = (i / loot.length) * Math.PI * 2;
         const r = 1.0 + (i % 3) * 0.55;
-        this.G.props.spawnDrop(id, qty, x + Math.cos(ang) * r, landY + 0.6, z + Math.sin(ang) * r, true);
+        this.G.props.spawnDrop(id, qty, x + Math.cos(ang) * r, landY + 0.6, z + Math.sin(ang) * r);
       });
     }
 
@@ -1053,12 +1053,12 @@ export class WorldEvents {
       }
       if (G.zombies && G.zombies.list) {
         for (const z of G.zombies.list) {
-          if (z.dead) continue;
-          const d = dist2D(z.x, z.z, this.trader.houseX, this.trader.houseZ);
+          if (!z.alive) continue;
+          const d = dist2D(z.pos.x, z.pos.z, this.trader.houseX, this.trader.houseZ);
           if (d < this.trader.safeRadius && d > 0.1) {
             const push = (this.trader.safeRadius - d) * 0.6;
-            z.x += ((z.x - this.trader.houseX) / d) * push;
-            z.z += ((z.z - this.trader.houseZ) / d) * push;
+            z.pos.x += ((z.pos.x - this.trader.houseX) / d) * push;
+            z.pos.z += ((z.pos.z - this.trader.houseZ) / d) * push;
           }
         }
       }
@@ -1087,14 +1087,21 @@ export class WorldEvents {
         if (s.type === 'landmine') {
           let triggered = false;
           for (const z of G.zombies.list) {
-            if (!z.dead && dist2D(z.x, z.z, s.x, s.z) < 1.85) { triggered = true; break; }
+            if (z.alive && !z.sleeping && dist2D(z.pos.x, z.pos.z, s.x, s.z) < 1.85) { triggered = true; break; }
           }
           if (triggered) {
             if (G.audio && G.audio.explosion) G.audio.explosion(s.x, s.y + 0.5, s.z);
             if (G.particles) G.particles.burst(s.x, s.y + 0.5, s.z, 0xff6b00, 28, 8.5, -10, 2.2, 0.85);
-            for (const z of G.zombies.list) {
-              if (!z.dead && dist2D(z.x, z.z, s.x, s.z) < 5.5) {
-                G.zombies.damage(z, 260, false, (z.x - s.x) * 4, (z.z - s.z) * 4, new THREE.Vector3(z.x, z.y + 1, z.z));
+            for (const z of G.zombies.list.slice()) {
+              if (z.alive && dist2D(z.pos.x, z.pos.z, s.x, s.z) < 5.5) {
+                G.zombies.damage(z, 260, false, (z.pos.x - s.x) * 4, (z.pos.z - s.z) * 4, new THREE.Vector3(z.pos.x, z.pos.y + 1, z.pos.z));
+              }
+            }
+            if (G.caves && G.caves.dwellers) {
+              for (const dw of G.caves.dwellers.slice()) {
+                if (dw.alive && dist2D(dw.pos.x, dw.pos.z, s.x, s.z) < 5.5 && Math.abs(dw.pos.y - s.y) < 3) {
+                  G.caves.damage(dw, 260, false, (dw.pos.x - s.x) * 4, (dw.pos.z - s.z) * 4);
+                }
               }
             }
             G.structures.damage(s, 9999);
@@ -1103,17 +1110,28 @@ export class WorldEvents {
           const cd = (this._turretTimers.get(s) || 0) - dt;
           if (cd <= 0) {
             let bestZ = null, bestD = 22;
+            let bestDw = null;
             for (const z of G.zombies.list) {
-              if (z.dead) continue;
-              const d = dist2D(z.x, z.z, s.x, s.z);
+              if (!z.alive || z.sleeping) continue;
+              const d = dist2D(z.pos.x, z.pos.z, s.x, s.z);
               if (d < bestD) { bestD = d; bestZ = z; }
             }
-            if (bestZ) {
+            if (G.caves && G.caves.dwellers) {
+              for (const dw of G.caves.dwellers) {
+                if (!dw.alive || Math.abs(dw.pos.y - s.y) > 3) continue;
+                const d = dist2D(dw.pos.x, dw.pos.z, s.x, s.z);
+                if (d < bestD) { bestD = d; bestZ = null; bestDw = dw; }
+              }
+            }
+            if (bestZ || bestDw) {
+              const tgt = bestZ || bestDw;
               this._turretTimers.set(s, 0.38);
-              if (s.mesh) s.mesh.rotation.y = Math.atan2(bestZ.x - s.x, bestZ.z - s.z);
+              if (s.mesh) s.mesh.rotation.y = Math.atan2(tgt.pos.x - s.x, tgt.pos.z - s.z);
               if (G.audio) G.audio.shot('m4');
               if (G.particles) G.particles.burst(s.x, s.y + 1.15, s.z, 0xffd166, 5, 3.0, -2, 0.9, 0.25);
-              G.zombies.damage(bestZ, 34, false, (bestZ.x - s.x) * 0.4, (bestZ.z - s.z) * 0.4, new THREE.Vector3(bestZ.x, bestZ.y + 1.1, bestZ.z));
+              const kx = (tgt.pos.x - s.x) * 0.4, kz = (tgt.pos.z - s.z) * 0.4;
+              if (bestZ) G.zombies.damage(bestZ, 34, false, kx, kz, new THREE.Vector3(bestZ.pos.x, bestZ.pos.y + 1.1, bestZ.pos.z));
+              else G.caves.damage(bestDw, 34, false, kx, kz);
             }
           } else {
             this._turretTimers.set(s, cd);

@@ -401,9 +401,10 @@ export class Player {
     this.driverLookPitch = 0;
     if (this.G.ui) {
       if (this.G.ui.syncViewBtn) this.G.ui.syncViewBtn();
-      const lbl = this.viewMode === 'tp' ? t('view_tp')
-        : this.viewMode === 'front' ? t('view_front')
-        : t('view_fp');
+      const lang = (this.G.settings && this.G.settings.lang) || 'ar';
+      const lbl = this.viewMode === 'tp' ? tr('view_tp', lang)
+        : this.viewMode === 'front' ? tr('view_front', lang)
+        : tr('view_fp', lang);
       this.G.ui.toast(lbl);
     }
   }
@@ -728,12 +729,22 @@ export class Player {
       fwdSpd = 0.7;
     }
     const baseFloor = this._floorHeight(this.pos.x, this.pos.z);
-    const d = G.props.spawnDrop(itemId, n, sx, sy, sz, {
-      vx: fx * fwdSpd + (Math.random() - 0.5) * 0.35,
-      vy: 3.2,
-      vz: fz * fwdSpd + (Math.random() - 0.5) * 0.35,
-      floorY: baseFloor,
-    });
+    let d = null;
+    try {
+      d = G.props.spawnDrop(itemId, n, sx, sy, sz, {
+        vx: fx * fwdSpd + (Math.random() - 0.5) * 0.35,
+        vy: 3.2,
+        vz: fz * fwdSpd + (Math.random() - 0.5) * 0.35,
+        floorY: baseFloor,
+      });
+    } catch (err) {
+      console.error('dropItem failed', itemId, err);
+    }
+    if (!d) {
+      G.inv.add(itemId, n);
+      if (G.ui) G.ui.updateHotbar();
+      return false;
+    }
     if (G.audio) G.audio.pickup();
     if (G.ui) {
       const def = ITEMS[itemId];

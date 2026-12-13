@@ -382,7 +382,7 @@ function buildVehicleMesh(type, colorOverride) {
   return {
     root, wheels, beam, nearGlow, headlightOrigin, headlightTarget, nearGlowOrigin, hlMat, eyeLocal,
     driverSeatLocal, passengerSeatLocal, passengerEyeLocal, passengerLeanEyeLocal, passengerLeanSeatLocal,
-    steeringWheel, driverHands, handL, handR, armL, armR, shoulderL, shoulderR, driverBody, skinMat, sleeveMat,
+    steeringWheel, driverHands, handL, handR, armL, armR, shoulderL, shoulderR, driverBody,
     skinMat, sleeveMat, hairMat,
     speedNeedle, rpmNeedle, fuelNeedle,
   };
