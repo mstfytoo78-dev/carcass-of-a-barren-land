@@ -876,6 +876,8 @@ export class Player {
       this.enterVehicle(t);
     } else if (t.kind === 'structure' && t.type === 'workbench') {
       G.ui.toggleCraft(true);
+    } else if (t.kind === 'animal') {
+      G.animals.shear(t.animal);
     } else if (t.kind === 'structure' && t.type === 'bed') {
       this.trySleep();
     }
@@ -968,6 +970,10 @@ export class Player {
       if (r.kind !== 'ore' && !hasLineOfSight(this.G.grid, this.pos.x, this.pos.z, tx, tz, eyeY, ty + 0.55, r)) continue;
       const score = d - dot * 0.8 - (r.kind === 'corpse' ? 0.5 : 0);
       if (score < bestScore) { bestScore = score; best = r; }
+    }
+    if (this.G.animals && !best) {
+      const sh = this.G.animals.findShearable(this.pos.x, this.pos.z, fx, fz);
+      if (sh) return { kind: 'animal', animal: sh, x: sh.pos.x, y: sh.pos.y, z: sh.pos.z };
     }
     // Co-op Revive detection for downed friends within 3.4m
     if (this.G.mp && this.G.mp.remotePlayers) {

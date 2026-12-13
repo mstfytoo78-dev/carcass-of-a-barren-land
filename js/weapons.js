@@ -692,6 +692,14 @@ export class Weapons {
     if (G.events && G.events.hitGlassSphere) G.events.hitGlassSphere(origin.x + dir.x * 1.4, origin.y + dir.y * 1.4, origin.z + dir.z * 1.4, 1.6, this.current === 'hands');
     const zhit = G.zombies.raycast(origin, dir, d.reach + 0.45);
     const chit = G.caves ? G.caves.raycast(origin, dir, d.reach + 0.45) : null;
+    const ahit = G.animals ? G.animals.raycast(origin, dir, d.reach + 0.45) : null;
+    if (ahit && (!zhit || ahit.dist < zhit.dist) && (!chit || ahit.dist < chit.dist)) {
+      G.animals.damage(ahit.animal, d.dmg, ahit.head, dir.x * 4, dir.z * 4, ahit.point);
+      G.audio.hit();
+      G.ui.hitMarker(ahit.head);
+      this._wearCurrentTool();
+      return;
+    }
     if (chit && (!zhit || chit.dist < zhit.dist)) {
       G.caves.damage(chit.dweller, d.dmg, chit.head, dir.x * 4, dir.z * 4, chit.point);
       G.audio.hit();
@@ -972,8 +980,14 @@ export class Weapons {
       if (G.events && G.events.hitBossRay && G.events.hitBossRay(origin, dir, maxD, d.dmg || 32)) { continue; }
       const zhit = G.zombies.raycast(origin, dir, maxD);
       const chit = G.caves ? G.caves.raycast(origin, dir, maxD) : null;
+      const ahit = G.animals ? G.animals.raycast(origin, dir, maxD) : null;
       let endPt;
-      if (chit && (!zhit || chit.dist < zhit.dist)) {
+      if (ahit && (!zhit || ahit.dist < zhit.dist) && (!chit || ahit.dist < chit.dist)) {
+        endPt = ahit.point;
+        G.animals.damage(ahit.animal, d.dmg, ahit.head, dir.x * 3, dir.z * 3, ahit.point);
+        anyHit = true;
+        if (ahit.head) anyHead = true;
+      } else if (chit && (!zhit || chit.dist < zhit.dist)) {
         endPt = chit.point;
         G.caves.damage(chit.dweller, d.dmg, chit.head, dir.x * 3, dir.z * 3, chit.point);
         anyHit = true;

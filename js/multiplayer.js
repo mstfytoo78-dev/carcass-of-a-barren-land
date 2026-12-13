@@ -1323,6 +1323,25 @@ export class MultiplayerManager {
     const me = this._myProfile();
     this._broadcastRoomPacket({ type: 'downed', msgId: `dn_${me.id}_${Date.now()}`, roomCode: this.roomCode, fromId: me.id, name: me.name, downed: !!isDown }, true);
   }
+  broadcastAnimalSnapshot() {
+    if (!this.roomCode || !this.isHost || !this.G.started || !this.G.animals || this.remotePlayers.size === 0) return;
+    this._broadcastRoomPacket({ type: 'asnap', fromId: this._myProfile().id, as: this.G.animals.getNetSnapshot() }, true);
+  }
+  sendAnimalHit(aid, dmg, head) {
+    if (!this.roomCode || this.isHost) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({ type: 'ahit', msgId: `ah_${me.id}_${aid}_${Date.now()}`, fromId: me.id, aid, dmg: Math.round((Number(dmg) || 10) * 10) / 10, head: !!head }, false);
+  }
+  sendAnimalShear(aid) {
+    if (!this.roomCode) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({ type: 'ashear', msgId: `as_${me.id}_${aid}_${Date.now()}`, fromId: me.id, aid }, false);
+  }
+  broadcastAnimalDeath(aid) {
+    if (!this.roomCode || !this.isHost || this.remotePlayers.size === 0) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({ type: 'adead', msgId: `ad_${aid}_${Date.now()}`, fromId: me.id, aid }, false);
+  }
   broadcastSleep() {
     if (!this.roomCode) return;
     const me = this._myProfile();
@@ -1835,6 +1854,22 @@ export class MultiplayerManager {
         }
         break;
       }
+      case 'asnap': {
+        if (!this.isHost && this.G.started && this.G.animals && Array.isArray(pkt.as)) this.G.animals.applyNetSnapshot(pkt.as);
+        break;
+      }
+      case 'ahit': {
+        if (this.isHost && this.G.started && this.G.animals) this.G.animals.applyRemoteHit(Number(pkt.aid), pkt.dmg, pkt.head);
+        break;
+      }
+      case 'ashear': {
+        if (this.G.started && this.G.animals) this.G.animals.applyRemoteShear(Number(pkt.aid));
+        break;
+      }
+      case 'adead': {
+        if (!this.isHost && this.G.started && this.G.animals) this.G.animals.applyRemoteDeath(Number(pkt.aid));
+        break;
+      }
       case 'sleep': {
         const sky = this.G.sky;
         if (sky && this.G.player) {
@@ -2075,6 +2110,11 @@ export class MultiplayerManager {
         if (this._zSyncAcc >= 0.22) {
           this._zSyncAcc = 0;
           this.broadcastZombieSnapshot();
+        }
+        this._aSyncAcc = (this._aSyncAcc || 0) + dt;
+        if (this._aSyncAcc >= 0.5) {
+          this._aSyncAcc = 0;
+          this.broadcastAnimalSnapshot();
         }
       }
 
