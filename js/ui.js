@@ -156,26 +156,9 @@ export class UI {
     $('load-text').textContent = text;
   }
   hideLoading() { $('loading').classList.add('hidden'); }
-  showOfflineNoticeOnce() {
-    try {
-      if (localStorage.getItem('zs_offline_notice_v175') === '1') return;
-    } catch {}
-    const modal = $('offline-notice-modal');
-    if (!modal) return;
-    const btn = $('btn-offline-notice-ok');
-    if (btn && !btn._boundOfflineNotice) {
-      btn._boundOfflineNotice = true;
-      btn.onclick = () => {
-        try { localStorage.setItem('zs_offline_notice_v175', '1'); } catch {}
-        modal.classList.add('hidden');
-      };
-    }
-    modal.classList.remove('hidden');
-  }
   showMenu() {
     $('menu').classList.remove('hidden');
     $('hud').classList.add('hidden');
-    this.showOfflineNoticeOnce();
   }
   openTraderShop() {
     if (!$('trader-modal')) return;
@@ -1299,7 +1282,7 @@ export class UI {
     if ($('friends-online-pill')) {
       $('friends-online-pill').textContent = st.requestsCount > 0
         ? `🔔 ${st.requestsCount}`
-        : (st.lanPeersCount > 0 ? `📶 ${st.lanPeersCount}` : '🟢 أونلاين');
+        : (st.roomCode ? '🟢 في غرفة' : '🧪 تجريبي');
     }
 
     // Zero-stutter gating: ONLY rebuild heavy Friends/LAN modal DOM lists when #friends-modal is actually visible!
@@ -1310,7 +1293,7 @@ export class UI {
       if (friendsNet) {
         friendsNet.textContent = st.roomCode
           ? (st.mode === 'lan' ? `📶 واي فاي محلي • ${st.pingMs || 4}ms` : `🌐 غرفة ${st.roomCode} • ${st.squadCount}/6`)
-          : (st.online ? '🟢 متصل أونلاين + محلي' : '📶 وضع الواي فاي المحلي (بدون إنترنت)');
+          : (st.online ? '🟢 متصل بالإنترنت' : '🔴 لا يوجد اتصال بالإنترنت');
       }
       if ($('ftab-req-badge')) {
         $('ftab-req-badge').textContent = String(st.requestsCount);
