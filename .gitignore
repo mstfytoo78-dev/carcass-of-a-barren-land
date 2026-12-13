@@ -9,3 +9,4 @@ android/.idea/
 build-apk-tmp/
 .DS_Store
 node_modules/
+.wrangler/
