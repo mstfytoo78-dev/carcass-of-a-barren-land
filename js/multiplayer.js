@@ -20,7 +20,7 @@ const FRIENDS_KEY = 'zs_friends_v1';
 // After deploying server/ to a host like Render (see server/README.md), paste your service's
 // wss:// URL below. Until then the relay simply stays disconnected and online play stays unavailable
 // (friends/invites/chat/sync all require it — everything else in the game works offline as before).
-const RELAY_SERVER_URL = 'wss://REPLACE_WITH_YOUR_RENDER_URL.onrender.com';
+const RELAY_SERVER_URL = 'wss://carcass-of-a-barren-land.mstfytoo78.workers.dev';
 
 const RELAY_RECONNECT_BASE_MS = 1200;
 const RELAY_RECONNECT_MAX_MS = 15000;
@@ -209,7 +209,7 @@ class RelayClient {
 
   connect() {
     if (this.ws) return;
-    if (!RELAY_SERVER_URL || RELAY_SERVER_URL.includes('REPLACE_WITH_YOUR_RENDER_URL')) return;
+    if (!RELAY_SERVER_URL || RELAY_SERVER_URL.includes('REPLACE_WITH_')) return;
     if (typeof WebSocket !== 'function') return;
     this._closedByUs = false;
     try {
