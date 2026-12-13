@@ -976,7 +976,7 @@ export class Weapons {
         }
       }
 
-      if (G.events && G.events.hitGlassRay) G.events.hitGlassRay(origin, dir, maxD);
+      if (G.events && G.events.hitGlassRay) G.events.hitGlassRay(origin, dir, Math.min(maxD + 1.0, d.range || 120));
       if (G.events && G.events.hitBossRay && G.events.hitBossRay(origin, dir, maxD, d.dmg || 32)) { continue; }
       const zhit = G.zombies.raycast(origin, dir, maxD);
       const chit = G.caves ? G.caves.raycast(origin, dir, maxD) : null;
