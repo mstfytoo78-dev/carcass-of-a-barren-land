@@ -249,6 +249,7 @@ export class Zombies {
 
   // Alert nearby zombies (and wake up sleeping ones!) to gunfire, screams, or engines
   alertNoise(x, z, radius) {
+    if (this.G.caves && this.G.caves.alertNoise) this.G.caves.alertNoise(x, z, radius);
     let wokeAny = false;
     for (const zmb of this.list) {
       if (!zmb.alive) continue;

@@ -357,6 +357,7 @@ export class Caves {
     this.grid = G.grid;
     this.caves = [];
     this.dwellers = [];
+    this._respawnQ = [];
     this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.04 });
     this._t = 0;
   }
@@ -548,6 +549,21 @@ export class Caves {
     return 0;
   }
 
+  alertNoise(x, z, radius) {
+    const py = this.G.player ? this.G.player.pos.y : 0;
+    for (const d of this.dwellers) {
+      if (!d.alive) continue;
+      const dist = Math.hypot(d.pos.x - x, d.pos.z - z);
+      if (dist > radius * 0.55 || Math.abs(d.pos.y - py) > 14) continue;
+      if (!d.alert) {
+        d.alert = true;
+        d.lostT = 0;
+        d.lastSeenX = x;
+        d.lastSeenZ = z;
+      }
+    }
+  }
+
   raycast(origin, dir, maxDist) {
     let best = null, bestD = maxDist;
     const c = new THREE.Vector3();
@@ -627,6 +643,15 @@ export class Caves {
       c.mesh.visible = (dx * dx + dz * dz) < caveCullD2;
     }
 
+    for (let q = this._respawnQ.length - 1; q >= 0; q--) {
+      const e = this._respawnQ[q];
+      e.t += dt;
+      if (e.t < 300) continue;
+      if (Math.hypot(e.x - p.pos.x, e.z - p.pos.z) < 70 && Math.abs(e.y - p.pos.y) < 30) continue;
+      this._respawnQ.splice(q, 1);
+      this.spawnDweller(e.x, e.y, e.z, e.cave);
+    }
+
     for (let i = this.dwellers.length - 1; i >= 0; i--) {
       const d = this.dwellers[i];
       if (!d.alive) {
@@ -637,6 +662,7 @@ export class Caves {
         if (d.deathT > 10) {
           this.scene.remove(d.rig.root);
           this.dwellers.splice(i, 1);
+          this._respawnQ.push({ x: d.homeX, y: d.pos.y, z: d.homeZ, cave: d.cave, t: 0 });
         }
         continue;
       }
