@@ -15,6 +15,10 @@ export const ITEMS = {
   // consumables
   berries: { name: 'توت بري', icon: '🫐', type: 'food', food: 12, water: 4 },
   raw_fish: { name: 'سمك طازج', icon: '🐟', type: 'food', food: 18, water: 6 },
+  raw_meat: { name: 'لحم نيء', icon: '🥩', type: 'food', food: 20, water: 0 },
+  cooked_meat: { name: 'لحم مشوي', icon: '🍖', type: 'food', food: 68, water: 0, heal: 20, stamina: 22 },
+  wool: { name: 'صوف', icon: '🧶', type: 'res' },
+  leather: { name: 'جلد', icon: '🟫', type: 'res' },
   cooked_fish: { name: 'سمك مشوي', icon: '🍣', type: 'food', food: 55, water: 12, heal: 18, stamina: 25 },
   canned: { name: 'طعام معلّب', icon: '🥫', type: 'food', food: 35, water: 5 },
   water_bottle: { name: 'زجاجة ماء', icon: '🧴', type: 'food', water: 40 },
@@ -55,6 +59,7 @@ export const ITEMS = {
   torch_post: { name: 'عمود إنارة', icon: '🕯️', type: 'place' },
   turret:     { name: 'برج رشاش آلي', icon: '🤖', type: 'place' },
   landmine:   { name: 'لغم أرضي', icon: '💣', type: 'place' },
+  bed:        { name: 'سرير', icon: '🛏️', type: 'place' },
 };
 
 // Free-Build Construction Materials & House Pieces (used by 🔨 مطرقة البناء)
@@ -85,6 +90,8 @@ export const RECIPES = [
   { id: 'cooked_fish', out: 1, need: { raw_fish: 1, coal: 1 }, cat: 'طعام', reqBench: true },
   { id: 'cooked_fish', out: 1, need: { raw_fish: 1, wood: 1 }, cat: 'طعام', alt: true, reqBench: true },
   { id: 'campfire', out: 1, need: { wood: 5, stone: 3 }, cat: 'بقاء', reqBench: true },
+  { id: 'cooked_meat', out: 1, need: { raw_meat: 1, wood: 1 }, cat: 'طعام', reqBench: true },
+  { id: 'bed', out: 1, need: { wool: 6, wood: 4 }, cat: 'بقاء', reqBench: true },
   { id: 'bandage', out: 1, need: { fiber: 3 }, cat: 'علاج', reqBench: true },
   { id: 'scrap', out: 4, need: { iron: 2, coal: 1 }, cat: 'صهر معادن', reqBench: true },
   { id: 'spear', out: 1, need: { wood: 4, stone: 1, fiber: 2 }, cat: 'أسلحة', reqBench: true },
@@ -115,7 +122,7 @@ export const RECIPES = [
 export const HOTBAR_ORDER = [
   'hands', 'axe', 'hammer', 'pickaxe', 'fishing_rod', 'machete', 'bat', 'spear', 'bow',
   'pistol', 'flare_gun', 'shotgun', 'rifle', 'm4', 'm60', 'sniper',
-  'workbench', 'campfire', 'wall', 'spikes', 'torch_post', 'turret', 'landmine',
+  'workbench', 'campfire', 'wall', 'spikes', 'torch_post', 'turret', 'landmine', 'bed',
 ];
 
 // Green crates = medium building gear; Red crates = top-floor high-tier rare loot!
