@@ -450,6 +450,10 @@
             <button class="ftab" data-ftab="add" type="button">
               <span>➕ إضافة صديق</span>
             </button>
+            <button class="ftab" data-ftab="lan" type="button">
+              <span>📶 واي فاي محلي</span>
+              <span id="ftab-lan-badge" class="ftab-badge hidden">0</span>
+            </button>
           </div>
 
           <div class="friends-id-bar">
@@ -525,6 +529,28 @@
                 <div id="add-friend-msg" class="auth-msg hidden"></div>
               </div>
             </div>
+          </div>
+
+          <!-- TAB 3: Local Wi-Fi / Hotspot LAN (ZERO Internet Required, Linked OR Guest!) -->
+          <div id="fpanel-lan" class="fpanel hidden">
+            <div class="lan-banner">
+              <div>
+                <strong>📶 اللعب المحلي عبر نفس الراوتر أو نقطة الاتصال (بدون إنترنت!)</strong>
+                <p>يعمل مع <b>الحسابات المربوطة والزوار</b>، سواء كان الواي فاي متصلاً بالإنترنت أو بدون إنترنت — بأقل بنق وتأخير (2–15ms)!</p>
+              </div>
+              <div class="lan-ip-pill">IP جهازك: <strong id="lan-my-ip">جاري الفحص...</strong></div>
+            </div>
+
+            <div class="lan-manual-row">
+              <input type="text" id="inp-lan-ip" class="tinput" autocomplete="off" placeholder="اتصال مباشر برقم IP صديقك على نفس الواي فاي (مثال: 192.168.1.5)" />
+              <button id="btn-lan-connect" class="btn-sm save-sm" type="button">📶 اتصال محلي</button>
+            </div>
+
+            <div class="fsec-head">
+              <span class="fsec-title">📡 اللاعبون القريبون على نفس الواي فاي / نقطة الاتصال</span>
+              <span id="lan-count-lbl" class="fsec-sub">جاري البحث...</span>
+            </div>
+            <div id="lan-peers-list" class="scroll-list friends-list"></div>
           </div>
         </main>
       </div>
