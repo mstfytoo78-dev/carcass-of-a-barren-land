@@ -6,18 +6,18 @@ Created and maintained by **Mustafa** ([`mstfytoo78-dev/carcass-of-a-barren-land
 
 ---
 
-## 📰 أخبار وتحديثات v1.7.8 — What's New in v1.7.8
+## 📰 What's New in v1.7.8
 
-### ✨ ما أضفناه (New Features)
-- **📡 اللعب المحلي عبر الواي فاي بدون إنترنت (Same-Wi-Fi / Hotspot LAN Co-Op):** العب مع أصدقائك على نفس شبكة الواي فاي أو نقطة الاتصال مباشرة بدون إنترنت.
-- **🐄🐑 الحيوانات والصيد (الأبقار والأغنام):** قطعان أبقار وأغنام تتجول وتنام ليلاً مع الصيد وجزّ الصوف واللحم والجلد، بمزامنة كاملة في اللعب الجماعي.
-- **🛏️ السرير والنوم لتخطّي الليل:** إضافة مبنى السرير ووصفات الصوف والجلد واللحم، مع تخطّي الليل عند النوم (يُمنع أثناء القمر الدموي أو قرب الأعداء) ومزامنة النوم بين اللاعبين.
-- **🏪 موقع مخصّص للتاجر وقائمة متجر مطوّرة:** أرض مسطّحة مخصّصة لبيت التاجر قرب طريق البداية وإعادة تصميم قائمة التاجر بالكامل.
+### ✨ New Features
+- **📡 Offline LAN Co-Op (Same Wi-Fi / Hotspot):** Play directly with friends on the same Wi-Fi network or mobile hotspot with zero internet required.
+- **🐄🐑 Animals & Hunting (Cows & Sheep):** Roaming herds of cows and sheep that sleep at night, with hunting, shearing, meat, leather, and wool fully synced in co-op.
+- **🛏️ Bed & Night-Skip Sleep:** Craftable bed structure with new wool, leather, and meat recipes; sleeping skips the night (blocked during Blood Moon or when enemies are nearby) with co-op sleep sync.
+- **🏪 Dedicated Flat Trader Plot & Redesigned Shop Menu:** Relocated the Trader to a dedicated flat plot near the spawn road with a redesigned shop interface.
 
-### 🛠️ ما أصلحناه (Fixes & Improvements)
-- **🪟 إصلاح تكسير زجاج النوافذ بالرصاص:** الرصاص الآن يكسر النوافذ الزجاجية المدمجة داخل سُمك الجدران بشكل سليم.
-- **👹 ذكاء عفاريت الكهف:** أصبحت عفاريت الكهف تسمع إطلاق النار والضوضاء وتُعيد الظهور (Respawn) عند ابتعاد اللاعب.
-- **🔧 إصلاحات القتال والمنظور:** إصلاح البرج الآلي (`Turret`)، الألغام الأرضية (`Landmine`)، المنطقة الآمنة للتاجر، مجسم ذخيرة مسدس الفلير، وزر تبديل المنظور.
+### 🛠️ Bug Fixes & Improvements
+- **🪟 Bullet Window Breaking Fix:** Bullets now reliably break glass windows embedded inside wall thickness.
+- **👹 Smarter Cave Dwellers:** Cave Dwellers now react to gunfire and noise and automatically respawn when the player is far away.
+- **🔧 Combat & Gameplay Fixes:** Fixed the Turret, Landmine, Trader safe zone, Flare Gun ammo model, and camera view-mode toggle.
 
 ---
 
