@@ -802,6 +802,7 @@ export class Props {
     const brng = mulberry32(seed + 999);
     for (const s of t.sites) {
       let lay;
+      if (s.type === 'trader') continue;
       if (s.type === 'mega') lay = megaLayout(brng);
       else if (s.type === 'house') lay = houseLayout(brng);
       else if (s.type === 'ruin') lay = ruinLayout(brng);

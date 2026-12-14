@@ -6,6 +6,7 @@ import { Grass } from './grass.js';
 import { Props } from './props.js';
 import { WorldEvents } from './worldEvents.js';
 import { Structures } from './structures.js';
+import { Animals } from './animals.js';
 import { Vehicles } from './vehicles.js';
 import { Zombies } from './zombies.js';
 import { Particles } from './particles.js';
@@ -492,6 +493,8 @@ class Game {
       this.ui.setLoading(0.88, 'جاري تجهيز فرق الزومبي والأسلحة ونظام البناء...');
       await nextFrame();
       this.zombies = new Zombies(this);
+      this.animals = new Animals(this);
+      this.animals.build(this.seed);
       if (save && save.kills) this.zombies.kills = save.kills;
       this.player = new Player(this);
       this.weapons = new Weapons(this);
@@ -713,6 +716,7 @@ class Game {
     );
     if (this.ui && this.ui.updateOpticalOverlay) this.ui.updateOpticalOverlay(flare, this.sky.sunGlare);
     this.zombies.update(dt);
+    if (this.animals) this.animals.update(dt);
     if (this.caves) this.caves.update(dt);
     this.props.update(dt, this.camera.position);
     if (this.audio && this.audio.setListener && this.player) this.audio.setListener(this.player.pos.x, this.player.pos.y + this.player.eyeH, this.player.pos.z, this.player.yaw);

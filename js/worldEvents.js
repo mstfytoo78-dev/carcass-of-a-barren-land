@@ -11,19 +11,19 @@ import { ITEMS } from './items.js';
 import { buildWeaponMesh } from './weapons.js';
 
 export const TRADER_DEALS = [
-  { id: 'buy_flare_gun',  label: '🚨 مسدس النجاة (فلير غان) + 1 طلقة', cost: { gold: 5 }, give: { flare_gun: 1, flare_ammo: 1 }, maxStock: 1 },
-  { id: 'buy_flare_ammo', label: '🧨 طلقات فلير ×2',                   cost: { gold: 3 }, give: { flare_ammo: 2 },              maxStock: 3 },
-  { id: 'buy_sniper_am',  label: '🟣 رصاص قناص .308 ×12',              cost: { gold: 2 }, give: { ammo_sniper: 12 },            maxStock: 4 },
-  { id: 'buy_556_am',     label: '🟢 رصاص M4 (5.56) ×40',              cost: { gold: 2 }, give: { ammo_556: 40 },               maxStock: 5 },
-  { id: 'buy_762_am',     label: '🟡 رصاص AKM/PKM (7.62) ×40',         cost: { gold: 2 }, give: { ammo_762: 40 },               maxStock: 5 },
-  { id: 'buy_medkit',     label: '🏥 حقيبة إسعاف ×2',                  cost: { gold: 2 }, give: { medkit: 2 },                  maxStock: 4 },
-  { id: 'buy_foodpack',   label: '🥫 طعام معلّب ×3 + 🧴 ماء ×3',       cost: { gold: 1 }, give: { canned: 3, water_bottle: 3 }, maxStock: 6 },
-  { id: 'buy_rod',        label: '🎣 سنارة صيد + 🪓 فأس',              cost: { gold: 2 }, give: { fishing_rod: 1, axe: 1 },     maxStock: 2 },
-  { id: 'buy_fuel',       label: '⛽ وقود ×2 + 🔧 طقم إصلاح',          cost: { gold: 2 }, give: { fuel: 2, repair_kit: 1 },     maxStock: 4 },
-  { id: 'buy_turret',     label: '🔫 برج رشاش آلي (دفاع)',             cost: { gold: 4 }, give: { turret: 1 },                  maxStock: 2 },
-  { id: 'buy_mine',       label: '💣 ألغام أرضية ×3',                  cost: { gold: 2 }, give: { landmine: 3 },                maxStock: 4 },
-  { id: 'sell_scrap',     label: '🪙 بيع 15 خردة ← 2 ذهب',             cost: { scrap: 15 }, give: { gold: 2 },                   maxStock: 8, isSell: true },
-  { id: 'sell_iron',      label: '🪙 بيع 6 حديد ← 2 ذهب',              cost: { iron: 6 },   give: { gold: 2 },                   maxStock: 8, isSell: true },
+  { id: 'buy_flare_gun', cat: 'ammo',  label: '🚨 مسدس النجاة (فلير غان) + 1 طلقة', cost: { gold: 5 }, give: { flare_gun: 1, flare_ammo: 1 }, maxStock: 1 },
+  { id: 'buy_flare_ammo', cat: 'ammo', label: '🧨 طلقات فلير ×2',                   cost: { gold: 3 }, give: { flare_ammo: 2 },              maxStock: 3 },
+  { id: 'buy_sniper_am', cat: 'ammo',  label: '🟣 رصاص قناص .308 ×12',              cost: { gold: 2 }, give: { ammo_sniper: 12 },            maxStock: 4 },
+  { id: 'buy_556_am', cat: 'ammo',     label: '🟢 رصاص M4 (5.56) ×40',              cost: { gold: 2 }, give: { ammo_556: 40 },               maxStock: 5 },
+  { id: 'buy_762_am', cat: 'ammo',     label: '🟡 رصاص AKM/PKM (7.62) ×40',         cost: { gold: 2 }, give: { ammo_762: 40 },               maxStock: 5 },
+  { id: 'buy_medkit', cat: 'supplies',     label: '🏥 حقيبة إسعاف ×2',                  cost: { gold: 2 }, give: { medkit: 2 },                  maxStock: 4 },
+  { id: 'buy_foodpack', cat: 'supplies',   label: '🥫 طعام معلّب ×3 + 🧴 ماء ×3',       cost: { gold: 1 }, give: { canned: 3, water_bottle: 3 }, maxStock: 6 },
+  { id: 'buy_rod', cat: 'supplies',        label: '🎣 سنارة صيد + 🪓 فأس',              cost: { gold: 2 }, give: { fishing_rod: 1, axe: 1 },     maxStock: 2 },
+  { id: 'buy_fuel', cat: 'supplies',       label: '⛽ وقود ×2 + 🔧 طقم إصلاح',          cost: { gold: 2 }, give: { fuel: 2, repair_kit: 1 },     maxStock: 4 },
+  { id: 'buy_turret', cat: 'defense',     label: '🔫 برج رشاش آلي (دفاع)',             cost: { gold: 4 }, give: { turret: 1 },                  maxStock: 2 },
+  { id: 'buy_mine', cat: 'defense',       label: '💣 ألغام أرضية ×3',                  cost: { gold: 2 }, give: { landmine: 3 },                maxStock: 4 },
+  { id: 'sell_scrap', cat: 'sell',     label: '🪙 بيع 15 خردة ← 2 ذهب',             cost: { scrap: 15 }, give: { gold: 2 },                   maxStock: 8, isSell: true },
+  { id: 'sell_iron', cat: 'sell',      label: '🪙 بيع 6 حديد ← 2 ذهب',              cost: { iron: 6 },   give: { gold: 2 },                   maxStock: 8, isSell: true },
 ];
 
 // Deterministic day hash so all 6 co-op players roll the exact same daily discount on the same day
@@ -333,6 +333,8 @@ export class WorldEvents {
 
   _findFlatTraderSpot() {
     const T = this.G.terrain;
+    const plot = T.sites && T.sites.find(q => q.type === 'trader');
+    if (plot) return { x: plot.x, z: plot.z, y: plot.h };
     let bestX = 36, bestZ = 24, bestScore = 1e9;
     for (let angle = 0; angle < Math.PI * 2; angle += Math.PI / 12) {
       for (const rad of [28, 38, 48, 58]) {
@@ -858,7 +860,7 @@ export class WorldEvents {
       loot.forEach(([id, qty], i) => {
         const ang = (i / loot.length) * Math.PI * 2;
         const r = 1.0 + (i % 3) * 0.55;
-        this.G.props.spawnDrop(id, qty, x + Math.cos(ang) * r, landY + 0.6, z + Math.sin(ang) * r, true);
+        this.G.props.spawnDrop(id, qty, x + Math.cos(ang) * r, landY + 0.6, z + Math.sin(ang) * r);
       });
     }
 
@@ -1053,12 +1055,12 @@ export class WorldEvents {
       }
       if (G.zombies && G.zombies.list) {
         for (const z of G.zombies.list) {
-          if (z.dead) continue;
-          const d = dist2D(z.x, z.z, this.trader.houseX, this.trader.houseZ);
+          if (!z.alive) continue;
+          const d = dist2D(z.pos.x, z.pos.z, this.trader.houseX, this.trader.houseZ);
           if (d < this.trader.safeRadius && d > 0.1) {
             const push = (this.trader.safeRadius - d) * 0.6;
-            z.x += ((z.x - this.trader.houseX) / d) * push;
-            z.z += ((z.z - this.trader.houseZ) / d) * push;
+            z.pos.x += ((z.pos.x - this.trader.houseX) / d) * push;
+            z.pos.z += ((z.pos.z - this.trader.houseZ) / d) * push;
           }
         }
       }
@@ -1087,14 +1089,21 @@ export class WorldEvents {
         if (s.type === 'landmine') {
           let triggered = false;
           for (const z of G.zombies.list) {
-            if (!z.dead && dist2D(z.x, z.z, s.x, s.z) < 1.85) { triggered = true; break; }
+            if (z.alive && !z.sleeping && dist2D(z.pos.x, z.pos.z, s.x, s.z) < 1.85) { triggered = true; break; }
           }
           if (triggered) {
             if (G.audio && G.audio.explosion) G.audio.explosion(s.x, s.y + 0.5, s.z);
             if (G.particles) G.particles.burst(s.x, s.y + 0.5, s.z, 0xff6b00, 28, 8.5, -10, 2.2, 0.85);
-            for (const z of G.zombies.list) {
-              if (!z.dead && dist2D(z.x, z.z, s.x, s.z) < 5.5) {
-                G.zombies.damage(z, 260, false, (z.x - s.x) * 4, (z.z - s.z) * 4, new THREE.Vector3(z.x, z.y + 1, z.z));
+            for (const z of G.zombies.list.slice()) {
+              if (z.alive && dist2D(z.pos.x, z.pos.z, s.x, s.z) < 5.5) {
+                G.zombies.damage(z, 260, false, (z.pos.x - s.x) * 4, (z.pos.z - s.z) * 4, new THREE.Vector3(z.pos.x, z.pos.y + 1, z.pos.z));
+              }
+            }
+            if (G.caves && G.caves.dwellers) {
+              for (const dw of G.caves.dwellers.slice()) {
+                if (dw.alive && dist2D(dw.pos.x, dw.pos.z, s.x, s.z) < 5.5 && Math.abs(dw.pos.y - s.y) < 3) {
+                  G.caves.damage(dw, 260, false, (dw.pos.x - s.x) * 4, (dw.pos.z - s.z) * 4);
+                }
               }
             }
             G.structures.damage(s, 9999);
@@ -1103,17 +1112,28 @@ export class WorldEvents {
           const cd = (this._turretTimers.get(s) || 0) - dt;
           if (cd <= 0) {
             let bestZ = null, bestD = 22;
+            let bestDw = null;
             for (const z of G.zombies.list) {
-              if (z.dead) continue;
-              const d = dist2D(z.x, z.z, s.x, s.z);
+              if (!z.alive || z.sleeping) continue;
+              const d = dist2D(z.pos.x, z.pos.z, s.x, s.z);
               if (d < bestD) { bestD = d; bestZ = z; }
             }
-            if (bestZ) {
+            if (G.caves && G.caves.dwellers) {
+              for (const dw of G.caves.dwellers) {
+                if (!dw.alive || Math.abs(dw.pos.y - s.y) > 3) continue;
+                const d = dist2D(dw.pos.x, dw.pos.z, s.x, s.z);
+                if (d < bestD) { bestD = d; bestZ = null; bestDw = dw; }
+              }
+            }
+            if (bestZ || bestDw) {
+              const tgt = bestZ || bestDw;
               this._turretTimers.set(s, 0.38);
-              if (s.mesh) s.mesh.rotation.y = Math.atan2(bestZ.x - s.x, bestZ.z - s.z);
+              if (s.mesh) s.mesh.rotation.y = Math.atan2(tgt.pos.x - s.x, tgt.pos.z - s.z);
               if (G.audio) G.audio.shot('m4');
               if (G.particles) G.particles.burst(s.x, s.y + 1.15, s.z, 0xffd166, 5, 3.0, -2, 0.9, 0.25);
-              G.zombies.damage(bestZ, 34, false, (bestZ.x - s.x) * 0.4, (bestZ.z - s.z) * 0.4, new THREE.Vector3(bestZ.x, bestZ.y + 1.1, bestZ.z));
+              const kx = (tgt.pos.x - s.x) * 0.4, kz = (tgt.pos.z - s.z) * 0.4;
+              if (bestZ) G.zombies.damage(bestZ, 34, false, kx, kz, new THREE.Vector3(bestZ.pos.x, bestZ.pos.y + 1.1, bestZ.pos.z));
+              else G.caves.damage(bestDw, 34, false, kx, kz);
             }
           } else {
             this._turretTimers.set(s, cd);

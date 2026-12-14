@@ -4,9 +4,12 @@
 // and WebRTC P2P. This keeps everything that already worked well (friends, invites, chat, remote 3D
 // teammates, structure/zombie/loot/vehicle sync) while replacing only the fragile transport layer.
 //
-// NOTE: Same-Wi-Fi LAN co-op and direct WebRTC P2P are intentionally NOT part of this version (out of
-// scope for this update). `lanPeers` is kept as an always-empty Map and `connectLanByIp` as a graceful
-// "not supported" stub purely so the existing UI bindings in ui.js keep working untouched.
+// v1.7.8 adds a second, zero-internet transport: same-Wi-Fi / same-Hotspot LAN co-op over native UDP
+// (see android MainActivity.java + LanVoiceEngine.java — DISCOVERY_PORT 45911 auto-beacons peers,
+// DATA_PORT 45912 carries the exact same JSON packets `_handlePacket` already understands). `lanPeers`
+// holds live peers discovered on the local network; every send helper below tries a direct LAN UDP
+// send first (when we know the target's current local IP) and only falls back to the relay otherwise,
+// so friends/invites/chat/full world sync all keep working with zero internet on the same router.
 
 import * as THREE from 'three';
 import { DEFAULT_PLAYER_NAME, buildSpecOpsOperatorRig } from './lobby.js';
@@ -311,14 +314,14 @@ export class MultiplayerManager {
     this.G = G;
     this.friends = [];
     this.friendRequests = [];
-    this.lanPeers = new Map(); // always empty — same-Wi-Fi LAN co-op isn't part of this version; kept for ui.js compatibility
+    this.lanPeers = new Map(); // ip -> { id, name, avatar, outfit, level, inWorld, worldName, worldSeed, roomCode, isHost, ip, lastSeen }
     this.remotePlayers = new Map();
     this.chatMessages = [];
     this.unreadChat = 0;
     this.chatOpen = false;
 
     this.roomCode = null;
-    this.roomMode = 'offline'; // 'offline' | 'online'
+    this.roomMode = 'offline'; // 'offline' | 'online' | 'lan'
     this.isHost = true;
     this.hostId = null;
     this.hostLanIp = ''; // unused, kept only so ported logic that reads it doesn't need special-casing
@@ -338,6 +341,8 @@ export class MultiplayerManager {
     this._pingAcc = 0;
     this._netInfoAcc = 0;
     this._lobbyPingAcc = 0;
+    this._lanBeaconAcc = 0;
+    this._lanNotifyT = null;
     this._joinedAcked = false;
     this._joiningWorld = false;
     this._pendingWorldSync = null;
@@ -363,6 +368,183 @@ export class MultiplayerManager {
     this._refreshNetworkInfo();
     this._consumePendingDeepLink();
     this._connectRelay();
+    this._initLan();
+  }
+
+  // ---------- Zero-Internet Same-Wi-Fi / Same-Hotspot LAN Transport ----------
+
+  _initLan() {
+    const br = typeof window !== 'undefined' && window.AndroidBridge;
+    if (!br || typeof br.lanStart !== 'function') return;
+    try {
+      const me = this._myProfile();
+      if (typeof br.setLocalPlayerId === 'function') br.setLocalPlayerId(me.id);
+      br.lanStart(this._buildLanBeaconJson());
+    } catch {}
+  }
+
+  _buildLanBeaconJson() {
+    const me = this._myProfile();
+    const inWorld = !!(this.G && this.G.started && this.G.activeWorld);
+    try {
+      return JSON.stringify({
+        id: me.id,
+        name: me.name,
+        avatar: me.avatar,
+        outfit: me.outfit,
+        level: me.level,
+        inWorld,
+        worldName: inWorld ? (this.G.activeWorld.name || '') : '',
+        worldSeed: inWorld ? (this.G.seed || 0) : 0,
+        roomCode: this.roomCode || '',
+        isHost: this.isHost,
+        ts: Date.now(),
+      });
+    } catch { return '{}'; }
+  }
+
+  _updateLanBeacon() {
+    const br = typeof window !== 'undefined' && window.AndroidBridge;
+    if (!br || typeof br.lanUpdateBeacon !== 'function') return;
+    try { br.lanUpdateBeacon(this._buildLanBeaconJson()); } catch {}
+  }
+
+  // Direct, best-effort unicast send to one known IP over the native UDP data channel.
+  _sendLan(ip, pkt) {
+    const br = typeof window !== 'undefined' && window.AndroidBridge;
+    if (!br || typeof br.lanSend !== 'function' || !ip) return false;
+    try {
+      const json = JSON.stringify(pkt);
+      if (json.length > 15000) return false; // keep well under the native 16KB UDP receive buffer
+      br.lanSend(ip, json);
+      return true;
+    } catch { return false; }
+  }
+
+  _lanBroadcast(ips, pkt) {
+    const br = typeof window !== 'undefined' && window.AndroidBridge;
+    if (!br || typeof br.lanBroadcast !== 'function' || !ips || !ips.length) return false;
+    try {
+      const json = JSON.stringify(pkt);
+      if (json.length > 15000) return false;
+      br.lanBroadcast(ips.join(','), json);
+      return true;
+    } catch { return false; }
+  }
+
+  // Finds a currently-reachable LAN IP for a given player id (fresh remote-player sighting, else a fresh beacon).
+  _lanIpForId(id) {
+    if (!id) return '';
+    const now = Date.now();
+    const rp = this.remotePlayers.get(id);
+    if (rp && rp.lanIp && rp.lanRx && now - rp.lanRx < 7000) return rp.lanIp;
+    for (const p of this.lanPeers.values()) {
+      if (p.id === id && now - p.lastSeen < 7000) return p.ip;
+    }
+    return '';
+  }
+
+  _pruneLanPeers() {
+    const now = Date.now();
+    for (const [ip, p] of [...this.lanPeers.entries()]) {
+      if (now - p.lastSeen > 12000) this.lanPeers.delete(ip);
+    }
+  }
+
+  _throttledNotifyLan() {
+    if (this._lanNotifyT) return;
+    this._lanNotifyT = setTimeout(() => { this._lanNotifyT = null; this._notifyUI(); }, 400);
+  }
+
+  // Called by native (window.__onLanPeer) whenever a Wi-Fi/Hotspot beacon from another device arrives.
+  _onLanPeer(ip, json) {
+    if (!ip || !json) return;
+    let b = null;
+    try { b = JSON.parse(json); } catch { return; }
+    if (!b || !b.id) return;
+    const me = this._myProfile();
+    if (b.id === me.id) return;
+    this.lanPeers.set(ip, {
+      id: b.id,
+      name: b.name || 'لاعب',
+      avatar: b.avatar || '🪖',
+      outfit: b.outfit || 'ranger',
+      level: b.level || 1,
+      inWorld: !!b.inWorld,
+      worldName: b.worldName || '',
+      worldSeed: b.worldSeed || 0,
+      roomCode: b.roomCode || '',
+      isHost: !!b.isHost,
+      ip,
+      lastSeen: Date.now(),
+    });
+    this._pruneLanPeers();
+    this._throttledNotifyLan();
+  }
+
+  // Called by native (window.__onLanPacket) for every JSON control packet received on the LAN data port.
+  _onLanPacket(ip, json) {
+    if (!ip || !json) return;
+    let pkt = null;
+    try { pkt = JSON.parse(json); } catch { return; }
+    if (!pkt || !pkt.type) return;
+    const me = this._myProfile();
+
+    // Manual "connect by IP": a lightweight hello/ack so two devices find each other instantly even if
+    // normal UDP broadcast discovery doesn't reach across them (some hotspots/APs restrict it).
+    if (pkt.type === 'lan_hello' || pkt.type === 'lan_hello_ack') {
+      if (pkt.fromId && pkt.fromId !== me.id) {
+        this.lanPeers.set(ip, {
+          id: pkt.fromId,
+          name: pkt.name || 'لاعب',
+          avatar: pkt.avatar || '🪖',
+          outfit: pkt.outfit || 'ranger',
+          level: pkt.level || 1,
+          inWorld: false,
+          worldName: '',
+          worldSeed: 0,
+          roomCode: '',
+          isHost: false,
+          ip,
+          lastSeen: Date.now(),
+        });
+        if (pkt.type === 'lan_hello') {
+          this._sendLan(ip, {
+            type: 'lan_hello_ack', fromId: me.id, name: me.name, avatar: me.avatar,
+            outfit: me.outfit, level: me.level, ts: Date.now(),
+          });
+        }
+        this._pruneLanPeers();
+        this._notifyUI();
+      }
+      return;
+    }
+
+    this._handlePacket(pkt, 'lan');
+    const senderId = pkt.fromId || pkt.senderId;
+    if (senderId) {
+      const rp = this.remotePlayers.get(senderId);
+      if (rp) { rp.lanIp = ip; rp.lanRx = Date.now(); }
+    }
+  }
+
+  // Manual fallback for the "📶 اتصال محلي" box — directly hellos an IP instead of waiting for auto-discovery.
+  connectLanByIp(ip) {
+    const clean = String(ip || '').trim();
+    if (!clean) return { ok: false, message: '⚠️ أدخل عنوان IP الخاص بصديقك (مثال: 192.168.1.5)' };
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(clean)) {
+      return { ok: false, message: '⚠️ عنوان IP غير صالح — تأكد من كتابته بشكل صحيح (مثال: 192.168.1.5)' };
+    }
+    const br = typeof window !== 'undefined' && window.AndroidBridge;
+    if (!br || typeof br.lanSend !== 'function') {
+      return { ok: false, message: 'ℹ️ وضع الواي فاي المحلي (LAN) متاح فقط داخل تطبيق أندرويد.' };
+    }
+    const me = this._myProfile();
+    this._sendLan(clean, {
+      type: 'lan_hello', fromId: me.id, name: me.name, avatar: me.avatar,
+      outfit: me.outfit, level: me.level, ts: Date.now(),
+    });
+    return { ok: true, message: `📡 تم إرسال طلب اتصال إلى ${clean} — انتظر لحظة ليظهر صديقك في القائمة` };
   }
 
   _connectRelay() {
@@ -476,6 +658,8 @@ export class MultiplayerManager {
       this._notifyUI();
     };
     window.__onDeepLinkJoin = (url) => this.handleIncomingJoinLink(url);
+    window.__onLanPeer = (ip, json) => this._onLanPeer(ip, json);
+    window.__onLanPacket = (ip, json) => this._onLanPacket(ip, json);
   }
 
   _refreshNetworkInfo() {
@@ -729,15 +913,16 @@ export class MultiplayerManager {
 
   // ---------- Room Hosting, Sending Invites & Accepting Invites into Friend's World ----------
 
-  ensureHostRoom() {
+  ensureHostRoom(mode = 'online') {
     if (this.roomCode) return this.roomCode;
     const me = this._myProfile();
     const room = this.G.coop ? this.G.coop.createRoom(this.G.activeWorld) : { roomCode: 'SQ-' + Math.random().toString(36).slice(2, 7).toUpperCase() };
     this.roomCode = room.roomCode;
     this.isHost = true;
     this.hostId = me.id;
-    this.roomMode = 'online';
+    this.roomMode = mode;
     this._relay.joinRoom(this.roomCode);
+    this._updateLanBeacon();
     this._notifyUI();
     return this.roomCode;
   }
@@ -764,6 +949,7 @@ export class MultiplayerManager {
     this.hostId = me.id;
     this.pingMs = 0;
     this._syncVoiceTargets();
+    this._updateLanBeacon();
     if (this.G.lobby && this.G.lobby.syncSquadMembers) this.G.lobby.syncSquadMembers([]);
     if (this.G.ui) {
       if (this.G.ui.renderSquadKillBar) this.G.ui.renderSquadKillBar();
@@ -772,12 +958,21 @@ export class MultiplayerManager {
     this._notifyUI();
   }
 
-  async sendGameInvite(target) {
+  async sendGameInvite(target, forceLan = false) {
     if (!target || !target.id) return { ok: false, message: '⚠️ صديق غير صالح' };
-    const elig = this.checkOnlineEligibility();
-    if (!elig.ok) return elig;
 
-    const code = this.ensureHostRoom();
+    const lanIp = target.lanIp || this._lanIpForId(target.id);
+    const useLan = !!(forceLan || lanIp);
+
+    if (!useLan) {
+      const elig = this.checkOnlineEligibility();
+      if (!elig.ok) return elig;
+    }
+    if (useLan && !lanIp) {
+      return { ok: false, message: `⚠️ «${target.name || target.id}» غير متصل على نفس الواي فاي حالياً` };
+    }
+
+    const code = this.ensureHostRoom(useLan ? 'lan' : 'online');
     const me = this._myProfile();
     const inWorld = !!(this.G && this.G.started && this.G.activeWorld);
     const pkt = {
@@ -796,25 +991,29 @@ export class MultiplayerManager {
       hostPos: (inWorld && this.G.player)
         ? { x: Math.round(this.G.player.pos.x * 10) / 10, y: Math.round(this.G.player.pos.y * 10) / 10, z: Math.round(this.G.player.pos.z * 10) / 10 }
         : null,
-      transport: 'online',
+      transport: useLan ? 'lan' : 'online',
       ts: Date.now(),
     };
 
-    const sentOnline = await this._sendInboxPacket(target.id, pkt);
-    this.roomMode = 'online';
+    const sent = useLan ? this._sendLan(lanIp, pkt) : await this._sendInboxPacket(target.id, pkt);
 
-    if (!sentOnline) {
-      return { ok: false, message: `⚠️ فشل إرسال الدعوة إلى «${target.name || target.id}»: تحقق من اتصال الإنترنت لديك وحاول مرة أخرى` };
+    if (!sent) {
+      return {
+        ok: false,
+        message: useLan
+          ? `⚠️ فشل إرسال الدعوة إلى «${target.name || target.id}» عبر الواي فاي المحلي`
+          : `⚠️ فشل إرسال الدعوة إلى «${target.name || target.id}»: تحقق من اتصال الإنترنت لديك وحاول مرة أخرى`,
+      };
     }
 
     this._addSystemChat(`📩 تم إرسال دعوة انضمام إلى «${target.name || target.id}»`);
     this._notifyUI();
-    return { ok: true, message: `📩 تم إرسال دعوة أونلاين إلى «${target.name}»! بانتظار قبوله...` };
-  }
-
-  // Same-Wi-Fi LAN co-op isn't part of this version — graceful stub so ui.js's manual-IP flow stays harmless.
-  connectLanByIp() {
-    return { ok: false, message: 'ℹ️ وضع الواي فاي المحلي (LAN) غير متاح في هذه النسخة التجريبية — استخدم الدعوة عبر المعرّف أو رابط الانضمام بدلاً من ذلك.' };
+    return {
+      ok: true,
+      message: useLan
+        ? `📩 تم إرسال دعوة عبر الواي فاي المحلي إلى «${target.name}»! بانتظار قبوله...`
+        : `📩 تم إرسال دعوة أونلاين إلى «${target.name}»! بانتظار قبوله...`,
+    };
   }
 
   _presentIncomingInvite(inv) {
@@ -836,9 +1035,17 @@ export class MultiplayerManager {
     this.pendingInvite = null;
     if (this.G.ui && this.G.ui.hideInviteBanner) this.G.ui.hideInviteBanner();
 
-    const elig = this.checkOnlineEligibility();
-    if (!elig.ok) {
-      if (this.G.ui) this.G.ui.toast(elig.message);
+    const isLan = inv.transport === 'lan';
+    if (!isLan) {
+      const elig = this.checkOnlineEligibility();
+      if (!elig.ok) {
+        if (this.G.ui) this.G.ui.toast(elig.message);
+        return false;
+      }
+    }
+    const hostIp = isLan ? (inv.lanIp || this._lanIpForId(inv.fromId)) : '';
+    if (isLan && !hostIp) {
+      if (this.G.ui) this.G.ui.toast('⚠️ تعذّر الوصول إلى صديقك على نفس الشبكة — تأكد أنكما متصلان بنفس الواي فاي');
       return false;
     }
 
@@ -846,15 +1053,17 @@ export class MultiplayerManager {
     this.roomCode = inv.roomCode;
     this.isHost = false;
     this.hostId = inv.fromId;
-    this.roomMode = 'online';
+    this.roomMode = isLan ? 'lan' : 'online';
     this._joinedAcked = false;
     this._pendingWorldSync = null;
     this._relay.joinRoom(this.roomCode);
+    this._updateLanBeacon();
 
     const hostRp = this._ensureRemotePlayer(inv.fromId, {
       name: inv.fromName, avatar: inv.fromAvatar || '🪖', outfit: inv.fromOutfit || 'ranger',
-      transport: 'online', isHost: true,
+      transport: isLan ? 'lan' : 'online', isHost: true,
     });
+    if (hostRp && isLan && hostIp) { hostRp.lanIp = hostIp; hostRp.lanRx = Date.now(); }
     if (hostRp && inv.hostPos && Number.isFinite(inv.hostPos.x) && Number.isFinite(inv.hostPos.z)) {
       hostRp.pos.set(inv.hostPos.x, inv.hostPos.y || 0, inv.hostPos.z);
       hostRp.targetPos.copy(hostRp.pos);
@@ -862,7 +1071,7 @@ export class MultiplayerManager {
     }
     this._upsertFriend({
       id: inv.fromId, name: inv.fromName, avatar: inv.fromAvatar || '🪖',
-      outfit: inv.fromOutfit || 'ranger', source: 'online',
+      outfit: inv.fromOutfit || 'ranger', source: isLan ? 'lan' : 'online',
     });
 
     const joinPkt = {
@@ -893,7 +1102,7 @@ export class MultiplayerManager {
     }, 4200);
 
     this._syncVoiceTargets();
-    this._addSystemChat(`✅ انضممت مع «${inv.fromName}» (🌐 أونلاين)`);
+    this._addSystemChat(`✅ انضممت مع «${inv.fromName}» (${isLan ? '📶 واي فاي محلي' : '🌐 أونلاين'})`);
     this._notifyUI();
 
     if (inv.inWorld && inv.worldSeed && this.G && typeof this.G.joinCoopWorld === 'function' && !this._joiningWorld) {
@@ -1146,7 +1355,14 @@ export class MultiplayerManager {
     const br = typeof window !== 'undefined' && window.AndroidBridge;
     if (!br || typeof br.voiceSetTargets !== 'function') return;
     const hasOnline = !!this.roomCode && this._relay.isOnline;
-    try { br.voiceSetTargets('', hasOnline); } catch {}
+    const lanIps = [];
+    if (this.roomCode) {
+      for (const rp of this.remotePlayers.values()) {
+        const ip = this._lanIpForId(rp.id);
+        if (ip) lanIps.push(ip);
+      }
+    }
+    try { br.voiceSetTargets(lanIps.join(','), hasOnline); } catch {}
   }
 
   _handleLocalVoiceChunk(b64Mulaw, level) {
@@ -1323,6 +1539,30 @@ export class MultiplayerManager {
     const me = this._myProfile();
     this._broadcastRoomPacket({ type: 'downed', msgId: `dn_${me.id}_${Date.now()}`, roomCode: this.roomCode, fromId: me.id, name: me.name, downed: !!isDown }, true);
   }
+  broadcastAnimalSnapshot() {
+    if (!this.roomCode || !this.isHost || !this.G.started || !this.G.animals || this.remotePlayers.size === 0) return;
+    this._broadcastRoomPacket({ type: 'asnap', fromId: this._myProfile().id, as: this.G.animals.getNetSnapshot() }, true);
+  }
+  sendAnimalHit(aid, dmg, head) {
+    if (!this.roomCode || this.isHost) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({ type: 'ahit', msgId: `ah_${me.id}_${aid}_${Date.now()}`, fromId: me.id, aid, dmg: Math.round((Number(dmg) || 10) * 10) / 10, head: !!head }, false);
+  }
+  sendAnimalShear(aid) {
+    if (!this.roomCode) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({ type: 'ashear', msgId: `as_${me.id}_${aid}_${Date.now()}`, fromId: me.id, aid }, false);
+  }
+  broadcastAnimalDeath(aid) {
+    if (!this.roomCode || !this.isHost || this.remotePlayers.size === 0) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({ type: 'adead', msgId: `ad_${aid}_${Date.now()}`, fromId: me.id, aid }, false);
+  }
+  broadcastSleep() {
+    if (!this.roomCode) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({ type: 'sleep', msgId: `sl_${me.id}_${Date.now()}`, roomCode: this.roomCode, fromId: me.id, name: me.name }, true);
+  }
   broadcastRevive(targetId) {
     if (!this.roomCode || !targetId) return;
     const me = this._myProfile();
@@ -1399,11 +1639,25 @@ export class MultiplayerManager {
 
   _broadcastRoomPacket(pkt) {
     if (!this.roomCode) return;
-    this._relay.sendRoom(pkt);
+    const lanIps = [];
+    let allLan = false;
+    if (this.remotePlayers.size > 0) {
+      allLan = true;
+      for (const rp of this.remotePlayers.values()) {
+        const ip = this._lanIpForId(rp.id);
+        if (ip) lanIps.push(ip); else allLan = false;
+      }
+    }
+    if (lanIps.length) this._lanBroadcast(lanIps, pkt);
+    // Skip the relay only once every current teammate is confirmed reachable directly over LAN — this is
+    // what lets a fully offline (no-internet) LAN room keep working instead of uselessly queuing packets.
+    if (!allLan) this._relay.sendRoom(pkt);
   }
 
   async _sendInboxPacket(targetId, pkt) {
     if (!targetId) return false;
+    const ip = this._lanIpForId(targetId);
+    if (ip && this._sendLan(ip, pkt)) return true;
     this._relay.sendTo(targetId, pkt);
     return true;
   }
@@ -1466,7 +1720,7 @@ export class MultiplayerManager {
         break;
       }
       case 'invite': {
-        this._presentIncomingInvite({ ...pkt, transport: 'online' });
+        this._presentIncomingInvite({ ...pkt, transport: pkt.transport || (via === 'lan' ? 'lan' : 'online') });
         if (senderId) {
           this._sendInboxPacket(senderId, {
             type: 'invite_ack',
@@ -1830,6 +2084,30 @@ export class MultiplayerManager {
         }
         break;
       }
+      case 'asnap': {
+        if (!this.isHost && this.G.started && this.G.animals && Array.isArray(pkt.as)) this.G.animals.applyNetSnapshot(pkt.as);
+        break;
+      }
+      case 'ahit': {
+        if (this.isHost && this.G.started && this.G.animals) this.G.animals.applyRemoteHit(Number(pkt.aid), pkt.dmg, pkt.head);
+        break;
+      }
+      case 'ashear': {
+        if (this.G.started && this.G.animals) this.G.animals.applyRemoteShear(Number(pkt.aid));
+        break;
+      }
+      case 'adead': {
+        if (!this.isHost && this.G.started && this.G.animals) this.G.animals.applyRemoteDeath(Number(pkt.aid));
+        break;
+      }
+      case 'sleep': {
+        const sky = this.G.sky;
+        if (sky && this.G.player) {
+          if (!this.isCoopGuest() && sky.isNight && !sky.bloodMoon) sky.skipToMorning();
+          if (this.G.ui) this.G.ui.toast(`🛏️ ${pkt.name || 'صديقك'} نام وتخطّى الليل`);
+        }
+        break;
+      }
       case 'revive': {
         if (pkt.targetId === me.id && this.G.player && this.G.player.revive) {
           this.G.player.revive(pkt.name || '');
@@ -2030,6 +2308,16 @@ export class MultiplayerManager {
       }
     }
 
+    // Keep our LAN beacon (name/avatar/world/room) fresh for nearby devices & prune stale sightings
+    this._lanBeaconAcc += dt;
+    if (this._lanBeaconAcc >= 3.0) {
+      this._lanBeaconAcc = 0;
+      this._updateLanBeacon();
+      const hadPeers = this.lanPeers.size;
+      this._pruneLanPeers();
+      if (hadPeers !== this.lanPeers.size) this._notifyUI();
+    }
+
     if (this.roomCode) {
       // Keep Lobby squad presence & outfit alive every 5s while waiting in Lobby
       if (!this.G.started) {
@@ -2062,6 +2350,11 @@ export class MultiplayerManager {
         if (this._zSyncAcc >= 0.22) {
           this._zSyncAcc = 0;
           this.broadcastZombieSnapshot();
+        }
+        this._aSyncAcc = (this._aSyncAcc || 0) + dt;
+        if (this._aSyncAcc >= 0.5) {
+          this._aSyncAcc = 0;
+          this.broadcastAnimalSnapshot();
         }
       }
 
@@ -2311,7 +2604,7 @@ export class MultiplayerManager {
   getStatusSummary() {
     const squadCount = 1 + this.remotePlayers.size;
     const mode = this.roomCode
-      ? 'online'
+      ? (this.roomMode === 'lan' ? 'lan' : 'online')
       : (this.netInfo.online ? 'ready_online' : 'ready_lan');
     return {
       roomCode: this.roomCode,
@@ -2319,7 +2612,7 @@ export class MultiplayerManager {
       squadCount,
       maxPlayers: 6,
       pingMs: this.pingMs,
-      lanPeersCount: 0,
+      lanPeersCount: this.lanPeers.size,
       friendsCount: this.friends.length,
       requestsCount: this.friendRequests.length,
       micActive: this.micActive,

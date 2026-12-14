@@ -401,9 +401,10 @@ export class Player {
     this.driverLookPitch = 0;
     if (this.G.ui) {
       if (this.G.ui.syncViewBtn) this.G.ui.syncViewBtn();
-      const lbl = this.viewMode === 'tp' ? t('view_tp')
-        : this.viewMode === 'front' ? t('view_front')
-        : t('view_fp');
+      const lang = (this.G.settings && this.G.settings.lang) || 'ar';
+      const lbl = this.viewMode === 'tp' ? tr('view_tp', lang)
+        : this.viewMode === 'front' ? tr('view_front', lang)
+        : tr('view_fp', lang);
       this.G.ui.toast(lbl);
     }
   }
@@ -728,12 +729,22 @@ export class Player {
       fwdSpd = 0.7;
     }
     const baseFloor = this._floorHeight(this.pos.x, this.pos.z);
-    const d = G.props.spawnDrop(itemId, n, sx, sy, sz, {
-      vx: fx * fwdSpd + (Math.random() - 0.5) * 0.35,
-      vy: 3.2,
-      vz: fz * fwdSpd + (Math.random() - 0.5) * 0.35,
-      floorY: baseFloor,
-    });
+    let d = null;
+    try {
+      d = G.props.spawnDrop(itemId, n, sx, sy, sz, {
+        vx: fx * fwdSpd + (Math.random() - 0.5) * 0.35,
+        vy: 3.2,
+        vz: fz * fwdSpd + (Math.random() - 0.5) * 0.35,
+        floorY: baseFloor,
+      });
+    } catch (err) {
+      console.error('dropItem failed', itemId, err);
+    }
+    if (!d) {
+      G.inv.add(itemId, n);
+      if (G.ui) G.ui.updateHotbar();
+      return false;
+    }
     if (G.audio) G.audio.pickup();
     if (G.ui) {
       const def = ITEMS[itemId];
@@ -865,7 +876,51 @@ export class Player {
       this.enterVehicle(t);
     } else if (t.kind === 'structure' && t.type === 'workbench') {
       G.ui.toggleCraft(true);
+    } else if (t.kind === 'animal') {
+      G.animals.shear(t.animal);
+    } else if (t.kind === 'structure' && t.type === 'bed') {
+      this.trySleep();
     }
+  }
+
+  trySleep(fromNet = false) {
+    const G = this.G;
+    const sky = G.sky;
+    if (!sky || this.hp <= 0) return false;
+    if (sky.bloodMoon) { G.ui.toast('🩸 لا يمكنك النوم أثناء القمر الأحمر! الزومبي في هيجان'); return false; }
+    if (!sky.isNight) { G.ui.toast('☀️ لا يمكنك النوم إلا في الليل'); return false; }
+    if (!fromNet && G.zombies && G.zombies.list) {
+      for (const z of G.zombies.list) {
+        if (!z.alive || z.sleeping) continue;
+        if (Math.hypot(z.pos.x - this.pos.x, z.pos.z - this.pos.z) < 22) { G.ui.toast('⚠️ لا يمكنك النوم، هناك أعداء قريبون!'); return false; }
+      }
+    }
+    if (this._sleeping) return false;
+    this._sleeping = true;
+    let ov = document.getElementById('sleep-fade');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'sleep-fade';
+      ov.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:9999;transition:opacity 1.1s ease;display:flex;align-items:center;justify-content:center;color:#cfd8ff;font-size:28px;font-family:inherit';
+      document.body.appendChild(ov);
+    }
+    ov.textContent = '💤';
+    requestAnimationFrame(() => { ov.style.opacity = '1'; });
+    setTimeout(() => {
+      if (!fromNet) {
+        sky.skipToMorning();
+        this.hp = Math.min(100, this.hp + 30);
+        this.stamina = 100;
+        this.food = Math.max(5, this.food - 10);
+        this.water = Math.max(5, this.water - 10);
+        if (G.mp && G.mp.broadcastSleep) G.mp.broadcastSleep();
+        if (G.save) G.save();
+      }
+      if (G.ui) { G.ui.toast('🌅 نمت جيداً وتخطيت الليل'); if (G.ui.updateHotbar) G.ui.updateHotbar(); }
+      ov.style.opacity = '0';
+      this._sleeping = false;
+    }, 1800);
+    return true;
   }
 
   _floorHeight(x, z) {
@@ -900,7 +955,7 @@ export class Player {
       seen.add(r);
       if (r.kind === 'bush' && r.harvested >= 0) continue;
       if (r.kind === 'ore' && !r.alive) continue;
-      const isWorkbench = r.kind === 'structure' && r.type === 'workbench';
+      const isWorkbench = r.kind === 'structure' && (r.type === 'workbench' || r.type === 'bed');
       if (!isWorkbench && !['crate', 'bush', 'bag', 'corpse', 'vehicle', 'ore', 'airdrop', 'trader'].includes(r.kind)) continue;
       const tx = r.kind === 'vehicle' ? r.pos.x : (r.x !== undefined ? r.x : c.x);
       const tz = r.kind === 'vehicle' ? r.pos.z : (r.z !== undefined ? r.z : c.z);
@@ -915,6 +970,10 @@ export class Player {
       if (r.kind !== 'ore' && !hasLineOfSight(this.G.grid, this.pos.x, this.pos.z, tx, tz, eyeY, ty + 0.55, r)) continue;
       const score = d - dot * 0.8 - (r.kind === 'corpse' ? 0.5 : 0);
       if (score < bestScore) { bestScore = score; best = r; }
+    }
+    if (this.G.animals && !best) {
+      const sh = this.G.animals.findShearable(this.pos.x, this.pos.z, fx, fz);
+      if (sh) return { kind: 'animal', animal: sh, x: sh.pos.x, y: sh.pos.y, z: sh.pos.z };
     }
     // Co-op Revive detection for downed friends within 3.4m
     if (this.G.mp && this.G.mp.remotePlayers) {

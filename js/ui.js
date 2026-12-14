@@ -163,6 +163,7 @@ export class UI {
   openTraderShop() {
     if (!$('trader-modal')) return;
     $('trader-modal').classList.remove('hidden');
+    if (!this._traderTab) this._traderTab = 'ammo';
     this.renderTraderShop();
   }
   renderTraderShop() {
@@ -170,6 +171,7 @@ export class UI {
     const ev = this.G.events;
     const disc = ev ? (ev.traderDiscount || 0) : 0;
     const dayNum = ev ? (ev.traderDay || 1) : 1;
+    const tab = this._traderTab || 'ammo';
     const wEl = $('trader-wallet');
     if (wEl) {
       const badge = disc > 0
@@ -177,32 +179,57 @@ export class UI {
         : `<span style="background:rgba(148,163,184,.2);color:#cbd5e1;padding:2px 8px;border-radius:999px;font-size:11px;">📅 اليوم ${dayNum} • يتجدد المخزون غداً</span>`;
       wEl.innerHTML = `${badge}<span>🪙 ذهب: <b>${inv.gold || 0}</b></span><span>🔩 خردة: <b>${inv.scrap || 0}</b></span><span>⚙️ حديد: <b>${inv.iron || 0}</b></span>`;
     }
+    const tabsEl = $('trader-tabs');
+    const TABS = [['ammo', '🔫 أسلحة وذخيرة'], ['supplies', '🧰 مؤن وأدوات'], ['defense', '🛡️ دفاع'], ['sell', '🪙 بيع']];
+    if (tabsEl) {
+      tabsEl.innerHTML = TABS.map(([id, label]) => {
+        const n = TRADER_DEALS.filter(d => d.cat === id && (!ev || ev.getDealStock(d.id) > 0)).length;
+        const on = id === tab;
+        return `<button type="button" class="btn-sm trader-tab ${on ? 'save-sm' : ''}" data-tab="${id}" style="flex:1;white-space:nowrap;${on ? '' : 'opacity:.8'}">${label} <span style="opacity:.7">(${n})</span></button>`;
+      }).join('');
+      tabsEl.querySelectorAll('.trader-tab').forEach(btn => {
+        btn.onclick = () => { this._traderTab = btn.dataset.tab; this.renderTraderShop(); };
+      });
+    }
     const list = $('trader-deals-list');
     if (!list) return;
+    const itemChip = (id, n) => {
+      const it = ITEMS[id];
+      return `<span style="display:inline-flex;align-items:center;gap:3px;background:rgba(15,23,42,.7);border-radius:8px;padding:2px 7px;font-size:12px;">${it ? it.icon : '❔'} ${it ? it.name : id} <b>×${n}</b></span>`;
+    };
     // Hide items whose stock reached 0 (they reappear when restocked the next day!)
-    const available = TRADER_DEALS.filter(d => !ev || ev.getDealStock(d.id) > 0);
+    const available = TRADER_DEALS.filter(d => d.cat === tab && (!ev || ev.getDealStock(d.id) > 0));
     if (available.length === 0) {
-      list.innerHTML = `<div style="text-align:center;padding:20px;color:#94a3b8;font-weight:700;">📦 نفد مخزون التاجر لهذا اليوم!<br><span style="font-size:12px;font-weight:400;">عُد في اليوم التالي ليتجدد المخزون بالكامل.</span></div>`;
+      list.innerHTML = `<div style="text-align:center;padding:20px;color:#94a3b8;font-weight:700;">📦 لا يوجد شيء في هذا القسم الآن<br><span style="font-size:12px;font-weight:400;">يتجدد المخزون بالكامل كل يوم جديد.</span></div>`;
       return;
     }
     list.innerHTML = available.map(d => {
       const rem = ev ? ev.getDealStock(d.id) : d.maxStock;
       const effCost = ev ? ev.getDealCost(d) : d.cost;
-      const costStr = Object.entries(effCost).map(([k, n]) => {
-        const orig = d.cost[k];
-        const nm = ITEMS[k] ? `${ITEMS[k].icon} ${ITEMS[k].name}` : k;
-        if (!d.isSell && orig > n) {
-          return `${nm} <s style="opacity:.55">×${orig}</s> <b style="color:#4ade80;">×${n}</b>`;
-        }
-        return `${nm} ×${n}`;
-      }).join(' + ');
       const can = Object.entries(effCost).every(([k, n]) => (inv[k] || 0) >= n);
-      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(30,41,59,.82);padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.09);">
-        <div>
-          <div style="font-weight:800;font-size:14px;">${d.label} <span style="font-size:11px;color:#fbbf24;font-weight:700;">(المتبقي: ${rem})</span></div>
-          <div style="font-size:12px;color:#94a3b8;">المطلوب: ${costStr}</div>
+      const costHtml = Object.entries(effCost).map(([k, n]) => {
+        const have = inv[k] || 0;
+        const orig = d.cost[k];
+        const it = ITEMS[k];
+        const nm = it ? `${it.icon} ${it.name}` : k;
+        const col = have >= n ? '#86efac' : '#fca5a5';
+        const was = (!d.isSell && orig > n) ? ` <s style="opacity:.55">×${orig}</s>` : '';
+        return `<span style="color:${col};font-size:12px;font-weight:700;">${nm}${was} ×${n} <span style="opacity:.65;font-weight:400;">(لديك ${have})</span></span>`;
+      }).join('<br>');
+      const giveHtml = Object.entries(d.give).map(([k, n]) => itemChip(k, n)).join(' ');
+      const lead = Object.keys(d.give)[0];
+      const leadIcon = ITEMS[lead] ? ITEMS[lead].icon : '📦';
+      const fill = Math.max(8, Math.round((rem / d.maxStock) * 100));
+      return `<div style="display:flex;align-items:center;gap:10px;background:rgba(30,41,59,.85);padding:10px 12px;border-radius:12px;border:1px solid ${can ? 'rgba(74,222,128,.35)' : 'rgba(255,255,255,.09)'};">
+        <div style="font-size:30px;line-height:1;width:42px;text-align:center;">${leadIcon}</div>
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;">
+          <div style="font-weight:800;font-size:14px;">${d.label}</div>
+          <div style="display:flex;flex-wrap:wrap;gap:4px;">${giveHtml}</div>
+          <div>${costHtml}</div>
+          <div style="height:4px;background:rgba(148,163,184,.25);border-radius:4px;overflow:hidden;" title="المتبقي ${rem}"><div style="width:${fill}%;height:100%;background:#fbbf24;"></div></div>
+          <div style="font-size:11px;color:#fbbf24;">المتبقي: ${rem}</div>
         </div>
-        <button class="btn-sm ${can ? 'save-sm' : ''} trader-buy-btn" data-deal="${d.id}" ${can ? '' : 'style="opacity:.45"'}>${d.isSell ? 'بيع' : 'شراء'}</button>
+        <button class="btn-sm ${can ? 'save-sm' : ''} trader-buy-btn" data-deal="${d.id}" ${can ? '' : 'disabled style="opacity:.4"'}>${d.isSell ? 'بيع' : 'شراء'}</button>
       </div>`;
     }).join('');
     list.querySelectorAll('.trader-buy-btn').forEach(btn => {
@@ -3154,6 +3181,7 @@ export class UI {
 
     // Buildings & landmarks
     for (const st of G.terrain.sites) {
+      if (st.type === 'trader') continue;
       if (Math.abs(st.x - px) > 150 || Math.abs(st.z - pz) > 150) continue;
       const [mx, my] = toMap(st.x, st.z);
       const sz = st.type === 'mega' ? 9 : st.type === 'camp' ? 8 : 5;
@@ -3393,6 +3421,8 @@ export class UI {
       else if (t.kind === 'bag') pText = t.label || '🎒 جمع الغنائم';
       else if (t.kind === 'corpse') pText = '💀 استعادة أغراضك من جثتك';
       else if (t.kind === 'structure' && t.type === 'workbench') pText = '🧰 استخدام طاولة التصنيع';
+      else if (t.kind === 'animal') pText = '🧶 جز صوف الخروف';
+      else if (t.kind === 'structure' && t.type === 'bed') pText = '🛏️ النوم وتخطي الليل';
       else if (t.kind === 'vehicle') {
         pText = t.remoteDriverId
           ? `🚗 ركوب بجانب صديقك في ${t.name} (المقعد الجانبي)`

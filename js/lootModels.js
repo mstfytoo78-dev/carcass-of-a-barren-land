@@ -450,14 +450,42 @@ export function buildLootModel(itemId) {
       break;
     }
 
+    case 'wool': {
+      for (const [x, y, z] of [[0, 0.1, 0], [-0.09, 0.09, 0.05], [0.09, 0.09, -0.04], [0.02, 0.2, 0.02]]) {
+        g.add(mk(new THREE.SphereGeometry(0.1, 8, 6), 0xf1ede2, { x, y, z, roughness: 0.95 }));
+      }
+      break;
+    }
+    case 'leather': {
+      g.add(mk(new THREE.BoxGeometry(0.26, 0.025, 0.2), 0x8b5a2b, { y: 0.05, roughness: 0.9 }));
+      g.add(mk(new THREE.BoxGeometry(0.2, 0.025, 0.14), 0xa06a34, { y: 0.075, ry: 0.4, roughness: 0.9 }));
+      break;
+    }
+    case 'raw_meat':
+    case 'cooked_meat': {
+      const meat = itemId === 'cooked_meat' ? 0x8a4b22 : 0xc2414b;
+      g.add(
+        mk(new THREE.SphereGeometry(0.13, 10, 8), meat, { y: 0.13, roughness: 0.6 }),
+        mk(new THREE.CylinderGeometry(0.025, 0.025, 0.2, 6), 0xf3ead6, { x: 0.12, y: 0.16, rz: Math.PI / 3 })
+      );
+      g.children[0].scale.set(1.25, 0.85, 0.95);
+      break;
+    }
+    case 'bed': {
+      g.add(
+        mk(new THREE.BoxGeometry(0.34, 0.08, 0.2), 0x6b4423, { y: 0.06 }),
+        mk(new THREE.BoxGeometry(0.32, 0.06, 0.18), 0xe9e4d8, { y: 0.12 }),
+        mk(new THREE.BoxGeometry(0.1, 0.05, 0.16), 0xf5f1e6, { x: -0.1, y: 0.17 })
+      );
+      break;
+    }
     case 'flare_ammo': {
-      const boxM = mat(0xd97706, 0.5, 0.2);
-      const redC = mat(0xef4444, 0.35, 0.15);
-      const brass = mat(0xeab308, 0.28, 0.78);
-      add(new THREE.BoxGeometry(0.20, 0.12, 0.14), boxM, 0, 0.06, 0);
+      g.add(mk(new THREE.BoxGeometry(0.20, 0.12, 0.14), 0xd97706, { y: 0.06, roughness: 0.5, metalness: 0.2 }));
       for (const sx of [-0.05, 0.05]) {
-        add(new THREE.CylinderGeometry(0.024, 0.024, 0.14, 10), redC, sx, 0.14, 0, Math.PI / 2);
-        add(new THREE.CylinderGeometry(0.026, 0.026, 0.032, 10), brass, sx, 0.14, 0.065, Math.PI / 2);
+        g.add(
+          mk(new THREE.CylinderGeometry(0.024, 0.024, 0.14, 10), 0xef4444, { x: sx, y: 0.14, rx: Math.PI / 2, roughness: 0.35, metalness: 0.15 }),
+          mk(new THREE.CylinderGeometry(0.026, 0.026, 0.032, 10), 0xeab308, { x: sx, y: 0.14, z: 0.065, rx: Math.PI / 2, roughness: 0.28, metalness: 0.78 })
+        );
       }
       break;
     }

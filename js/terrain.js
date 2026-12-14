@@ -159,6 +159,16 @@ export class Terrain {
       tryAdd(px, pz, snap(Math.atan2(-nx, -nz)), kind, 6.5);
     }
 
+    // Dedicated flat trader plot near the starting road (front of the shop faces +Z, so prefer the north side of the road).
+    // Added after all other sites so existing building layouts are never displaced.
+    traderSearch:
+    for (const off of [25, 32, 40, 50, 62]) {
+      for (const tx of [34, 52, 18, 70, 4, 88, -16, -34, 106, -52]) {
+        const z0 = this.fA(tx);
+        if (tryAdd(tx, z0 - off, 0, 'trader', 7) || tryAdd(tx, z0 + off, 0, 'trader', 7)) break traderSearch;
+      }
+    }
+
     // Deep Underground Cave Sites (elevated mountain sites so -12m underground stays dry above WATER!)
     const caveTargets = [
       [78, this.fA(78) - 52, 0],           // Near spawn forest cave (easily discoverable!)

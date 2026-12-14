@@ -174,7 +174,19 @@ function landmineGeo() {
   ];
   return mergeGeometries(P);
 }
-const HP_MAX = { workbench: 180, campfire: 80, wall: 220, spikes: 140, torch_post: 70, turret: 260, landmine: 40 };
+function bedGeo() {
+  const frame = 0x6b4423, wool = 0xe9e4d8, sheet = 0xb94a48, pillow = 0xf5f1e6;
+  const P = [
+    box(1.06, 0.26, 2.06, frame, { y: 0.13 }),
+    box(1.0, 0.18, 1.96, wool, { y: 0.35, vary: 0.04 }),
+    box(1.0, 0.07, 1.30, sheet, { y: 0.47, z: -0.30 }),
+    box(0.80, 0.14, 0.38, pillow, { y: 0.50, z: 0.74, vary: 0.03 }),
+    box(1.06, 0.62, 0.10, frame, { y: 0.40, z: 1.0 }),
+    box(1.06, 0.40, 0.10, frame, { y: 0.28, z: -1.0 }),
+  ];
+  return mergeGeometries(P);
+}
+const HP_MAX = { workbench: 180, campfire: 80, wall: 220, spikes: 140, torch_post: 70, turret: 260, landmine: 40, bed: 100 };
 
 export class Structures {
   constructor(G) {
@@ -190,6 +202,7 @@ export class Structures {
       torch_post: torchGeo(),
       turret: turretGeo(),
       landmine: landmineGeo(),
+      bed: bedGeo(),
     };
     this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
     this.buildMats = {};
@@ -292,6 +305,9 @@ export class Structures {
       s.cols.push(s.col);
     } else if (type === 'turret') {
       s.col = this.grid.add({ kind: 'circle', x, z, r: 0.55, top: y + 1.25, ref: s });
+    } else if (type === 'bed') {
+      s.col = this.grid.add({ kind: 'obb', x, z, hx: 0.56, hz: 1.05, cos: Math.cos(rot), sin: Math.sin(rot), top: y + 0.55, ref: s });
+      s.cols.push(s.col);
     } else if (type === 'landmine') {
       s.col = this.grid.add({ kind: 'circle', x, z, r: 0.35, solid: false, ref: s });
     } else if (type === 'spikes') {
@@ -538,6 +554,8 @@ export class Structures {
     }
     if (placedType === 'workbench') {
       this.G.ui.toast('🧰 وضعت طاولة التصنيع! اقترب منها لصنع الأسلحة والذخيرة والأدوات');
+    } else if (placedType === 'bed') {
+      this.G.ui.toast('🛏️ وضعت السرير! اقترب منه واضغط تفاعل للنوم وتخطي الليل (ليس في القمر الأحمر)');
     } else {
       this.G.ui.toast('تم البناء بنجاح');
     }
