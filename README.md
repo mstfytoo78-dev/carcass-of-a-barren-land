@@ -6,6 +6,10 @@ Created and maintained by **Mustafa** ([`mstfytoo78-dev/carcass-of-a-barren-land
 
 ---
 
+<p align="center">
+  <img src="assets/zombie-banner.gif" alt="Carcass of a Barren Land — 3D Zombie" width="320" />
+</p>
+
 ## 📰 What's New in v1.7.8
 
 ### ✨ New Features
