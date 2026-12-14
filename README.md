@@ -1,8 +1,23 @@
-# 🧟 Carcass of a Barren Land (*Jifat Al-Qahl*) — 3D Survival (v1.6.4)
+# 🧟 Carcass of a Barren Land (*Jifat Al-Qahl*) — 3D Survival (v1.7.8)
 
 A 3D open-world zombie survival game built for Android and Web with Three.js. Play solo, team up with friends online over the internet, or connect over local Wi-Fi / phone hotspot with zero internet required.
 
 Created and maintained by **Mustafa** ([`mstfytoo78-dev/carcass-of-a-barren-land`](https://github.com/mstfytoo78-dev/carcass-of-a-barren-land)).
+
+---
+
+## 📰 أخبار وتحديثات v1.7.8 — What's New in v1.7.8
+
+### ✨ ما أضفناه (New Features)
+- **📡 اللعب المحلي عبر الواي فاي بدون إنترنت (Same-Wi-Fi / Hotspot LAN Co-Op):** العب مع أصدقائك على نفس شبكة الواي فاي أو نقطة الاتصال مباشرة بدون إنترنت.
+- **🐄🐑 الحيوانات والصيد (الأبقار والأغنام):** قطعان أبقار وأغنام تتجول وتنام ليلاً مع الصيد وجزّ الصوف واللحم والجلد، بمزامنة كاملة في اللعب الجماعي.
+- **🛏️ السرير والنوم لتخطّي الليل:** إضافة مبنى السرير ووصفات الصوف والجلد واللحم، مع تخطّي الليل عند النوم (يُمنع أثناء القمر الدموي أو قرب الأعداء) ومزامنة النوم بين اللاعبين.
+- **🏪 موقع مخصّص للتاجر وقائمة متجر مطوّرة:** أرض مسطّحة مخصّصة لبيت التاجر قرب طريق البداية وإعادة تصميم قائمة التاجر بالكامل.
+
+### 🛠️ ما أصلحناه (Fixes & Improvements)
+- **🪟 إصلاح تكسير زجاج النوافذ بالرصاص:** الرصاص الآن يكسر النوافذ الزجاجية المدمجة داخل سُمك الجدران بشكل سليم.
+- **👹 ذكاء عفاريت الكهف:** أصبحت عفاريت الكهف تسمع إطلاق النار والضوضاء وتُعيد الظهور (Respawn) عند ابتعاد اللاعب.
+- **🔧 إصلاحات القتال والمنظور:** إصلاح البرج الآلي (`Turret`)، الألغام الأرضية (`Landmine`)، المنطقة الآمنة للتاجر، مجسم ذخيرة مسدس الفلير، وزر تبديل المنظور.
 
 ---
 
@@ -51,6 +66,9 @@ Created and maintained by **Mustafa** ([`mstfytoo78-dev/carcass-of-a-barren-land
 
 | Version | Highlights |
 | :--- | :--- |
+| **v1.7.8** | Same-Wi-Fi/Hotspot LAN co-op (zero internet), cows & sheep herds (hunting/shearing/meat/leather), bed & night-skip sleep with co-op sync, flat trader plot & redesigned menu, bullets breaking embedded glass windows, cave dwellers hearing gunfire & respawning, turret/landmine/safe-zone/flare-ammo/view-toggle fixes. |
+| **v1.7.6 – v1.7.7** | Fixed Front Camera hands & flashlight direction, watertight cave roof overhaul (zero phantom blocks), smarter Zombie doorway/staircase AI & Cave Dweller pack AI, Cloudflare online relay support. |
+| **v1.7.0 – v1.7.5** | Trader house with wall-mounted 3D weapons & day/night shop hours, physical glass shattering, Flare Gun airdrop plane, Front Camera view, proximity black-screen & fullscreen nav-bar fixes. |
 | **v1.6.4** | Synced `LanVoiceEngine.java` & `MainActivity.java` to Gradle/CI, ghost teammate pruning, SSE auto-reconnect on resume, bare numeric friend IDs, rankings 429 backoff, English README. |
 | **v1.6.3** | Real-time SSE inbox/room streaming, hybrid LAN+Online invites with `invite_ack`, HTTP 429 protection, fixed `build-apk.yml` CI workflow. |
 | **v1.6.0 – v1.6.2** | Online WebRTC P2P + offline LAN multiplayer, bidirectional voice chat, full world/zombie/structure/vehicle co-op sync, passenger window lean-out combat, co-op pause menu & auto-save. |
