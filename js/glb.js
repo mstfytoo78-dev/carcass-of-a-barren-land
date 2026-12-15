@@ -328,6 +328,19 @@ export const WEAPON_GLB_CONFIG = {
     scale: 0.92,
     pos: [0, 0.042, -0.175],
   },
+  machete: {
+    url: './assets/cleaver.glb',
+    name: 'cleaver_3d',
+    // This model's own authored axes don't line up with a simple yaw like the other weapons
+    // (its blade was exported thin along local Z with its length running diagonally across X/Y),
+    // so all three axes were solved by PCA on the real mesh vertices to bring blade-tip-up/
+    // handle-down/edge-thin-sideways in line with the +Y up, -Z forward convention.
+    rotX: -2.246594833087647,
+    rotY: 1.5707866713483598,
+    rotZ: 0,
+    scale: 0.08,
+    pos: [0, 0.083, 0.025],
+  },
 };
 
 const _weaponTemplates = {};
@@ -356,7 +369,7 @@ export function cloneAlignedWeaponGLB(id, template) {
   const wrap = new THREE.Group();
   wrap.name = cfg.name;
   const clone = src.clone(true);
-  clone.rotation.y = cfg.rotY;
+  clone.rotation.set(cfg.rotX || 0, cfg.rotY || 0, cfg.rotZ || 0);
   clone.scale.setScalar(cfg.scale);
   clone.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
   clone.traverse((n) => {
