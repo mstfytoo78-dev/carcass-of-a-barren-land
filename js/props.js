@@ -202,11 +202,38 @@ function houseLayout(rng) {
   P.push(box(1.6, 0.82, 0.9, 0x5a4030, { x: 2.2, y: 0.48, z: -2.2 }));
   P.push(box(2.0, 0.56, 1.2, 0x7a3030, { x: -2.5, y: 0.35, z: 1.5 }));
   P.push(box(0.7, 1.9, 0.5, 0x4a3828, { x: 3.45, y: 1.02, z: 1.6 }));
+  // Wall colliders are carved to match the visual window/door cutouts above — every window
+  // is split into a sill (0..winBot) + lintel (winTop..H) collider pair with NOTHING solid in
+  // between, so broken glass is actually walkable/shootable-through and not a "ghost" invisible
+  // wall behind it (previously each wall used ONE full-span, full-height solid box that ignored
+  // the window gap entirely).
+  const win = (wx, wz, hw) => ([
+    { x: wx, z: wz, hx: hw + 0.02, hz: t / 2 + 0.05, h: winBot },
+    { x: wx, z: wz, hx: hw + 0.02, hz: t / 2 + 0.05, minY: winTop, h: H + 0.18, isCeiling: true },
+  ]);
+  const winX = (wx, wz, hw) => ([
+    { x: wx, z: wz, hx: t / 2 + 0.05, hz: hw + 0.02, h: winBot },
+    { x: wx, z: wz, hx: t / 2 + 0.05, hz: hw + 0.02, minY: winTop, h: H + 0.18, isCeiling: true },
+  ]);
   const walls = [
-    { x: 0, z: -d / 2, hx: w / 2 + 0.05, hz: t / 2 + 0.05, h: H + 0.18 },
-    { x: -w / 2, z: 0, hx: t / 2 + 0.05, hz: d / 2 + 0.05, h: H + 0.18 },
-    { x: w / 2, z: 0, hx: t / 2 + 0.05, hz: d / 2 + 0.05, h: H + 0.18 },
-    { x: -1.675, z: d / 2, hx: 2.45, hz: t / 2 + 0.05, h: H + 0.18 },
+    // back wall (z=-d/2): pillar | window | center | window | pillar
+    { x: -3.38, z: -d / 2, hx: 0.72 + 0.03, hz: t / 2 + 0.05, h: H + 0.18 },
+    ...win(-2.0, -d / 2, 0.66),
+    { x: 0, z: -d / 2, hx: 1.34 + 0.03, hz: t / 2 + 0.05, h: H + 0.18 },
+    ...win(2.0, -d / 2, 0.66),
+    { x: 3.38, z: -d / 2, hx: 0.72 + 0.03, hz: t / 2 + 0.05, h: H + 0.18 },
+    // left wall (x=-w/2): segment | window | segment
+    { x: -w / 2, z: -2.15, hx: t / 2 + 0.05, hz: 1.45 + 0.03, h: H + 0.18 },
+    ...winX(-w / 2, 0, 0.70),
+    { x: -w / 2, z: 2.15, hx: t / 2 + 0.05, hz: 1.45 + 0.03, h: H + 0.18 },
+    // right wall (x=w/2): segment | window | segment
+    { x: w / 2, z: -2.55, hx: t / 2 + 0.05, hz: 1.05 + 0.03, h: H + 0.18 },
+    ...winX(w / 2, -0.8, 0.70),
+    { x: w / 2, z: 1.75, hx: t / 2 + 0.05, hz: 1.85 + 0.03, h: H + 0.18 },
+    // front wall: pillar | window | connector | door | segment (doorway lintel unchanged)
+    { x: -3.38, z: d / 2, hx: 0.72 + 0.03, hz: t / 2 + 0.05, h: H + 0.18 },
+    ...win(-2.0, d / 2, 0.66),
+    { x: -0.295, z: d / 2, hx: 1.045 + 0.03, hz: t / 2 + 0.05, h: H + 0.18 },
     { x: 3.175, z: d / 2, hx: 0.95, hz: t / 2 + 0.05, h: H + 0.18 },
     { x: 1.5, z: d / 2, hx: 0.85, hz: t / 2 + 0.05, minY: 2.25, h: H + 0.18, isCeiling: true }, // doorway header lintel
     { x: 2.2, z: -2.2, hx: 0.82, hz: 0.48, h: 0.90 },
@@ -220,11 +247,19 @@ function houseLayout(rng) {
 }
 
 function stationLayout() {
-  const P = [], walls = [];
+  const P = [], walls = [], windows = [];
   // Deep concrete apron under both shop & pump island so nothing floats on slopes
   P.push(box(21, 3.4, 15, 0x6c6864, { x: -0.5, y: -1.7, z: -1 }));
   P.push(box(8.2, 0.18, 6.2, 0x777270, { x: -6, y: 0.09, z: -4 }));
-  P.push(box(8, 3, 0.28, 0xe0dcd0, { x: -6, y: 1.5, z: -7 }));
+  // Back wall, carved with a real breakable-glass window (was a single blind solid box)
+  const winBot = 1.05, winH = 1.0, winTop = winBot + winH;
+  P.push(box(3.3, 3, 0.28, 0xe0dcd0, { x: -8.45, y: 1.5, z: -7 }));
+  P.push(box(3.3, 3, 0.28, 0xe0dcd0, { x: -3.55, y: 1.5, z: -7 }));
+  P.push(box(1.6, winBot, 0.28, 0xe0dcd0, { x: -6, y: winBot / 2, z: -7 }));
+  P.push(box(1.6, 3 - winTop, 0.28, 0xe0dcd0, { x: -6, y: winTop + (3 - winTop) / 2, z: -7 }));
+  P.push(box(1.76, 0.10, 0.44, 0x4c4642, { x: -6, y: winBot, z: -7 }));
+  P.push(box(1.70, 0.10, 0.38, 0x2b2826, { x: -6, y: winTop, z: -7 }));
+  windows.push({ x: -6, y: winBot + winH / 2, z: -7, w: 1.58, h: winH, ry: 0, inX: 0, inZ: 1 });
   P.push(box(0.28, 3, 6, 0xe0dcd0, { x: -10, y: 1.5, z: -4 }));
   P.push(box(0.28, 3, 6, 0xe0dcd0, { x: -2, y: 1.5, z: -4 }));
   P.push(box(5.6, 3, 0.28, 0xe0dcd0, { x: -7.2, y: 1.5, z: -1 }));
@@ -241,7 +276,10 @@ function stationLayout() {
     P.push(box(0.72, 0.4, 0.52, 0xc02424, { x, y: 1.75, z: 1 }));
   }
   walls.push(
-    { x: -6, z: -7, hx: 4.1, hz: 0.2, h: 3.25 },
+    { x: -8.45, z: -7, hx: 1.65 + 0.02, hz: 0.2, h: 3.25 },
+    { x: -3.55, z: -7, hx: 1.65 + 0.02, hz: 0.2, h: 3.25 },
+    { x: -6, z: -7, hx: 0.8 + 0.02, hz: 0.2, h: winBot },
+    { x: -6, z: -7, hx: 0.8 + 0.02, hz: 0.2, minY: winTop, h: 3.25, isCeiling: true },
     { x: -10, z: -4, hx: 0.2, hz: 3.1, h: 3.25 },
     { x: -2, z: -4, hx: 0.2, hz: 3.1, h: 3.25 },
     { x: -7.2, z: -1, hx: 2.85, hz: 0.2, h: 3.25 },
@@ -255,7 +293,7 @@ function stationLayout() {
     { x: -6, z: -4, hx: 4.25, hz: 3.25, minY: 2.95, h: 3.35 }, // shop roof
     { x: 4, z: 1, hx: 5.05, hz: 3.55, minY: 3.75, h: 4.65 },   // pump canopy overhead roof
   ];
-  return { parts: P, walls, ceilings, crates: [[-8.5, -6, 'green'], [-3, -5.8, 'station']], floor: { hx: 4, hz: 3, x: -6, z: -4, y: 0.18 }, sleepSpots: [[-6, -4.5, 0.2]] };
+  return { parts: P, walls, ceilings, windows, crates: [[-8.5, -6, 'green'], [-3, -5.8, 'station']], floor: { hx: 4, hz: 3, x: -6, z: -4, y: 0.18 }, sleepSpots: [[-6, -4.5, 0.2]] };
 }
 
 function campLayout() {
@@ -299,6 +337,7 @@ function ruinLayout(rng) {
   const colC = 0x5d5a54, beamC = 0x3b3632;
   const P = [];
   const walls = [];
+  const windows = [];
 
   // Deep concrete foundation plinth (3.6m deep -> never floats on hills!) + solid tiled slab
   P.push(box(w + 0.6, 3.6, d + 0.6, 0x6a6761, { y: -1.8, vary: 0.08 }));
@@ -321,11 +360,20 @@ function ruinLayout(rng) {
   walls.push({ x: -1.9, z: -d / 2, hx: 2.45, hz: t / 2 + 0.08, h: H + 0.15 });
   walls.push({ x: 2.4, z: -d / 2, hx: 1.95, hz: t / 2 + 0.08, h: 1.62 });
 
-  // Left wall: full height sturdy brick wall with framed recessed window
-  P.push(box(t, H, d, brick, { x: -w / 2, y: H / 2, vary: 0.1 }));
-  P.push(box(t + 0.1, 1.1, 1.8, 0x222528, { x: -w / 2, y: 1.7, z: 0.3 }));
-  P.push(box(t + 0.16, 0.14, 1.95, colC, { x: -w / 2, y: 1.12, z: 0.3 }));
-  walls.push({ x: -w / 2, z: 0, hx: t / 2 + 0.08, hz: d / 2 + 0.05, h: H + 0.15 });
+  // Left wall: full height sturdy brick wall with a REAL framed breakable-glass window (was just
+  // a painted dark recess with solid collision behind it — no actual glass, no actual gap)
+  const winBot = 1.15, winH = 1.1, winTop = winBot + winH;
+  P.push(box(t, H, 2.2, brick, { x: -w / 2, y: H / 2, z: -2.2, vary: 0.1 }));
+  P.push(box(t, H, 1.25, brick, { x: -w / 2, y: H / 2, z: 2.5, vary: 0.1 }));
+  P.push(box(t, winBot, 1.8, brick, { x: -w / 2, y: winBot / 2, z: 0.3 }));
+  P.push(box(t, H - winTop, 1.8, brick, { x: -w / 2, y: winTop + (H - winTop) / 2, z: 0.3 }));
+  P.push(box(t + 0.16, 0.14, 1.95, colC, { x: -w / 2, y: winBot, z: 0.3 }));
+  P.push(box(t + 0.10, 0.14, 1.90, colC, { x: -w / 2, y: winTop, z: 0.3 }));
+  windows.push({ x: -w / 2, y: winBot + winH / 2, z: 0.3, w: 1.78, h: winH, ry: Math.PI / 2, inX: 1, inZ: 0 });
+  walls.push({ x: -w / 2, z: -2.2, hx: t / 2 + 0.08, hz: 1.1 + 0.03, h: H + 0.15 });
+  walls.push({ x: -w / 2, z: 2.5, hx: t / 2 + 0.08, hz: 0.625 + 0.03, h: H + 0.15 });
+  walls.push({ x: -w / 2, z: 0.3, hx: t / 2 + 0.08, hz: 0.9 + 0.02, h: winBot });
+  walls.push({ x: -w / 2, z: 0.3, hx: t / 2 + 0.08, hz: 0.9 + 0.02, minY: winTop, h: H + 0.15, isCeiling: true });
 
   // Right wall: grounded lower masonry wall (1.30m — jumpable!) + taller front corner (2.4m), 100% solid collider!
   P.push(box(t, 1.30, 4.6, conc, { x: w / 2, y: 0.65, z: -1.4, vary: 0.12 }));
@@ -364,6 +412,7 @@ function ruinLayout(rng) {
     parts: P,
     walls,
     ceilings,
+    windows,
     crates: [[-2.4, -2.0, 'green', 0.16], [2.4, 1.8, 'car', 0.16]],
     floor: { hx: w / 2, hz: d / 2, y: 0.16 },
     sleepSpots: [[-1.6, 0.6, 0.16]],
@@ -375,10 +424,19 @@ function warehouseLayout() {
   const w = 14, d = 10, H = 4.4, t = 0.3;
   const steel = 0x5a6368, rust = 0x6f432c, conc = 0x7b7872, trim = 0x3b3d3e;
   const P = [];
+  const windows = [];
   // Deep concrete foundation so warehouse never floats on hills
   P.push(box(w + 0.7, 3.6, d + 0.7, 0x65625d, { y: -1.8 }));
   P.push(box(w, 0.16, d, 0x5c5b58, { y: 0.08, vary: 0.08 }));
-  P.push(box(w, H, t, steel, { y: H / 2, z: -d / 2, vary: 0.1 }));
+  // Back wall, carved with a real breakable-glass window (was a single blind solid box)
+  const winBot = 1.3, winH = 1.3, winTop = winBot + winH;
+  P.push(box(6, H, t, steel, { x: -4, y: H / 2, z: -d / 2, vary: 0.1 }));
+  P.push(box(6, H, t, steel, { x: 4, y: H / 2, z: -d / 2, vary: 0.1 }));
+  P.push(box(2.0, winBot, t, steel, { x: 0, y: winBot / 2, z: -d / 2 }));
+  P.push(box(2.0, H - winTop, t, steel, { x: 0, y: winTop + (H - winTop) / 2, z: -d / 2 }));
+  P.push(box(2.16, 0.10, t + 0.16, trim, { x: 0, y: winBot, z: -d / 2 }));
+  P.push(box(2.10, 0.10, t + 0.10, trim, { x: 0, y: winTop, z: -d / 2 }));
+  windows.push({ x: 0, y: winBot + winH / 2, z: -d / 2, w: 1.96, h: winH, ry: 0, inX: 0, inZ: 1 });
   P.push(box(t, H, d, steel, { x: -w / 2, y: H / 2, vary: 0.1 }));
   P.push(box(t, 2.4, 5.5, conc, { x: w / 2, y: 1.2, z: -2.0, vary: 0.12 }));
   P.push(box(t, H, 3.6, rust, { x: w / 2, y: H / 2, z: 3.2, vary: 0.12 }));
@@ -394,7 +452,10 @@ function warehouseLayout() {
   P.push(box(2.4, 2.2, 1.2, 0x6e4b2e, { x: -5.2, y: 1.18, z: -3.2 }));
   P.push(box(1.8, 1.4, 1.2, 0x3e523a, { x: -5.4, y: 0.78, z: 2.2 }));
   const walls = [
-    { x: 0, z: -d / 2, hx: w / 2 + 0.05, hz: 0.22, h: H + 0.18 },
+    { x: -4, z: -d / 2, hx: 3 + 0.03, hz: 0.22, h: H + 0.18 },
+    { x: 4, z: -d / 2, hx: 3 + 0.03, hz: 0.22, h: H + 0.18 },
+    { x: 0, z: -d / 2, hx: 1.0 + 0.02, hz: 0.22, h: winBot },
+    { x: 0, z: -d / 2, hx: 1.0 + 0.02, hz: 0.22, minY: winTop, h: H + 0.18, isCeiling: true },
     { x: -w / 2, z: 0, hx: 0.22, hz: d / 2 + 0.05, h: H + 0.18 },
     { x: w / 2, z: -2.0, hx: 0.22, hz: 2.8, h: 2.45 },
     { x: w / 2, z: 3.2, hx: 0.22, hz: 1.85, h: H + 0.18 },
@@ -408,7 +469,7 @@ function warehouseLayout() {
   const ceilings = [
     { x: -2.5, z: 0, hx: 4.65, hz: d / 2 + 0.35, minY: H - 0.12, h: H + 0.35 },
   ];
-  return { parts: P, walls, ceilings, crates: [[-2.4, -3.5, 'green', 0.16], [3.6, 3.2, 'green', 0.16], [-1.8, 2.8, 'car', 0.16]], floor: { hx: w / 2, hz: d / 2, y: 0.16 }, sleepSpots: [[1.0, -2.5, 0.16]], nav: { hx: w / 2, hz: d / 2, doors: [{ out: [0, d / 2 + 1.45], in: [0, d / 2 - 1.7], y: 0.16 }], stairs: [] } };
+  return { parts: P, walls, ceilings, windows, crates: [[-2.4, -3.5, 'green', 0.16], [3.6, 3.2, 'green', 0.16], [-1.8, 2.8, 'car', 0.16]], floor: { hx: w / 2, hz: d / 2, y: 0.16 }, sleepSpots: [[1.0, -2.5, 0.16]], nav: { hx: w / 2, hz: d / 2, doors: [{ out: [0, d / 2 + 1.45], in: [0, d / 2 - 1.7], y: 0.16 }], stairs: [] } };
 }
 
 // Huge 3-Story Multi-Floor Building (Ground 0.16m -> Floor 2 at 3.6m -> Top Roof Floor at 7.2m)
@@ -569,13 +630,52 @@ function megaLayout(rng) {
   P.push(box(1.8, 0.1, 0.1, 0xcc4433, { x: 5.2, y: ry + 7.7, z: -3.4 }));
   P.push(box(0.35, 0.35, 0.35, 0xff2222, { x: 5.2, y: ry + 8.8, z: -3.4 }));
 
-  // Exact height-bounded outer perimeter walls (NO invisible walls above the rooftop parapet!)
+  // Per-floor exterior wall colliders, carved to match every window bay above (sill 0..wb +
+  // lintel wt..fh, nothing solid in between) so broken glass is actually walkable/shootable
+  // through instead of hiding a full-height "ghost" slab behind it — mirrors the visual P.push
+  // loop above segment-for-segment instead of the old single full-span-per-side solid box.
+  for (let fl = 0; fl < 2; fl++) {
+    const by = fl * fh;
+    const wb = 1.15, wh = 1.45, wt = wb + wh;
+    walls.push(
+      { x: -7.25, z: -d / 2, hx: 0.75 + 0.02, hz: t / 2 + 0.05, minY: by, h: by + fh },
+      { x: 7.25, z: -d / 2, hx: 0.75 + 0.02, hz: t / 2 + 0.05, minY: by, h: by + fh },
+      { x: -7.25, z: d / 2, hx: 0.75 + 0.02, hz: t / 2 + 0.05, minY: by, h: by + fh },
+      { x: 7.25, z: d / 2, hx: 0.75 + 0.02, hz: t / 2 + 0.05, minY: by, h: by + fh },
+      { x: 0, z: -d / 2, hx: 3.9 + 0.02, hz: t / 2 + 0.05, minY: by, h: by + fh }, // back center infill (no door)
+      { x: -3.15, z: d / 2, hx: 0.75 + 0.02, hz: t / 2 + 0.05, minY: by, h: by + fh }, // front mid, left of door/stairwell
+      { x: 3.15, z: d / 2, hx: 0.75 + 0.02, hz: t / 2 + 0.05, minY: by, h: by + fh },  // front mid, right of door/stairwell
+    );
+    for (const sideZ of [-d / 2, d / 2]) {
+      for (const wx of [-5.2, 5.2]) {
+        walls.push(
+          { x: wx, z: sideZ, hx: 1.3 + 0.02, hz: t / 2 + 0.05, minY: by, h: by + wb },
+          { x: wx, z: sideZ, hx: 1.3 + 0.02, hz: t / 2 + 0.05, minY: by + wt, h: by + fh, isCeiling: true },
+        );
+      }
+    }
+    for (const sideX of [-w / 2, w / 2]) {
+      walls.push(
+        { x: sideX, z: -4.9, hx: t / 2 + 0.05, hz: 1.1 + 0.02, minY: by, h: by + fh },
+        { x: sideX, z: 0.0, hx: t / 2 + 0.05, hz: 1.4 + 0.02, minY: by, h: by + fh },
+        { x: sideX, z: 4.9, hx: t / 2 + 0.05, hz: 1.1 + 0.02, minY: by, h: by + fh },
+      );
+      for (const wz of [-2.6, 2.6]) {
+        walls.push(
+          { x: sideX, z: wz, hx: t / 2 + 0.05, hz: 1.2 + 0.02, minY: by, h: by + wb },
+          { x: sideX, z: wz, hx: t / 2 + 0.05, hz: 1.2 + 0.02, minY: by + wt, h: by + fh, isCeiling: true },
+        );
+      }
+    }
+  }
+  // Rooftop parapet band (ry..ry+1.18) — solid full-width, no windows up here — plus the
+  // front door/balcony/parapet center strip & mechanical room (all height-exact, no ghost walls).
   walls.push(
-    { x: 0, z: -d / 2, hx: w / 2, hz: 0.25, h: ry + 1.18 },
-    { x: -w / 2, z: 0, hx: 0.25, hz: d / 2, h: ry + 1.18 },
-    { x: w / 2, z: 0, hx: 0.25, hz: d / 2, h: ry + 1.18 },
-    { x: -5.2, z: d / 2, hx: 2.8, hz: 0.25, h: ry + 1.18 },
-    { x: 5.2, z: d / 2, hx: 2.8, hz: 0.25, h: ry + 1.18 },
+    { x: 0, z: -d / 2, hx: w / 2 + 0.02, hz: t / 2 + 0.05, minY: ry, h: ry + 1.18 },
+    { x: -w / 2, z: 0, hx: t / 2 + 0.05, hz: d / 2 + 0.02, minY: ry, h: ry + 1.18 },
+    { x: w / 2, z: 0, hx: t / 2 + 0.05, hz: d / 2 + 0.02, minY: ry, h: ry + 1.18 },
+    { x: -5.2, z: d / 2, hx: 2.8, hz: t / 2 + 0.05, minY: ry, h: ry + 1.18 },
+    { x: 5.2, z: d / 2, hx: 2.8, hz: t / 2 + 0.05, minY: ry, h: ry + 1.18 },
     { x: 0, z: d / 2, hx: 2.45, hz: 0.22, minY: fh - 0.62, h: fh, isCeiling: true }, // Ground doorway lintel
     { x: 0, z: d / 2, hx: 2.45, hz: 0.22, minY: fh, h: fh + 1.05 },                  // Floor 2 balcony rail
     { x: 0, z: d / 2, hx: 2.45, hz: 0.22, minY: ry, h: ry + 1.18 },                  // Rooftop front parapet
