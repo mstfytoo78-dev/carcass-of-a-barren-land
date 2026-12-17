@@ -830,8 +830,8 @@ export class UI {
       const note = document.createElement('div');
       note.className = 'rank-real-note';
       note.textContent = board.totalPlayers <= 1
-        ? '🌐 يعرض التصنيف اللاعبين الحقيقيين فقط الذين ثبّتوا «جيفة القحل» — أنت حالياً في الصدارة! أي لاعب حقيقي آخر يفتح اللعبة سيظهر هنا تلقائياً.'
-        : `🌐 يعرض التصنيف ${board.totalPlayers} لاعب حقيقي فقط ثبّتوا «جيفة القحل» — تتحدث القائمة تلقائياً عبر السيرفر المباشر.`;
+        ? '🌐 يعرض التصنيف اللاعبين الحقيقيين فقط الذين ثبّتوا «Zombie Dayjur» — أنت حالياً في الصدارة! أي لاعب حقيقي آخر يفتح اللعبة سيظهر هنا تلقائياً.'
+        : `🌐 يعرض التصنيف ${board.totalPlayers} لاعب حقيقي فقط ثبّتوا «Zombie Dayjur» — تتحدث القائمة تلقائياً عبر السيرفر المباشر.`;
       frag.appendChild(note);
       listEl.appendChild(frag);
     }
@@ -1717,7 +1717,7 @@ export class UI {
   // ----- In-Game GitHub Auto-Updater UI -----
   syncVersionLabels() {
     const v = (this.G.updater && this.G.updater.currentVersion) || APP_VERSION;
-    if ($('menu-badge')) $('menu-badge').textContent = `جيفة القحل 3D • v${v}`;
+    if ($('menu-badge')) $('menu-badge').textContent = `Zombie Dayjur 3D • v${v}`;
     if ($('about-ver')) $('about-ver').textContent = v;
     if (!this.G.updater || !this.G.updater.available) {
       if ($('corner-update-txt')) $('corner-update-txt').textContent = `ℹ️ معلومات التحديث • v${v}`;
@@ -1748,7 +1748,7 @@ export class UI {
       $('upd-modal-head').textContent = `ℹ️ معلومات التحديث v${cur}`;
       $('upd-new-ver').textContent = (this.G.updater && this.G.updater.checking) ? 'جاري الفحص...' : 'أحدث إصدار ✅';
       $('upd-size').textContent = '';
-      $('upd-title').textContent = `جيفة القحل v${cur} — أبرز الإضافات الحالية:`;
+      $('upd-title').textContent = `Zombie Dayjur v${cur} — أبرز الإضافات الحالية:`;
       $('upd-notes').textContent = tr('release_notes_v168', (this.G && this.G.settings && this.G.settings.lang) || 'ar') || CURRENT_RELEASE_NOTES;
       dlBtn.disabled = false;
       dlBtn.textContent = '🔄 التحقق من وجود تحديث جديد';
@@ -1766,7 +1766,7 @@ export class UI {
     const sz = formatBytes(u.apkSize);
     $('upd-size').textContent = [sz, dt].filter(Boolean).join(' • ');
     $('upd-title').textContent = u.title || `الإصدار الجديد v${u.version}`;
-    $('upd-notes').textContent = u.notes || 'تحديث جديد للعبة جيفة القحل.';
+    $('upd-notes').textContent = u.notes || 'تحديث جديد للعبة Zombie Dayjur.';
 
     dlBtn.disabled = !!this.G.updater.downloading;
     dlBtn.textContent = u.apkUrl ? '⬇️ تنزيل وتثبيت التحديث' : '🌐 فتح صفحة التحديث';

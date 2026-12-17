@@ -334,7 +334,7 @@ export class AccountManager {
       }
       bundle.accounts[key] = snap;
       const body = {
-        description: 'جيفة القحل — Cloud Account Save',
+        description: 'Zombie Dayjur — Cloud Account Save',
         public: false,
         files: { [GIST_FILENAME]: { content: JSON.stringify(bundle) } },
       };

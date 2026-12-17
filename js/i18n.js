@@ -1,4 +1,4 @@
-// Multi-Language Localization (i18n) with Country Flags for جيفة القحل v1.6.5
+// Multi-Language Localization (i18n) with Country Flags for Zombie Dayjur v1.6.5
 // Complete 8-language dictionary with zero missing keys & full RTL/LTR support.
 
 export const LANGUAGES = [
@@ -14,7 +14,7 @@ export const LANGUAGES = [
 
 export const DICT = {
   ar: {
-    game_title: 'جيفة القحل',
+    game_title: 'Zombie Dayjur',
     play_now: '▶ العب الآن',
     settings: '⚙️ الإعدادات',
     wardrobe: '🧥 الملابس',
@@ -161,14 +161,14 @@ export const DICT = {
     toast_peer_chest: 'فتح صندوقاً وتناثرت الغنائم!',
     updates_label: 'التحديثات:',
     about_changelog_title: '⚡ أبرز التحديثات في إصدار',
-    release_notes_v168: '• 🪟 إصلاح جدران وهمية خلف النوافذ: الرصاص يعبر الآن من الزجاج المكسور، ولا مزيد من الاصطدام بحاجز مخفي أو الوقوف فوق جدار غير مرئي.\n• 🏚️ نوافذ حقيقية مضافة لمبانٍ كانت بدون نوافذ إطلاقاً.\n• 🔪 ساطور بمجسم ثلاثي الأبعاد حقيقي بدلاً من الشكل البسيط.\n• 🕳️ عفاريت الكهوف تخرج الآن فعلياً من الكهف بدل الاختفاء عند الحافة، وتبحث عنك بذكاء أكبر بدل الدوران في مكانها.\n• 🌕 القمر الدموي يضاعف أعداد الزومبي بشكل هائل قبل الهجوم.\n• 🛏️ السرير الأحمر داخل المنازل أصبح سريراً حقيقياً بشكله الصحيح.\n• 🎮 تحسين فائقة السلاسة، تمييز أوضح بين مستويات الظل، تحسين HDR، وتفعيل تسمية تتبع الأشعة في إعداد الفائقة.',
+    release_notes_v168: '• 🏷️ الاسم الرسمي الجديد للعبة: Zombie Dayjur (مع استمرار عمل سيرفر الأونلاين وحفظ الحسابات).\n• 🏠 أسقف منازل ومبانٍ حقيقية 100%: قرميد وأفاريز وعوارض داخلية ومدخنة مع حواجز صلبة قابلة للمشي عليها وتوقف الرصاص في كل المباني والتاجر والبناء الحر.\n• 🧱 حواجز تصادم حقيقية لكل المجسمات والهياكل: نافذة عرض حقيقية قابلة للكسر في محطة الوقود، أبراج المراقبة والخيام وأعمدة الزوايا، وتصادم رصاص ومركبات ثلاثي الأبعاد.\n• 🕳️ تحسين الكهف وزواياه الحقيقية: إزالة الجدران الوهمية فوق الجبل، إغلاق زوايا المدخل، وبناء دعائم صخرية صلبة في جميع زوايا الكهف الأربع ومدخل القاعة مع صواعد وبلورات صلبة.',
     view_fp: '👁️ منظور الشخص الأول', view_tp: '🎥 منظور الشخص الثالث', view_front: '🤳 المنظور الأمامي (أمام الشخصية)',
     offline_notice_title: 'تنبيه هام',
     offline_notice_msg: 'نعتذر عن إيقاف طور الأونلاين أستمتع بالعبتي',
     offline_notice_ok: 'حسناً',
   },
   en: {
-    game_title: 'Carcass of a Barren Land',
+    game_title: 'Zombie Dayjur',
     play_now: '▶ PLAY NOW',
     settings: '⚙️ Settings',
     wardrobe: '🧥 Outfits',
@@ -315,14 +315,14 @@ export const DICT = {
     toast_peer_chest: 'opened a crate and loot scattered!',
     updates_label: 'Updates:',
     about_changelog_title: '⚡ Highlights in version',
-    release_notes_v168: '• 🪟 Fixed ghost walls behind windows: bullets now pass through broken glass, and you can no longer hit an invisible barrier or stand on an invisible wall near windows.\n• 🏚️ Added real windows to building types that had none at all.\n• 🔪 The machete now uses a real 3D model instead of a plain shape.\n• 🕳️ Cave dwellers now actually exit the cave instead of vanishing at the mouth, and search more intelligently instead of just spinning in place.\n• 🌕 Blood Moon nights now spawn a massive zombie surge before the horde attacks.\n• 🛏️ The red box inside houses is now a proper-looking bed.\n• 🎮 Ultra-Smooth tuned further, shadow quality tiers are now clearly distinct, HDR punchier, and the Ultra preset\'s ray-tracing water reflections are now labeled.',
+    release_notes_v168: '• 🏷️ Official new game name: Zombie Dayjur (online relay server & player saves preserved).\n• 🏠 100% real solid house & building roofs: shingled layers, eaves, interior rafters & brick chimney with stepped solid walkable roof colliders blocking movement & 3D gunfire across all buildings, Trader & free-build.\n• 🧱 Real colliders on all structures & props: real breakable front display window at gas stations, solid watchtower railings/deck/roof & stepped tent colliders, ruin/warehouse corner pillars, plus 3D height-aware bullets & vehicles.\n• 🕳️ Deep cave & solid corners overhaul: removed phantom hillside walls, sealed cave mouth corners with layered cliff rocks, built floor-to-ceiling solid rock buttresses in all 4 cavern corners & tunnel piers with solid stalagmites and crystals.',
     view_fp: '👁️ First-Person View', view_tp: '🎥 Third-Person View', view_front: '🤳 Front Camera View',
     offline_notice_title: 'Important Notice',
     offline_notice_msg: 'Sorry for discontinuing Online Mode — enjoy my game!',
     offline_notice_ok: 'OK',
   },
   tr: {
-    game_title: 'Çorak Toprağın Leşi',
+    game_title: 'Zombie Dayjur',
     play_now: '▶ OYNA',
     settings: '⚙️ Ayarlar',
     wardrobe: '🧥 Kıyafetler',
@@ -436,7 +436,7 @@ export const DICT = {
     offline_notice_ok: 'Tamam',
   },
   fr: {
-    game_title: 'Carcasse Aride',
+    game_title: 'Zombie Dayjur',
     play_now: '▶ JOUER',
     settings: '⚙️ Paramètres', wardrobe: '🧥 Tenues', friends: '👥 Amis', exit: '🚪 Quitter',
     update_info: 'Mises à jour', update_avail: '⬇️ Mise à jour',
@@ -525,7 +525,7 @@ export const DICT = {
     offline_notice_ok: 'OK',
   },
   es: {
-    game_title: 'Carroña del Yermo',
+    game_title: 'Zombie Dayjur',
     play_now: '▶ JUGAR',
     settings: '⚙️ Ajustes', wardrobe: '🧥 Ropa', friends: '👥 Amigos', exit: '🚪 Salir',
     update_info: 'Actualizaciones', update_avail: '⬇️ Actualizar',
@@ -614,7 +614,7 @@ export const DICT = {
     offline_notice_ok: 'Aceptar',
   },
   de: {
-    game_title: 'Ödland-Überleben',
+    game_title: 'Zombie Dayjur',
     play_now: '▶ SPIELEN',
     settings: '⚙️ Einstellungen', wardrobe: '🧥 Kleidung', friends: '👥 Freunde', exit: '🚪 Beenden',
     update_info: 'Update-Info', update_avail: '⬇️ Update da',
@@ -703,7 +703,7 @@ export const DICT = {
     offline_notice_ok: 'OK',
   },
   ru: {
-    game_title: 'Падаль Пустоши',
+    game_title: 'Zombie Dayjur',
     play_now: '▶ ИГРАТЬ',
     settings: '⚙️ Настройки', wardrobe: '🧥 Одежда', friends: '👥 Друзья', exit: '🚪 Выход',
     update_info: 'Обновления', update_avail: '⬇️ Обновление',
@@ -792,7 +792,7 @@ export const DICT = {
     offline_notice_ok: 'ОК',
   },
   fa: {
-    game_title: 'لاشه‌ی برهوت',
+    game_title: 'Zombie Dayjur',
     play_now: '▶ شروع بازی',
     settings: '⚙️ تنظیمات', wardrobe: '🧥 لباس‌ها', friends: '👥 دوستان', exit: '🚪 خروج',
     update_info: 'اطلاعات آپدیت', update_avail: '⬇️ آپدیت جدید',

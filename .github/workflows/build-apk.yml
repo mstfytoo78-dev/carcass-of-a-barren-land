@@ -58,7 +58,7 @@ jobs:
 
       - name: Rename APK
         run: |
-          APK_NAME="JeefatAlQahl-${GITHUB_REF_NAME:-latest}.apk"
+          APK_NAME="ZombieDayjur-${GITHUB_REF_NAME:-latest}.apk"
           cp android/app/build/outputs/apk/release/app-release.apk "$APK_NAME"
           echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
           ls -lh "$APK_NAME"
@@ -66,7 +66,7 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JeefatAlQahl-Android-APK
+          name: ZombieDayjur-Android-APK
           path: ${{ env.APK_NAME }}
           retention-days: 30
 

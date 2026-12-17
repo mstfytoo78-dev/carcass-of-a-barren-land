@@ -116,9 +116,9 @@ public class MainActivity extends Activity {
         public String getAppVersion() {
             try {
                 PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
-                return pi.versionName != null ? pi.versionName : "1.7.9.1";
+                return pi.versionName != null ? pi.versionName : "1.7.9.2";
             } catch (Throwable e) {
-                return "1.7.9.1";
+                return "1.7.9.2";
             }
         }
 
@@ -383,7 +383,7 @@ public class MainActivity extends Activity {
                     try {
                         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                         if (cm != null) {
-                            cm.setPrimaryClip(ClipData.newPlainText("جيفة القحل", text));
+                            cm.setPrimaryClip(ClipData.newPlainText("Zombie Dayjur", text));
                         }
                     } catch (Throwable ignored) {}
                 });
@@ -400,9 +400,9 @@ public class MainActivity extends Activity {
                 try {
                     Intent send = new Intent(Intent.ACTION_SEND);
                     send.setType("text/plain");
-                    send.putExtra(Intent.EXTRA_SUBJECT, title != null ? title : "جيفة القحل");
+                    send.putExtra(Intent.EXTRA_SUBJECT, title != null ? title : "Zombie Dayjur");
                     send.putExtra(Intent.EXTRA_TEXT, text);
-                    startActivity(Intent.createChooser(send, title != null && !title.isEmpty() ? title : "مشاركة دعوة جيفة القحل"));
+                    startActivity(Intent.createChooser(send, title != null && !title.isEmpty() ? title : "مشاركة دعوة Zombie Dayjur"));
                 } catch (Throwable ignored) {}
             });
         }
@@ -604,8 +604,8 @@ public class MainActivity extends Activity {
             if (nm == null) return;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 NotificationChannel ch = new NotificationChannel(
-                        UPDATE_CHANNEL_ID, "تحديثات جيفة القحل", NotificationManager.IMPORTANCE_HIGH);
-                ch.setDescription("إشعارات عند توفر إصدار جديد للعبة جيفة القحل");
+                        UPDATE_CHANNEL_ID, "تحديثات Zombie Dayjur", NotificationManager.IMPORTANCE_HIGH);
+                ch.setDescription("إشعارات عند توفر إصدار جديد للعبة Zombie Dayjur");
                 nm.createNotificationChannel(ch);
             }
             Intent openIntent = new Intent(this, MainActivity.class);
@@ -794,7 +794,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
             pendingInstallApk = apkFile;
             emitUpdateProgress(100, apkFile.length(), apkFile.length(), "permission",
-                    "اسمح بتثبيت التطبيقات من «جيفة القحل» ثم اضغط رجوع لإكمال التثبيت تلقائياً");
+                    "اسمح بتثبيت التطبيقات من «Zombie Dayjur» ثم اضغط رجوع لإكمال التثبيت تلقائياً");
             try {
                 Intent permIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + getPackageName()));
@@ -1145,7 +1145,7 @@ public class MainActivity extends Activity {
             try {
                 Intent intent = AccountManager.newChooseAccountIntent(
                         null, null, new String[]{"com.google"},
-                        "اختر حساب Google للتسجيل في جيفة القحل",
+                        "اختر حساب Google للتسجيل في Zombie Dayjur",
                         null, null, null);
                 startActivityForResult(intent, GOOGLE_PICK_REQ);
             } catch (Throwable e) {

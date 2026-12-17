@@ -436,6 +436,92 @@ export function raycastCamera3D(grid, ox, oy, oz, dx, dy, dz, maxDist) {
   return best;
 }
 
+const _rayQ = [];
+// Exact 3D slab raycast for bullets/projectiles against ALL solid walls, roofs, ceilings, floors, pillars, rocks & cave rock!
+export function raycastSolid3D(grid, ox, oy, oz, dx, dy, dz, maxDist, ignoreRef = null) {
+  let best = maxDist;
+  const qDist = Math.min(maxDist, 140);
+  const mx = ox + dx * (qDist * 0.5), mz = oz + dz * (qDist * 0.5);
+  const cols = grid.query(mx, mz, qDist * 0.5 + 3.5, _rayQ);
+  for (let i = 0; i < cols.length; i++) {
+    const c = cols[i];
+    if (!c.solid || c.disabled) continue;
+    if (ignoreRef && c.ref === ignoreRef) continue;
+    const minY = c.minY !== undefined ? c.minY : -200;
+    const maxY = c.top !== undefined ? c.top : 200;
+
+    let tyMin = -Infinity, tyMax = Infinity;
+    if (Math.abs(dy) < 1e-7) {
+      if (oy < minY || oy > maxY) continue;
+    } else {
+      let t1 = (minY - oy) / dy, t2 = (maxY - oy) / dy;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      tyMin = t1; tyMax = t2;
+      if (tyMax < 0.25 || tyMin > best) continue;
+    }
+
+    if (c.kind === 'circle') {
+      const fx = ox - c.x, fz = oz - c.z;
+      const a = dx * dx + dz * dz;
+      let txzMin = -Infinity, txzMax = Infinity;
+      if (a < 1e-8) {
+        if (fx * fx + fz * fz > c.r * c.r) continue;
+      } else {
+        const b = 2 * (fx * dx + fz * dz);
+        const cc = fx * fx + fz * fz - c.r * c.r;
+        const disc = b * b - 4 * a * cc;
+        if (disc < 0) continue;
+        const sq = Math.sqrt(disc);
+        txzMin = (-b - sq) / (2 * a);
+        txzMax = (-b + sq) / (2 * a);
+      }
+      const tEnter = Math.max(tyMin, txzMin);
+      const tExit = Math.min(tyMax, txzMax);
+      if (tExit >= 0.25 && tEnter <= tExit && tEnter < best) {
+        const hitT = tEnter > 0.25 ? tEnter : tExit;
+        if (hitT > 0.25 && hitT < best) best = hitT;
+      }
+      continue;
+    }
+
+    let rox, roz, rdx, rdz, minx, maxx, minz, maxz;
+    if (c.kind === 'obb') {
+      const rx = ox - c.x, rz = oz - c.z;
+      rox = rx * c.cos - rz * c.sin;
+      roz = rx * c.sin + rz * c.cos;
+      rdx = dx * c.cos - dz * c.sin;
+      rdz = dx * c.sin + dz * c.cos;
+      minx = -c.hx; maxx = c.hx; minz = -c.hz; maxz = c.hz;
+    } else {
+      rox = ox; roz = oz; rdx = dx; rdz = dz;
+      minx = c.x - c.hx; maxx = c.x + c.hx; minz = c.z - c.hz; maxz = c.z + c.hz;
+    }
+
+    let tmin = tyMin, tmax = tyMax;
+    if (Math.abs(rdx) < 1e-8) {
+      if (rox < minx || rox > maxx) continue;
+    } else {
+      let t1 = (minx - rox) / rdx, t2 = (maxx - rox) / rdx;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+      if (tmin > tmax) continue;
+    }
+    if (Math.abs(rdz) < 1e-8) {
+      if (roz < minz || roz > maxz) continue;
+    } else {
+      let t1 = (minz - roz) / rdz, t2 = (maxz - roz) / rdz;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+      if (tmin > tmax) continue;
+    }
+    if (tmax >= 0.25 && tmin < best) {
+      const hitT = tmin > 0.25 ? tmin : tmax;
+      if (hitT > 0.25 && hitT < best) best = hitT;
+    }
+  }
+  return best;
+}
+
 const _sunQ = [];
 // Exact 3D occlusion raycast from camera (ox,oy,oz) toward Sun/Moon direction (dx,dy,dz).
 // Returns TRUE if a solid roof, ceiling, wall, building, tree, free-build piece, or mountain

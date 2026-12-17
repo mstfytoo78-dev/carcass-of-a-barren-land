@@ -195,9 +195,36 @@ function houseLayout(rng) {
   P.push(box(1.8, 0.16, t + 0.12, frame, { x: 1.5, y: 2.28, z: d / 2 }));
   P.push(box(0.14, 2.28, t + 0.1, frame, { x: 0.72, y: 1.14, z: d / 2 }));
   P.push(box(0.14, 2.28, t + 0.1, frame, { x: 2.28, y: 1.14, z: d / 2 }));
-  // Ceiling slab + pitched solid roof seated directly on top of walls
-  P.push(box(w + 0.2, 0.18, d + 0.2, 0x4b423a, { y: H + 0.05 }));
-  P.push(prism(d / 2 + 0.45, 1.85, w + 0.65, roofC, { y: H + 0.12, vary: 0.07 }));
+  // Real interior ceiling slab + exposed timber ceiling joists/rafters + layered architectural pitched roof!
+  const roofDark = 0x3b261d, eaveC = 0x3f3731, brickChim = 0x7b4536;
+  P.push(box(w + 0.32, 0.20, d + 0.32, 0x4b423a, { y: H + 0.08 }));
+  // Interior ceiling beams visible from inside the house
+  for (const bz of [-2.2, 0, 2.2]) {
+    P.push(box(w - 0.35, 0.16, 0.18, 0x3b2c20, { y: H - 0.08, z: bz }));
+  }
+  // Overhanging eaves fascia boards & solid gable framing
+  P.push(box(w + 0.72, 0.16, 0.14, eaveC, { y: H + 0.16, z: -d / 2 - 0.38 }));
+  P.push(box(w + 0.72, 0.16, 0.14, eaveC, { y: H + 0.16, z:  d / 2 + 0.38 }));
+  P.push(box(0.14, 0.16, d + 0.88, eaveC, { x: -w / 2 - 0.32, y: H + 0.16 }));
+  P.push(box(0.14, 0.16, d + 0.88, eaveC, { x:  w / 2 + 0.32, y: H + 0.16 }));
+  // Core solid gable roof prism + 5 layered shingled roof courses + ridge cap beam!
+  P.push(prism(d / 2 + 0.44, 1.85, w + 0.68, roofC, { y: H + 0.14, vary: 0.07 }));
+  const roofHalfZ = d / 2 + 0.44;
+  const roofAng = Math.atan2(1.85, roofHalfZ);
+  for (let ti = 0; ti < 5; ti++) {
+    const f = (ti + 0.5) / 5;
+    const zOff = roofHalfZ * (1 - f);
+    const yOff = H + 0.14 + 1.85 * f + 0.05;
+    const tierCol = ti % 2 === 0 ? roofC : roofDark;
+    P.push(box(w + 0.76, 0.09, 0.88, tierCol, { y: yOff, z: -zOff, rx:  roofAng, vary: 0.06 }));
+    P.push(box(w + 0.76, 0.09, 0.88, tierCol, { y: yOff, z:  zOff, rx: -roofAng, vary: 0.06 }));
+  }
+  // Heavy roof ridge beam running along the peak
+  P.push(box(w + 0.82, 0.18, 0.26, roofDark, { y: H + 2.02, z: 0 }));
+  // Real solid brick chimney piercing back-right roof slope + stone crown & dark flue
+  P.push(box(0.84, 2.35, 0.84, brickChim, { x: 2.4, y: H + 1.25, z: -1.6, vary: 0.10 }));
+  P.push(box(0.98, 0.14, 0.98, trim, { x: 2.4, y: H + 2.44, z: -1.6 }));
+  P.push(box(0.54, 0.08, 0.54, 0x161414, { x: 2.4, y: H + 2.50, z: -1.6 }));
   // Solid grounded interior furniture (every piece has an exact collider below!)
   P.push(box(1.6, 0.82, 0.9, 0x5a4030, { x: 2.2, y: 0.48, z: -2.2 }));
   // Real dressed bed (was a flat crimson placeholder box with no actual bed shape)
@@ -222,6 +249,11 @@ function houseLayout(rng) {
     { x: wx, z: wz, hx: t / 2 + 0.05, hz: hw + 0.02, minY: winTop, h: H + 0.18, isCeiling: true },
   ]);
   const walls = [
+    // 4 solid corner pillars matching visual reinforced pillars
+    { x: -w / 2, z: -d / 2, hx: 0.23, hz: 0.23, h: H + 0.14 },
+    { x:  w / 2, z: -d / 2, hx: 0.23, hz: 0.23, h: H + 0.14 },
+    { x: -w / 2, z:  d / 2, hx: 0.23, hz: 0.23, h: H + 0.14 },
+    { x:  w / 2, z:  d / 2, hx: 0.23, hz: 0.23, h: H + 0.14 },
     // back wall (z=-d/2): pillar | window | center | window | pillar
     { x: -3.38, z: -d / 2, hx: 0.72 + 0.03, hz: t / 2 + 0.05, h: H + 0.18 },
     ...winZ(-2.0, -d / 2, 0.66),
@@ -242,14 +274,36 @@ function houseLayout(rng) {
     { x: -0.295, z: d / 2, hx: 1.045 + 0.03, hz: t / 2 + 0.05, h: H + 0.18 },
     { x: 3.175, z: d / 2, hx: 0.95, hz: t / 2 + 0.05, h: H + 0.18 },
     { x: 1.5, z: d / 2, hx: 0.85, hz: t / 2 + 0.05, minY: 2.25, h: H + 0.18, isCeiling: true }, // doorway header lintel
+    // Interior furniture colliders
     { x: 2.2, z: -2.2, hx: 0.82, hz: 0.48, h: 0.90 },
     { x: -2.5, z: 1.5, hx: 1.02, hz: 0.62, h: 0.64 },
     { x: 3.45, z: 1.6, hx: 0.38, hz: 0.28, h: 1.98 },
+    // Solid rooftop brick chimney collider
+    { x: 2.4, z: -1.6, hx: 0.44, hz: 0.44, minY: H + 0.10, h: H + 2.52 },
   ];
+  // Real 100% solid ceiling deck + 6 stepped walkable pitched roof tiers matching exact visual roof slope!
+  const roofHalfW = w / 2 + 0.36;
   const ceilings = [
-    { x: 0, z: 0, hx: w / 2 + 0.25, hz: d / 2 + 0.25, minY: H - 0.05, h: H + 1.95 },
+    { x: 0, z: 0, hx: roofHalfW, hz: d / 2 + 0.44, minY: H - 0.04, h: H + 0.22 },
   ];
-  return { parts: P, walls, ceilings, windows, crates: [[-2.6, -2.3, 'green']], floor: { hx: w / 2, hz: d / 2, y: 0.14 }, sleepSpots: [[0.2, -1.2, 0.14]], nav: { hx: w / 2, hz: d / 2, doors: [{ out: [1.5, d / 2 + 1.35], in: [1.5, d / 2 - 1.45], y: 0.14 }], stairs: [] } };
+  const roofSteps = 6;
+  for (let si = 0; si < roofSteps; si++) {
+    const f0 = si / roofSteps;
+    const f1 = (si + 1) / roofSteps;
+    const tierHz = Math.max(0.45, roofHalfZ * (1 - f0));
+    ceilings.push({
+      x: 0, z: 0,
+      hx: roofHalfW,
+      hz: tierHz,
+      minY: H + 0.14 + 1.85 * f0 - 0.04,
+      h: H + 0.16 + 1.85 * f1,
+    });
+  }
+  const floors = [
+    { x: 0, z: 0, hx: w / 2, hz: d / 2, y: 0.14 },
+    { x: 1.5, z: d / 2 + 0.45, hx: 1.0, hz: 0.45, y: 0.12 }, // solid front doorstep
+  ];
+  return { parts: P, walls, ceilings, floors, windows, crates: [[-2.6, -2.3, 'green']], floor: floors[0], sleepSpots: [[0.2, -1.2, 0.14]], nav: { hx: w / 2, hz: d / 2, doors: [{ out: [1.5, d / 2 + 1.35], in: [1.5, d / 2 - 1.45], y: 0.14 }], stairs: [] } };
 }
 
 function stationLayout() {
@@ -268,11 +322,20 @@ function stationLayout() {
   windows.push({ x: -6, y: winBot + winH / 2, z: -7, w: 1.58, h: winH, ry: 0, inX: 0, inZ: 1 });
   P.push(box(0.28, 3, 6, 0xe0dcd0, { x: -10, y: 1.5, z: -4 }));
   P.push(box(0.28, 3, 6, 0xe0dcd0, { x: -2, y: 1.5, z: -4 }));
-  P.push(box(5.6, 3, 0.28, 0xe0dcd0, { x: -7.2, y: 1.5, z: -1 }));
+  // Front wall (z=-1): carved REAL front display window (x=-7.2, width 3.2m) + open doorway (x=-3.7)
+  P.push(box(1.2, 3, 0.28, 0xe0dcd0, { x: -9.4, y: 1.5, z: -1 }));
+  P.push(box(1.2, 3, 0.28, 0xe0dcd0, { x: -5.0, y: 1.5, z: -1 }));
+  P.push(box(3.2, winBot, 0.28, 0xe0dcd0, { x: -7.2, y: winBot / 2, z: -1 }));
+  P.push(box(3.2, 3 - winTop, 0.28, 0xe0dcd0, { x: -7.2, y: winTop + (3 - winTop) / 2, z: -1 }));
+  P.push(box(3.36, 0.10, 0.44, 0x4c4642, { x: -7.2, y: winBot, z: -1 }));
+  P.push(box(3.32, 0.10, 0.38, 0x2b2826, { x: -7.2, y: winTop, z: -1 }));
+  windows.push({ x: -7.2, y: winBot + winH / 2, z: -1, w: 3.16, h: winH, ry: 0, inX: 0, inZ: -1 });
   P.push(box(1.0, 3, 0.28, 0xe0dcd0, { x: -2.5, y: 1.5, z: -1 }));
   P.push(box(1.4, 0.8, 0.28, 0xe0dcd0, { x: -3.7, y: 2.6, z: -1 }));
-  P.push(box(4, 1.2, 0.34, 0x18232a, { x: -7, y: 1.6, z: -1 }));
+  // Shop roof slab + raised roof parapet trim + fuel canopy fascia
   P.push(box(8.4, 0.34, 6.4, 0xb02020, { x: -6, y: 3.12, z: -4 }));
+  P.push(box(8.56, 0.16, 0.20, 0x7e1818, { x: -6, y: 3.34, z: -7.12 }));
+  P.push(box(8.56, 0.16, 0.20, 0x7e1818, { x: -6, y: 3.34, z: -0.88 }));
   P.push(box(10, 0.4, 7, 0xe8e4dc, { x: 4, y: 4.4, z: 1 }));
   P.push(box(10.1, 0.5, 7.1, 0xc02424, { x: 4, y: 4.0, z: 1 }));
   for (const [x, z] of [[0, -2], [8, -2], [0, 4], [8, 4]]) P.push(box(0.38, 4, 0.38, 0xd0d0d0, { x, y: 2, z }));
@@ -288,7 +351,10 @@ function stationLayout() {
     { x: -6, z: -7, hx: 0.8 + 0.02, hz: 0.2, minY: winTop, h: 3.25, isCeiling: true },
     { x: -10, z: -4, hx: 0.2, hz: 3.1, h: 3.25 },
     { x: -2, z: -4, hx: 0.2, hz: 3.1, h: 3.25 },
-    { x: -7.2, z: -1, hx: 2.85, hz: 0.2, h: 3.25 },
+    { x: -9.4, z: -1, hx: 0.62, hz: 0.2, h: 3.25 },
+    { x: -5.0, z: -1, hx: 0.62, hz: 0.2, h: 3.25 },
+    { x: -7.2, z: -1, hx: 1.6 + 0.02, hz: 0.2, h: winBot },
+    { x: -7.2, z: -1, hx: 1.6 + 0.02, hz: 0.2, minY: winTop, h: 3.25, isCeiling: true },
     { x: -2.5, z: -1, hx: 0.55, hz: 0.2, h: 3.25 },
     { x: -3.7, z: -1, hx: 0.72, hz: 0.2, minY: 2.2, h: 3.25, isCeiling: true },
     { x: 2.5, z: 1, hx: 0.8, hz: 0.5, h: 1.98 },
@@ -296,8 +362,8 @@ function stationLayout() {
   );
   for (const [x, z] of [[0, -2], [8, -2], [0, 4], [8, 4]]) walls.push({ x, z, hx: 0.22, hz: 0.22, h: 4.0 });
   const ceilings = [
-    { x: -6, z: -4, hx: 4.25, hz: 3.25, minY: 2.95, h: 3.35 }, // shop roof
-    { x: 4, z: 1, hx: 5.05, hz: 3.55, minY: 3.75, h: 4.65 },   // pump canopy overhead roof
+    { x: -6, z: -4, hx: 4.25, hz: 3.25, minY: 2.95, h: 3.38 }, // solid walkable shop roof
+    { x: 4, z: 1, hx: 5.08, hz: 3.58, minY: 3.75, h: 4.65 },   // solid pump canopy roof
   ];
   return { parts: P, walls, ceilings, windows, crates: [[-8.5, -6, 'green'], [-3, -5.8, 'station']], floor: { hx: 4, hz: 3, x: -6, z: -4, y: 0.18 }, sleepSpots: [[-6, -4.5, 0.2]] };
 }
@@ -316,18 +382,37 @@ function campLayout() {
   rail(-(S + 4) / 2 - 0.5, S, S - 4, 0.06); rail((S + 4) / 2 + 0.5, S, S - 4, 0.06);
   walls.push({ x: 0, z: -S, hx: S, hz: 0.2, h: 1.18 }, { x: -S, z: 0, hx: 0.2, hz: S, h: 1.18 }, { x: S, z: 0, hx: 0.2, hz: S, h: 1.18 },
     { x: -(S + 4) / 2, z: S, hx: (S - 4) / 2, hz: 0.2, h: 1.18 }, { x: (S + 4) / 2, z: S, hx: (S - 4) / 2, hz: 0.2, h: 1.18 });
+  // Military canvas tents with ridge poles + stepped solid pitched colliders matching exact tent shape
   for (const [x, z, ry] of [[-10, -10, 0], [-10, -2, 0], [10, -10, 0], [10, -2, 0]]) {
     P.push(prism(1.8, 2.2, 4.2, olive, { x, z, ry, vary: 0.1 }));
-    walls.push({ x, z, hx: 2.1, hz: 1.8, h: 2.25 });
+    P.push(box(4.36, 0.12, 0.14, 0x3b3526, { x, y: 2.22, z }));
+    walls.push({ x, z, hx: 2.12, hz: 1.82, h: 0.85 });
+    walls.push({ x, z, hx: 2.12, hz: 1.22, minY: 0.78, h: 1.55 });
+    walls.push({ x, z, hx: 2.12, hz: 0.62, minY: 1.48, h: 2.28 });
   }
-  // Watchtower: 4 REAL solid corner pillars (ZERO invisible ghost cube blocking the space underneath!) + overhead platform roof!
+  // Watchtower: 4 solid corner pillars extending to roof, solid platform deck, safety railings & real solid pitched roof!
   for (const [x, z] of [[11, 11], [14, 11], [11, 14], [14, 14]]) {
-    P.push(box(0.25, 5, 0.25, 0x5a4a38, { x, y: 2.5, z }));
-    walls.push({ x, z, hx: 0.16, hz: 0.16, h: 5.0 });
+    P.push(box(0.25, 6.65, 0.25, 0x5a4a38, { x, y: 3.325, z }));
+    walls.push({ x, z, hx: 0.16, hz: 0.16, h: 6.68 });
   }
-  P.push(box(4, 0.25, 4, 0x6a5a40, { x: 12.5, y: 5, z: 12.5 }));
-  P.push(prism(2.3, 1.2, 4.4, olive, { x: 12.5, y: 6.6, z: 12.5 }));
-  ceilings.push({ x: 12.5, z: 12.5, hx: 2.05, hz: 2.05, minY: 4.88, h: 7.4 });
+  P.push(box(4.2, 0.26, 4.2, 0x6a5a40, { x: 12.5, y: 5.0, z: 12.5 }));
+  // Watchtower platform safety railings (solid above platform y=5.13..6.08)
+  for (const rz of [10.6, 14.4]) {
+    P.push(box(3.8, 0.12, 0.12, 0x5a4a38, { x: 12.5, y: 6.02, z: rz }));
+    walls.push({ x: 12.5, z: rz, hx: 1.92, hz: 0.12, minY: 5.12, h: 6.08 });
+  }
+  for (const rx of [10.6, 14.4]) {
+    P.push(box(0.12, 0.12, 3.8, 0x5a4a38, { x: rx, y: 6.02, z: 12.5 }));
+    walls.push({ x: rx, z: 12.5, hx: 0.12, hz: 1.92, minY: 5.12, h: 6.08 });
+  }
+  P.push(box(4.5, 0.16, 4.5, 0x3b3526, { x: 12.5, y: 6.62, z: 12.5 }));
+  P.push(prism(2.3, 1.2, 4.5, olive, { x: 12.5, y: 6.68, z: 12.5 }));
+  P.push(box(4.62, 0.14, 0.18, 0x383e18, { x: 12.5, y: 7.90, z: 12.5 }));
+  ceilings.push(
+    { x: 12.5, z: 12.5, hx: 2.12, hz: 2.12, minY: 4.86, h: 5.14 }, // solid watchtower deck
+    { x: 12.5, z: 12.5, hx: 2.28, hz: 2.28, minY: 6.54, h: 7.12 }, // watchtower roof eaves
+    { x: 12.5, z: 12.5, hx: 2.28, hz: 1.25, minY: 7.06, h: 7.92 }  // watchtower roof peak
+  );
   for (const [x, z, w, d] of [[-6, 14, 5, 1], [6, 14, 5, 1], [0, 4, 6, 1]]) {
     P.push(box(w, 1.0, d, 0x9a8a62, { x, y: 0.5, z, vary: 0.15 }));
     walls.push({ x, z, hx: w / 2, hz: d / 2, h: 1.0 });
@@ -351,13 +436,13 @@ function ruinLayout(rng) {
   // Solid entrance steps at front doorway
   P.push(box(2.6, 0.14, 0.9, 0x76726b, { x: 0.2, y: 0.07, z: d / 2 + 0.45 }));
 
-  // 4 grounded reinforced corner pillars + 1 interior support column supporting the remaining roof!
+  // 4 grounded reinforced corner pillars + 1 interior support column — ALL 5 have exact solid colliders!
   for (const [px, pz, ph] of [
     [-w / 2, -d / 2, H], [w / 2, -d / 2, 2.2], [-w / 2, d / 2, H], [w / 2, d / 2, 2.4], [0.2, -0.3, H],
   ]) {
     P.push(box(0.46, ph, 0.46, colC, { x: px, y: ph / 2, z: pz }));
+    walls.push({ x: px, z: pz, hx: 0.25, hz: 0.25, h: ph + 0.12 });
   }
-  walls.push({ x: 0.2, z: -0.3, hx: 0.26, hz: 0.26, h: H + 0.15 });
 
   // Back wall: solid left full-height section + sturdy damaged right half-wall (both solid colliders!)
   P.push(box(4.8, H, t, conc, { x: -1.9, y: H / 2, z: -d / 2, vary: 0.1 }));
@@ -411,16 +496,21 @@ function ruinLayout(rng) {
   walls.push({ x: 3.1, z: -0.6, hx: 0.58, hz: 0.52, h: 0.74 });
 
   const ceilings = [
-    { x: -2.0, z: 0, hx: 2.45, hz: d / 2 + 0.18, minY: H - 0.10, h: H + 0.35 },
+    { x: -2.0, z: 0, hx: 2.45, hz: d / 2 + 0.18, minY: H - 0.12, h: H + 0.30 },
+  ];
+  const floors = [
+    { x: 0, z: 0, hx: w / 2, hz: d / 2, y: 0.16 },
+    { x: 0.2, z: d / 2 + 0.45, hx: 1.3, hz: 0.45, y: 0.14 },
   ];
 
   return {
     parts: P,
     walls,
     ceilings,
+    floors,
     windows,
     crates: [[-2.4, -2.0, 'green', 0.16], [2.4, 1.8, 'car', 0.16]],
-    floor: { hx: w / 2, hz: d / 2, y: 0.16 },
+    floor: floors[0],
     sleepSpots: [[-1.6, 0.6, 0.16]],
     nav: { hx: w / 2, hz: d / 2, doors: [{ out: [0.2, d / 2 + 1.35], in: [0.2, d / 2 - 1.45], y: 0.16 }], stairs: [] },
   };
@@ -450,10 +540,15 @@ function warehouseLayout() {
   P.push(box(4.6, H, t, rust, { x: 4.7, y: H / 2, z: d / 2, vary: 0.1 }));
   // Door header lintel across wide warehouse bay
   P.push(box(5.0, 0.65, t + 0.1, trim, { x: 0, y: H - 0.32, z: d / 2 }));
-  // Supported flat corrugated roof resting solidly on steel I-beams & columns (no floating tilted slabs!)
-  P.push(box(9.2, 0.22, d + 0.6, rust, { x: -2.5, y: H + 0.11, vary: 0.12 }));
+  // Supported flat corrugated roof resting solidly on steel I-beams & columns + roof ribs & fascia trim!
+  P.push(box(9.2, 0.24, d + 0.6, rust, { x: -2.5, y: H + 0.12, vary: 0.12 }));
+  for (let rx = -6.8; rx <= 1.8; rx += 1.45) {
+    P.push(box(0.14, 0.10, d + 0.56, trim, { x: rx, y: H + 0.28 }));
+  }
+  P.push(box(9.35, 0.18, 0.16, trim, { x: -2.5, y: H + 0.20, z: -d / 2 - 0.30 }));
+  P.push(box(9.35, 0.18, 0.16, trim, { x: -2.5, y: H + 0.20, z:  d / 2 + 0.30 }));
   for (const bz of [-3.2, 0, 3.2]) P.push(box(w, 0.22, 0.24, trim, { y: H - 0.11, z: bz }));
-  const cols = [[-4, -2.5], [-4, 2.5], [2.2, -2.5], [2.2, 2.5]];
+  const cols = [[-4, -2.5], [-4, 2.5], [2.2, -2.5], [2.2, 2.5], [-w / 2, -d / 2], [-w / 2, d / 2], [w / 2, -d / 2], [w / 2, d / 2]];
   for (const [bx, bz] of cols) P.push(box(0.36, H, 0.36, trim, { x: bx, y: H / 2, z: bz }));
   P.push(box(2.4, 2.2, 1.2, 0x6e4b2e, { x: -5.2, y: 1.18, z: -3.2 }));
   P.push(box(1.8, 1.4, 1.2, 0x3e523a, { x: -5.4, y: 0.78, z: 2.2 }));
@@ -473,7 +568,7 @@ function warehouseLayout() {
     ...cols.map(([x, z]) => ({ x, z, hx: 0.22, hz: 0.22, h: H + 0.1 })),
   ];
   const ceilings = [
-    { x: -2.5, z: 0, hx: 4.65, hz: d / 2 + 0.35, minY: H - 0.12, h: H + 0.35 },
+    { x: -2.5, z: 0, hx: 4.68, hz: d / 2 + 0.35, minY: H - 0.12, h: H + 0.34 },
   ];
   return { parts: P, walls, ceilings, windows, crates: [[-2.4, -3.5, 'green', 0.16], [3.6, 3.2, 'green', 0.16], [-1.8, 2.8, 'car', 0.16]], floor: { hx: w / 2, hz: d / 2, y: 0.16 }, sleepSpots: [[1.0, -2.5, 0.16]], nav: { hx: w / 2, hz: d / 2, doors: [{ out: [0, d / 2 + 1.45], in: [0, d / 2 - 1.7], y: 0.16 }], stairs: [] } };
 }
@@ -850,7 +945,7 @@ export class Props {
     this._instance(this.rocks, this.rockGeos, this.plainMat, true);
     this._instance(this.ores, this.oreGeos, this.oreMat, false);
     this._instance(this.bushes.map(b => (b.type = 0, b)), [this.bushGeo], this.mat, false);
-    for (const tr of this.trees) if (tr.alive) tr.col = this.grid.add({ kind: 'circle', x: tr.x, z: tr.z, r: 0.32 * tr.s + 0.05, ref: tr });
+    for (const tr of this.trees) if (tr.alive) tr.col = this.grid.add({ kind: 'circle', x: tr.x, z: tr.z, r: 0.32 * tr.s + 0.05, minY: tr.y - 0.25, top: tr.y + 5.6 * tr.s, ref: tr });
     for (const r of this.rocks) if (r.alive) r.col = this.grid.add({ kind: 'circle', x: r.x, z: r.z, r: 0.92 * r.s, top: r.y + 0.92 * r.s, ref: r });
     for (const o of this.ores) if (o.alive) o.col = this.grid.add({ kind: 'circle', x: o.x, z: o.z, r: 0.85 * o.s, minY: o.y - 0.2, top: o.y + 0.95 * o.s, ref: o });
     for (const b of this.bushes) b.col = this.grid.add({ kind: 'circle', x: b.x, z: b.z, r: 0.7, solid: false, ref: b });
@@ -1052,7 +1147,7 @@ export class Props {
         this.grid.add({
           kind: 'box', x: s.x + x, z: s.z + z,
           hx: odd ? cl.hz : cl.hx, hz: odd ? cl.hx : cl.hz,
-          solid: false, isCeiling: true,
+          solid: true, isCeiling: true,
           minY: s.h + cl.minY, top: s.h + cl.h,
           ref: { kind: 'ceiling' },
         });

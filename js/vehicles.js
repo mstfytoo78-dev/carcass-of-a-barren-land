@@ -917,7 +917,7 @@ export class Vehicles {
           }
         }
 
-        const hit = resolveCollisions(this.grid, v.pos, 1.7, v, c => c.ref !== v && (!c.ref || (c.ref.kind !== 'bush' && c.ref.kind !== 'bag' && c.ref.kind !== 'corpse')));
+        const hit = resolveCollisions(this.grid, v.pos, 1.7, v, c => c.ref !== v && (!c.ref || (c.ref.kind !== 'bush' && c.ref.kind !== 'bag' && c.ref.kind !== 'corpse')), v.pos.y, 2.2, 0.35);
         if (hit) {
           const impact = Math.hypot(v.vel.x, v.vel.z);
           if (impact > 6.5) {

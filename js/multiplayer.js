@@ -742,17 +742,17 @@ export class MultiplayerManager {
   shareInvite() {
     const me = this._myProfile();
     const link = this.getShareLink();
-    const text = `⚔️ تعال العب معي «جيفة القحل»!\n👤 اسمي: ${me.name}\n🆔 المعرّف: ${me.id}${this.roomCode ? `\n🏠 رمز الغرفة: ${this.roomCode}` : ''}\n🔗 رابط الانضمام المباشر:\n${link}`;
+    const text = `⚔️ تعال العب معي «Zombie Dayjur»!\n👤 اسمي: ${me.name}\n🆔 المعرّف: ${me.id}${this.roomCode ? `\n🏠 رمز الغرفة: ${this.roomCode}` : ''}\n🔗 رابط الانضمام المباشر:\n${link}`;
     const br = typeof window !== 'undefined' && window.AndroidBridge;
     if (br && typeof br.shareText === 'function') {
       try {
-        br.shareText('دعوة للعب جيفة القحل', text);
+        br.shareText('دعوة للعب Zombie Dayjur', text);
         return true;
       } catch {}
     }
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
-        navigator.share({ title: 'جيفة القحل', text });
+        navigator.share({ title: 'Zombie Dayjur', text });
         return true;
       } catch {}
     }

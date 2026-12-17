@@ -1,8 +1,8 @@
-// In-Game GitHub Releases Auto-Updater for جيفة القحل
+// In-Game GitHub Releases Auto-Updater for Zombie Dayjur
 // Checks https://api.github.com/repos/mstfytoo78-dev/carcass-of-a-barren-land/releases/latest
 // Shows corner update badge ONLY when a newer version is published, downloads & installs APK in-app.
 
-export const APP_VERSION = '1.7.9.1';
+export const APP_VERSION = '1.7.9.2';
 export const GITHUB_OWNER = 'mstfytoo78-dev';
 export const GITHUB_REPO = 'carcass-of-a-barren-land';
 export const RELEASES_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
@@ -64,7 +64,7 @@ export class Updater {
       if (!force && prev === u.version) return;
       localStorage.setItem('zs_notified_ver', u.version);
     } catch {}
-    const title = `🆕 تحديث جديد: جيفة القحل v${u.version}`;
+    const title = `🆕 تحديث جديد: Zombie Dayjur v${u.version}`;
     const body = (u.notes || 'يتوفر إصدار جديد جاهز للتنزيل داخل اللعبة!').replace(/[#*_`]/g, '').slice(0, 140);
     try {
       if (window.AndroidBridge && typeof window.AndroidBridge.showUpdateNotification === 'function') {
@@ -153,7 +153,7 @@ export class Updater {
       version: remoteVer,
       tag: tag || `v${remoteVer}`,
       title: (data.name || `تحديث جديد v${remoteVer}`).trim(),
-      notes: (data.body || 'تحسينات وإضافات جديدة في لعبة جيفة القحل.').trim(),
+      notes: (data.body || 'تحسينات وإضافات جديدة في لعبة Zombie Dayjur.').trim(),
       publishedAt: data.published_at || '',
       apkUrl: apkAsset ? apkAsset.browser_download_url : null,
       apkApiUrl: apkAsset ? (apkAsset.url || '') : '',

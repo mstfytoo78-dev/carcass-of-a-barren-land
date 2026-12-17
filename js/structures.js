@@ -366,9 +366,9 @@ export class Structures {
 
     const edgeZ = -GRID / 2;
     if (piece === 'foundation') {
-      addOBB(0, 0, GRID / 2, GRID / 2, y + FOUND_H, false, 0, y - 0.20, true);
+      addOBB(0, 0, GRID / 2, GRID / 2, y + FOUND_H, true, 0, y - 0.20, true);
     } else if (piece === 'roof') {
-      addOBB(0, 0, GRID / 2 + 0.08, GRID / 2 + 0.08, y + 0.22, false, 0, y - 0.04, true);
+      addOBB(0, 0, GRID / 2 + 0.08, GRID / 2 + 0.08, y + 0.22, true, 0, y - 0.04, true);
     } else if (piece === 'wall_full') {
       addOBB(0, edgeZ, GRID / 2, 0.18, y + WALL_H, true, 0, y - 0.15);
     } else if (piece === 'wall_win') {
@@ -378,9 +378,10 @@ export class Structures {
       addOBB(-1.08, edgeZ, 0.42, 0.18, y + 2.14, true, 0, y + 1.02);
       addOBB( 1.08, edgeZ, 0.42, 0.18, y + 2.14, true, 0, y + 1.02);
     } else if (piece === 'wall_door') {
-      // Left & right solid wall sections leaving a real 1.16m open doorway in the middle!
+      // Left & right solid wall sections + overhead doorway lintel leaving a real 1.16m open doorway!
       addOBB(-1.04, edgeZ, 0.46, 0.18, y + WALL_H, true, 0, y - 0.15);
       addOBB( 1.04, edgeZ, 0.46, 0.18, y + WALL_H, true, 0, y - 0.15);
+      addOBB(0, edgeZ, 0.62, 0.18, y + WALL_H, true, 0, y + 2.16, true);
     } else if (piece === 'corner') {
       // Solid 90° L-corner (two perpendicular solid wall arms!)
       addOBB(0, edgeZ, GRID / 2, 0.18, y + WALL_H, true, 0, y - 0.15);

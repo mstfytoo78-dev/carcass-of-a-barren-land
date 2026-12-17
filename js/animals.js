@@ -247,13 +247,17 @@ export class Animals {
 
   _canWalk(x, z) {
     const G = this.G;
-    if (G.terrain.getHeight(x, z) < WATER + 0.7) return false;
+    const gy = G.terrain.getHeight(x, z);
+    if (gy < WATER + 0.7) return false;
     if (Math.abs(x) > LIMIT - 8 || Math.abs(z) > LIMIT - 8) return false;
     if (G.grid) {
       const cols = G.grid.query(x, z, 1.1);
       for (let i = 0; i < cols.length; i++) {
         const c = cols[i];
-        if (c.solid && !c.disabled) return false;
+        if (!c.solid || c.disabled) continue;
+        if (c.minY !== undefined && c.minY > gy + 1.55) continue;
+        if (c.top !== undefined && c.top < gy - 0.35) continue;
+        return false;
       }
     }
     return true;

@@ -1,4 +1,4 @@
-# 🧟 Carcass of a Barren Land (*Jifat Al-Qahl*) — 3D Survival (v1.7.9.1)
+# 🧟 Zombie Dayjur — 3D Survival (v1.7.9.2)
 
 A 3D open-world zombie survival game built for Android and Web with Three.js. Play solo, team up with friends online over the internet, or connect over local Wi-Fi / phone hotspot with zero internet required.
 
@@ -7,8 +7,16 @@ Created and maintained by **Mustafa** ([`mstfytoo78-dev/carcass-of-a-barren-land
 ---
 
 <p align="center">
-  <img src="assets/zombie-banner.gif" alt="Carcass of a Barren Land — 3D Zombie" width="320" />
+  <img src="assets/zombie-banner.gif" alt="Zombie Dayjur — 3D Zombie" width="320" />
 </p>
+
+## 🔥 What's New in v1.7.9.2
+- **🏷️ Official Rebrand to `Zombie Dayjur`:** Updated the game name across the Android launcher, menus, notifications, localization (all 8 languages), invites, and in-game updater while keeping the Cloudflare online relay server and existing player saves intact.
+- **🏠 Real Solid House & Building Roofs:** Upgraded house roofs with layered shingled courses, eaves/fascia trim, interior ceiling joists, ridge beam, and brick chimney backed by stepped solid walkable pitched roof colliders — and made ALL building, trader, and player-built roofs real solid 3D barriers (`solid: true`) against movement, camera, and 3D gunfire.
+- **🧱 100% Solid Colliders Across Structures & Buildings:** Carved a real breakable front display window in the gas station, added solid watchtower railings/deck/roof & stepped tent colliders in the military camp, added missing corner pillar colliders in ruins & warehouses, added doorway lintels & solid foundations/roofs in free-build, and upgraded bullets (`raycastSolid3D`) & vehicles/animals to true 3D height-aware collision.
+- **🕳️ Deep Cave Overhaul & Real Solid Cave Corners:** Replaced the flat tunnel wall colliders (which created phantom walls on the hillside) with 12 stepped slope tunnel wall & ceiling colliders, sealed entrance mouth terrain corners with layered rocky cliff wings & boulders, built sculpted floor-to-ceiling solid rock buttresses in all 4 underground cavern corners + tunnel-to-hall portal piers, added solid stalagmites/crystals/wall ribs, and fixed cave entrance arch roof snapping.
+
+---
 
 ## 🛠️ What's New in v1.7.9.1
 - **⚡ Startup Loading Freeze Fix:** Fixed the duplicate `win` identifier in `js/props.js` that caused v1.7.9 to stay stuck on the loading screen (`جاري تحميل العالم...`).

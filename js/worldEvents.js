@@ -653,22 +653,35 @@ export class WorldEvents {
       closed: false,
     };
 
-    // Register 100% SOLID walkable floor deck, front step, house walls & pillars in G.grid (ZERO walk-through meshes!)
+    // Register 100% SOLID walkable floor deck, front step, house walls, roof, awning & pillars in G.grid (ZERO walk-through meshes!)
     if (this.G.grid && typeof this.G.grid.add === 'function') {
       // Solid walkable wooden foundation deck & front porch
       this.G.grid.add({
         kind: 'box', x: tx, z: tz, hx: 3.7, hz: 3.1,
-        solid: false, top: ty + floorY, ref: { kind: 'floor' },
+        solid: true, minY: ty - 1.6, top: ty + floorY, ref: { kind: 'floor' },
       });
       // Solid front step
       this.G.grid.add({
         kind: 'box', x: tx, z: tz + 3.25, hx: 1.75, hz: 0.5,
-        solid: false, top: ty + 0.13, ref: { kind: 'floor' },
+        solid: true, minY: ty - 0.2, top: ty + 0.13, ref: { kind: 'floor' },
       });
       // Solid shop cabin walls + counter
       this.G.grid.add({
         kind: 'box', x: tx, z: tz, hx: 3.30, hz: 2.50,
-        solid: true, top: ty + floorY + 3.6, ref: { kind: 'wall' },
+        solid: true, minY: ty + floorY, top: ty + floorY + 3.15, ref: { kind: 'wall' },
+      });
+      // Solid stepped Trader house roof (lower eaves + upper crown) & front striped awning!
+      this.G.grid.add({
+        kind: 'box', x: tx, z: tz, hx: 3.48, hz: 2.68,
+        solid: true, isCeiling: true, minY: ty + floorY + 3.08, top: ty + floorY + 3.38, ref: { kind: 'ceiling' },
+      });
+      this.G.grid.add({
+        kind: 'box', x: tx, z: tz, hx: 3.22, hz: 2.38,
+        solid: true, isCeiling: true, minY: ty + floorY + 3.32, top: ty + floorY + 3.74, ref: { kind: 'ceiling' },
+      });
+      this.G.grid.add({
+        kind: 'box', x: tx, z: tz + 2.82, hx: 1.55, hz: 0.56,
+        solid: true, isCeiling: true, minY: ty + floorY + 2.38, top: ty + floorY + 2.68, ref: { kind: 'ceiling' },
       });
       // Solid front porch pillars
       this.G.grid.add({ kind: 'box', x: tx - 2.9, z: tz + 2.95, hx: 0.14, hz: 0.14, solid: true, top: ty + floorY + 2.6, ref: { kind: 'wall' } });

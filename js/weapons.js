@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ITEMS } from './items.js';
 import { WATER } from './terrain.js';
-import { part, mergeGeometries, rayCollider2D, clamp } from './utils.js';
+import { part, mergeGeometries, rayCollider2D, raycastSolid3D, clamp } from './utils.js';
 import { preloadWeaponGLB, cloneAlignedWeaponGLB } from './glb.js';
 
 const box = (w, h, d, c, o = {}) => part(new THREE.BoxGeometry(w, h, d), c, o);
@@ -960,23 +960,14 @@ export class Weapons {
       dir.z += (Math.random() - 0.5) * sp;
       dir.normalize();
 
-      let maxD = d.range || 120;
-      const hLen = Math.hypot(dir.x, dir.z) || 0.001;
-      const hdx = dir.x / hLen, hdz = dir.z / hLen;
-      const cols = G.grid.query(origin.x + dir.x * 20, origin.z + dir.z * 20, 28);
-      for (const c of cols) {
-        if (!c.solid || c.disabled) continue;
-        // Never collide passenger drive-by bullets with their own vehicle!
-        if (G.player.vehicle && c.ref === G.player.vehicle) continue;
-        const t2 = rayCollider2D(origin.x, origin.z, hdx, hdz, c);
-        const t3 = t2 / hLen;
-        if (t3 > 0.3 && t3 < maxD) {
-          const hitY = origin.y + dir.y * t3;
-          if (c.top !== undefined && hitY > c.top + 0.15) continue;
-          if (c.minY !== undefined && hitY < c.minY - 0.15) continue;
-          maxD = t3;
-        }
-      }
+      const range = d.range || 120;
+      const maxD = raycastSolid3D(
+        G.grid,
+        origin.x, origin.y, origin.z,
+        dir.x, dir.y, dir.z,
+        range,
+        G.player.vehicle || null
+      );
 
       if (G.events && G.events.hitGlassRay) G.events.hitGlassRay(origin, dir, Math.min(maxD + 1.0, d.range || 120));
       if (G.events && G.events.hitBossRay && G.events.hitBossRay(origin, dir, maxD, d.dmg || 32)) { continue; }
