@@ -200,7 +200,13 @@ function houseLayout(rng) {
   P.push(prism(d / 2 + 0.45, 1.85, w + 0.65, roofC, { y: H + 0.12, vary: 0.07 }));
   // Solid grounded interior furniture (every piece has an exact collider below!)
   P.push(box(1.6, 0.82, 0.9, 0x5a4030, { x: 2.2, y: 0.48, z: -2.2 }));
-  P.push(box(2.0, 0.56, 1.2, 0x7a3030, { x: -2.5, y: 0.35, z: 1.5 }));
+  // Real dressed bed (was a flat crimson placeholder box with no actual bed shape)
+  P.push(box(2.0, 0.26, 1.2, 0x6b4423, { x: -2.5, y: 0.13, z: 1.5 })); // frame base
+  P.push(box(1.9, 0.18, 1.1, 0xe9e4d8, { x: -2.5, y: 0.35, z: 1.5, vary: 0.03 })); // mattress
+  P.push(box(1.3, 0.07, 0.78, 0xb94a48, { x: -2.75, y: 0.47, z: 1.5 })); // blanket/sheet
+  P.push(box(0.38, 0.14, 0.82, 0xf5f1e6, { x: -3.24, y: 0.50, z: 1.5, vary: 0.02 })); // pillow
+  P.push(box(0.10, 0.62, 1.2, 0x6b4423, { x: -3.48, y: 0.31, z: 1.5 })); // headboard
+  P.push(box(0.10, 0.40, 1.2, 0x6b4423, { x: -1.52, y: 0.20, z: 1.5 })); // footboard
   P.push(box(0.7, 1.9, 0.5, 0x4a3828, { x: 3.45, y: 1.02, z: 1.6 }));
   // Wall colliders are carved to match the visual window/door cutouts above — every window
   // is split into a sill (0..winBot) + lintel (winTop..H) collider pair with NOTHING solid in
