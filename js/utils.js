@@ -291,13 +291,15 @@ export function resolveCollisions(grid, pos, r, ignore = null, filter = null, fo
 
 const _ceilQ = [];
 // Returns lowest solid ceiling / roof / upper-floor / staircase underside Y above footY at (x,z), or Infinity if open sky.
-export function ceilingHeightAt(grid, x, z, footY, pad = 0.24) {
+// minClear prevents stairs/steps right in front of the player's shins from being mistaken for an overhead ceiling!
+export function ceilingHeightAt(grid, x, z, footY, pad = 0.24, minClear = 0.22) {
   let lowest = Infinity;
   const cols = grid.query(x, z, 2.6, _ceilQ);
   for (let i = 0; i < cols.length; i++) {
     const c = cols[i];
     if (c.disabled || (!c.solid && !c.isCeiling)) continue;
-    if (c.minY === undefined || c.minY <= footY + 0.22) continue;
+    const reqClear = c.isStairStep ? Math.max(minClear, 0.78) : minClear;
+    if (c.minY === undefined || c.minY <= footY + reqClear) continue;
     if (c.minY < lowest && pointInCollider(x, z, c, pad)) {
       lowest = c.minY;
     }

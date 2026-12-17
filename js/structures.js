@@ -153,6 +153,56 @@ function buildPieceGeo(piece, matDef) {
     // Side stringer beams / railings
     P.push(box(0.14, 0.30, 3.9, t, { x: -GRID / 2 + 0.07, y: WALL_H / 2 + 0.15, rx: Math.atan2(WALL_H, GRID) }));
     P.push(box(0.14, 0.30, 3.9, t, { x:  GRID / 2 - 0.07, y: WALL_H / 2 + 0.15, rx: Math.atan2(WALL_H, GRID) }));
+  } else if (piece === 'door') {
+    // Ghost preview of hinged door sitting centered in doorway edgeZ (-1.5m)
+    const isIron = matDef.id === 'iron';
+    const dc = isIron ? 0x52606d : 0x7b5230;
+    const dt = isIron ? 0x2f3942 : 0x4b311b;
+    const dw = 1.12, dh = 2.12;
+    P.push(box(dw, dh, 0.10, dc, { x: 0, y: dh / 2, z: edgeZ, vary: isIron ? 0.04 : 0.10 }));
+    P.push(box(dw + 0.04, 0.12, 0.13, dt, { x: 0, y: 0.34, z: edgeZ }));
+    P.push(box(dw + 0.04, 0.12, 0.13, dt, { x: 0, y: dh - 0.34, z: edgeZ }));
+    if (isIron) {
+      P.push(box(dw + 0.04, 0.12, 0.14, dt, { x: 0, y: dh * 0.5, z: edgeZ }));
+      P.push(box(0.42, 0.22, 0.14, 0x161b20, { x: 0, y: 1.56, z: edgeZ }));
+    } else {
+      P.push(box(dw * 0.96, 0.10, 0.12, dt, { x: 0, y: dh * 0.5, z: edgeZ, rz: 0.72 }));
+    }
+    P.push(box(0.14, 0.06, 0.22, isIron ? 0xd0d8e0 : 0xd4a644, { x: dw * 0.36, y: 1.02, z: edgeZ }));
+  }
+  return mergeGeometries(P);
+}
+
+// Shared hinged door leaf builder (hinge at local x=0, leaf extends +X by w, bottom at y=0)
+export function buildDoorLeafGeo(w, h, matType = 'wood') {
+  const isIron = matType === 'iron';
+  const dc = isIron ? 0x52606d : 0x7b5230;
+  const dt = isIron ? 0x2d3740 : 0x4b311b;
+  const knob = isIron ? 0xcbd5e1 : 0xd9a441;
+  const P = [
+    box(w, h, 0.10, dc, { x: w / 2, y: h / 2, vary: isIron ? 0.04 : 0.11 }),
+    // Top & bottom horizontal cross-bars
+    box(w + 0.02, 0.12, 0.13, dt, { x: w / 2, y: 0.28 }),
+    box(w + 0.02, 0.12, 0.13, dt, { x: w / 2, y: h - 0.28 }),
+    // Heavy strap hinges on hinge side (x near 0)
+    box(0.24, 0.09, 0.14, 0x22262b, { x: 0.12, y: 0.42 }),
+    box(0.24, 0.09, 0.14, 0x22262b, { x: 0.12, y: h - 0.42 }),
+    // Handle / doorknob on BOTH front & back faces
+    box(0.15, 0.06, 0.24, knob, { x: w - 0.16, y: 1.02 }),
+  ];
+  if (isIron) {
+    // Reinforced steel middle cross-bar, outer steel frame rails, rivets & barred peep-grate!
+    P.push(box(w + 0.02, 0.13, 0.14, dt, { x: w / 2, y: h * 0.50 }));
+    P.push(box(0.10, h, 0.13, dt, { x: 0.05, y: h / 2 }));
+    P.push(box(0.10, h, 0.13, dt, { x: w - 0.05, y: h / 2 }));
+    P.push(box(0.40, 0.22, 0.14, 0x11161c, { x: w / 2, y: Math.min(h - 0.48, 1.56) }));
+    P.push(box(0.05, 0.22, 0.15, dt, { x: w / 2 - 0.10, y: Math.min(h - 0.48, 1.56) }));
+    P.push(box(0.05, 0.22, 0.15, dt, { x: w / 2 + 0.10, y: Math.min(h - 0.48, 1.56) }));
+  } else {
+    // Diagonal timber brace & plank grooves for rustic wood door
+    P.push(box(w * 0.92, 0.10, 0.12, dt, { x: w / 2, y: h * 0.52, rz: 0.68 }));
+    P.push(box(0.05, h - 0.12, 0.12, dt, { x: w * 0.33, y: h / 2 }));
+    P.push(box(0.05, h - 0.12, 0.12, dt, { x: w * 0.67, y: h / 2 }));
   }
   return mergeGeometries(P);
 }
@@ -328,6 +378,39 @@ export class Structures {
     const mDef = BUILD_MATS.find(m => m.id === matId);
     if (!geo || !matObj || !pDef || !mDef) return null;
 
+    const cos = Math.cos(rot), sin = Math.sin(rot);
+    const toW = (lx, lz) => [x + lx * cos + lz * sin, z - lx * sin + lz * cos];
+    const edgeZ = -GRID / 2;
+
+    // Interactive hinged door piece (wood/stone = destructible with HP %; iron = indestructible with knock feedback!)
+    if (piece === 'door' && this.G.props && typeof this.G.props.addDoor === 'function') {
+      const [dx, dz] = toW(0, edgeZ);
+      const doorMat = matId === 'iron' ? 'iron' : 'wood';
+      const maxHp = matId === 'iron' ? Infinity : Math.round(pDef.hp * (matId === 'stone' ? 1.75 : 1.0));
+      const door = this.G.props.addDoor(dx, y, dz, 1.12, 2.12, rot, doorMat, {
+        hp: hp !== undefined ? hp : maxHp,
+        maxHp,
+        fromBuild: true,
+      });
+      const s = {
+        kind: 'structure',
+        type: 'freebuild',
+        piece: 'door',
+        mat: matId,
+        x, y, z, rot,
+        hp: door.hp,
+        maxHp: door.maxHp,
+        mesh: door.root,
+        door,
+        light: null,
+        cols: door.col ? [door.col] : [],
+        t: 0,
+      };
+      door.structRef = s;
+      this.list.push(s);
+      return s;
+    }
+
     const mesh = new THREE.Mesh(geo, matObj);
     mesh.position.set(x, y, z);
     mesh.rotation.y = rot;
@@ -351,20 +434,18 @@ export class Structures {
       t: 0,
     };
 
-    const cos = Math.cos(rot), sin = Math.sin(rot);
-    const toW = (lx, lz) => [x + lx * cos + lz * sin, z - lx * sin + lz * cos];
-    const addOBB = (lx, lz, hx, hz, top, solid = true, rExtra = 0, minY = undefined, isCeiling = false) => {
+    const addOBB = (lx, lz, hx, hz, top, solid = true, rExtra = 0, minY = undefined, isCeiling = false, isStairStep = false) => {
       const [wx, wz] = toW(lx, lz);
       const c2 = Math.cos(rot + rExtra), s2 = Math.sin(rot + rExtra);
       const colObj = { kind: 'obb', x: wx, z: wz, hx, hz, cos: c2, sin: s2, solid, top, ref: s };
       if (minY !== undefined) colObj.minY = minY;
       if (isCeiling) colObj.isCeiling = true;
+      if (isStairStep) colObj.isStairStep = true;
       const col = this.grid.add(colObj);
       s.cols.push(col);
       return col;
     };
 
-    const edgeZ = -GRID / 2;
     if (piece === 'foundation') {
       addOBB(0, 0, GRID / 2, GRID / 2, y + FOUND_H, true, 0, y - 0.20, true);
     } else if (piece === 'roof') {
@@ -395,7 +476,7 @@ export class Structures {
         const sz = GRID / 2 - (i + 0.5) * stepD;
         const top = y + (i + 1) * stepH;
         const minY = i === 0 ? y : top - 0.34;
-        addOBB(0, sz, GRID / 2 - 0.08, stepD / 2 + 0.03, top, true, 0, minY, true);
+        addOBB(0, sz, GRID / 2 - 0.08, stepD / 2 + 0.03, top, true, 0, minY, true, true);
       }
     }
     s.col = s.cols[0] || null;
@@ -404,6 +485,10 @@ export class Structures {
   }
 
   damage(s, amt) {
+    if (s && s.door && this.G.props && this.G.props.hitDoor) {
+      this.G.props.hitDoor(s.door, amt);
+      return;
+    }
     s.hp -= amt;
     if (s.hp <= 0) this.remove(s);
   }
@@ -412,12 +497,16 @@ export class Structures {
     const idx = this.list.indexOf(s);
     if (idx < 0) return;
     this.list.splice(idx, 1);
-    this.scene.remove(s.mesh);
-    if (s.light) this.scene.remove(s.light);
-    if (s.cols && s.cols.length) {
-      for (const c of s.cols) this.grid.remove(c);
-    } else if (s.col) {
-      this.grid.remove(s.col);
+    if (s.door && this.G.props && this.G.props.removeDoor) {
+      this.G.props.removeDoor(s.door);
+    } else {
+      if (s.mesh) this.scene.remove(s.mesh);
+      if (s.light) this.scene.remove(s.light);
+      if (s.cols && s.cols.length) {
+        for (const c of s.cols) this.grid.remove(c);
+      } else if (s.col) {
+        this.grid.remove(s.col);
+      }
     }
     if (s.mat === 'stone' || s.mat === 'iron') this.G.particles.stone(s.x, s.y + 0.6, s.z);
     else this.G.particles.wood(s.x, s.y + 0.6, s.z);
@@ -475,8 +564,8 @@ export class Structures {
     const rawZ = player.pos.z + fz * dist;
 
     // Snap cleanly onto the 3m architectural house grid!
-    const gx = Math.round(rawX / GRID) * GRID;
-    const gz = Math.round(rawZ / GRID) * GRID;
+    let gx = Math.round(rawX / GRID) * GRID;
+    let gz = Math.round(rawZ / GRID) * GRID;
 
     // Sample all 4 corners of the 3x3 tile so foundation floors NEVER let terrain grass poke through!
     const t = this.G.terrain;
@@ -523,7 +612,28 @@ export class Structures {
 
     // Orient facing nearest 90° increment + user manual rotation offset
     const autoStep = Math.round(player.yaw / (Math.PI / 2));
-    const rot = (autoStep + this.buildRotStep) * (Math.PI / 2);
+    let rot = (autoStep + this.buildRotStep) * (Math.PI / 2);
+
+    // Smart auto-snap: when placing a Door piece, snap flush inside the nearest open wall_door frame!
+    if (piece === 'door') {
+      let bestFrame = null, bestFD = 3.6;
+      for (let i = 0; i < this.list.length; i++) {
+        const s = this.list[i];
+        if (s.type !== 'freebuild' || s.piece !== 'wall_door') continue;
+        if (Math.abs((s.y || 0) - player.pos.y) > 2.4) continue;
+        const c = Math.cos(s.rot || 0), sn = Math.sin(s.rot || 0);
+        const fxW = s.x + (-GRID / 2) * sn;
+        const fzW = s.z + (-GRID / 2) * c;
+        const fd = Math.hypot(fxW - rawX, fzW - rawZ);
+        if (fd < bestFD) { bestFD = fd; bestFrame = s; }
+      }
+      if (bestFrame) {
+        gx = bestFrame.x;
+        y = bestFrame.y;
+        gz = bestFrame.z;
+        rot = bestFrame.rot || 0;
+      }
+    }
 
     const pDef = BUILD_PIECES.find(p => p.id === piece);
     const mDef = BUILD_MATS.find(m => m.id === matId);
@@ -656,10 +766,13 @@ export class Structures {
 
   toJSON() {
     return this.list.map(s => {
+      const hpVal = s.door ? s.door.hp : s.hp;
       if (s.type === 'freebuild') {
-        return { type: 'freebuild', piece: s.piece, mat: s.mat, x: s.x, y: s.y, z: s.z, rot: s.rot, hp: Math.round(s.hp) };
+        const out = { type: 'freebuild', piece: s.piece, mat: s.mat, x: s.x, y: s.y, z: s.z, rot: s.rot };
+        if (Number.isFinite(hpVal)) out.hp = Math.round(hpVal);
+        return out;
       }
-      return { type: s.type, x: s.x, z: s.z, rot: s.rot, hp: Math.round(s.hp) };
+      return { type: s.type, x: s.x, z: s.z, rot: s.rot, hp: Math.round(hpVal) };
     });
   }
 }

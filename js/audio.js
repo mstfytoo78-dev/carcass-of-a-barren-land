@@ -629,4 +629,39 @@ export class Audio {
     this._tone(784.0, 0.14, 'triangle', 0.30, 0, 0.18, 'craft');
     this._tone(1046.5, 0.32, 'sine', 0.32, 0, 0.27, 'craft');
   }
+
+  doorOpen(isMetal = false, opening = true) {
+    if (isMetal) {
+      this._tone(opening ? 190 : 145, 0.16, 'sawtooth', 0.22, opening ? 240 : 110, 0, 'craft');
+      this._noise(0.10, 1400, 'bandpass', 0.18, 4.0, 0.05, 'craft');
+    } else {
+      this._tone(opening ? 240 : 185, 0.15, 'triangle', 0.20, opening ? 310 : 140, 0, 'craft');
+      this._noise(0.08, 700, 'bandpass', 0.14, 2.2, 0.03, 'craft');
+    }
+  }
+
+  doorKnock(isMetal = false, vol = 1.0) {
+    const g = Math.max(0.15, Math.min(1.0, vol));
+    if (isMetal) {
+      // Heavy metallic bang + resonant iron clang (indestructible iron door!)
+      this._tone(165, 0.22, 'triangle', 0.34 * g, 95, 0, 'creatures');
+      this._tone(520, 0.26, 'square', 0.16 * g, 420, 0.01, 'creatures');
+      this._noise(0.12, 2200, 'bandpass', 0.28 * g, 3.8, 0, 'creatures');
+    } else {
+      // Hollow heavy wooden thud
+      this._tone(115, 0.14, 'sine', 0.32 * g, 52, 0, 'creatures');
+      this._noise(0.09, 550, 'bandpass', 0.26 * g, 1.8, 0, 'creatures');
+    }
+  }
+
+  doorBreak() {
+    this._noise(0.32, 650, 'bandpass', 0.44, 1.1, 0, 'creatures');
+    this._tone(120, 0.26, 'sawtooth', 0.32, 38, 0, 'creatures');
+    this._noise(0.22, 1300, 'highpass', 0.24, 1.0, 0.08, 'creatures');
+  }
+
+  fuelPump() {
+    this._tone(140, 0.12, 'sine', 0.12, 165, 0, 'craft');
+    this._noise(0.12, 950, 'bandpass', 0.10, 2.5, 0.02, 'craft');
+  }
 }

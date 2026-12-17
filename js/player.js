@@ -85,6 +85,7 @@ export class Player {
     this.interactTarget = null;
     this.sprinting = false;
     this.sprintToggle = false;
+    this.sprintExhausted = false;
     this.autoWalk = false;
 
     // Stance ('stand' | 'crouch' | 'prone'), Swimming & Perspective ('fp' | 'tp')
@@ -449,6 +450,12 @@ export class Player {
   toggleSprint(force) {
     if (this.vehicle || this.hp <= 0) return;
     const next = force !== undefined ? !!force : !this.sprintToggle;
+    if (next && (this.sprintExhausted || this.stamina < 30)) {
+      this.sprintExhausted = true;
+      this.sprintToggle = false;
+      if (this.G.ui && this.G.ui.syncSprintUI) this.G.ui.syncSprintUI();
+      return;
+    }
     if (next && this.stance !== 'stand') {
       this.setStance('stand');
       if (this.stance !== 'stand') return; // blocked by low ceiling
@@ -606,6 +613,9 @@ export class Player {
   enterVehicle(v, seat = 'auto') {
     if (this.vehicle || !v) return;
     const resolvedSeat = seat === 'auto' ? (v.remoteDriverId ? 'passenger' : 'driver') : seat;
+    if (this.G.props && this.G.props.heldFuelPump && this.G.props.detachFuelPump) {
+      this.G.props.detachFuelPump(this.G.props.heldFuelPump);
+    }
     this.vehicle = v;
     this.vehSeat = resolvedSeat;
     this.vehLeanOut = false;
@@ -872,8 +882,18 @@ export class Player {
         if (G.ach) G.ach.inc('corpsesRecovered', 1);
         G.ui.toast('💀 استعدت جميع أغراضك من جثتك!');
       }
+    } else if (t.kind === 'door') {
+      if (G.props && G.props.toggleDoor) G.props.toggleDoor(t);
+    } else if (t.kind === 'fuel_pump') {
+      if (G.props && G.props.interactFuelPump) G.props.interactFuelPump(t);
+    } else if (t.kind === 'fuel_cap' && t.vehicle) {
+      if (G.props && G.props.attachNozzleToVehicle) G.props.attachNozzleToVehicle(t.vehicle);
     } else if (t.kind === 'vehicle') {
-      this.enterVehicle(t);
+      if (G.props && G.props.heldFuelPump && G.props.attachNozzleToVehicle) {
+        G.props.attachNozzleToVehicle(t);
+      } else {
+        this.enterVehicle(t);
+      }
     } else if (t.kind === 'structure' && t.type === 'workbench') {
       G.ui.toggleCraft(true);
     } else if (t.kind === 'animal') {
@@ -941,10 +961,44 @@ export class Player {
     return h;
   }
 
+  // Real walkable floor/stair/roof height beneath a camera XZ point so camera NEVER sinks beneath stairs!
+  _cameraFloorAt(x, z, refY) {
+    const cInfo = this.G.caves ? this.G.caves.floorInfoAt(x, z, refY) : null;
+    let h = cInfo ? cInfo.floorY : this.G.terrain.getHeight(x, z);
+    const cols = this.G.grid.query(x, z, 1.8);
+    const maxSurf = refY + 0.34;
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      if (c.disabled || c.top === undefined || c.top > maxSurf) continue;
+      if (cInfo && c.top > cInfo.ceilY + 0.5) continue;
+      if (c.minY !== undefined && refY < c.minY - 0.35) continue;
+      if (pointInCollider(x, z, c, 0.14) && c.top > h) h = c.top;
+    }
+    return h;
+  }
+
   _findInteractable() {
     if (this.vehicle) return null;
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
     const eyeY = this.pos.y + this.eyeH;
+
+    // When holding a Gas Station fuel hose nozzle, prioritize a nearby vehicle's dedicated fuel filler cap!
+    if (this.G.props && this.G.props.heldFuelPump && this.G.vehicles && this.G.vehicles.list) {
+      let bestCap = null, bestCapD = 3.8;
+      for (const v of this.G.vehicles.list) {
+        if (!v || v.hp <= 0) continue;
+        const cp = v.getFuelCapWorldPos ? v.getFuelCapWorldPos(new THREE.Vector3()) : v.pos;
+        const dCap = Math.hypot(cp.x - this.pos.x, cp.z - this.pos.z);
+        const dVeh = Math.hypot(v.pos.x - this.pos.x, v.pos.z - this.pos.z);
+        const dEff = Math.min(dCap, dVeh + 0.35);
+        if (dEff < bestCapD && Math.abs(v.pos.y - this.pos.y) < 2.5) {
+          bestCapD = dEff;
+          bestCap = { kind: 'fuel_cap', vehicle: v, x: cp.x, y: cp.y, z: cp.z };
+        }
+      }
+      if (bestCap) return bestCap;
+    }
+
     const cols = this.G.grid.query(this.pos.x + fx * 1.4, this.pos.z + fz * 1.4, 4.2);
     let best = null, bestScore = Infinity;
     const seen = new Set();
@@ -955,20 +1009,21 @@ export class Player {
       seen.add(r);
       if (r.kind === 'bush' && r.harvested >= 0) continue;
       if (r.kind === 'ore' && !r.alive) continue;
+      if (r.kind === 'door' && r.broken) continue;
       const isWorkbench = r.kind === 'structure' && (r.type === 'workbench' || r.type === 'bed');
-      if (!isWorkbench && !['crate', 'bush', 'bag', 'corpse', 'vehicle', 'ore', 'airdrop', 'trader'].includes(r.kind)) continue;
+      if (!isWorkbench && !['crate', 'bush', 'bag', 'corpse', 'vehicle', 'ore', 'airdrop', 'trader', 'door', 'fuel_pump'].includes(r.kind)) continue;
       const tx = r.kind === 'vehicle' ? r.pos.x : (r.x !== undefined ? r.x : c.x);
       const tz = r.kind === 'vehicle' ? r.pos.z : (r.z !== undefined ? r.z : c.z);
       const ty = r.kind === 'vehicle' ? r.pos.y : (r.y !== undefined ? r.y : this.pos.y);
       if (Math.abs(ty - this.pos.y) > (r.kind === 'ore' ? 2.8 : 2.2)) continue;
       const d = Math.hypot(tx - this.pos.x, tz - this.pos.z);
-      const maxD = r.kind === 'vehicle' ? 4.2 : r.kind === 'corpse' ? 3.4 : isWorkbench ? 3.4 : r.kind === 'ore' ? 3.3 : 2.9;
+      const maxD = r.kind === 'vehicle' ? 4.2 : r.kind === 'corpse' ? 3.4 : (isWorkbench || r.kind === 'fuel_pump') ? 3.4 : r.kind === 'door' ? 3.1 : r.kind === 'ore' ? 3.3 : 2.9;
       if (d > maxD) continue;
       const dot = ((tx - this.pos.x) * fx + (tz - this.pos.z) * fz) / (d || 1);
       if (dot < 0.05 && d > 1.7) continue;
       // Strict Line-of-Sight check: NEVER allow opening crates/bags/vehicles through solid walls!
-      if (r.kind !== 'ore' && !hasLineOfSight(this.G.grid, this.pos.x, this.pos.z, tx, tz, eyeY, ty + 0.55, r)) continue;
-      const score = d - dot * 0.8 - (r.kind === 'corpse' ? 0.5 : 0);
+      if (r.kind !== 'ore' && r.kind !== 'door' && r.kind !== 'fuel_pump' && !hasLineOfSight(this.G.grid, this.pos.x, this.pos.z, tx, tz, eyeY, ty + 0.55, r)) continue;
+      const score = d - dot * 0.8 - (r.kind === 'corpse' ? 0.5 : r.kind === 'door' ? 0.35 : r.kind === 'fuel_pump' ? 0.45 : 0);
       if (score < bestScore) { bestScore = score; best = r; }
     }
     if (this.G.animals && !best) {
@@ -1444,9 +1499,9 @@ export class Player {
       return;
     }
 
-    // Survival vitals drain
-    this.food = Math.max(0, this.food - dt * 0.09);
-    this.water = Math.max(0, this.water - dt * 0.13);
+    // Survival vitals drain (v1.7.9.3: 5% slower food & water loss)
+    this.food = Math.max(0, this.food - dt * 0.09 * 0.95);
+    this.water = Math.max(0, this.water - dt * 0.13 * 0.95);
     if (this.vehicle && this.vehicle.turretCd > 0) this.vehicle.turretCd = Math.max(0, this.vehicle.turretCd - dt);
     if (this.downed) {
       this.downTimer -= dt;
@@ -1460,9 +1515,12 @@ export class Player {
     }
     if (this.food <= 0) this.damage(dt * 2.2, 'الجوع');
     if (this.water <= 0) this.damage(dt * 3.0, 'العطش');
-    if (this.food > 70 && this.water > 70 && this.hp < 100) {
-      // v1.2.1: +30% faster healing when well fed & hydrated (0.55 -> 0.715 HP/s)
-      this.hp = Math.min(100, this.hp + dt * 0.715);
+    if (this.hp < 100 && !this.downed) {
+      // v1.7.9.3: +70% health regeneration speed from food (>70), plus +10% health regeneration speed from drink (>70)
+      let regenRate = 0;
+      if (this.food > 70) regenRate += 0.715 * 1.70;
+      if (this.water > 70) regenRate += 0.715 * 0.10;
+      if (regenRate > 0) this.hp = Math.min(100, this.hp + dt * regenRate);
     }
 
     const uiBlockingInput = !!(G.ui && (G.ui.pauseOpen || G.ui.settingsOpen || G.ui.editorMode));
@@ -1558,19 +1616,46 @@ export class Player {
 
     // Dedicated Sprint Control ONLY (NO auto-sprint when walking with joystick!):
     // Activates via dedicated customizable Sprint button (#t-sprint), Keyboard Sprint key, or Gamepad L3!
+    // v1.7.9.3: Auto-turns OFF sprint when stamina depletes (0%) and unlocks at >= 30% recovery!
+    if (this.stamina <= 0.5) {
+      const wasActive = !this.sprintExhausted || this.sprintToggle || this.touchSprint;
+      this.sprintExhausted = true;
+      this.sprintToggle = false;
+      this.touchSprint = false;
+      if (wasActive && G.ui && G.ui.syncSprintUI) G.ui.syncSprintUI();
+    } else if (this.sprintExhausted && this.stamina >= 30) {
+      this.sprintExhausted = false;
+      if (G.ui && G.ui.syncSprintUI) G.ui.syncSprintUI();
+    }
+
     const keySprint = inp ? inp.isKeyDown('sprint') : (!!k['ShiftLeft'] || !!k['ShiftRight']);
     const padSprint = !!(inp && inp.padSprintHeld);
     const explicitSprint = keySprint || padSprint || this.touchSprint || this.sprintToggle;
-    const wantSprint = explicitSprint && mz > 0.15;
+    const wantSprint = explicitSprint && mz > 0.15 && !this.sprintExhausted;
     if (wantSprint && (keySprint || this.touchSprint) && this.stance !== 'stand') {
       this.setStance('stand');
     }
-    const sprinting = this.stance === 'stand' && moving && wantSprint && this.stamina > 2 && (!inWater || this.swimming);
+    const sprinting = !this.sprintExhausted && this.stance === 'stand' && moving && wantSprint && this.stamina > 0.5 && (!inWater || this.swimming);
     this.sprinting = sprinting;
 
     // v1.2.1: Stamina improved by 40% — sprint drains 40% slower and recovers 40% faster
-    if (sprinting) this.stamina = Math.max(0, this.stamina - dt * (this.swimming ? 6.8 : 9.6));
-    else this.stamina = Math.min(100, this.stamina + dt * (moving ? 12.6 : 23.8));
+    if (sprinting) {
+      this.stamina = Math.max(0, this.stamina - dt * (this.swimming ? 6.8 : 9.6));
+      if (this.stamina <= 0.5) {
+        this.stamina = 0;
+        this.sprintExhausted = true;
+        this.sprintToggle = false;
+        this.touchSprint = false;
+        this.sprinting = false;
+        if (G.ui && G.ui.syncSprintUI) G.ui.syncSprintUI();
+      }
+    } else {
+      this.stamina = Math.min(100, this.stamina + dt * (moving ? 12.6 : 23.8));
+      if (this.sprintExhausted && this.stamina >= 30) {
+        this.sprintExhausted = false;
+        if (G.ui && G.ui.syncSprintUI) G.ui.syncSprintUI();
+      }
+    }
 
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
@@ -1687,7 +1772,8 @@ export class Player {
     const cInfo = G.caves ? G.caves.floorInfoAt(this.pos.x, this.pos.z, this.pos.y) : null;
     const floorNow = this._floorHeight(this.pos.x, this.pos.z);
     const bodyHNow = BODY_H[this.stance] || BODY_H.stand;
-    const structCeil = ceilingHeightAt(G.grid, this.pos.x, this.pos.z, this.pos.y, 0.22);
+    const camMinClear = this.stance === 'prone' ? 0.34 : this.stance === 'crouch' ? 0.80 : 1.18;
+    const structCeil = ceilingHeightAt(G.grid, this.pos.x, this.pos.z, this.pos.y, 0.22, camMinClear);
     let maxHeadY = structCeil - 0.04;
     if (cInfo && cInfo.ceilY - 0.18 < maxHeadY) maxHeadY = cInfo.ceilY - 0.18;
     if (this.pos.y + bodyHNow > maxHeadY && maxHeadY > floorNow + 0.4) {
@@ -1747,16 +1833,17 @@ export class Player {
       }
     }
 
-    // Camera positioning (1st-person OR 3rd-person with Universal Overhead Ceiling Pull-In & 3D Raycast!)
+    // Camera positioning (1st-person OR 3rd-person with Universal Overhead Ceiling Pull-In & Stair Anti-Clip!)
     const bob = moving && this.onGround
       ? Math.sin(performance.now() * (this.stance === 'prone' ? 0.0055 : sprinting ? 0.013 : 0.0095))
         * (this.stance === 'prone' ? 0.018 : sprinting ? 0.075 : 0.045)
       : 0;
 
     const isScopeActive = !!(G.weapons && G.weapons.scoped && G.weapons.def.scope);
+    const minPivotY = this.pos.y + Math.max(0.36, Math.min(this.eyeH * 0.65, 0.95));
     if (this.viewMode === 'tp' && !isScopeActive) {
       const playerCeil = Math.min(
-        ceilingHeightAt(G.grid, this.pos.x, this.pos.z, this.pos.y, 0.36),
+        ceilingHeightAt(G.grid, this.pos.x, this.pos.z, this.pos.y, 0.30, camMinClear),
         cInfo ? cInfo.ceilY : Infinity
       );
       const headRoom = playerCeil - this.pos.y;
@@ -1772,9 +1859,12 @@ export class Player {
       const pivotX = this.pos.x + rx * shOff;
       const pivotZ = this.pos.z + rz * shOff;
       const pivotLift = underOverhead ? 0.06 : 0.22;
-      const pivotY = Math.min(
-        this.pos.y + Math.max(0.38, this.eyeH - 0.1) + pivotLift,
-        playerCeil - 0.26
+      const pivotY = Math.max(
+        minPivotY,
+        Math.min(
+          this.pos.y + Math.max(0.38, this.eyeH - 0.1) + pivotLift,
+          playerCeil - 0.26
+        )
       );
 
       const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
@@ -1793,10 +1883,15 @@ export class Player {
 
       const cx = pivotX + bdx * camDist;
       const cz = pivotZ + bdz * camDist;
+      const camFloorRefY = Math.max(this.pos.y + 0.45, pivotY - 0.12);
+      const camFloor = this._cameraFloorAt(cx, cz, camFloorRefY);
       const camCave = G.caves ? G.caves.floorInfoAt(cx, cz, this.pos.y) : null;
-      const camStructCeil = ceilingHeightAt(G.grid, cx, cz, this.pos.y, 0.24);
+      const camStructCeil = ceilingHeightAt(G.grid, cx, cz, Math.max(this.pos.y, camFloor), 0.24, camMinClear);
       const maxCamY = Math.min(playerCeil, camStructCeil, camCave ? camCave.ceilY : Infinity) - 0.28;
-      const minCamY = camCave ? (camCave.floorY + 0.32) : (G.terrain.getHeight(cx, cz) + 0.32);
+      const minCamY = Math.max(
+        camCave ? (camCave.floorY + 0.34) : (G.terrain.getHeight(cx, cz) + 0.34),
+        camFloor + 0.34
+      );
       const desiredY = pivotY + bdy * camDist;
       const cy = maxCamY > minCamY ? clamp(desiredY, minCamY, maxCamY) : Math.max(desiredY, minCamY);
 
@@ -1808,11 +1903,14 @@ export class Player {
     } else if (this.viewMode === 'front' && !isScopeActive) {
       // Front / Reverse 3rd-Person Camera: looks directly at player's face, weapon & everything behind!
       const playerCeil = Math.min(
-        ceilingHeightAt(G.grid, this.pos.x, this.pos.z, this.pos.y, 0.36),
+        ceilingHeightAt(G.grid, this.pos.x, this.pos.z, this.pos.y, 0.30, camMinClear),
         cInfo ? cInfo.ceilY : Infinity
       );
       const desiredDist = this.stance === 'prone' ? 2.4 : this.stance === 'crouch' ? 2.75 : 3.25;
-      const pivotY = Math.min(this.pos.y + Math.max(0.42, this.eyeH - 0.12), playerCeil - 0.25);
+      const pivotY = Math.max(
+        minPivotY,
+        Math.min(this.pos.y + Math.max(0.42, this.eyeH - 0.12), playerCeil - 0.25)
+      );
       const cp = Math.cos(clamp(this.pitch, -0.55, 0.55));
       const sp = Math.sin(clamp(this.pitch, -0.55, 0.55));
       // Place camera IN FRONT of the player (+fx, +fz)
@@ -1825,11 +1923,17 @@ export class Player {
 
       const cx = this.pos.x + fdx * camDist;
       const cz = this.pos.z + fdz * camDist;
+      const camFloorRefY = Math.max(this.pos.y + 0.45, pivotY - 0.12);
+      const camFloor = this._cameraFloorAt(cx, cz, camFloorRefY);
       const camCave = G.caves ? G.caves.floorInfoAt(cx, cz, this.pos.y) : null;
-      const camStructCeil = ceilingHeightAt(G.grid, cx, cz, this.pos.y, 0.24);
+      const camStructCeil = ceilingHeightAt(G.grid, cx, cz, Math.max(this.pos.y, camFloor), 0.24, camMinClear);
       const maxCamY = Math.min(playerCeil, camStructCeil, camCave ? camCave.ceilY : Infinity) - 0.28;
-      const minCamY = camCave ? (camCave.floorY + 0.32) : (G.terrain.getHeight(cx, cz) + 0.32);
-      const cy = maxCamY > minCamY ? clamp(pivotY + fdy * camDist, minCamY, maxCamY) : Math.max(pivotY + fdy * camDist, minCamY);
+      const minCamY = Math.max(
+        camCave ? (camCave.floorY + 0.34) : (G.terrain.getHeight(cx, cz) + 0.34),
+        camFloor + 0.34
+      );
+      const desiredY = pivotY + fdy * camDist;
+      const cy = maxCamY > minCamY ? clamp(desiredY, minCamY, maxCamY) : Math.max(desiredY, minCamY);
 
       G.camera.position.set(cx, cy, cz);
       G.camera.lookAt(this.pos.x, pivotY, this.pos.z);

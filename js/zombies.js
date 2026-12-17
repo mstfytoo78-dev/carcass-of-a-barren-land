@@ -1012,10 +1012,24 @@ export class Zombies {
           z.steerT = 0.5;
         }
       }
-      if (hitCol && hitCol.ref && hitCol.ref.kind === 'structure' && hitCol.ref.type === 'wall' && z.atkCd <= 0) {
+      if (hitCol && hitCol.ref && hitCol.ref.kind === 'door' && !hitCol.ref.open && !hitCol.ref.broken && z.atkCd <= 0) {
+        z.atkCd = 1.15;
+        if (G.props && G.props.hitDoor) G.props.hitDoor(hitCol.ref, z.spec.dmg);
+      } else if (hitCol && hitCol.ref && hitCol.ref.kind === 'structure' && hitCol.ref.type === 'wall' && z.atkCd <= 0) {
         z.atkCd = 1.1;
         G.structures.damage(hitCol.ref, z.spec.dmg);
         if (localDist < 32) G.audio.hit();
+      } else if (z.alert && z.atkCd <= 0 && G.props && G.props.doors && G.props.doors.length) {
+        // Also pound on any closed door directly blocking the zombie within 1.45m
+        for (let di = 0; di < G.props.doors.length; di++) {
+          const dr = G.props.doors[di];
+          if (dr.broken || dr.open) continue;
+          if (Math.abs(dr.y - z.pos.y) < 1.8 && Math.hypot(dr.x - z.pos.x, dr.z - z.pos.z) < 1.45) {
+            z.atkCd = 1.15;
+            G.props.hitDoor(dr, z.spec.dmg);
+            break;
+          }
+        }
       }
       // spike trap damage
       for (const s of G.structures.list) {

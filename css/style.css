@@ -1821,6 +1821,13 @@ body.ultra-smooth .overlay {
   box-shadow: 0 0 16px rgba(56, 189, 248, 0.8);
 }
 
+#t-sprint.sprint-locked {
+  opacity: 0.52;
+  background: linear-gradient(135deg, rgba(71, 85, 105, 0.85), rgba(51, 65, 85, 0.85));
+  border-color: rgba(245, 158, 11, 0.72);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.35);
+}
+
 /* Keyboard + Xbox / PlayStation Controller Settings Tab */
 .pad-status {
   padding: 9px 12px;

@@ -1847,7 +1847,11 @@ export class UI {
 
   syncSprintUI() {
     const btn = $('t-sprint');
-    if (btn) btn.classList.toggle('active-sprint', !!(this.G.player && this.G.player.sprintToggle));
+    const p = this.G.player;
+    if (!btn || !p) return;
+    const locked = !!(p.sprintExhausted || (!p.sprintToggle && p.stamina < 30));
+    btn.classList.toggle('active-sprint', !!p.sprintToggle && !locked);
+    btn.classList.toggle('sprint-locked', locked);
   }
 
   syncAutoWalkUI() {
@@ -3182,10 +3186,25 @@ export class UI {
     // Buildings & landmarks
     for (const st of G.terrain.sites) {
       if (st.type === 'trader') continue;
+      if (st.type === 'station') {
+        if (Math.abs(st.x - px) > 260 || Math.abs(st.z - pz) > 260) continue;
+        let [mx, my] = toMap(st.x, st.z);
+        const vx = mx - R, vy = my - R, vd = Math.hypot(vx, vy);
+        if (vd > R - 10) { mx = R + (vx / vd) * (R - 10); my = R + (vy / vd) * (R - 10); }
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath(); ctx.arc(mx, my, 5.2, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.fillStyle = '#111111';
+        ctx.font = 'bold 7.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('F', mx, my + 0.5);
+        continue;
+      }
       if (Math.abs(st.x - px) > 150 || Math.abs(st.z - pz) > 150) continue;
       const [mx, my] = toMap(st.x, st.z);
       const sz = st.type === 'mega' ? 9 : st.type === 'camp' ? 8 : 5;
-      ctx.fillStyle = st.type === 'mega' ? '#ff5533' : st.type === 'camp' ? '#70cc44' : st.type === 'station' ? '#e5a93c' : '#c2bab0';
+      ctx.fillStyle = st.type === 'mega' ? '#ff5533' : st.type === 'camp' ? '#70cc44' : '#c2bab0';
       ctx.fillRect(mx - sz / 2, my - sz / 2, sz, sz);
       if (st.type === 'mega') {
         ctx.fillStyle = '#ffd54f';
@@ -3347,6 +3366,8 @@ export class UI {
     if (C.fd !== fd) { C.fd = fd; $('bar-food').style.width = `${fd}%`; }
     if (C.wt !== wt) { C.wt = wt; $('bar-water').style.width = `${wt}%`; }
     if (C.st !== st) { C.st = st; $('bar-stam').style.width = `${st}%`; }
+    const sprintLock = !!(p.sprintExhausted || (!p.sprintToggle && p.stamina < 30));
+    if (C.sprintLock !== sprintLock) { C.sprintLock = sprintLock; this.syncSprintUI(); }
     if (C.o2 !== o2 && $('bar-o2')) { C.o2 = o2; $('bar-o2').style.width = `${o2}%`; }
     if (C.showO2 !== showO2 && $('o2-wrap')) { C.showO2 = showO2; $('o2-wrap').classList.toggle('hidden', !showO2); }
     if (C.uw !== uw && $('underwater-veil')) { C.uw = uw; $('underwater-veil').classList.toggle('active', uw); }
@@ -3420,14 +3441,32 @@ export class UI {
       else if (t.kind === 'trader') pText = (G.events && G.events.isTraderClosed && G.events.isTraderClosed()) ? '🌙 التاجر مغلق ليلاً (يفتح صباحاً)' : '🏪 التحدث مع التاجر (نقطة الأمان)';
       else if (t.kind === 'bag') pText = t.label || '🎒 جمع الغنائم';
       else if (t.kind === 'corpse') pText = '💀 استعادة أغراضك من جثتك';
+      else if (t.kind === 'door') {
+        if (t.indestructible) {
+          pText = `🔒 ${t.open ? 'إغلاق' : 'فتح'} باب حديدي • لا يُكسر${t.knocks > 0 ? ` (🔨 طرقات الزومبي: ${t.knocks})` : ''}`;
+        } else {
+          const hpPct = Math.max(1, Math.min(100, Math.ceil((t.hp / (t.maxHp || 160)) * 100)));
+          pText = `🚪 ${t.open ? 'إغلاق' : 'فتح'} باب خشبي (صحة ${hpPct}%)`;
+        }
+      } else if (t.kind === 'fuel_pump') {
+        if (t.state === 'fueling') pText = '⛽ فصل وإعادة خرطوم الوقود';
+        else if (G.props && G.props.heldFuelPump === t) pText = '⛽ إعادة خرطوم الوقود للمضخة';
+        else pText = '⛽ أخذ خرطوم تعبئة الوقود';
+      } else if (t.kind === 'fuel_cap' && t.vehicle) {
+        pText = `⛽ وضع الخرطوم في فتحة وقود ${t.vehicle.name} (وقود ${Math.round(t.vehicle.fuel)}%)`;
+      }
       else if (t.kind === 'structure' && t.type === 'workbench') pText = '🧰 استخدام طاولة التصنيع';
       else if (t.kind === 'animal') pText = '🧶 جز صوف الخروف';
       else if (t.kind === 'structure' && t.type === 'bed') pText = '🛏️ النوم وتخطي الليل';
       else if (t.kind === 'vehicle') {
-        pText = t.remoteDriverId
-          ? `🚗 ركوب بجانب صديقك في ${t.name} (المقعد الجانبي)`
-          : `🚗 قيادة ${t.name} (وقود ${Math.round(t.fuel)}%)`;
-        canSrv = G.inv.has('fuel') || G.inv.has('repair_kit');
+        if (G.props && G.props.heldFuelPump) {
+          pText = `⛽ وضع الخرطوم في فتحة وقود ${t.name} (وقود ${Math.round(t.fuel)}%)`;
+        } else {
+          pText = t.remoteDriverId
+            ? `🚗 ركوب بجانب صديقك في ${t.name} (المقعد الجانبي)`
+            : `🚗 قيادة ${t.name} (وقود ${Math.round(t.fuel)}%)`;
+          canSrv = G.inv.has('fuel') || G.inv.has('repair_kit');
+        }
       }
       if (!G.settings.touch) pText += ' [E]';
     }

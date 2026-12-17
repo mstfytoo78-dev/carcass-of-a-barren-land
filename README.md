@@ -1,4 +1,4 @@
-# 🧟 Zombie Dayjur — 3D Survival (v1.7.9.2)
+# 🧟 Zombie Dayjur — 3D Survival (v1.7.9.3)
 
 A 3D open-world zombie survival game built for Android and Web with Three.js. Play solo, team up with friends online over the internet, or connect over local Wi-Fi / phone hotspot with zero internet required.
 
@@ -9,6 +9,15 @@ Created and maintained by **Mustafa** ([`mstfytoo78-dev/carcass-of-a-barren-land
 <p align="center">
   <img src="assets/zombie-banner.gif" alt="Zombie Dayjur — 3D Zombie" width="320" />
 </p>
+
+## 🔥 What's New in v1.7.9.3
+- **🎥 Stair Camera Anti-Clip Fix:** Eliminated camera dropping beneath and clipping through staircases in 3rd-person and front views by introducing stair-aware ceiling clearance, floor-clamped camera pivots, and real walkable stair surface floors under the camera.
+- **🚪 Destructible Wood & Indestructible Iron Doors (World + Building Hammer):** Buildings across the map now spawn with a realistic mix of intact wooden doors (showing HP `%` and shattering at `0%`), indestructible iron doors (no HP `%`, tracking and displaying zombie knocks with metallic knock audio & sparks), and broken/shattered doorways. Players can also craft and snap wood or iron doors directly into doorway frames using the Building Hammer.
+- **⛽ Gas Station Signs & Interactive Fuel Hose Refueling:** Marked gas stations with tall 3D signs and golden `F` minimap icons, added interactive fuel pumps with a live 3D curved rubber hose & nozzle, and added dedicated visible fuel filler caps on all vehicles to plug in the hose and refuel smoothly to `100%`.
+- **🍖💧 Survival Vitals & Health Regen Rebalance:** Increased food & drink restoration by `+20%`, reduced hunger & thirst drain by `5%`, boosted health regeneration from food by `+70%`, and added `+10%` health regeneration speed from hydration.
+- **🏃 Smart Auto-Off Sprint (30% Unlock):** Sprinting automatically turns OFF when stamina hits `0%` and locks visually until stamina recovers to `30%`, then unlocks cleanly for toggling ON/OFF.
+
+---
 
 ## 🔥 What's New in v1.7.9.2
 - **🏷️ Official Rebrand to `Zombie Dayjur`:** Updated the game name across the Android launcher, menus, notifications, localization (all 8 languages), invites, and in-game updater while keeping the Cloudflare online relay server and existing player saves intact.

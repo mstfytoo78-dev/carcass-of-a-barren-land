@@ -3,6 +3,7 @@ import { mulberry32, part, mergeGeometries, colorize, smoothstep, hash2, pointIn
 import { HALF, WATER, LIMIT } from './terrain.js';
 import { rollLoot, ITEMS } from './items.js';
 import { buildLootModel } from './lootModels.js';
+import { buildDoorLeafGeo } from './structures.js';
 
 const CELL = 125;
 const NC = Math.ceil((HALF * 2) / CELL);
@@ -303,7 +304,8 @@ function houseLayout(rng) {
     { x: 0, z: 0, hx: w / 2, hz: d / 2, y: 0.14 },
     { x: 1.5, z: d / 2 + 0.45, hx: 1.0, hz: 0.45, y: 0.12 }, // solid front doorstep
   ];
-  return { parts: P, walls, ceilings, floors, windows, crates: [[-2.6, -2.3, 'green']], floor: floors[0], sleepSpots: [[0.2, -1.2, 0.14]], nav: { hx: w / 2, hz: d / 2, doors: [{ out: [1.5, d / 2 + 1.35], in: [1.5, d / 2 - 1.45], y: 0.14 }], stairs: [] } };
+  const doorSlots = [{ x: 1.5, z: d / 2, y: 0.14, w: 1.44, h: 2.16, ry: 0, mode: 'house' }];
+  return { parts: P, walls, ceilings, floors, windows, doorSlots, crates: [[-2.6, -2.3, 'green']], floor: floors[0], sleepSpots: [[0.2, -1.2, 0.14]], nav: { hx: w / 2, hz: d / 2, doors: [{ out: [1.5, d / 2 + 1.35], in: [1.5, d / 2 - 1.45], y: 0.14 }], stairs: [] } };
 }
 
 function stationLayout() {
@@ -338,11 +340,17 @@ function stationLayout() {
   P.push(box(8.56, 0.16, 0.20, 0x7e1818, { x: -6, y: 3.34, z: -0.88 }));
   P.push(box(10, 0.4, 7, 0xe8e4dc, { x: 4, y: 4.4, z: 1 }));
   P.push(box(10.1, 0.5, 7.1, 0xc02424, { x: 4, y: 4.0, z: 1 }));
+  // Tall visible Gas Station landmark sign pole (6.2m tall) with red/yellow canopy beacon!
+  P.push(box(0.32, 6.2, 0.32, 0x3b4048, { x: 9.2, y: 3.1, z: -5.2 }));
+  P.push(box(2.2, 1.35, 0.34, 0xc82323, { x: 9.2, y: 5.7, z: -5.2 }));
+  P.push(box(1.9, 0.86, 0.38, 0xfacc15, { x: 9.2, y: 5.7, z: -5.2 }));
+  walls.push({ x: 9.2, z: -5.2, hx: 0.22, hz: 0.22, h: 6.2 });
   for (const [x, z] of [[0, -2], [8, -2], [0, 4], [8, 4]]) P.push(box(0.38, 4, 0.38, 0xd0d0d0, { x, y: 2, z }));
   for (const x of [2.5, 5.5]) {
     P.push(box(1.6, 0.3, 1.0, 0x888888, { x, y: 0.15, z: 1 }));
     P.push(box(0.7, 1.6, 0.5, 0xc8c8c0, { x, y: 1.1, z: 1 }));
     P.push(box(0.72, 0.4, 0.52, 0xc02424, { x, y: 1.75, z: 1 }));
+    P.push(box(0.42, 0.28, 0.54, 0x16222c, { x, y: 1.36, z: 1 })); // digital fuel meter screen
   }
   walls.push(
     { x: -8.45, z: -7, hx: 1.65 + 0.02, hz: 0.2, h: 3.25 },
@@ -365,7 +373,12 @@ function stationLayout() {
     { x: -6, z: -4, hx: 4.25, hz: 3.25, minY: 2.95, h: 3.38 }, // solid walkable shop roof
     { x: 4, z: 1, hx: 5.08, hz: 3.58, minY: 3.75, h: 4.65 },   // solid pump canopy roof
   ];
-  return { parts: P, walls, ceilings, windows, crates: [[-8.5, -6, 'green'], [-3, -5.8, 'station']], floor: { hx: 4, hz: 3, x: -6, z: -4, y: 0.18 }, sleepSpots: [[-6, -4.5, 0.2]] };
+  const doorSlots = [{ x: -3.7, z: -1, y: 0.18, w: 1.38, h: 2.12, ry: 0, mode: 'station' }];
+  const fuelPumps = [
+    { x: 2.5, y: 0.30, z: 1.0, sideX: -0.44 },
+    { x: 5.5, y: 0.30, z: 1.0, sideX:  0.44 },
+  ];
+  return { parts: P, walls, ceilings, windows, doorSlots, fuelPumps, crates: [[-8.5, -6, 'green'], [-3, -5.8, 'station']], floor: { hx: 4, hz: 3, x: -6, z: -4, y: 0.18 }, sleepSpots: [[-6, -4.5, 0.2]] };
 }
 
 function campLayout() {
@@ -503,12 +516,14 @@ function ruinLayout(rng) {
     { x: 0.2, z: d / 2 + 0.45, hx: 1.3, hz: 0.45, y: 0.14 },
   ];
 
+  const doorSlots = [{ x: 0.2, z: d / 2, y: 0.16, w: 1.45, h: 2.20, ry: 0, mode: 'ruin' }];
   return {
     parts: P,
     walls,
     ceilings,
     floors,
     windows,
+    doorSlots,
     crates: [[-2.4, -2.0, 'green', 0.16], [2.4, 1.8, 'car', 0.16]],
     floor: floors[0],
     sleepSpots: [[-1.6, 0.6, 0.16]],
@@ -683,7 +698,7 @@ function megaLayout(rng) {
       // Walkable tread top
       floors.push({ x: sx, z: sz, hx: stairW * 0.5, hz: run * 0.54, y: sy });
       // True 3D physical step collider: blocks standing/crouching/proning underneath at exact real head height!
-      walls.push({ x: sx, z: sz, hx: stairW * 0.5, hz: run * 0.50, minY, h: sy, isCeiling: true });
+      walls.push({ x: sx, z: sz, hx: stairW * 0.5, hz: run * 0.50, minY, h: sy, isCeiling: true, isStairStep: true });
     }
 
     // Sloped concrete side stringer beams & sleek steel safety handrail on the open inner side
@@ -846,6 +861,14 @@ export class Props {
     this.plainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
     this.oreMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.48 });
     this.trees = []; this.rocks = []; this.ores = []; this.fish = []; this.bushes = []; this.crates = []; this.bags = []; this.corpses = []; this.drops = [];
+    this.doors = [];
+    this.fuelPumps = [];
+    this.heldFuelPump = null;
+    this._doorWoodMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.05 });
+    this._doorIronMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.62 });
+    this._hoseMat = new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.85, metalness: 0.12 });
+    this._nozzleMat = new THREE.MeshStandardMaterial({ color: 0x252b33, roughness: 0.45, metalness: 0.6 });
+    this._nozzleTipMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.8 });
     this._choppedIds = new Set(); this._minedIds = new Set(); this._minedOreIds = new Set();
     this.sleepSpots = [];
     this.falling = [];
@@ -1139,6 +1162,7 @@ export class Props {
       if (w.h !== undefined) col.top = s.h + w.h;
       if (w.minY !== undefined) col.minY = s.h + w.minY;
       if (w.isCeiling) col.isCeiling = true;
+      if (w.isStairStep) col.isStairStep = true;
       this.grid.add(col);
     }
     if (lay.ceilings) {
@@ -1175,10 +1199,392 @@ export class Props {
         this.G.events.registerGlassWindow(s.x + wx, s.h + wn.y, s.z + wz, wn.w, wn.h, s.rot + (wn.ry || 0), ix, iz);
       }
     }
+    // World Building Doors: mix of intact Wood doors (destructible + HP %), intact Iron doors (indestructible), & broken splintered doors!
+    if (lay.doorSlots) {
+      for (let di = 0; di < lay.doorSlots.length; di++) {
+        const ds = lay.doorSlots[di];
+        const [dx, dz] = rot(ds.x, ds.z);
+        const roll = hash2(Math.round(s.x + dx), Math.round(s.z + dz), 881 + di);
+        let state = 'wood';
+        if (ds.mode === 'ruin') {
+          state = roll < 0.56 ? 'broken' : 'wood';
+        } else if (ds.mode === 'station') {
+          state = roll < 0.25 ? 'broken' : roll < 0.78 ? 'iron' : 'wood';
+        } else {
+          // Houses: ~42% wood door, ~28% reinforced iron door, ~30% broken door!
+          state = roll < 0.30 ? 'broken' : roll < 0.72 ? 'wood' : 'iron';
+        }
+        if (state === 'broken') {
+          this._spawnBrokenDoorDebris(s.x + dx, s.h + (ds.y || 0.14), s.z + dz, s.rot + (ds.ry || 0));
+        } else {
+          this.addDoor(s.x + dx, s.h + (ds.y || 0.14), s.z + dz, ds.w, ds.h, s.rot + (ds.ry || 0), state);
+        }
+      }
+    }
+    // Interactive Gas Station Fuel Pumps with live 3D rubber hose & nozzle!
+    if (lay.fuelPumps) {
+      for (const fp of lay.fuelPumps) {
+        const [px, pz] = rot(fp.x, fp.z);
+        const [ox, oz] = rot(fp.x + (fp.sideX || 0.44), fp.z);
+        this.addFuelPump(s.x + px, s.h + (fp.y || 0.3), s.z + pz, s.x + ox, s.z + oz, s.rot);
+      }
+    }
     if (lay.sleepSpots) {
       for (const [sx, sz, sy] of lay.sleepSpots) {
         const [x, z] = rot(sx, sz);
         this.sleepSpots.push({ x: s.x + x, y: s.h + sy, z: s.z + z });
+      }
+    }
+  }
+
+  _spawnBrokenDoorDebris(x, y, z, rot) {
+    // Visual splintered broken wooden door planks lying inside/beside an open broken doorway
+    const parts = [
+      box(0.65, 0.06, 0.28, 0x6b472a, { x: -0.25, y: 0.04, z: -0.55, ry: 0.42, vary: 0.12 }),
+      box(0.58, 0.06, 0.24, 0x5c3c22, { x:  0.30, y: 0.04, z: -0.78, ry: -0.55, vary: 0.12 }),
+      box(0.32, 0.05, 0.16, 0x4b311b, { x:  0.05, y: 0.03, z: -0.22, ry: 1.1, vary: 0.10 }),
+    ];
+    const m = new THREE.Mesh(mergeGeometries(parts), this._doorWoodMat);
+    m.position.set(x, y, z);
+    m.rotation.y = rot;
+    m.receiveShadow = true;
+    this.scene.add(m);
+  }
+
+  addDoor(x, y, z, w = 1.4, h = 2.16, rot = 0, mat = 'wood', opts = {}) {
+    const isIron = mat === 'iron';
+    const root = new THREE.Group();
+    root.position.set(x, y, z);
+    root.rotation.y = rot;
+
+    // Hinge pivot sits at left doorway jamb (-w/2) so door swings realistically!
+    const pivot = new THREE.Group();
+    pivot.position.set(-w / 2, 0, 0);
+    const leafGeo = buildDoorLeafGeo(w, h, isIron ? 'iron' : 'wood');
+    const leaf = new THREE.Mesh(leafGeo, isIron ? this._doorIronMat : this._doorWoodMat);
+    leaf.castShadow = true;
+    leaf.receiveShadow = true;
+    pivot.add(leaf);
+    root.add(pivot);
+    this.scene.add(root);
+    if (this.G.engine) this.G.engine.applyToObject(root);
+
+    const maxHp = isIron ? Infinity : (opts.maxHp || 160);
+    const hp = isIron ? Infinity : (opts.hp !== undefined && Number.isFinite(opts.hp) ? opts.hp : maxHp);
+    const door = {
+      kind: 'door',
+      id: this.doors.length,
+      mat: isIron ? 'iron' : 'wood',
+      indestructible: isIron,
+      x, y, z, w, h, rot,
+      hp, maxHp,
+      open: false,
+      broken: false,
+      ang: 0,
+      targetAng: 0,
+      knocks: 0,
+      lastKnockT: 0,
+      shakeT: 0,
+      _toastCd: 0,
+      root, pivot, leaf,
+      structRef: null,
+      col: null,
+    };
+    door.col = this.grid.add({
+      kind: 'obb',
+      x, z,
+      hx: w * 0.5,
+      hz: 0.14,
+      cos: Math.cos(rot),
+      sin: Math.sin(rot),
+      solid: true,
+      minY: y - 0.1,
+      top: y + h,
+      ref: door,
+    });
+    this.doors.push(door);
+    return door;
+  }
+
+  toggleDoor(door) {
+    if (!door || door.broken) return false;
+    door.open = !door.open;
+    door.targetAng = door.open ? (Math.PI * 0.52) : 0;
+    if (door.col) door.col.solid = !door.open;
+    if (this.G.audio && this.G.audio.doorOpen) this.G.audio.doorOpen(door.indestructible, door.open);
+    return true;
+  }
+
+  hitDoor(door, dmg = 14) {
+    if (!door || door.broken || door.open) return false;
+    const G = this.G;
+    const p = G.player;
+    const dist = p ? Math.hypot(door.x - p.pos.x, door.z - p.pos.z) : 999;
+    const vol = Math.max(0.2, Math.min(1, 1 - dist / 34));
+
+    door.knocks++;
+    door.lastKnockT = performance.now ? performance.now() : Date.now();
+    door.shakeT = 0.28;
+
+    if (door.indestructible) {
+      // Iron/Metal door NEVER breaks and NEVER shows HP % — only heavy metallic knocks & sparks!
+      if (dist < 34 && G.audio && G.audio.doorKnock) G.audio.doorKnock(true, vol);
+      if (G.particles) G.particles.burst(door.x, door.y + 1.1, door.z, 0xfbbf24, 6, 3.2, 6, 0.35, 0.25);
+      if (dist < 18 && door._toastCd <= 0 && G.ui) {
+        door._toastCd = 2.8;
+        G.ui.toast(`🔨 طرقات الزومبي على الباب الحديدي: ${door.knocks} (لا يُكسر)`);
+      }
+      return true;
+    }
+
+    // Wood door: takes damage & breaks at 0% HP!
+    door.hp = Math.max(0, door.hp - dmg);
+    if (door.structRef) door.structRef.hp = door.hp;
+    if (dist < 34 && G.audio && G.audio.doorKnock) G.audio.doorKnock(false, vol);
+    if (G.particles) G.particles.wood(door.x, door.y + 1.0, door.z);
+
+    if (door.hp <= 0) {
+      door.broken = true;
+      if (door.col) { door.col.disabled = true; this.grid.remove(door.col); door.col = null; }
+      if (door.root) this.scene.remove(door.root);
+      this._spawnBrokenDoorDebris(door.x, door.y, door.z, door.rot);
+      if (door.structRef && G.structures) {
+        const idx = G.structures.list.indexOf(door.structRef);
+        if (idx >= 0) G.structures.list.splice(idx, 1);
+      }
+      if (dist < 38 && G.audio && G.audio.doorBreak) G.audio.doorBreak();
+      if (G.particles) G.particles.burst(door.x, door.y + 1.1, door.z, 0x8b623b, 18, 4.5, 8, 0.7, 0.45);
+      if (dist < 24 && G.ui) G.ui.toast('💥 كسر الزومبي الباب الخشبي!');
+      return true;
+    }
+    return true;
+  }
+
+  removeDoor(door) {
+    if (!door) return;
+    door.broken = true;
+    if (door.col) { door.col.disabled = true; this.grid.remove(door.col); door.col = null; }
+    if (door.root) this.scene.remove(door.root);
+    const idx = this.doors.indexOf(door);
+    if (idx >= 0) this.doors.splice(idx, 1);
+  }
+
+  // ----- Interactive Gas Station Fuel Pumps & Live 3D Rubber Hose -----
+  addFuelPump(x, y, z, outX, outZ, rot = 0) {
+    const hoseStart = new THREE.Vector3(outX, y + 1.15, outZ);
+    const holsterPos = new THREE.Vector3(outX, y + 0.92, outZ);
+
+    // 3D Fuel Nozzle (handle + metal spout)
+    const nozzle = new THREE.Group();
+    const nBody = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.22), this._nozzleMat);
+    const nHandle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.18, 0.07), this._nozzleMat);
+    nHandle.position.set(0, -0.10, -0.06);
+    nHandle.rotation.x = 0.28;
+    const nSpout = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.28, 7), this._nozzleTipMat);
+    nSpout.rotation.x = Math.PI / 2 - 0.25;
+    nSpout.position.set(0, 0.01, 0.20);
+    nozzle.add(nBody, nHandle, nSpout);
+    nozzle.position.copy(holsterPos);
+    nozzle.rotation.y = rot;
+    this.scene.add(nozzle);
+
+    // 8-segment 3D flexible black rubber hose connecting pump outlet -> nozzle!
+    const hoseSegs = [];
+    const segGeo = new THREE.CylinderGeometry(0.026, 0.026, 1.0, 6);
+    for (let i = 0; i < 8; i++) {
+      const m = new THREE.Mesh(segGeo, this._hoseMat);
+      this.scene.add(m);
+      hoseSegs.push(m);
+    }
+
+    const pump = {
+      kind: 'fuel_pump',
+      id: this.fuelPumps.length,
+      x, y, z, rot,
+      hoseStart,
+      holsterPos,
+      nozzlePos: holsterPos.clone(),
+      nozzle,
+      hoseSegs,
+      state: 'idle', // 'idle' | 'held' | 'fueling'
+      targetVehicle: null,
+      _soundCd: 0,
+      _toastCd: 0,
+      col: null,
+    };
+    pump.col = this.grid.add({
+      kind: 'circle',
+      x, z,
+      r: 1.35,
+      solid: false,
+      minY: y - 0.3,
+      top: y + 1.9,
+      ref: pump,
+    });
+    this._syncPumpHoseMesh(pump);
+    this.fuelPumps.push(pump);
+    return pump;
+  }
+
+  _syncPumpHoseMesh(pump) {
+    if (!pump || !pump.hoseSegs || !pump.hoseSegs.length) return;
+    const a = pump.hoseStart;
+    const b = pump.nozzlePos;
+    const dist = a.distanceTo(b);
+    const sag = Math.min(1.15, 0.28 + dist * 0.14);
+    const n = pump.hoseSegs.length;
+    if (!this._hP0) {
+      this._hP0 = new THREE.Vector3();
+      this._hP1 = new THREE.Vector3();
+      this._hDir = new THREE.Vector3();
+      this._hUp = new THREE.Vector3(0, 1, 0);
+    }
+    const p0 = this._hP0, p1 = this._hP1, dir = this._hDir, up = this._hUp;
+    for (let i = 0; i < n; i++) {
+      const t0 = i / n, t1 = (i + 1) / n;
+      p0.lerpVectors(a, b, t0);
+      p0.y -= Math.sin(t0 * Math.PI) * sag;
+      p1.lerpVectors(a, b, t1);
+      p1.y -= Math.sin(t1 * Math.PI) * sag;
+      const seg = pump.hoseSegs[i];
+      seg.position.addVectors(p0, p1).multiplyScalar(0.5);
+      dir.subVectors(p1, p0);
+      const len = dir.length();
+      if (len > 1e-4) {
+        seg.scale.set(1, len + 0.02, 1);
+        dir.divideScalar(len);
+        seg.quaternion.setFromUnitVectors(up, dir);
+      }
+    }
+  }
+
+  detachFuelPump(pump, msg = null) {
+    if (!pump) return;
+    if (this.heldFuelPump === pump) this.heldFuelPump = null;
+    pump.state = 'idle';
+    pump.targetVehicle = null;
+    pump.nozzlePos.copy(pump.holsterPos);
+    pump.nozzle.position.copy(pump.holsterPos);
+    pump.nozzle.rotation.set(0, pump.rot, 0);
+    this._syncPumpHoseMesh(pump);
+    if (msg && this.G.ui) this.G.ui.toast(msg);
+  }
+
+  interactFuelPump(pump) {
+    if (!pump) return false;
+    if (pump.state === 'fueling') {
+      this.detachFuelPump(pump, '⛽ فصلت خرطوم الوقود وأعدته إلى المضخة');
+      if (this.G.audio) this.G.audio.pickup();
+      return true;
+    }
+    if (this.heldFuelPump === pump) {
+      this.detachFuelPump(pump, '⛽ أعدت خرطوم الوقود إلى المضخة');
+      if (this.G.audio) this.G.audio.pickup();
+      return true;
+    }
+    if (this.heldFuelPump) this.detachFuelPump(this.heldFuelPump);
+    this.heldFuelPump = pump;
+    pump.state = 'held';
+    pump.targetVehicle = null;
+    if (this.G.audio) this.G.audio.pickup();
+    if (this.G.ui) this.G.ui.toast('⛽ أخذت خرطوم الوقود! اتجه إلى فتحة وقود السيارة لتعبئتها');
+    return true;
+  }
+
+  attachNozzleToVehicle(v) {
+    const pump = this.heldFuelPump;
+    if (!pump || !v) return false;
+    if (v.fuel >= 99.5) {
+      if (this.G.ui) this.G.ui.toast(`⛽ خزان ${v.name} ممتلئ بالفعل (100%)!`);
+      return false;
+    }
+    const capPos = v.getFuelCapWorldPos ? v.getFuelCapWorldPos(new THREE.Vector3()) : v.pos.clone();
+    if (capPos.distanceTo(pump.hoseStart) > 12.8) {
+      if (this.G.ui) this.G.ui.toast('⚠️ السيارة بعيدة جداً عن مضخة الوقود! قرّب السيارة من المحطة');
+      return false;
+    }
+    this.heldFuelPump = null;
+    pump.state = 'fueling';
+    pump.targetVehicle = v;
+    pump._soundCd = 0;
+    pump._toastCd = 0;
+    if (this.G.audio && this.G.audio.fuelPump) this.G.audio.fuelPump();
+    if (this.G.ui) this.G.ui.toast(`⛽ تم إدخال الخرطوم في فتحة وقود ${v.name} — جاري التعبئة...`);
+    return true;
+  }
+
+  _updateDoorsAndPumps(dt) {
+    // 1. Smooth door swing & zombie knock rattle animation
+    for (let i = 0; i < this.doors.length; i++) {
+      const d = this.doors[i];
+      if (d.broken) continue;
+      if (d._toastCd > 0) d._toastCd = Math.max(0, d._toastCd - dt);
+      if (Math.abs(d.targetAng - d.ang) > 0.002) {
+        d.ang += (d.targetAng - d.ang) * Math.min(1, dt * 10);
+      } else {
+        d.ang = d.targetAng;
+      }
+      let shake = 0;
+      if (d.shakeT > 0) {
+        d.shakeT = Math.max(0, d.shakeT - dt);
+        shake = Math.sin(d.shakeT * 52) * 0.07 * (d.shakeT / 0.28);
+      }
+      if (d.pivot) d.pivot.rotation.y = d.ang + shake;
+    }
+
+    // 2. Live 3D Gas Station Fuel Pumps & Hose Refueling
+    const p = this.G.player;
+    for (let i = 0; i < this.fuelPumps.length; i++) {
+      const pump = this.fuelPumps[i];
+      if (pump.state === 'held') {
+        if (!p || p.hp <= 0 || p.vehicle) {
+          this.detachFuelPump(pump);
+          continue;
+        }
+        const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+        const rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
+        pump.nozzlePos.set(
+          p.pos.x + fx * 0.52 + rx * 0.24,
+          p.pos.y + Math.max(0.75, p.eyeH - 0.42),
+          p.pos.z + fz * 0.52 + rz * 0.24
+        );
+        if (pump.nozzlePos.distanceTo(pump.hoseStart) > 13.0) {
+          this.detachFuelPump(pump, '⛽ ابتعدت كثيراً عن المضخة — عاد خرطوم الوقود لمكانه');
+          continue;
+        }
+        pump.nozzle.position.copy(pump.nozzlePos);
+        pump.nozzle.rotation.set(0, p.yaw + Math.PI, 0);
+        this._syncPumpHoseMesh(pump);
+      } else if (pump.state === 'fueling') {
+        const v = pump.targetVehicle;
+        if (!v || v.hp <= 0) {
+          this.detachFuelPump(pump);
+          continue;
+        }
+        const capPos = v.getFuelCapWorldPos ? v.getFuelCapWorldPos(new THREE.Vector3()) : v.pos.clone();
+        if (capPos.distanceTo(pump.hoseStart) > 13.2) {
+          this.detachFuelPump(pump, '⛽ تحركت السيارة — انفصل خرطوم الوقود تلقائياً');
+          continue;
+        }
+        pump.nozzlePos.copy(capPos);
+        pump.nozzle.position.copy(capPos);
+        pump.nozzle.rotation.set(0, v.yaw + Math.PI / 2, 0);
+        this._syncPumpHoseMesh(pump);
+
+        v.fuel = Math.min(100, (v.fuel || 0) + dt * 18);
+        pump._soundCd -= dt;
+        if (pump._soundCd <= 0) {
+          pump._soundCd = 0.42;
+          if (this.G.audio && this.G.audio.fuelPump) this.G.audio.fuelPump();
+        }
+        pump._toastCd -= dt;
+        if (v.fuel >= 100) {
+          this.detachFuelPump(pump, `✅ تم تعبئة وقود ${v.name} بالكامل (100%)!`);
+          if (this.G.audio) this.G.audio.pickup();
+        } else if (pump._toastCd <= 0 && this.G.ui) {
+          pump._toastCd = 1.1;
+          this.G.ui.toast(`⛽ تعبئة ${v.name}... ${Math.round(v.fuel)}%`);
+        }
       }
     }
   }
@@ -1741,6 +2147,7 @@ export class Props {
       d.ring.scale.setScalar(d.highlighted ? (1.28 + Math.sin(this.wind.value * 8) * 0.1) : 1.0);
       d.beamMat.opacity = d.highlighted ? 0.26 : 0.11;
     }
+    this._updateDoorsAndPumps(dt);
     // bushes regrow after 2 days
     this._bt = (this._bt || 0) + dt;
     if (this._bt > 5) {

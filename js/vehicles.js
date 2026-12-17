@@ -373,6 +373,23 @@ function buildVehicleMesh(type, colorOverride) {
     wheels.push({ pivot, mesh: wm, front: i < 2, lx: wheelCoords[i][0], lz: wheelCoords[i][2], baseY: wheelCoords[i][1] });
   }
 
+  // Visible 3D Fuel Filler Cap Port on rear-left fender for Gas Station Hose Refueling!
+  const fuelCapLocal = type === 'sedan'
+    ? new THREE.Vector3(-0.96, 0.78, -1.36)
+    : new THREE.Vector3(-0.98, 0.90, -1.24);
+  const fuelFlap = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 0.24, 0.26),
+    new THREE.MeshStandardMaterial({ color: 0x1e242b, roughness: 0.55, metalness: 0.45 })
+  );
+  fuelFlap.position.copy(fuelCapLocal);
+  const fuelCapKnob = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.065, 0.065, 0.05, 10),
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.55 })
+  );
+  fuelCapKnob.rotation.z = Math.PI / 2;
+  fuelCapKnob.position.set(fuelCapLocal.x - 0.025, fuelCapLocal.y, fuelCapLocal.z);
+  root.add(fuelFlap, fuelCapKnob);
+
   const driverSeatLocal = new THREE.Vector3(driverX, seatY, seatZ);
   const passengerSeatLocal = new THREE.Vector3(-driverX, seatY, seatZ);
   const passengerEyeLocal = new THREE.Vector3(-driverX, eyeLocal.y, eyeLocal.z);
@@ -382,6 +399,7 @@ function buildVehicleMesh(type, colorOverride) {
   return {
     root, wheels, beam, nearGlow, headlightOrigin, headlightTarget, nearGlowOrigin, hlMat, eyeLocal,
     driverSeatLocal, passengerSeatLocal, passengerEyeLocal, passengerLeanEyeLocal, passengerLeanSeatLocal,
+    fuelCapLocal,
     steeringWheel, driverHands, handL, handR, armL, armR, shoulderL, shoulderR, driverBody,
     skinMat, sleeveMat, hairMat,
     speedNeedle, rpmNeedle, fuelNeedle,
@@ -505,6 +523,19 @@ export class Vehicles {
       cEV: [0, 0, 0, 0],
       cG: [y, y, y, y],
       cGV: [0, 0, 0, 0],
+      getFuelCapWorldPos(out = new THREE.Vector3()) {
+        const loc = this.fuelCapLocal || new THREE.Vector3(-0.98, 0.88, -1.25);
+        if (this.root) {
+          if (Math.hypot(this.root.position.x - this.pos.x, this.root.position.z - this.pos.z) > 0.25) {
+            this.root.position.copy(this.pos);
+            this.root.rotation.y = this.yaw || 0;
+          }
+          this.root.updateMatrixWorld(true);
+          return out.copy(loc).applyMatrix4(this.root.matrixWorld);
+        }
+        const c = Math.cos(this.yaw || 0), s = Math.sin(this.yaw || 0);
+        return out.set(this.pos.x + loc.x * c + loc.z * s, this.pos.y + loc.y, this.pos.z - loc.x * s + loc.z * c);
+      },
     };
     // Exact oriented 3D bounding-box parts matching the real chassis (solid corners/walls + walkable hood/bed/roof, ZERO invisible barrier above!)
     const partsDef = type === 'pickup'
