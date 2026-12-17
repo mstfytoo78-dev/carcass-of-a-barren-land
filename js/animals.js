@@ -37,6 +37,12 @@ function buildCow() {
   bx(0.34, 0.24, 0.2, 0xe2c9b8, 0, 1.12, 1.3, body);
   bx(0.08, 0.2, 0.08, 0xefe7d2, -0.26, 1.58, 0.92, body);
   bx(0.08, 0.2, 0.08, 0xefe7d2, 0.26, 1.58, 0.92, body);
+  // Reusable blood splatter blotches revealed on injury/vehicle smash
+  const bloodStains = [
+    bx(0.95, 0.34, 0.42, 0x7a0808, 0, 1.02, 0.15, body),
+    bx(0.95, 0.28, 0.48, 0x5c0505, 0, 0.94, -0.35, body),
+  ];
+  bloodStains.forEach(s => { s.visible = false; });
   const legs = [];
   for (const [lx, lz] of [[-0.3, 0.55], [0.3, 0.55], [-0.3, -0.55], [0.3, -0.55]]) {
     const pv = new THREE.Group();
@@ -45,7 +51,7 @@ function buildCow() {
     g.add(pv);
     legs.push(pv);
   }
-  return { root: g, body, legs, wool: null };
+  return { root: g, body, legs, wool: null, bloodStains };
 }
 
 function buildSheep() {
@@ -60,6 +66,11 @@ function buildSheep() {
   bx(0.34, 0.36, 0.4, 0x3a3532, 0, 0.98, 0.7, body);
   bx(0.1, 0.1, 0.16, 0x3a3532, -0.2, 1.06, 0.62, body);
   bx(0.1, 0.1, 0.16, 0x3a3532, 0.2, 1.06, 0.62, body);
+  const bloodStains = [
+    bx(0.92, 0.30, 0.36, 0x7a0808, 0, 0.80, 0.10, body),
+    bx(0.92, 0.24, 0.38, 0x5c0505, 0, 0.74, -0.28, body),
+  ];
+  bloodStains.forEach(s => { s.visible = false; });
   const legs = [];
   for (const [lx, lz] of [[-0.22, 0.34], [0.22, 0.34], [-0.22, -0.34], [0.22, -0.34]]) {
     const pv = new THREE.Group();
@@ -68,7 +79,7 @@ function buildSheep() {
     g.add(pv);
     legs.push(pv);
   }
-  return { root: g, body, legs, wool };
+  return { root: g, body, legs, wool, bloodStains };
 }
 
 export class Animals {
@@ -117,10 +128,13 @@ export class Animals {
     this.G.scene.add(rig.root);
     const a = {
       id, kind, homeX: x, homeZ: z,
-      pos: new THREE.Vector3(x, y, z), yaw, tx: x, tz: z, tyaw: yaw,
+      pos: new THREE.Vector3(x, y, z),
+      vel: new THREE.Vector3(),
+      yaw, tx: x, tz: z, tyaw: yaw,
       hp: K.hp, maxHp: K.hp, alive: true, deadT: 0,
       state: 'idle', t: 1 + Math.random() * 4, wx: x, wz: z, fleeT: 0, fx: 0, fz: 0,
       shorn: 0, flashT: 0, anim: Math.random() * 10, sleepK: 0,
+      carHitCd: 0, ragSpinX: 0, ragSpinZ: 0, ragBounced: false, ragActive: false, bloodHits: 0,
       rig,
     };
     rig.root.visible = false;
@@ -172,11 +186,108 @@ export class Animals {
     return hit;
   }
 
+  _markBlood(a, count = 1) {
+    a.bloodHits = (a.bloodHits || 0) + count;
+    if (a.rig && a.rig.bloodStains) {
+      if (a.bloodHits >= 1 && a.rig.bloodStains[0]) a.rig.bloodStains[0].visible = true;
+      if (a.bloodHits >= 2 && a.rig.bloodStains[1]) a.rig.bloodStains[1].visible = true;
+    }
+  }
+
+  // Real physical vehicle collision against cows & sheep (ramming launch + blood explosion + death!)
+  vehicleImpact(a, v, hSpd, fx, fz, fromNet = false) {
+    if (!a || !a.alive) return false;
+    const G = this.G;
+    const d = Math.hypot(a.pos.x - (v ? v.pos.x : a.pos.x), a.pos.z - (v ? v.pos.z : a.pos.z)) || 1;
+    const sideX = v ? (a.pos.x - v.pos.x) / d : fx;
+    const sideZ = v ? (a.pos.z - v.pos.z) / d : fz;
+    const launchX = (fx * 0.85 + sideX * 0.45) * Math.max(6.5, hSpd * 1.05);
+    const launchZ = (fz * 0.85 + sideZ * 0.45) * Math.max(6.5, hSpd * 1.05);
+    const launchY = clamp(3.4 + hSpd * 0.34, 3.8, 10.5);
+
+    a.vel.set(launchX, launchY, launchZ);
+    a.ragSpinX = (Math.random() < 0.5 ? 1 : -1) * (4.5 + hSpd * 0.28);
+    a.ragSpinZ = (Math.random() < 0.5 ? 1 : -1) * (5.2 + hSpd * 0.32);
+    a.ragBounced = false;
+    a.ragActive = true;
+    a.carHitCd = 0.45;
+    this._markBlood(a, 2);
+
+    const ptY = a.pos.y + (a.kind === 'cow' ? 0.95 : 0.72);
+    if (G.particles) {
+      if (G.particles.bloodSpray) {
+        G.particles.bloodSpray(a.pos.x, ptY, a.pos.z, launchX, 1.8, launchZ, 22, 6.8, true);
+      } else {
+        G.particles.burst(a.pos.x, ptY, a.pos.z, 0xa01010, 18, 5.2, 12, 1.1, 0.65);
+      }
+      if (G.particles.bloodPool) G.particles.bloodPool(a.pos.x, a.pos.y, a.pos.z, a.kind === 'cow' ? 1.15 : 0.85, true);
+    }
+    if (G.audio) {
+      if (G.audio.carHit) G.audio.carHit();
+      if (G.audio.boneCrunch) G.audio.boneCrunch(0.85);
+      if (G.audio.cowHit) G.audio.cowHit(0.85);
+    }
+
+    const dmg = hSpd >= 6.8 ? (a.maxHp + 25) : Math.max(14, hSpd * 4.8);
+    if (!fromNet && G.mp && typeof G.mp.broadcastPhysEvent === 'function') {
+      G.mp.broadcastPhysEvent('a_impact', {
+        aid: a.id, dmg: Math.round(dmg),
+        vx: Math.round(launchX * 10) / 10, vy: Math.round(launchY * 10) / 10, vz: Math.round(launchZ * 10) / 10,
+      });
+    }
+
+    if (this._isGuest() && !fromNet) {
+      if (G.mp && G.mp.sendAnimalHit) G.mp.sendAnimalHit(a.id, dmg, true);
+      if (a.hp - dmg <= 0) {
+        a.hp = 0;
+        this._die(a, false);
+      }
+      return true;
+    }
+
+    a.hp -= dmg;
+    a.flashT = 0.18;
+    a.fx = fx; a.fz = fz;
+    a.state = 'flee';
+    a.fleeT = 5.0;
+    if (a.hp <= 0) {
+      this._die(a, !fromNet);
+    }
+    return true;
+  }
+
+  applyRemoteImpact(aid, dmg, vx, vy, vz) {
+    const a = this.list[Number(aid)];
+    if (!a || !a.alive) return;
+    a.vel.set(Number(vx) || 0, Number(vy) || 4.5, Number(vz) || 0);
+    a.ragSpinX = 5.5;
+    a.ragSpinZ = 6.2;
+    a.ragBounced = false;
+    a.ragActive = true;
+    this._markBlood(a, 2);
+    const G = this.G;
+    if (G.particles) {
+      if (G.particles.bloodSpray) G.particles.bloodSpray(a.pos.x, a.pos.y + 0.9, a.pos.z, a.vel.x, 1.6, a.vel.z, 18, 6.2, true);
+      if (G.particles.bloodPool) G.particles.bloodPool(a.pos.x, a.pos.y, a.pos.z, 1.05, true);
+    }
+    if (G.audio && G.audio.cowHit) G.audio.cowHit(0.75);
+    if (!this._isGuest()) {
+      a.hp -= Number(dmg) || 35;
+      if (a.hp <= 0) this._die(a, true);
+    }
+  }
+
   damage(a, dmg, head = false, kx = 0, kz = 0, point = null, fromNet = false) {
     if (!a || !a.alive) return;
     const G = this.G;
     const pt = point || new THREE.Vector3(a.pos.x, a.pos.y + 0.9, a.pos.z);
-    if (G.particles) G.particles.burst(pt.x, pt.y, pt.z, 0xa01818, head ? 12 : 7, 3.4, 12, 0.9, 0.5);
+    if (G.particles) {
+      if (G.particles.bloodSpray) G.particles.bloodSpray(pt.x, pt.y, pt.z, kx || 0, 0.45, kz || 0, head ? 15 : 10, 4.6, true);
+      else G.particles.burst(pt.x, pt.y, pt.z, 0xa01818, head ? 12 : 7, 3.4, 12, 0.9, 0.5);
+    }
+    this._markBlood(a, 1);
+    a.vel.x += (kx || 0) * 1.15;
+    a.vel.z += (kz || 0) * 1.15;
     a.flashT = 0.15;
     if (this._isGuest() && !fromNet) {
       if (G.mp && G.mp.sendAnimalHit) G.mp.sendAnimalHit(a.id, dmg, head);
@@ -189,7 +300,14 @@ export class Animals {
     a.state = 'flee';
     a.fleeT = 4.5;
     if (G.audio && G.audio.splat) G.audio.splat();
-    if (a.hp <= 0) this._die(a, true);
+    if (a.hp <= 0) {
+      if (!a.ragActive) {
+        a.vel.y = Math.max(a.vel.y, 1.4);
+        a.ragSpinZ = (Math.random() < 0.5 ? 1 : -1) * 3.8;
+        a.ragActive = true;
+      }
+      this._die(a, true);
+    }
   }
 
   _die(a, announce) {
@@ -198,8 +316,12 @@ export class Animals {
     a.deadT = 0;
     a.kills = (a.kills || 0) + 1;
     a.state = 'dead';
+    this._markBlood(a, 2);
     const G = this.G;
     const K = KINDS[a.kind];
+    if (G.particles && G.particles.bloodPool) {
+      G.particles.bloodPool(a.pos.x, a.pos.y, a.pos.z, a.kind === 'cow' ? 1.1 : 0.82, true);
+    }
     if (G.ach && G.ach.inc) G.ach.inc('animalsHunted', 1);
     if (G.props) {
       let i = 0;
@@ -271,14 +393,52 @@ export class Animals {
     const night = !!(G.sky && G.sky.isNight);
     for (let i = this.list.length - 1; i >= 0; i--) {
       const a = this.list[i];
+      if (a.carHitCd > 0) a.carHitCd = Math.max(0, a.carHitCd - dt);
       const dx = p.pos.x - a.pos.x, dz = p.pos.z - a.pos.z;
       const dist2 = dx * dx + dz * dz;
       const near = dist2 < ACTIVE_DIST * ACTIVE_DIST;
       if (!a.alive) {
         a.deadT += dt;
-        const f = Math.min(1, a.deadT / 0.5);
-        a.rig.root.rotation.z = f * (Math.PI / 2);
-        a.rig.root.position.y = a.pos.y + f * 0.35;
+        // Real 3D ballistic ragdoll flight & bounce after car ram / lethal shot!
+        if (a.ragActive) {
+          const sdt = Math.min(dt, 0.05);
+          a.vel.y -= 18.0 * sdt;
+          a.pos.x = clamp(a.pos.x + a.vel.x * sdt, -LIMIT + 4, LIMIT - 4);
+          a.pos.z = clamp(a.pos.z + a.vel.z * sdt, -LIMIT + 4, LIMIT - 4);
+          a.pos.y += a.vel.y * sdt;
+          a.rig.root.rotation.x += a.ragSpinX * sdt;
+          a.rig.root.rotation.z += a.ragSpinZ * sdt;
+          const gy = G.terrain.getHeight(a.pos.x, a.pos.z);
+          if (a.pos.y <= gy + 0.32) {
+            a.pos.y = gy + 0.32;
+            if (!a.ragBounced && Math.abs(a.vel.y) > 2.6) {
+              a.ragBounced = true;
+              a.vel.y = Math.abs(a.vel.y) * 0.34;
+              a.vel.x *= 0.48;
+              a.vel.z *= 0.48;
+              a.ragSpinX *= 0.45;
+              a.ragSpinZ *= 0.45;
+              if (G.particles) {
+                G.particles.burst(a.pos.x, gy + 0.25, a.pos.z, 0x990e0e, 10, 3.5, 13, 0.9, 0.5);
+                if (G.particles.bloodPool) G.particles.bloodPool(a.pos.x, gy, a.pos.z, a.kind === 'cow' ? 1.2 : 0.85, true);
+              }
+            } else {
+              a.vel.x *= Math.max(0, 1 - sdt * 7.5);
+              a.vel.z *= Math.max(0, 1 - sdt * 7.5);
+              a.vel.y = 0;
+              a.rig.root.rotation.x = lerp(a.rig.root.rotation.x, 0, Math.min(1, sdt * 8));
+              a.rig.root.rotation.z = lerp(a.rig.root.rotation.z, Math.PI / 2, Math.min(1, sdt * 8));
+              if (Math.hypot(a.vel.x, a.vel.z) < 0.25) a.ragActive = false;
+            }
+          }
+          a.rig.root.position.copy(a.pos);
+        } else {
+          const f = Math.min(1, a.deadT / 0.5);
+          const gy = G.terrain.getHeight(a.pos.x, a.pos.z);
+          a.rig.root.rotation.x = lerp(a.rig.root.rotation.x, 0, Math.min(1, dt * 8));
+          a.rig.root.rotation.z = lerp(a.rig.root.rotation.z, f * (Math.PI / 2), Math.min(1, dt * 8));
+          a.rig.root.position.set(a.pos.x, gy + f * 0.35, a.pos.z);
+        }
         if (!guest && a.deadT > RESPAWN_S && dist2 > 70 * 70) this._respawn(a);
         a.rig.root.visible = near;
         continue;
@@ -300,7 +460,26 @@ export class Animals {
         a.yaw += dy * Math.min(1, dt * 8);
       } else this._think(a, dt, night);
 
-      a.pos.y = G.terrain.getHeight(a.pos.x, a.pos.z);
+      // Apply live knockback & airborne physics even on non-lethal impacts!
+      const gy = G.terrain.getHeight(a.pos.x, a.pos.z);
+      if (a.ragActive || Math.hypot(a.vel.x, a.vel.z) > 0.15 || a.pos.y > gy + 0.05) {
+        const sdt = Math.min(dt, 0.05);
+        a.vel.y -= 18.0 * sdt;
+        a.pos.x = clamp(a.pos.x + a.vel.x * sdt, -LIMIT + 4, LIMIT - 4);
+        a.pos.z = clamp(a.pos.z + a.vel.z * sdt, -LIMIT + 4, LIMIT - 4);
+        a.pos.y += a.vel.y * sdt;
+        const ngy = G.terrain.getHeight(a.pos.x, a.pos.z);
+        if (a.pos.y <= ngy) {
+          a.pos.y = ngy;
+          a.vel.y = 0;
+          a.vel.x *= Math.max(0, 1 - sdt * 7.5);
+          a.vel.z *= Math.max(0, 1 - sdt * 7.5);
+          if (Math.hypot(a.vel.x, a.vel.z) < 0.25) { a.vel.set(0, 0, 0); a.ragActive = false; }
+        }
+      } else {
+        a.pos.y = gy;
+      }
+
       const moving = a.state === 'wander' || a.state === 'flee';
       a.anim += dt * (a.state === 'flee' ? 11 : 5.5);
       const sw = moving ? Math.sin(a.anim) * 0.55 : 0;
@@ -308,7 +487,8 @@ export class Animals {
       const target = a.state === 'sleep' ? 1 : 0;
       a.sleepK = lerp(a.sleepK, target, Math.min(1, dt * 2.5));
       a.rig.root.position.set(a.pos.x, a.pos.y - a.sleepK * 0.28, a.pos.z);
-      a.rig.root.rotation.set(0, a.yaw, 0);
+      const tiltZ = a.ragActive ? clamp(a.vel.x * 0.06, -0.45, 0.45) : 0;
+      a.rig.root.rotation.set(0, a.yaw, tiltZ);
       a.rig.legs.forEach(l => { l.visible = a.sleepK < 0.6; });
       if (a.flashT > 0) a.flashT -= dt;
     }
@@ -364,11 +544,16 @@ export class Animals {
     a.alive = true;
     a.hp = a.maxHp;
     a.pos.set(a.homeX, this.G.terrain.getHeight(a.homeX, a.homeZ), a.homeZ);
+    a.vel.set(0, 0, 0);
+    a.ragActive = false;
+    a.ragBounced = false;
+    a.bloodHits = 0;
     a.tx = a.homeX; a.tz = a.homeZ;
     a.state = 'idle'; a.t = 2;
     a.shorn = 0;
     a.rig.root.rotation.set(0, a.yaw, 0);
     if (a.rig.wool) a.rig.wool.visible = true;
+    if (a.rig.bloodStains) a.rig.bloodStains.forEach(s => { s.visible = false; });
   }
 
   getNetSnapshot() {

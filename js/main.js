@@ -29,10 +29,10 @@ import { preloadAllWeaponGLBs } from './glb.js';
 import { UI } from './ui.js';
 
 export const QUALITY = {
-  low:    { dpr: 0.85, shadowSize: 1024, shadowRange: 30, grassR: 2, grassN: 160, grassScale: 0.65, maxZombies: 18 },
-  medium: { dpr: 1.05, shadowSize: 1024, shadowRange: 36, grassR: 2, grassN: 260, grassScale: 0.85, maxZombies: 24 },
-  high:   { dpr: 1.3,  shadowSize: 2048, shadowRange: 40, grassR: 3, grassN: 360, grassScale: 1.0,  maxZombies: 30 },
-  ultra:  { dpr: 1.65, shadowSize: 2048, shadowRange: 32, grassR: 3, grassN: 520, grassScale: 1.0,  maxZombies: 38 },
+  low:    { dpr: 0.85, shadowSize: 1024, shadowRange: 30, grassR: 2, grassN: 150, grassScale: 0.65, maxZombies: 18 },
+  medium: { dpr: 1.15, shadowSize: 1536, shadowRange: 40, grassR: 2, grassN: 240, grassScale: 0.90, maxZombies: 24 },
+  high:   { dpr: 1.32, shadowSize: 2048, shadowRange: 42, grassR: 3, grassN: 360, grassScale: 1.0,  maxZombies: 30 },
+  ultra:  { dpr: 1.65, shadowSize: 2048, shadowRange: 34, grassR: 3, grassN: 520, grassScale: 1.0,  maxZombies: 38 },
 };
 
 const VIEW_MAP = { 50: 175, 75: 265, 100: 375 };
@@ -606,6 +606,7 @@ class Game {
     this.player.swimming = false;
     this.player.underwater = false;
     this.player.stance = 'stand';
+    if (this.player.resetAfterRespawn) this.player.resetAfterRespawn();
     if (this.ui.syncStanceUI) this.ui.syncStanceUI();
     if (this.weapons) {
       this.weapons.toggleScope(false);
@@ -672,6 +673,8 @@ class Game {
     const rawMs = now - this.lastTime;
     const dt = Math.min(rawMs / 1000, 0.05);
     this.lastTime = now;
+    const ultraSmooth = !!(this.engine && this.engine.isUltraSmooth);
+    this._tickNum = (this._tickNum || 0) + 1;
 
     if (this.input) this.input.update(dt);
     if (this.mp) this.mp.update(dt);
@@ -709,12 +712,14 @@ class Game {
     this.vehicles.update(dt);
     // Sync 1st/3rd-person vehicle camera AFTER vehicle physics & matrix update -> ZERO camera receding or 1-frame lag!
     if (this.player.vehicle) this.player.syncVehicleCamera(dt);
-    const flare = this.sky.updateOpticalEffects(
-      dt, this.camera, this.renderer,
-      this.settings.quality, this.settings.hdr, caveDark,
-      this.grid, this.terrain, this.player.vehicle
-    );
-    if (this.ui && this.ui.updateOpticalOverlay) this.ui.updateOpticalOverlay(flare, this.sky.sunGlare);
+    if (!ultraSmooth || (this._tickNum & 1) === 0) {
+      const flare = this.sky.updateOpticalEffects(
+        dt, this.camera, this.renderer,
+        this.settings.quality, this.settings.hdr, caveDark,
+        this.grid, this.terrain, this.player.vehicle
+      );
+      if (this.ui && this.ui.updateOpticalOverlay) this.ui.updateOpticalOverlay(flare, this.sky.sunGlare);
+    }
     this.zombies.update(dt);
     if (this.animals) this.animals.update(dt);
     if (this.caves) this.caves.update(dt);
@@ -723,11 +728,14 @@ class Game {
     if (this.events) this.events.update(dt);
     this.structures.update(dt);
     this.particles.update(dt);
-    this.grass.update(dt, this.player.pos, this.camera.position);
+    if (!ultraSmooth || (this._tickNum & 1) === 0) {
+      this.grass.update(dt, this.player.pos, this.camera.position);
+    }
     this.ui.update(dt);
 
     // Gentle falling snowflakes in Snow Biome (outside caves)
-    if (caveDark < 0.2 && this.terrain.biomeAt(this.player.pos.x, this.player.pos.z) === 'snow' && Math.random() < dt * 16) {
+    const snowRate = ultraSmooth ? 5 : 16;
+    if (caveDark < 0.2 && this.terrain.biomeAt(this.player.pos.x, this.player.pos.z) === 'snow' && Math.random() < dt * snowRate) {
       const sx = this.player.pos.x + (Math.random() - 0.5) * 26;
       const sz = this.player.pos.z + (Math.random() - 0.5) * 26;
       this.particles.burst(sx, this.player.pos.y + 10 + Math.random() * 4, sz, 0xffffff, 1, 0.6, 1.4, 0.85, 3.2);
@@ -747,7 +755,7 @@ class Game {
     this.saveTimer += dt;
     if (this.saveTimer >= 25) { this.saveTimer = 0; this.save(); }
 
-    if (this.lightPool) this.lightPool.update(this);
+    if (this.lightPool && (!ultraSmooth || (this._tickNum & 1) === 0)) this.lightPool.update(this);
     if (this.engine) this.engine.onFrame(rawMs, dt);
     this.renderer.render(this.scene, this.camera);
   }

@@ -88,6 +88,19 @@ export class Player {
     this.sprintExhausted = false;
     this.autoWalk = false;
 
+    // v1.7.9.4 Player Physics: fall damage, stumble recovery & visceral death scene (ONLY on death!)
+    this.stumbleT = 0;
+    this.stumbleIntensity = 0;
+    this._airPeakY = this.pos.y;
+    this._wasAirborne = false;
+    this.deathSceneActive = false;
+    this.deathSceneT = 0;
+    this.deathSource = '';
+    this._deathShownUI = false;
+    this._deathSeverStage = 0;
+    this._deathOrbitYaw = 0;
+    this._deathBloodCd = 0;
+
     // Stance ('stand' | 'crouch' | 'prone'), Swimming & Perspective ('fp' | 'tp')
     this.stance = 'stand';
     this.eyeH = EYE_H.stand;
@@ -276,6 +289,16 @@ export class Player {
     const rightArm = makeArm(1);
     const leftArm = makeArm(-1);
 
+    // Hidden bloody shoulder stumps (revealed ONLY during visceral death scene when zombies tear limbs!)
+    const stumpMat = new THREE.MeshStandardMaterial({ color: 0x990b0b, roughness: 0.30 });
+    const stumpArmR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), stumpMat);
+    stumpArmR.position.set(0.27, 0.46, 0);
+    stumpArmR.visible = false;
+    const stumpArmL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), stumpMat);
+    stumpArmL.position.set(-0.27, 0.46, 0);
+    stumpArmL.visible = false;
+    torso.add(stumpArmR, stumpArmL);
+
     // Weapon socket seated DEAD CENTER inside right hand's palm & curled fingertips (-Z weapon forward aligns with forearm -Y!)
     const weaponMount = new THREE.Group();
     weaponMount.position.set(0, -0.265, 0);
@@ -349,6 +372,7 @@ export class Player {
       pelvis, torso, head, weaponMount,
       armR: rightArm.shoulder, forearmR: rightArm.forearm,
       armL: leftArm.shoulder, forearmL: leftArm.forearm,
+      stumpArmR, stumpArmL,
       legL: leftLeg.hip, shinL: leftLeg.shin,
       legR: rightLeg.hip, shinR: rightLeg.shin,
     };
@@ -536,6 +560,188 @@ export class Player {
     }
   }
 
+  triggerStumble(dur = 0.75, intensity = 0.65) {
+    if (this.hp <= 0 || this.vehicle) return;
+    this.stumbleT = Math.max(this.stumbleT || 0, dur);
+    this.stumbleIntensity = Math.max(this.stumbleIntensity || 0, clamp(intensity, 0.25, 1.0));
+    this.sprintToggle = false;
+    this.sprinting = false;
+    if (this.G.ui && this.G.ui.syncSprintUI) this.G.ui.syncSprintUI();
+  }
+
+  startDeathScene(source = '') {
+    const G = this.G;
+    this.deathSceneActive = true;
+    this.deathSceneT = 0;
+    this.deathSource = source || 'زومبي';
+    this._deathShownUI = false;
+    this._deathSeverStage = 0;
+    this._deathOrbitYaw = this.yaw + 0.65;
+    this._deathBloodCd = 0.2;
+    this.stumbleT = 0;
+    if (G.weapons) {
+      G.weapons.triggerDown = false;
+      G.weapons.toggleScope(false);
+      G.weapons.rig.visible = false;
+    }
+    if (this.bodyRoot) {
+      this.bodyRoot.visible = true;
+      this.bodyRoot.position.copy(this.pos);
+      this.bodyRoot.rotation.set(0, this.yaw, 0);
+    }
+    if (this._tpWeaponMesh) this._tpWeaponMesh.visible = false;
+    if (G.particles) {
+      if (G.particles.bloodSpray) G.particles.bloodSpray(this.pos.x, this.pos.y + 0.85, this.pos.z, 0, 1.4, 0, 22, 5.2, true);
+      if (G.particles.bloodPool) G.particles.bloodPool(this.pos.x, this.pos.y, this.pos.z, 1.25, true);
+    }
+    if (G.audio && G.audio.boneCrunch) G.audio.boneCrunch(0.85);
+    if (G.mp && typeof G.mp.broadcastPhysEvent === 'function') {
+      G.mp.broadcastPhysEvent('p_death', {
+        x: Math.round(this.pos.x * 100) / 100,
+        y: Math.round(this.pos.y * 100) / 100,
+        z: Math.round(this.pos.z * 100) / 100,
+        yaw: Math.round(this.yaw * 100) / 100,
+      });
+    }
+    if (G.mp && typeof G.mp._sendMyStateNow === 'function') G.mp._sendMyStateNow(true);
+  }
+
+  resetAfterRespawn() {
+    this.deathSceneActive = false;
+    this.deathSceneT = 0;
+    this._deathShownUI = false;
+    this._deathSeverStage = 0;
+    this.stumbleT = 0;
+    this.stumbleIntensity = 0;
+    this._wasAirborne = false;
+    this._airPeakY = this.pos.y;
+    if (this.rig) {
+      if (this.rig.armR) this.rig.armR.visible = true;
+      if (this.rig.armL) this.rig.armL.visible = true;
+      if (this.rig.stumpArmR) this.rig.stumpArmR.visible = false;
+      if (this.rig.stumpArmL) this.rig.stumpArmL.visible = false;
+      this.rig.pelvis.position.set(0, 0.90, 0);
+      this.rig.pelvis.rotation.set(0, 0, 0);
+      this.rig.torso.rotation.set(0, 0, 0);
+      this.rig.head.rotation.set(0, 0, 0);
+    }
+    if (this.bodyRoot) this.bodyRoot.visible = this.viewMode !== 'fp';
+    if (this._tpWeaponMesh) this._tpWeaponMesh.visible = true;
+    if (this.G.mp && typeof this.G.mp._sendMyStateNow === 'function') this.G.mp._sendMyStateNow(true);
+  }
+
+  _updateDeathScene(dt) {
+    const G = this.G;
+    this.deathSceneT += dt;
+    const t = this.deathSceneT;
+    const floorY = this._floorHeight(this.pos.x, this.pos.z);
+    if (this.pos.y > floorY) {
+      this.vel.y -= 18 * dt;
+      this.pos.y = Math.max(floorY, this.pos.y + this.vel.y * dt);
+    } else {
+      this.pos.y = floorY;
+      this.vel.y = 0;
+    }
+
+    if (this.bodyRoot && this.rig) {
+      this.bodyRoot.visible = true;
+      this.bodyRoot.position.copy(this.pos);
+      this.bodyRoot.rotation.set(0, this.yaw, 0);
+      if (this._tpWeaponMesh) this._tpWeaponMesh.visible = false;
+      if (this.fpShadowProxy) this.fpShadowProxy.visible = false;
+
+      const fallF = Math.min(1, t / 0.42);
+      // Writhing in agony slows as life fades over 3.2s
+      const agony = t < 3.2 ? Math.max(0.12, 1 - t / 3.4) : 0.04;
+      const R = this.rig;
+      R.pelvis.position.y = lerp(0.90, 0.16, fallF);
+      R.pelvis.rotation.x = fallF * 1.48;
+      R.pelvis.rotation.z = Math.sin(t * 9.5) * 0.14 * agony;
+      R.torso.rotation.x = -0.12 + Math.sin(t * 11.0) * 0.12 * agony;
+      R.torso.rotation.y = Math.sin(t * 7.5) * 0.18 * agony;
+      R.head.rotation.x = -0.25 + Math.sin(t * 14.0) * 0.28 * agony;
+      R.head.rotation.y = Math.sin(t * 10.5) * 0.48 * agony;
+      R.legL.rotation.x = 0.25 + Math.sin(t * 12.0) * 0.45 * agony;
+      R.legR.rotation.x = 0.25 - Math.sin(t * 12.0 + 1.1) * 0.45 * agony;
+      R.shinL.rotation.x = -0.45 - Math.abs(Math.sin(t * 12.0)) * 0.45 * agony;
+      R.shinR.rotation.x = -0.45 - Math.abs(Math.cos(t * 12.0)) * 0.45 * agony;
+      if (R.armR && R.armR.visible) {
+        R.armR.rotation.set(1.25 + Math.sin(t * 13.0) * 0.65 * agony, 0.3, 0.45);
+        R.forearmR.rotation.x = 0.65 + Math.sin(t * 15.0) * 0.4 * agony;
+      }
+      if (R.armL && R.armL.visible) {
+        R.armL.rotation.set(1.25 - Math.sin(t * 13.0) * 0.65 * agony, -0.3, -0.45);
+        R.forearmL.rotation.x = 0.65 - Math.sin(t * 15.0) * 0.4 * agony;
+      }
+
+      const jacketCol = (this.bodyMats && this.bodyMats.jacket && this.bodyMats.jacket.color)
+        ? this.bodyMats.jacket.color.getHex() : 0x3b4d3b;
+      // Stage 1 (0.95s): right arm ripped off during zombie mauling!
+      if (t >= 0.95 && this._deathSeverStage < 1) {
+        this._deathSeverStage = 1;
+        if (R.armR) R.armR.visible = false;
+        if (R.stumpArmR) R.stumpArmR.visible = true;
+        if (G.particles) {
+          if (G.particles.bloodSpray) G.particles.bloodSpray(this.pos.x + 0.28, this.pos.y + 0.28, this.pos.z, 1.6, 2.0, 0.4, 22, 5.8, true);
+          if (G.particles.spawnLimb) G.particles.spawnLimb(this.pos.x + 0.28, this.pos.y + 0.34, this.pos.z, 2.6, 4.2, 1.4, jacketCol, [0.14, 0.50, 0.14]);
+          if (G.particles.bloodPool) G.particles.bloodPool(this.pos.x, this.pos.y, this.pos.z, 1.55, true);
+        }
+        if (G.audio) {
+          if (G.audio.fleshTear) G.audio.fleshTear(0.92);
+          if (G.audio.hurt) G.audio.hurt();
+        }
+        if (G.mp && typeof G.mp.broadcastPhysEvent === 'function') {
+          G.mp.broadcastPhysEvent('p_sever', { stage: 1, col: jacketCol });
+        }
+      }
+      // Stage 2 (2.05s): left arm torn off + arterial pool expands!
+      if (t >= 2.05 && this._deathSeverStage < 2) {
+        this._deathSeverStage = 2;
+        if (R.armL) R.armL.visible = false;
+        if (R.stumpArmL) R.stumpArmL.visible = true;
+        if (G.particles) {
+          if (G.particles.bloodSpray) G.particles.bloodSpray(this.pos.x - 0.28, this.pos.y + 0.28, this.pos.z, -1.6, 2.1, -0.4, 24, 6.0, true);
+          if (G.particles.spawnLimb) G.particles.spawnLimb(this.pos.x - 0.28, this.pos.y + 0.34, this.pos.z, -2.5, 4.4, -1.2, jacketCol, [0.14, 0.50, 0.14]);
+          if (G.particles.bloodPool) G.particles.bloodPool(this.pos.x, this.pos.y, this.pos.z, 1.95, true);
+        }
+        if (G.audio && G.audio.fleshTear) G.audio.fleshTear(0.95);
+        if (G.mp && typeof G.mp.broadcastPhysEvent === 'function') {
+          G.mp.broadcastPhysEvent('p_sever', { stage: 2, col: jacketCol });
+        }
+      }
+    }
+
+    // Periodic visceral blood spurts while writhing
+    this._deathBloodCd -= dt;
+    if (this._deathBloodCd <= 0 && t < 3.3 && G.particles && G.particles.bloodSpray) {
+      this._deathBloodCd = 0.55;
+      G.particles.bloodSpray(
+        this.pos.x + (Math.random() - 0.5) * 0.35,
+        this.pos.y + 0.24,
+        this.pos.z + (Math.random() - 0.5) * 0.35,
+        (Math.random() - 0.5) * 1.4, 1.5, (Math.random() - 0.5) * 1.4, 10, 3.8, true
+      );
+    }
+
+    // Dramatic slow-orbiting death camera looking down at the fallen player!
+    if (G.camera) {
+      this._deathOrbitYaw += dt * 0.42;
+      const dist = 3.15;
+      const cx = this.pos.x + Math.sin(this._deathOrbitYaw) * dist;
+      const cz = this.pos.z + Math.cos(this._deathOrbitYaw) * dist;
+      const cg = G.terrain ? G.terrain.getHeight(cx, cz) : this.pos.y;
+      const cy = Math.max(cg + 0.55, this.pos.y + 1.65);
+      G.camera.position.set(cx, cy, cz);
+      G.camera.lookAt(this.pos.x, this.pos.y + 0.32, this.pos.z);
+    }
+
+    // After 3.6s of the death scene, reveal the Game Over / Respawn screen!
+    if (!this._deathShownUI && t >= 3.6) {
+      this._deathShownUI = true;
+      if (G.onDeath) G.onDeath(this.deathSource);
+    }
+  }
+
   damage(amt, source = '') {
     if (this.hp <= 0) return;
     this.hp = Math.max(0, this.hp - amt);
@@ -556,7 +762,7 @@ export class Player {
       this.downed = false;
       this.downTimer = 0;
       if (this.vehicle) this.exitVehicle();
-      this.G.onDeath(source);
+      this.startDeathScene(source);
     }
   }
 
@@ -1332,6 +1538,19 @@ export class Player {
       }
     }
 
+    // Physical stumble/trip animation after hard landing or crawler leg-grab!
+    if (this.stumbleT > 0) {
+      const sf = Math.min(1, this.stumbleT / 0.55) * (this.stumbleIntensity || 0.65);
+      pelY -= 0.24 * sf;
+      pelRX += -0.26 * sf;
+      pelRZ += Math.sin(this.stumbleT * 16) * 0.20 * sf;
+      torsoRX += -0.34 * sf;
+      legLRX += 0.45 * sf;
+      shinLRX -= 0.55 * sf;
+      armLRX += 0.65 * sf;
+      armRRX += 0.55 * sf;
+    }
+
     // Smooth interpolation of every joint
     R.pelvis.position.y = lerp(R.pelvis.position.y, pelY, rate);
     R.pelvis.rotation.x = lerp(R.pelvis.rotation.x, pelRX, rate);
@@ -1495,13 +1714,17 @@ export class Player {
     const G = this.G;
     if (this.hurtFlash > 0) this.hurtFlash = Math.max(0, this.hurtFlash - dt * 1.4);
     if (this.hp <= 0) {
-      this.bodyRoot.visible = false;
+      if (this.deathSceneActive) {
+        this._updateDeathScene(dt);
+      } else {
+        this.bodyRoot.visible = false;
+      }
       return;
     }
 
-    // Survival vitals drain (v1.7.9.3: 5% slower food & water loss)
+    // Survival vitals drain (v1.7.9.4: thirst slowed by an additional 10% so player does not get thirsty too fast!)
     this.food = Math.max(0, this.food - dt * 0.09 * 0.95);
-    this.water = Math.max(0, this.water - dt * 0.13 * 0.95);
+    this.water = Math.max(0, this.water - dt * 0.13 * 0.95 * 0.90);
     if (this.vehicle && this.vehicle.turretCd > 0) this.vehicle.turretCd = Math.max(0, this.vehicle.turretCd - dt);
     if (this.downed) {
       this.downTimer -= dt;
@@ -1509,7 +1732,7 @@ export class Player {
         this.downed = false;
         this.hp = 0;
         if (this.G.mp && this.G.mp.broadcastDowned) this.G.mp.broadcastDowned(false);
-        this.G.onDeath('نزيف');
+        this.startDeathScene('نزيف');
         return;
       }
     }
@@ -1733,8 +1956,10 @@ export class Player {
         if (!this.underwater && G.audio) G.audio.step(true);
       }
     } else {
+      if (this.stumbleT > 0) this.stumbleT = Math.max(0, this.stumbleT - dt);
+      const stumbleSlow = this.stumbleT > 0 ? 0.36 : 1.0;
       const baseSpd = this.stance === 'prone' ? 1.45 : this.stance === 'crouch' ? 2.75 : (sprinting ? 8.0 : 4.7);
-      speed = baseSpd * (inWater ? 0.68 : 1);
+      speed = baseSpd * (inWater ? 0.68 : 1) * stumbleSlow;
       stepX = (fx * mz + rx * mx) * speed * dt;
       stepZ = (fz * mz + rz * mx) * speed * dt;
       this.pos.x = clamp(this.pos.x + stepX, -LIMIT, LIMIT);
@@ -1743,26 +1968,52 @@ export class Player {
       const bodyH = BODY_H[this.stance] || BODY_H.stand;
       resolveCollisions(G.grid, this.pos, 0.44, null, null, this.pos.y, bodyH, 0.38);
 
-      // Gravity, solid floor & smooth cave ramp / ceiling clamping
+      // Gravity, solid floor, fall damage & stumble/trip physics on hard landing!
       const floor = this._floorHeight(this.pos.x, this.pos.z);
       if (!this.onGround || this.pos.y > floor + 0.26) {
+        if (!this._wasAirborne) {
+          this._wasAirborne = true;
+          this._airPeakY = this.pos.y;
+        } else if (this.pos.y > this._airPeakY) {
+          this._airPeakY = this.pos.y;
+        }
         this.vel.y -= 20 * dt;
         this.pos.y += this.vel.y * dt;
         if (this.pos.y <= floor) {
+          const fallDist = this._airPeakY - floor;
+          const landingWaterDepth = cInfoPre ? 0 : (WATER - floor);
           this.pos.y = floor;
           this.vel.y = 0;
           this.onGround = true;
+          this._wasAirborne = false;
+          this._airPeakY = floor;
+          // Realistic fall damage + stumble/trip when dropping from significant height onto solid ground!
+          if (fallDist > 3.5 && landingWaterDepth < 1.1) {
+            const fallDmg = Math.round(clamp((fallDist - 3.3) * 11.5, 6, 85));
+            this.triggerStumble(clamp(0.55 + fallDist * 0.08, 0.65, 1.15), clamp(fallDist / 7.5, 0.45, 1.0));
+            if (G.audio && G.audio.boneCrunch) G.audio.boneCrunch(clamp(fallDist / 8, 0.45, 0.95));
+            if (G.particles) {
+              G.particles.dust(this.pos.x, floor + 0.15, this.pos.z);
+              if (G.particles.bloodSpray) G.particles.bloodSpray(this.pos.x, floor + 0.35, this.pos.z, 0, 1.0, 0, fallDmg >= 20 ? 14 : 7, 3.8, fallDmg >= 18);
+              else G.particles.blood(this.pos.x, floor + 0.35, this.pos.z, false);
+            }
+            this.damage(fallDmg, 'السقوط من مرتفع');
+            if (this.hp <= 0) return;
+          }
         }
       } else {
         this.pos.y = floor;
         this.vel.y = 0;
         this.onGround = true;
+        this._wasAirborne = false;
+        this._airPeakY = floor;
       }
 
       // Check post-step water depth so walking smoothly off a ledge/slope enters swim at exact chest/stomach height!
       if (!cInfoPre && (WATER - floor) >= SWIM_ENTER_DEPTH && (WATER - this.pos.y) >= SWIM_ENTER_DEPTH) {
         this.swimming = true;
         this.onGround = false;
+        this._wasAirborne = false;
         this.stance = 'stand';
         this.vel.y = 0;
       }
@@ -1838,6 +2089,8 @@ export class Player {
       ? Math.sin(performance.now() * (this.stance === 'prone' ? 0.0055 : sprinting ? 0.013 : 0.0095))
         * (this.stance === 'prone' ? 0.018 : sprinting ? 0.075 : 0.045)
       : 0;
+    const stumbleRoll = this.stumbleT > 0 ? Math.sin(this.stumbleT * 15) * 0.14 * (this.stumbleIntensity || 0.6) : 0;
+    const stumbleDip = this.stumbleT > 0 ? -Math.min(0.28, this.stumbleT * 0.32) * (this.stumbleIntensity || 0.6) : 0;
 
     const isScopeActive = !!(G.weapons && G.weapons.scoped && G.weapons.def.scope);
     const minPivotY = this.pos.y + Math.max(0.36, Math.min(this.eyeH * 0.65, 0.95));
@@ -1899,7 +2152,7 @@ export class Player {
       G.camera.rotation.order = 'YXZ';
       G.camera.rotation.y = this.yaw;
       G.camera.rotation.x = this.pitch;
-      G.camera.rotation.z = 0;
+      G.camera.rotation.z = stumbleRoll * 0.7;
     } else if (this.viewMode === 'front' && !isScopeActive) {
       // Front / Reverse 3rd-Person Camera: looks directly at player's face, weapon & everything behind!
       const playerCeil = Math.min(
@@ -1938,11 +2191,11 @@ export class Player {
       G.camera.position.set(cx, cy, cz);
       G.camera.lookAt(this.pos.x, pivotY, this.pos.z);
     } else {
-      G.camera.position.set(this.pos.x, this.pos.y + this.eyeH + bob, this.pos.z);
+      G.camera.position.set(this.pos.x, this.pos.y + this.eyeH + bob + stumbleDip, this.pos.z);
       G.camera.rotation.order = 'YXZ';
       G.camera.rotation.y = this.yaw;
       G.camera.rotation.x = this.pitch;
-      G.camera.rotation.z = 0;
+      G.camera.rotation.z = stumbleRoll;
     }
 
     this.interactTarget = this._findInteractable();

@@ -1,4 +1,4 @@
-# 🧟 Zombie Dayjur — 3D Survival (v1.7.9.3)
+# 🧟 Zombie Dayjur — 3D Survival (v1.7.9.4)
 
 A 3D open-world zombie survival game built for Android and Web with Three.js. Play solo, team up with friends online over the internet, or connect over local Wi-Fi / phone hotspot with zero internet required.
 
@@ -9,6 +9,17 @@ Created and maintained by **Mustafa** ([`mstfytoo78-dev/carcass-of-a-barren-land
 <p align="center">
   <img src="assets/zombie-banner.gif" alt="Zombie Dayjur — 3D Zombie" width="320" />
 </p>
+
+## 🔥 What's New in v1.7.9.4
+- **💥 Realistic Zombie & Player Physics, Gore & Full Co-Op Sync:**
+  - **Car-vs-Zombie 3D Ragdoll Launch:** Ramming zombies launches them tumbling through the air with arterial blood sprays, ground bounces, and expanding crimson blood pools.
+  - **Hit-Zone Ballistics, Crawlers & Shootable Corpses:** Shooting a zombie's legs cripples it so it falls and **crawls on its hands** to grab and attack your legs; heavy arm shots sever limbs; shooting dead corpses twitches them physically and drenches them in blood.
+  - **Player Fall Damage, Stumble & Death-Only Cinematic:** Falling from height deals realistic fall damage and triggers a physical stumble/trip recovery; upon death ONLY, a 3.6s dramatic death scene plays where nearby zombies swarm the fallen player and tear limbs with orbiting death camera — all fully synced with Co-Op friends.
+- **🐄 Cow & Sheep Vehicle Collision Fix + Ragdoll & Blood:** Fixed "ghost cows" so driving into cows or sheep physically impacts them with 3D ragdoll launch, blood sprays, blood stains, ground blood pools, cow impact audio, and Co-Op sync.
+- **⚡ Standard Graphics & Ultra-Smooth Engine Boost:** Upgraded `Standard` (`قياسي`) visual sharpness & frame stability (`1536` shadow map, `1.15` DPR, gentle adaptive FPS guard) and supercharged `Ultra-Smooth` (`فائق السلاسة`) with 3rd-frame shadow pacing, rapid 60 FPS DRS, and alternate-frame secondary throttling.
+- **💧 Slower Thirst Drain (`-10%`):** Reduced thirst drain rate by an additional `10%` so players don't become thirsty too quickly.
+
+---
 
 ## 🔥 What's New in v1.7.9.3
 - **🎥 Stair Camera Anti-Clip Fix:** Eliminated camera dropping beneath and clipping through staircases in 3rd-person and front views by introducing stair-aware ceiling clearance, floor-clamped camera pivots, and real walkable stair surface floors under the camera.

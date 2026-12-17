@@ -32,6 +32,27 @@ export class Particles {
     this._acidGeo = new THREE.IcosahedronGeometry(0.16, 1);
     this._acidMat = new THREE.MeshBasicMaterial({ color: 0x55ff33 });
     this._tracerPool = [];
+    // Persistent ground blood decals & tumbling physical severed limbs (pooled for crisp mobile FPS!)
+    this.bloodPools = [];
+    this.maxBloodPools = 32;
+    this.limbs = [];
+    this.maxLimbs = 14;
+    this._bloodPoolGeo = new THREE.CircleGeometry(1, 10);
+    this._bloodPoolGeo.rotateX(-Math.PI / 2);
+    this._bloodPoolMat = new THREE.MeshStandardMaterial({
+      color: 0x6a0909, roughness: 0.22, metalness: 0.08,
+      transparent: true, opacity: 0.86, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    });
+    this._bloodPoolDarkMat = new THREE.MeshStandardMaterial({
+      color: 0x3f0404, roughness: 0.18, metalness: 0.10,
+      transparent: true, opacity: 0.90, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    });
+    this._stumpMat = new THREE.MeshStandardMaterial({ color: 0x8f0d0d, roughness: 0.35 });
+    this._limbMats = new Map();
+    this._limbGeo = new THREE.BoxGeometry(1, 1, 1);
+    this._stumpCapGeo = new THREE.BoxGeometry(0.92, 0.18, 0.92);
   }
 
   trim() {
@@ -41,6 +62,16 @@ export class Particles {
       freed += this.list.length - cap;
       this.list.length = cap;
       this.mesh.count = cap;
+    }
+    while (this.bloodPools.length > Math.min(this.maxBloodPools, 14)) {
+      const bp = this.bloodPools.shift();
+      this.scene.remove(bp.mesh);
+      freed++;
+    }
+    while (this.limbs.length > 6) {
+      const lb = this.limbs.shift();
+      this.scene.remove(lb.mesh);
+      freed++;
     }
     for (const line of this._tracerPool) {
       line.geometry.dispose();
@@ -75,6 +106,114 @@ export class Particles {
   blood(x, y, z, head = false) {
     this.burst(x, y, z, head ? 0xd91818 : 0x8f1111, head ? 16 : 9, head ? 5.5 : 3.8, 13, head ? 1.25 : 0.9, 0.6);
   }
+
+  // Directional arterial blood jet (bullet exit, car smash, dismemberment!)
+  bloodSpray(x, y, z, dx = 0, dy = 0.3, dz = 1, count = 14, power = 5.4, addPool = true) {
+    const cap = Math.min(MAX_P, this.maxParticles || MAX_P);
+    const len = Math.hypot(dx, dy, dz) || 1;
+    const nx = dx / len, ny = dy / len, nz = dz / len;
+    for (let i = 0; i < count; i++) {
+      if (this.list.length >= cap) this.list.shift();
+      const sp = power * (0.45 + Math.random() * 0.95);
+      const spread = 0.55;
+      const col = (i % 3 === 0) ? 0xc81212 : (i % 3 === 1) ? 0x7e0a0a : 0x520505;
+      this.list.push({
+        x: x + (Math.random() - 0.5) * 0.16,
+        y: y + (Math.random() - 0.5) * 0.16,
+        z: z + (Math.random() - 0.5) * 0.16,
+        vx: (nx + (Math.random() - 0.5) * spread) * sp,
+        vy: (ny + 0.18 + (Math.random() - 0.35) * spread) * sp,
+        vz: (nz + (Math.random() - 0.5) * spread) * sp,
+        g: 14.5,
+        color: col,
+        s: (0.75 + Math.random() * 0.85),
+        t: 0,
+        life: 0.45 + Math.random() * 0.42,
+      });
+    }
+    if (addPool && this.G && this.G.terrain) {
+      const gx = x + nx * 0.45, gz = z + nz * 0.45;
+      const gy = this.G.terrain.getHeight(gx, gz);
+      const surfY = (y > gy + 0.4 && y < gy + 3.8) ? gy : Math.min(y - 0.05, gy);
+      this.bloodPool(gx, Math.max(gy, surfY), gz, 0.55 + Math.min(0.65, count * 0.03), count >= 16);
+    }
+  }
+
+  // Persistent expanding crimson blood decal on ground/floors
+  bloodPool(x, y, z, radius = 0.78, dark = false) {
+    if (!this.scene) return null;
+    // Merge/grow existing pool if very close so ground pools naturally soak and widen without spam!
+    for (let i = this.bloodPools.length - 1; i >= 0; i--) {
+      const p = this.bloodPools[i];
+      if (Math.hypot(p.x - x, p.z - z) < 0.85 && Math.abs(p.y - y) < 0.7) {
+        p.targetR = Math.min(2.15, Math.max(p.targetR, radius) + 0.22);
+        p.t = Math.min(p.t, 4.0);
+        if (dark) p.mesh.material = this._bloodPoolDarkMat;
+        return p;
+      }
+    }
+    const maxP = Math.max(8, this.maxBloodPools || 32);
+    while (this.bloodPools.length >= maxP) {
+      const old = this.bloodPools.shift();
+      this.scene.remove(old.mesh);
+    }
+    const mesh = new THREE.Mesh(this._bloodPoolGeo, dark ? this._bloodPoolDarkMat : this._bloodPoolMat);
+    mesh.position.set(x, y + 0.035, z);
+    mesh.rotation.y = Math.random() * Math.PI * 2;
+    mesh.scale.set(0.22, 1, 0.22);
+    this.scene.add(mesh);
+    const pool = {
+      mesh, x, y, z,
+      curR: 0.22,
+      targetR: Math.max(0.32, Math.min(2.0, radius)),
+      t: 0,
+      life: 28,
+      aspect: 0.78 + Math.random() * 0.42,
+    };
+    this.bloodPools.push(pool);
+    return pool;
+  }
+
+  // Physical tumbling severed limb / gore chunk with gravity, ground bounce & blood trail!
+  spawnLimb(x, y, z, vx = 0, vy = 4.2, vz = 0, color = 0x5c6e52, size = [0.16, 0.50, 0.16]) {
+    if (!this.scene) return null;
+    const maxL = Math.max(4, this.maxLimbs || 14);
+    while (this.limbs.length >= maxL) {
+      const old = this.limbs.shift();
+      this.scene.remove(old.mesh);
+    }
+    let mat = this._limbMats.get(color);
+    if (!mat) {
+      mat = new THREE.MeshStandardMaterial({ color, roughness: 0.82 });
+      this._limbMats.set(color, mat);
+    }
+    const grp = new THREE.Group();
+    const core = new THREE.Mesh(this._limbGeo, mat);
+    core.scale.set(size[0], size[1], size[2]);
+    const cap = new THREE.Mesh(this._stumpCapGeo, this._stumpMat);
+    cap.scale.set(size[0] * 1.05, Math.min(0.12, size[1] * 0.24), size[2] * 1.05);
+    cap.position.y = size[1] * 0.46;
+    grp.add(core, cap);
+    grp.position.set(x, y, z);
+    grp.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+    this.scene.add(grp);
+    if (this.G && this.G.engine && this.G.engine.applyToObject) this.G.engine.applyToObject(grp);
+    const lb = {
+      mesh: grp,
+      x, y, z,
+      vx, vy, vz,
+      rx: (Math.random() - 0.5) * 14,
+      ry: (Math.random() - 0.5) * 12,
+      rz: (Math.random() - 0.5) * 14,
+      bounced: false,
+      settled: false,
+      t: 0,
+      life: 18,
+    };
+    this.limbs.push(lb);
+    return lb;
+  }
+
   wood(x, y, z) { this.burst(x, y, z, 0x8a5e34, 10, 4.2, 12, 1.0, 0.55); }
   stone(x, y, z) {
     this.burst(x, y, z, 0x9c988f, 9, 4.2, 13, 0.85, 0.5);
@@ -227,6 +366,69 @@ export class Particles {
       if (dead) {
         this.scene.remove(pr.mesh);
         this.projectiles.splice(i, 1);
+      }
+    }
+
+    // Persistent ground blood pools (smooth organic expansion then slow fade-out)
+    for (let i = this.bloodPools.length - 1; i >= 0; i--) {
+      const bp = this.bloodPools[i];
+      bp.t += dt;
+      if (bp.t >= bp.life) {
+        this.scene.remove(bp.mesh);
+        this.bloodPools.splice(i, 1);
+        continue;
+      }
+      if (bp.curR < bp.targetR) {
+        bp.curR = Math.min(bp.targetR, bp.curR + (bp.targetR - bp.curR) * Math.min(1, dt * 6.5) + dt * 0.2);
+      }
+      const fade = bp.t > bp.life - 4 ? Math.max(0.02, (bp.life - bp.t) / 4) : 1.0;
+      const r = bp.curR * fade;
+      bp.mesh.scale.set(r, 1, r * bp.aspect);
+    }
+
+    // Physical tumbling severed limbs / gore chunks (gravity + terrain bounce + blood trail!)
+    for (let i = this.limbs.length - 1; i >= 0; i--) {
+      const lb = this.limbs[i];
+      lb.t += dt;
+      if (lb.t >= lb.life) {
+        this.scene.remove(lb.mesh);
+        this.limbs.splice(i, 1);
+        continue;
+      }
+      if (!lb.settled) {
+        const sdt = Math.min(dt, 0.05);
+        lb.vy -= 18.0 * sdt;
+        lb.x += lb.vx * sdt;
+        lb.y += lb.vy * sdt;
+        lb.z += lb.vz * sdt;
+        lb.mesh.rotation.x += lb.rx * sdt;
+        lb.mesh.rotation.y += lb.ry * sdt;
+        lb.mesh.rotation.z += lb.rz * sdt;
+        if (Math.random() < sdt * 16) {
+          this.burst(lb.x, lb.y, lb.z, 0x8f0d0d, 1, 1.2, 12, 0.55, 0.35);
+        }
+        const cInfo = G && G.caves ? G.caves.floorInfoAt(lb.x, lb.z, lb.y) : null;
+        const gh = cInfo ? cInfo.floorY : (G && G.terrain ? G.terrain.getHeight(lb.x, lb.z) : 0);
+        if (lb.y <= gh + 0.08) {
+          lb.y = gh + 0.08;
+          if (!lb.bounced && Math.abs(lb.vy) > 2.2) {
+            lb.bounced = true;
+            lb.vy = Math.abs(lb.vy) * 0.32;
+            lb.vx *= 0.45;
+            lb.vz *= 0.45;
+            lb.rx *= 0.5; lb.ry *= 0.5; lb.rz *= 0.5;
+            this.bloodPool(lb.x, gh, lb.z, 0.48, false);
+            this.burst(lb.x, gh + 0.1, lb.z, 0x990f0f, 5, 2.4, 12, 0.7, 0.4);
+          } else {
+            lb.vx = 0; lb.vy = 0; lb.vz = 0;
+            lb.settled = true;
+            lb.mesh.rotation.x = Math.PI / 2;
+            this.bloodPool(lb.x, gh, lb.z, 0.55, true);
+          }
+        }
+        lb.mesh.position.set(lb.x, lb.y, lb.z);
+      } else if (lb.t > lb.life - 2.5) {
+        lb.mesh.position.y -= dt * 0.16;
       }
     }
   }

@@ -664,4 +664,26 @@ export class Audio {
     this._tone(140, 0.12, 'sine', 0.12, 165, 0, 'craft');
     this._noise(0.12, 950, 'bandpass', 0.10, 2.5, 0.02, 'craft');
   }
+
+  boneCrunch(vol = 0.8) {
+    const g = Math.max(0.15, Math.min(1.0, vol));
+    this._noise(0.16, 1350, 'bandpass', 0.42 * g, 2.2, 0, 'creatures');
+    this._tone(145, 0.18, 'sawtooth', 0.30 * g, 42, 0, 'creatures');
+    this._noise(0.11, 2400, 'highpass', 0.24 * g, 1.4, 0.03, 'creatures');
+  }
+
+  fleshTear(vol = 0.85) {
+    const g = Math.max(0.15, Math.min(1.0, vol));
+    this._noise(0.28, 720, 'bandpass', 0.44 * g, 1.6, 0, 'creatures');
+    this._noise(0.20, 1850, 'bandpass', 0.28 * g, 2.4, 0.07, 'creatures');
+    this._tone(110, 0.24, 'sawtooth', 0.26 * g, 48, 0.02, 'creatures');
+  }
+
+  cowHit(vol = 0.8) {
+    const g = Math.max(0.15, Math.min(1.0, vol));
+    // Deep bovine impact bellow + heavy body thud
+    this._tone(138, 0.42, 'sawtooth', 0.30 * g, 92, 0.02, 'creatures');
+    this._tone(210, 0.34, 'triangle', 0.18 * g, 128, 0.04, 'creatures');
+    this._noise(0.18, 460, 'lowpass', 0.34 * g, 1.2, 0, 'creatures');
+  }
 }

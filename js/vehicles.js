@@ -961,27 +961,51 @@ export class Vehicles {
           v.vel.z *= -0.32;
         }
 
-        // Ram zombies & cave dwellers!
-        if (hSpd > 5.5) {
+        // Ram zombies, cave dwellers, AND cows/sheep with real 3D launch ragdoll physics & blood!
+        if (hSpd > 3.2) {
           for (const z of G.zombies.list) {
-            if (!z.alive) continue;
+            if (!z.alive || (z._carHitCd || 0) > 0) continue;
             const d = Math.hypot(z.pos.x - v.pos.x, z.pos.z - v.pos.z);
-            if (d < 2.2) {
-              const dmg = hSpd * 6.8;
-              const kx = (z.pos.x - v.pos.x) / (d || 1) + fx * 0.8;
-              const kz = (z.pos.z - v.pos.z) / (d || 1) + fz * 0.8;
-              G.zombies.damage(z, dmg, false, kx * hSpd * 0.5, kz * hSpd * 0.5);
+            if (d < 2.35 && Math.abs(z.pos.y - v.pos.y) < 2.4) {
+              z._carHitCd = 0.42;
+              if (typeof G.zombies.vehicleImpact === 'function') {
+                G.zombies.vehicleImpact(z, v, hSpd, fx, fz);
+              } else {
+                const dmg = hSpd * 7.2;
+                const kx = (z.pos.x - v.pos.x) / (d || 1) + fx * 0.85;
+                const kz = (z.pos.z - v.pos.z) / (d || 1) + fz * 0.85;
+                G.zombies.damage(z, dmg, false, kx * hSpd * 0.55, kz * hSpd * 0.55);
+              }
               if (!z.alive && G.ach) G.ach.inc('vehicleKills', 1);
-              v.hp = Math.max(10, v.hp - 3);
+              v.hp = Math.max(10, v.hp - (hSpd > 8 ? 3 : 1.5));
               v.vel.x *= 0.88; v.vel.z *= 0.88;
+              v.suspVel -= 0.18;
               G.audio.carHit();
             }
           }
-          if (G.caves) {
+          if (G.animals && G.animals.list) {
+            for (const a of G.animals.list) {
+              if (!a.alive || (a.carHitCd || 0) > 0) continue;
+              const hitR = a.kind === 'cow' ? 2.55 : 2.20;
+              const d = Math.hypot(a.pos.x - v.pos.x, a.pos.z - v.pos.z);
+              if (d < hitR && Math.abs(a.pos.y - v.pos.y) < 2.4) {
+                if (typeof G.animals.vehicleImpact === 'function') {
+                  G.animals.vehicleImpact(a, v, hSpd, fx, fz);
+                } else {
+                  G.animals.damage(a, hSpd * 6.5, true, fx * hSpd, fz * hSpd);
+                }
+                const slow = a.kind === 'cow' ? 0.84 : 0.92;
+                v.vel.x *= slow; v.vel.z *= slow;
+                v.suspVel -= a.kind === 'cow' ? 0.28 : 0.14;
+                v.hp = Math.max(10, v.hp - (a.kind === 'cow' ? 2.5 : 1.0));
+              }
+            }
+          }
+          if (G.caves && hSpd > 5.0) {
             for (const dw of G.caves.dwellers) {
               if (!dw.alive) continue;
               const d = Math.hypot(dw.pos.x - v.pos.x, dw.pos.z - v.pos.z);
-              if (d < 2.2) {
+              if (d < 2.25) {
                 const dmg = hSpd * 6.8;
                 const kx = (dw.pos.x - v.pos.x) / (d || 1) + fx * 0.8;
                 const kz = (dw.pos.z - v.pos.z) / (d || 1) + fz * 0.8;
@@ -991,6 +1015,21 @@ export class Vehicles {
                 v.vel.x *= 0.9; v.vel.z *= 0.9;
                 G.audio.carHit();
               }
+            }
+          }
+        } else if (hSpd > 0.6 && G.animals && G.animals.list) {
+          // Even at low parking speeds, cows & sheep physically bump away instead of acting like ghosts!
+          for (const a of G.animals.list) {
+            if (!a.alive || (a.carHitCd || 0) > 0) continue;
+            const hitR = a.kind === 'cow' ? 2.4 : 2.05;
+            const d = Math.hypot(a.pos.x - v.pos.x, a.pos.z - v.pos.z);
+            if (d < hitR && Math.abs(a.pos.y - v.pos.y) < 2.4) {
+              const nx = (a.pos.x - v.pos.x) / (d || 1), nz = (a.pos.z - v.pos.z) / (d || 1);
+              a.vel.x += (nx + fx * 0.5) * 4.5;
+              a.vel.z += (nz + fz * 0.5) * 4.5;
+              a.state = 'flee'; a.fleeT = 3.5; a.fx = nx; a.fz = nz;
+              a.carHitCd = 0.45;
+              if (G.audio && G.audio.cowHit) G.audio.cowHit(0.45);
             }
           }
         }

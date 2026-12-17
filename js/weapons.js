@@ -692,7 +692,7 @@ export class Weapons {
 
     // 1. Check zombies & Cave Dwellers in reach
     if (G.events && G.events.hitGlassSphere) G.events.hitGlassSphere(origin.x + dir.x * 1.4, origin.y + dir.y * 1.4, origin.z + dir.z * 1.4, 1.6, this.current === 'hands');
-    const zhit = G.zombies.raycast(origin, dir, d.reach + 0.45);
+    const zhit = G.zombies.raycast(origin, dir, d.reach + 0.45, true);
     const chit = G.caves ? G.caves.raycast(origin, dir, d.reach + 0.45) : null;
     const ahit = G.animals ? G.animals.raycast(origin, dir, d.reach + 0.45) : null;
     if (ahit && (!zhit || ahit.dist < zhit.dist) && (!chit || ahit.dist < chit.dist)) {
@@ -710,9 +710,13 @@ export class Weapons {
       return;
     }
     if (zhit) {
-      G.zombies.damage(zhit.zombie, d.dmg, zhit.head, dir.x * 4, dir.z * 4, zhit.point);
+      if (zhit.corpse && G.zombies.hitCorpse) {
+        G.zombies.hitCorpse(zhit.zombie, d.dmg, dir, zhit.point);
+      } else {
+        G.zombies.damage(zhit.zombie, d.dmg, zhit.head, dir.x * 4, dir.z * 4, zhit.point, { zone: zhit.zone });
+        G.ui.hitMarker(zhit.head);
+      }
       G.audio.hit();
-      G.ui.hitMarker(zhit.head);
       this._wearCurrentTool();
       return;
     }
@@ -971,7 +975,7 @@ export class Weapons {
 
       if (G.events && G.events.hitGlassRay) G.events.hitGlassRay(origin, dir, Math.min(maxD + 1.0, d.range || 120));
       if (G.events && G.events.hitBossRay && G.events.hitBossRay(origin, dir, maxD, d.dmg || 32)) { continue; }
-      const zhit = G.zombies.raycast(origin, dir, maxD);
+      const zhit = G.zombies.raycast(origin, dir, maxD, true);
       const chit = G.caves ? G.caves.raycast(origin, dir, maxD) : null;
       const ahit = G.animals ? G.animals.raycast(origin, dir, maxD) : null;
       let endPt;
@@ -987,9 +991,13 @@ export class Weapons {
         if (chit.head) anyHead = true;
       } else if (zhit) {
         endPt = zhit.point;
-        G.zombies.damage(zhit.zombie, d.dmg, zhit.head, dir.x * 3, dir.z * 3, zhit.point);
-        anyHit = true;
-        if (zhit.head) anyHead = true;
+        if (zhit.corpse && G.zombies.hitCorpse) {
+          G.zombies.hitCorpse(zhit.zombie, d.dmg, dir, zhit.point);
+        } else {
+          G.zombies.damage(zhit.zombie, d.dmg, zhit.head, dir.x * 3.5, dir.z * 3.5, zhit.point, { zone: zhit.zone });
+          anyHit = true;
+          if (zhit.head) anyHead = true;
+        }
       } else {
         endPt = origin.clone().addScaledVector(dir, Math.min(maxD, 85));
         if (maxD < (d.range || 120)) G.particles.stone(endPt.x, endPt.y, endPt.z);

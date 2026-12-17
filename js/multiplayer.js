@@ -1174,6 +1174,8 @@ export class MultiplayerManager {
       k: (this.G.zombies && this.G.zombies.kills) || 0,
       st: p.stance || 'stand',
       sw: !!p.swimming,
+      stm: p.stumbleT > 0 ? 1 : 0,
+      ds: p.deathSceneActive ? (1 + (p._deathSeverStage || 0)) : 0,
       w: (this.G.weapons && this.G.weapons.current) || 'hands',
       vi,
       vs,
@@ -1444,7 +1446,7 @@ export class MultiplayerManager {
     }, true);
   }
 
-  sendZombieHit(zid, dmg, head = false, kx = 0, kz = 0) {
+  sendZombieHit(zid, dmg, head = false, kx = 0, kz = 0, zone = null) {
     if (!this.roomCode || this.isHost || !zid) return;
     const me = this._myProfile();
     this._broadcastRoomPacket({
@@ -1456,11 +1458,12 @@ export class MultiplayerManager {
       head: !!head,
       kx: Math.round((Number(kx) || 0) * 10) / 10,
       kz: Math.round((Number(kz) || 0) * 10) / 10,
+      zone: zone || (head ? 'head' : 'torso'),
       ts: Date.now(),
     }, false);
   }
 
-  broadcastZombieDeath(zid, killerId = '', head = false) {
+  broadcastZombieDeath(zid, killerId = '', head = false, vx = 0, vy = 1.6, vz = 0) {
     if (!this.roomCode || !this.isHost || !zid || this.remotePlayers.size === 0) return;
     const me = this._myProfile();
     this._broadcastRoomPacket({
@@ -1470,8 +1473,25 @@ export class MultiplayerManager {
       zid: Number(zid),
       kid: killerId || me.id,
       head: !!head,
+      vx: Math.round((Number(vx) || 0) * 10) / 10,
+      vy: Math.round((Number(vy) || 1.6) * 10) / 10,
+      vz: Math.round((Number(vz) || 0) * 10) / 10,
       ts: Date.now(),
     }, false);
+  }
+
+  // Sync realistic gore/ragdoll/crawler/dismemberment/cow-impact/death-scene physics across ALL co-op friends!
+  broadcastPhysEvent(kind, data = {}) {
+    if (!this.roomCode || !kind || this.remotePlayers.size === 0) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({
+      type: 'phys',
+      msgId: `ph_${me.id}_${kind}_${Date.now()}_${Math.random().toString(36).slice(2, 4)}`,
+      fromId: me.id,
+      kind,
+      data,
+      ts: Date.now(),
+    }, true);
   }
 
   broadcastLootSpawn(drop) {
@@ -1905,6 +1925,8 @@ export class MultiplayerManager {
         rp.kills = Number(pkt.k || 0);
         rp.stance = pkt.st || 'stand';
         rp.swimming = !!pkt.sw;
+        rp.stumbling = !!pkt.stm;
+        rp.deathStage = Number(pkt.ds) || 0;
         rp.weapon = pkt.w || 'hands';
         rp.vehIdx = pkt.vi !== undefined ? Number(pkt.vi) : -1;
         rp.vehSeat = Number(pkt.vs) || 0;
@@ -1979,13 +2001,50 @@ export class MultiplayerManager {
       }
       case 'zhit': {
         if (this.isHost && this.G.started && this.G.zombies && pkt.zid) {
-          this.G.zombies.applyRemoteHit(pkt.zid, pkt.dmg, pkt.head, pkt.kx, pkt.kz, senderId);
+          this.G.zombies.applyRemoteHit(pkt.zid, pkt.dmg, pkt.head, pkt.kx, pkt.kz, senderId, pkt.zone);
         }
         break;
       }
       case 'zdead': {
         if (!this.isHost && this.G.started && this.G.zombies && pkt.zid) {
-          this.G.zombies.applyRemoteDeath(pkt.zid, pkt.kid, pkt.head);
+          this.G.zombies.applyRemoteDeath(pkt.zid, pkt.kid, pkt.head, pkt.vx, pkt.vy, pkt.vz);
+        }
+        break;
+      }
+      case 'phys': {
+        if (!this.G.started || !pkt.kind) break;
+        const d = pkt.data || {};
+        if (pkt.kind.startsWith('z_') && this.G.zombies && this.G.zombies.applyPhysEvent) {
+          this.G.zombies.applyPhysEvent(pkt.kind, d);
+        } else if (pkt.kind === 'a_impact' && this.G.animals && this.G.animals.applyRemoteImpact) {
+          this.G.animals.applyRemoteImpact(d.aid, d.dmg, d.vx, d.vy, d.vz);
+        } else if (pkt.kind === 'p_death' || pkt.kind === 'p_sever') {
+          const rp = this.remotePlayers.get(senderId);
+          if (rp) {
+            const px = Number.isFinite(d.x) ? Number(d.x) : rp.pos.x;
+            const py = Number.isFinite(d.y) ? Number(d.y) : rp.pos.y;
+            const pz = Number.isFinite(d.z) ? Number(d.z) : rp.pos.z;
+            if (pkt.kind === 'p_death') {
+              rp.deathStage = Math.max(rp.deathStage || 0, 1);
+              rp.deathAnimT = 0;
+              if (this.G.particles) {
+                if (this.G.particles.bloodSpray) this.G.particles.bloodSpray(px, py + 0.85, pz, 0, 1.4, 0, 20, 5.0, true);
+                if (this.G.particles.bloodPool) this.G.particles.bloodPool(px, py, pz, 1.25, true);
+              }
+              if (this.G.audio && this.G.audio.boneCrunch) this.G.audio.boneCrunch(0.75);
+            } else {
+              const stg = Number(d.stage) || 1;
+              rp.deathStage = Math.max(rp.deathStage || 1, 1 + stg);
+              const col = Number(d.col) || 0x3b4d3b;
+              const side = stg === 1 ? 1 : -1;
+              if (this.G.particles) {
+                if (this.G.particles.bloodSpray) this.G.particles.bloodSpray(px + side * 0.28, py + 0.28, pz, side * 1.6, 2.0, 0.3, 20, 5.6, true);
+                if (this.G.particles.spawnLimb) this.G.particles.spawnLimb(px + side * 0.28, py + 0.34, pz, side * 2.5, 4.2, side * 1.2, col, [0.14, 0.50, 0.14]);
+                if (this.G.particles.bloodPool) this.G.particles.bloodPool(px, py, pz, stg === 1 ? 1.55 : 1.95, true);
+              }
+              if (this.G.audio && this.G.audio.fleshTear) this.G.audio.fleshTear(0.8);
+            }
+          }
         }
         break;
       }
@@ -2483,7 +2542,42 @@ export class MultiplayerManager {
           rp.rig.root.position.copy(rp.pos);
           rp.rig.root.rotation.set(0, rp.yaw, 0);
 
-          if (rp.swimming) {
+          // Lazy bloody shoulder stumps for Co-Op death-scene dismemberment sync
+          if (!rp.rig._stumpsInit && rp.rig.torso) {
+            rp.rig._stumpsInit = true;
+            const sMat = new THREE.MeshStandardMaterial({ color: 0x990b0b, roughness: 0.30 });
+            const sr = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), sMat);
+            sr.position.set(0.27, 0.46, 0); sr.visible = false;
+            const sl = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), sMat);
+            sl.position.set(-0.27, 0.46, 0); sl.visible = false;
+            rp.rig.torso.add(sr, sl);
+            rp.rig.stumpArmR = sr;
+            rp.rig.stumpArmL = sl;
+          }
+          const dStage = rp.deathStage || 0;
+          if (rp.rig.armR) rp.rig.armR.visible = dStage < 2;
+          if (rp.rig.stumpArmR) rp.rig.stumpArmR.visible = dStage >= 2;
+          if (rp.rig.armL) rp.rig.armL.visible = dStage < 3;
+          if (rp.rig.stumpArmL) rp.rig.stumpArmL.visible = dStage >= 3;
+
+          if (dStage > 0) {
+            rp.deathAnimT = (rp.deathAnimT || 0) + dt;
+            const dtM = rp.deathAnimT;
+            const agony = dtM < 3.2 ? Math.max(0.12, 1 - dtM / 3.4) : 0.04;
+            if (rp.rig.weaponMesh) rp.rig.weaponMesh.visible = false;
+            bodyY = -0.74;
+            bodyRX = 1.48;
+            bodyRZ = Math.sin(dtM * 9.5) * 0.14 * agony;
+            torsoRX = -0.12 + Math.sin(dtM * 11.0) * 0.12 * agony;
+            torsoRY = Math.sin(dtM * 7.5) * 0.18 * agony;
+            headRX = -0.25 + Math.sin(dtM * 14.0) * 0.28 * agony;
+            legLRX = 0.25 + Math.sin(dtM * 12.0) * 0.45 * agony;
+            legRRX = 0.25 - Math.sin(dtM * 12.0 + 1.1) * 0.45 * agony;
+            shinLRX = -0.45 - Math.abs(Math.sin(dtM * 12.0)) * 0.45 * agony;
+            shinRRX = -0.45 - Math.abs(Math.cos(dtM * 12.0)) * 0.45 * agony;
+            armRRX = 1.25 + Math.sin(dtM * 13.0) * 0.65 * agony; armRRY = 0.3; armRRZ = 0.45; foreRRX = 0.65;
+            armLRX = 1.25 - Math.sin(dtM * 13.0) * 0.65 * agony; armLRY = -0.3; armLRZ = -0.45; foreLRX = 0.65;
+          } else if (rp.swimming) {
             bodyRX = -1.18;
             bodyY = 0.58;
             headRX = 0.95;
@@ -2525,7 +2619,14 @@ export class MultiplayerManager {
             torsoRY = (isTwoHand || wid === 'pistol' || wid === 'bow') ? 0.22 : 0.12;
           }
 
-          if (!rp.swimming && rp.stance !== 'prone') {
+          if (dStage === 0 && rp.stumbling) {
+            bodyY -= 0.22;
+            bodyRX -= 0.24;
+            bodyRZ += Math.sin(now * 0.018) * 0.18;
+            torsoRX -= 0.32;
+          }
+
+          if (dStage === 0 && !rp.swimming && rp.stance !== 'prone') {
             const crouchComp = rp.stance === 'crouch' ? 0.32 : 0;
             if (wid === 'pistol') {
               armRRX = 1.44 + aimP + crouchComp + rec * 0.42; armRRY = 0.26; armRRZ = 0.05; foreRRX = 0.22;

@@ -257,10 +257,12 @@ export class GraphicsEngine {
       if (lowRam && typeof G.grass.trimPool === 'function') G.grass.trimPool();
     }
 
-    // 5. Particle RAM cap
+    // 5. Particle & blood-pool RAM cap
     if (G.particles) {
-      G.particles.maxParticles = lowRam ? 130 : ultra ? 190 : 320;
-      if (lowRam && typeof G.particles.trim === 'function') G.particles.trim();
+      G.particles.maxParticles = lowRam ? 120 : ultra ? 160 : 320;
+      G.particles.maxBloodPools = lowRam ? 14 : ultra ? 18 : 34;
+      G.particles.maxLimbs = lowRam ? 6 : ultra ? 8 : 14;
+      if ((lowRam || ultra) && typeof G.particles.trim === 'function') G.particles.trim();
     }
 
     // 6. Convert/Restore scene materials (Fast Lambert pipeline in Ultra-Smooth BETA vs Standard PBR)
@@ -272,9 +274,15 @@ export class GraphicsEngine {
     if (!G.renderer || !G.quality) return;
     const devDpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
     let maxDpr = G.quality.dpr;
-    if (this.ramSaver) maxDpr = Math.min(maxDpr, 0.95);
-    if (this.isUltraSmooth) maxDpr = Math.min(maxDpr, 1.05) * this._drsScale;
-    const finalDpr = clamp(Math.min(devDpr, maxDpr), 0.58, 2.0);
+    if (this.ramSaver) maxDpr = Math.min(maxDpr, 0.92);
+    if (this.isUltraSmooth) {
+      // Ultra-Smooth: aggressive silky 60 FPS DPR ceiling + fast DRS down to 0.52 under horde load!
+      maxDpr = Math.min(maxDpr, 0.94) * this._drsScale;
+    } else {
+      // Standard (قياسي): crisp full quality with gentle adaptive DPR guard (never drops below 0.78!)
+      maxDpr = maxDpr * this._drsScale;
+    }
+    const finalDpr = clamp(Math.min(devDpr, maxDpr), this.isUltraSmooth ? 0.52 : 0.75, 2.0);
     if (Math.abs(G.renderer.getPixelRatio() - finalDpr) > 0.03) {
       G.renderer.setPixelRatio(finalDpr);
     }
@@ -291,27 +299,39 @@ export class GraphicsEngine {
     } catch {}
   }
 
-  // Per-frame pacing: 2nd-frame shadow updates, Adaptive DRS (Ultra-Smooth), & background RAM trim!
+  // Per-frame pacing: 3rd-frame shadows + ultra-fast DRS in Ultra-Smooth, gentle FPS guard in Standard!
   onFrame(rawFrameMs, dt) {
     this._frameCount++;
     const G = this.G;
 
-    // Ultra-Smooth Experimental Engine: frame-paced shadows (every 2nd frame) + Adaptive DRS!
+    if (rawFrameMs > 2 && rawFrameMs < 200) {
+      this._emaMs = this._emaMs * 0.90 + rawFrameMs * 0.10;
+    }
+
     if (this.isUltraSmooth) {
+      // Ultra-Smooth Engine: update shadow map every 3rd frame (cuts GPU shadow pass by 67%!) + rapid DRS
       if (G.renderer && G.renderer.shadowMap.enabled) {
-        G.renderer.shadowMap.needsUpdate = (this._frameCount & 1) === 0;
-      }
-      if (rawFrameMs > 2 && rawFrameMs < 200) {
-        this._emaMs = this._emaMs * 0.92 + rawFrameMs * 0.08;
+        G.renderer.shadowMap.needsUpdate = (this._frameCount % 3) === 0;
       }
       this._drsTimer += dt;
-      if (this._drsTimer >= 0.6) {
+      if (this._drsTimer >= 0.45) {
         this._drsTimer = 0;
         let next = this._drsScale;
-        // Lower floor (0.5 vs 0.66) so DRS has more room to recover smooth framerate under real
-        // stress before anything else has to degrade, and reacts twice as fast (0.6s vs 1.2s).
-        if (this._emaMs > 21.5) next = Math.max(0.5, this._drsScale - 0.08);
-        else if (this._emaMs < 15.2 && this._drsScale < 1.0) next = Math.min(1.0, this._drsScale + 0.05);
+        if (this._emaMs > 18.2) next = Math.max(0.52, this._drsScale - 0.09);
+        else if (this._emaMs < 14.5 && this._drsScale < 1.0) next = Math.min(1.0, this._drsScale + 0.04);
+        if (Math.abs(next - this._drsScale) > 0.01) {
+          this._drsScale = next;
+          this._applyEffectiveDpr();
+        }
+      }
+    } else {
+      // Standard Engine (قياسي): keep crisp shadows & PBR; gently protect FPS during heavy combat/hordes!
+      this._drsTimer += dt;
+      if (this._drsTimer >= 0.9) {
+        this._drsTimer = 0;
+        let next = this._drsScale;
+        if (this._emaMs > 26.0) next = Math.max(0.78, this._drsScale - 0.05);
+        else if (this._emaMs < 19.0 && this._drsScale < 1.0) next = Math.min(1.0, this._drsScale + 0.04);
         if (Math.abs(next - this._drsScale) > 0.01) {
           this._drsScale = next;
           this._applyEffectiveDpr();
