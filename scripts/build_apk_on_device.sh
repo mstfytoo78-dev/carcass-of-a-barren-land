@@ -60,10 +60,10 @@ cp -r "$ROOT/css" "$ROOT/js" "$ROOT/lib" "$BUILD/assets/www/"
 if [ -d "$ROOT/assets" ]; then cp -r "$ROOT/assets" "$BUILD/assets/www/"; fi
 
 # 2. Copy Android resources (reuse icons & strings from android/)
-mkdir -p "$BUILD/res/values" "$BUILD/res/drawable" "$BUILD/res/mipmap-anydpi-v26"
+mkdir -p "$BUILD/res/values" "$BUILD/res/drawable" "$BUILD/res/drawable-nodpi" "$BUILD/res/mipmap-anydpi-v26"
 cp "$ROOT/android/app/src/main/res/values/strings.xml" "$BUILD/res/values/"
-cp "$ROOT/android/app/src/main/res/drawable/ic_launcher_background.xml" "$BUILD/res/drawable/"
-cp "$ROOT/android/app/src/main/res/drawable/ic_launcher_foreground.xml" "$BUILD/res/drawable/"
+cp "$ROOT/android/app/src/main/res/drawable/ic_launcher_zombie.xml" "$BUILD/res/drawable/"
+cp "$ROOT/android/app/src/main/res/drawable-nodpi/ic_launcher_zombie_art.jpg" "$BUILD/res/drawable-nodpi/"
 cp "$ROOT/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml" "$BUILD/res/mipmap-anydpi-v26/"
 
 # 3. Compile resources with aapt2

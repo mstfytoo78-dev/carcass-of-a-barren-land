@@ -1,4 +1,4 @@
-# 🧟 Carcass of a Barren Land (*Jifat Al-Qahl*) — 3D Survival (v1.7.8)
+# 🧟 Carcass of a Barren Land (*Jifat Al-Qahl*) — 3D Survival (v1.7.9.1)
 
 A 3D open-world zombie survival game built for Android and Web with Three.js. Play solo, team up with friends online over the internet, or connect over local Wi-Fi / phone hotspot with zero internet required.
 
@@ -9,6 +9,13 @@ Created and maintained by **Mustafa** ([`mstfytoo78-dev/carcass-of-a-barren-land
 <p align="center">
   <img src="assets/zombie-banner.gif" alt="Carcass of a Barren Land — 3D Zombie" width="320" />
 </p>
+
+## 🛠️ What's New in v1.7.9.1
+- **⚡ Startup Loading Freeze Fix:** Fixed the duplicate `win` identifier in `js/props.js` that caused v1.7.9 to stay stuck on the loading screen (`جاري تحميل العالم...`).
+- **🧟 New Zombie App Icon & Loading Logo:** Replaced the launcher icon and loading-screen emblem with the new 3D zombie artwork.
+- **📦 Includes all v1.7.9 updates:** Carved window/wall colliders, real windows on all buildings, 3D Cleaver model, Cave Dweller exit/search fixes, Blood Moon surge, dressed bed model, graphics tuning, and active Cloudflare online relay server.
+
+---
 
 ## 📰 What's New in v1.7.8
 

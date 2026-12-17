@@ -213,7 +213,7 @@ function houseLayout(rng) {
   // between, so broken glass is actually walkable/shootable-through and not a "ghost" invisible
   // wall behind it (previously each wall used ONE full-span, full-height solid box that ignored
   // the window gap entirely).
-  const win = (wx, wz, hw) => ([
+  const winZ = (wx, wz, hw) => ([
     { x: wx, z: wz, hx: hw + 0.02, hz: t / 2 + 0.05, h: winBot },
     { x: wx, z: wz, hx: hw + 0.02, hz: t / 2 + 0.05, minY: winTop, h: H + 0.18, isCeiling: true },
   ]);
@@ -224,9 +224,9 @@ function houseLayout(rng) {
   const walls = [
     // back wall (z=-d/2): pillar | window | center | window | pillar
     { x: -3.38, z: -d / 2, hx: 0.72 + 0.03, hz: t / 2 + 0.05, h: H + 0.18 },
-    ...win(-2.0, -d / 2, 0.66),
+    ...winZ(-2.0, -d / 2, 0.66),
     { x: 0, z: -d / 2, hx: 1.34 + 0.03, hz: t / 2 + 0.05, h: H + 0.18 },
-    ...win(2.0, -d / 2, 0.66),
+    ...winZ(2.0, -d / 2, 0.66),
     { x: 3.38, z: -d / 2, hx: 0.72 + 0.03, hz: t / 2 + 0.05, h: H + 0.18 },
     // left wall (x=-w/2): segment | window | segment
     { x: -w / 2, z: -2.15, hx: t / 2 + 0.05, hz: 1.45 + 0.03, h: H + 0.18 },
@@ -238,7 +238,7 @@ function houseLayout(rng) {
     { x: w / 2, z: 1.75, hx: t / 2 + 0.05, hz: 1.85 + 0.03, h: H + 0.18 },
     // front wall: pillar | window | connector | door | segment (doorway lintel unchanged)
     { x: -3.38, z: d / 2, hx: 0.72 + 0.03, hz: t / 2 + 0.05, h: H + 0.18 },
-    ...win(-2.0, d / 2, 0.66),
+    ...winZ(-2.0, d / 2, 0.66),
     { x: -0.295, z: d / 2, hx: 1.045 + 0.03, hz: t / 2 + 0.05, h: H + 0.18 },
     { x: 3.175, z: d / 2, hx: 0.95, hz: t / 2 + 0.05, h: H + 0.18 },
     { x: 1.5, z: d / 2, hx: 0.85, hz: t / 2 + 0.05, minY: 2.25, h: H + 0.18, isCeiling: true }, // doorway header lintel

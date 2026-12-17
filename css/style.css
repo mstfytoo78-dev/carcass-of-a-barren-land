@@ -69,6 +69,13 @@ canvas {
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
 }
+.load-logo {
+  width: 1.6em;
+  height: 1.6em;
+  border-radius: 10px;
+  vertical-align: middle;
+  object-fit: cover;
+}
 .pause-card *, .profile-card *, .friends-card *, .death-card * {
   touch-action: pan-y;
 }
