@@ -3,12 +3,15 @@ import { smoothstep, clamp, canvasTexture, isCelestialOccluded3D } from './utils
 
 // 5-tier Shadow Presets (إيقاف -> أخف ظل -> متوسط -> عالي -> أقوى ظل)
 // Uses tight player-centered frustums + 1024..2048 PCFSoft shadow maps so shadows are NEVER blocky/pixelated!
+// Spread widened so each tier reads as a clearly distinct step on a phone screen (was a subtle
+// gradient that made the setting feel like it wasn't doing anything): low is now visibly crude
+// (smaller map, heavy blur) and ultra visibly crisp (bigger map, tight frustum, near-zero blur).
 export const SHADOW_LEVELS = {
   off:    { key: 'off',    enabled: false, size: 512,  range: 28, radius: 1.0, strength: 0.0,  dirMul: 1.00, ambMul: 1.00, type: THREE.PCFSoftShadowMap },
-  low:    { key: 'low',    enabled: true,  size: 1024, range: 30, radius: 3.6, strength: 0.25, dirMul: 0.90, ambMul: 1.28, type: THREE.PCFSoftShadowMap },
+  low:    { key: 'low',    enabled: true,  size: 512,  range: 30, radius: 4.2, strength: 0.22, dirMul: 0.86, ambMul: 1.34, type: THREE.PCFSoftShadowMap },
   medium: { key: 'medium', enabled: true,  size: 1024, range: 36, radius: 2.3, strength: 0.55, dirMul: 1.08, ambMul: 0.96, type: THREE.PCFSoftShadowMap },
-  high:   { key: 'high',   enabled: true,  size: 2048, range: 40, radius: 1.5, strength: 0.80, dirMul: 1.26, ambMul: 0.72, type: THREE.PCFSoftShadowMap },
-  ultra:  { key: 'ultra',  enabled: true,  size: 2048, range: 32, radius: 1.0, strength: 1.00, dirMul: 1.44, ambMul: 0.52, type: THREE.PCFSoftShadowMap },
+  high:   { key: 'high',   enabled: true,  size: 2048, range: 38, radius: 1.2, strength: 0.84, dirMul: 1.30, ambMul: 0.68, type: THREE.PCFSoftShadowMap },
+  ultra:  { key: 'ultra',  enabled: true,  size: 3072, range: 26, radius: 0.6, strength: 1.00, dirMul: 1.52, ambMul: 0.46, type: THREE.PCFSoftShadowMap },
 };
 
 export function normalizeShadowLevel(v) {
@@ -109,7 +112,7 @@ export class Sky {
           float h = d.y;
           vec3 col = mix(uHorizon, uZenith, pow(clamp(h,0.0,1.0), 0.45));
           if (h < 0.0) col = mix(uHorizon, uHorizon*0.35, clamp(-h*5.0,0.0,1.0));
-          float hdrBoost = 1.0 + uHdr * 0.42;
+          float hdrBoost = 1.0 + uHdr * 0.75;
           float sd = max(dot(d, uSunDir), 0.0);
           col += uSunColor * (pow(sd, 6.0)*0.24 + pow(sd, 55.0)*0.68) * hdrBoost;
           col += uSunColor * smoothstep(0.9990, 0.9996, sd) * (6.2 * hdrBoost);

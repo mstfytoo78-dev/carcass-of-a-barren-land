@@ -710,6 +710,7 @@ export class Caves {
         d.lostT = 0;
         d.lastSeenX = p.pos.x;
         d.lastSeenZ = p.pos.z;
+        d.searchT = 0; // fresh sighting cancels any in-progress search pattern
         // Pack Alert: warn nearby cave dwellers in the same cave so they coordinate an ambush!
         if (!wasAlert) {
           for (let k = 0; k < this.dwellers.length; k++) {
@@ -720,12 +721,16 @@ export class Caves {
               ally.lostT = 0;
               ally.lastSeenX = p.pos.x;
               ally.lastSeenZ = p.pos.z;
+              ally.searchT = 0;
             }
           }
         }
       } else if (d.alert) {
         d.lostT += dt;
-        if (d.lostT > 10.5 || dist > 42 || dy > 13.0) {
+        // Give up and head home once the chase has dragged the dweller far from its own cave,
+        // instead of pursuing across the whole map forever now that cave-exit actually works.
+        const farFromHome = Math.hypot(d.pos.x - d.homeX, d.pos.z - d.homeZ) > 55;
+        if (d.lostT > 10.5 || dist > 42 || dy > 13.0 || farFromHome) {
           d.alert = false;
           d.lostT = 0;
         }
@@ -748,9 +753,19 @@ export class Caves {
           targetYaw = baseYaw + (d.steerT > 0 ? d.steerAng : 0);
           spd = canSee ? 5.35 : 4.5;
         } else if (!canSee) {
-          // Reached last-seen spot without seeing player -> sweep around searching!
-          targetYaw = d.yaw + Math.sin(this._t * 2.2 + i) * 1.4;
-          spd = 2.0;
+          // Reached last-seen spot without seeing player -> actually search a few nearby points
+          // (not just spin in place) before giving up via the existing lostT timeout.
+          d.searchT -= dt;
+          if (!(d.searchT > 0)) {
+            const ang = Math.random() * Math.PI * 2;
+            const rad = 2.5 + Math.random() * 1.8;
+            d.searchX = d.lastSeenX + Math.sin(ang) * rad;
+            d.searchZ = d.lastSeenZ + Math.cos(ang) * rad;
+            d.searchT = 1.4 + Math.random() * 0.9;
+          }
+          const sdx = d.searchX - d.pos.x, sdz = d.searchZ - d.pos.z;
+          if (Math.hypot(sdx, sdz) > 0.6) targetYaw = Math.atan2(sdx, sdz);
+          spd = 2.6;
         }
       } else {
         d.wanderT -= dt;
@@ -772,10 +787,16 @@ export class Caves {
       const hitCaveCol = resolveCollisions(this.grid, d.pos, 0.44, null, null, d.pos.y);
 
       // Smart Obstacle-Avoidance Steering around pillars & tunnel walls (never stuck on pillars!)
-      if (d.alert && spd > 1.0 && (hitCaveCol || Math.hypot(d.pos.x - prevX, d.pos.z - prevZ) < spd * dt * 0.35)) {
+      const blockedNow = hitCaveCol || Math.hypot(d.pos.x - prevX, d.pos.z - prevZ) < spd * dt * 0.35;
+      if (d.alert && spd > 1.0 && blockedNow) {
+        d.stuckT = (d.stuckT || 0) + dt;
         if (d.steerT <= 0.05) {
           const baseYaw = Math.atan2((canSee ? p.pos.x : d.lastSeenX) - d.pos.x, (canSee ? p.pos.z : d.lastSeenZ) - d.pos.z);
-          const probes = [0.65, -0.65, 1.25, -1.25, 1.9, -1.9];
+          // Widen the probe fan (and eventually try straight back) once stuck for a while, so it
+          // doesn't loop forever between the same two failing offsets against complex geometry.
+          const probes = d.stuckT > 1.6
+            ? [0.65, -0.65, 1.25, -1.25, 1.9, -1.9, 2.5, -2.5, Math.PI]
+            : [0.65, -0.65, 1.25, -1.25, 1.9, -1.9];
           let chosen = d.flankSign * 0.9;
           for (let pi = 0; pi < probes.length; pi++) {
             const ang = baseYaw + probes[pi];
@@ -789,11 +810,16 @@ export class Caves {
           d.steerAng = chosen;
           d.steerT = 0.55;
         }
+      } else if (!blockedNow) {
+        d.stuckT = 0;
       }
 
       // Keep dweller solidly planted on exact underground cave floor!
+      // Outside the cave's own floor region (e.g. just past the mouth, chasing the player into the
+      // open world), snap to real outdoor terrain — NOT the deep-cavern floor, which used to yank the
+      // dweller ~12m straight down the instant it crossed the threshold, reading as it "disappearing".
       const cInfo = this.floorInfoAt(d.pos.x, d.pos.z, d.pos.y);
-      d.pos.y = cInfo ? cInfo.floorY : (d.cave ? d.cave.deepY : this.terrain.getHeight(d.pos.x, d.pos.z));
+      d.pos.y = cInfo ? cInfo.floorY : this.terrain.getHeight(d.pos.x, d.pos.z);
 
       // Spear thrust attack (strict wall-tight LOS!)
       if (dist < 2.25 && dy < 2.0 && d.atkCd <= 0 && p.hp > 0 && hasLineOfSight(this.grid, d.pos.x, d.pos.z, p.pos.x, p.pos.z, d.pos.y + 1.0, p.pos.y + 1.0)) {

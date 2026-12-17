@@ -305,10 +305,12 @@ export class GraphicsEngine {
         this._emaMs = this._emaMs * 0.92 + rawFrameMs * 0.08;
       }
       this._drsTimer += dt;
-      if (this._drsTimer >= 1.2) {
+      if (this._drsTimer >= 0.6) {
         this._drsTimer = 0;
         let next = this._drsScale;
-        if (this._emaMs > 21.5) next = Math.max(0.66, this._drsScale - 0.08);
+        // Lower floor (0.5 vs 0.66) so DRS has more room to recover smooth framerate under real
+        // stress before anything else has to degrade, and reacts twice as fast (0.6s vs 1.2s).
+        if (this._emaMs > 21.5) next = Math.max(0.5, this._drsScale - 0.08);
         else if (this._emaMs < 15.2 && this._drsScale < 1.0) next = Math.min(1.0, this._drsScale + 0.05);
         if (Math.abs(next - this._drsScale) > 0.01) {
           this._drsScale = next;

@@ -208,12 +208,14 @@ export function buildWeaponMesh(id, withHands = false) {
       addArm(-0.016, 0.115, -0.220, -1, 'forend');
     }
   } else if (id === 'machete') {
-    P.push(box(0.03, 0.16, 0.04, grip, { y: -0.02 }));
-    P.push(box(0.018, 0.46, 0.075, steel, { y: 0.28, z: -0.015 }));
-    P.push(box(0.012, 0.44, 0.02, 0xd8dfe6, { y: 0.28, z: -0.05 }));
     if (withHands) {
       addArm(0.008, -0.030, 0.010, 1, 'handle');
     }
+    return mountGLB('machete', [
+      box(0.03, 0.16, 0.04, grip, { y: -0.02 }),
+      box(0.018, 0.46, 0.075, steel, { y: 0.28, z: -0.015 }),
+      box(0.012, 0.44, 0.02, 0xd8dfe6, { y: 0.28, z: -0.05 }),
+    ]);
   } else if (id === 'bow') {
     P.push(box(0.035, 0.38, 0.04, wood, { y: 0.12 }));
     P.push(box(0.03, 0.32, 0.035, wood, { y: 0.42, z: 0.08, rx: 0.5 }));

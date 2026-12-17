@@ -134,7 +134,7 @@ export class Zombies {
     const squadId = this.nextSquadId++;
     let spawned = 0;
     for (let i = 0; i < tpl.members.length; i++) {
-      if (this.list.length >= this.maxCount) break;
+      if (this.list.length >= (this._effMax || this.maxCount)) break;
       const a = (i / tpl.members.length) * Math.PI * 2 + Math.random() * 0.6;
       const d = 1.6 + Math.random() * 3.5;
       const x = clamp(cx + Math.cos(a) * d, -LIMIT, LIMIT);
@@ -745,15 +745,15 @@ export class Zombies {
     // ─── SOLO / CO-OP HOST AUTHORITATIVE SIMULATION ───
     const targets = this._collectTargets();
 
-    // Daytime has far fewer zombies (4-7); Night & Blood Moon unleash full zombie squads!
+    // Daytime has far fewer zombies (4-7); Night unleashes full squads; Blood Moon unleashes a
+    // HUGE surge well past the normal cap, fast, before the horde attacks.
     this.spawnTimer -= dt;
     const dayCap = Math.min(7, Math.max(4, Math.floor(this.maxCount * 0.22)));
-    const targetCount = Math.min(
-      this.maxCount,
-      blood ? this.maxCount : night ? Math.floor(this.maxCount * 0.85) : dayCap
-    );
+    const bloodCap = Math.ceil(this.maxCount * 2.4);
+    this._effMax = blood ? bloodCap : this.maxCount; // squad spawns below respect this, not maxCount
+    const targetCount = blood ? bloodCap : night ? Math.floor(this.maxCount * 0.85) : dayCap;
     if (this.spawnTimer <= 0 && this.list.length < targetCount) {
-      this.spawnTimer = blood ? 3.8 : night ? 7.5 : 26.0;
+      this.spawnTimer = blood ? 2.2 : night ? 7.5 : 26.0;
       const anchor = targets[Math.floor(Math.random() * targets.length)] || targets[0];
       const ang = Math.random() * Math.PI * 2;
       const dist = night || blood ? (44 + Math.random() * 44) : (62 + Math.random() * 42);

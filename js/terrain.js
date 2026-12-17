@@ -425,7 +425,7 @@ export class Terrain {
           skyRefl = mix(skyRefl, vec3(0.14, 0.52, 0.92) * (0.45 + skyLum * 0.75), 0.22);
           vec3 col = mix(waterBase, skyRefl, uQuality >= 0.5 ? fresnel : 0.28);
 
-          float hdrBoost = 1.0 + uHdr * 0.55;
+          float hdrBoost = 1.0 + uHdr * 0.95;
 
           // Moving-wave Sun & Moon reflections + silky smooth sunlit glow as water recedes into the distance!
           if (uQuality >= 0.5) {

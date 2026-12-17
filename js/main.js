@@ -60,7 +60,7 @@ class Game {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.dpr));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = this.settings.hdr ? 1.24 : 1.08;
+    this.renderer.toneMappingExposure = this.settings.hdr ? 1.5 : 1.0;
     this.renderer.shadowMap.enabled = !!this.quality.shadows;
     this.renderer.shadowMap.type = this.settings.graphicsEngine === 'ultra_smooth' ? THREE.BasicShadowMap : (this.quality.shadowType || THREE.PCFSoftShadowMap);
     document.body.prepend(this.renderer.domElement);
@@ -337,7 +337,7 @@ class Game {
     this.renderer.shadowMap.enabled = !!this.quality.shadows;
     this.renderer.shadowMap.type = nextShType;
     this.renderer.shadowMap.needsUpdate = true;
-    this.renderer.toneMappingExposure = this.settings.hdr ? 1.24 : 1.08;
+    this.renderer.toneMappingExposure = this.settings.hdr ? 1.5 : 1.0;
 
     // Recompile scene material shadow programs immediately if shadow toggle/filter changed mid-game!
     if ((prevShEn !== this.renderer.shadowMap.enabled || prevShType !== nextShType) && this.scene) {
@@ -435,7 +435,7 @@ class Game {
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.dpr));
       this.renderer.shadowMap.enabled = !!this.quality.shadows;
       this.renderer.shadowMap.type = this.quality.shadowType || THREE.PCFShadowMap;
-      this.renderer.toneMappingExposure = this.settings.hdr ? 1.24 : 1.08;
+      this.renderer.toneMappingExposure = this.settings.hdr ? 1.5 : 1.0;
       this.camera.fov = this.settings.fov || 72;
       this.camera.updateProjectionMatrix();
 
