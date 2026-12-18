@@ -2023,9 +2023,9 @@ export class MultiplayerManager {
         const isGunOrBow = ['pistol', 'shotgun', 'rifle', 'm4', 'm60', 'sniper', 'bow'].includes(pkt.w);
         if (this.G.audio) {
           if (isGunOrBow && typeof this.G.audio.shot3D === 'function') {
-            this.G.audio.shot3D(pkt.w, dist);
+            this.G.audio.shot3D(pkt.w, dist, ox, oy, oz);
           } else if (!isGunOrBow && typeof this.G.audio.swing3D === 'function') {
-            this.G.audio.swing3D(dist);
+            this.G.audio.swing3D(dist, ox, oy, oz);
           }
         }
         if (this.G.particles && Number.isFinite(pkt.sx) && Number.isFinite(pkt.ex)) {
@@ -2081,7 +2081,7 @@ export class MultiplayerManager {
                 if (this.G.particles.bloodSpray) this.G.particles.bloodSpray(px, py + 0.85, pz, 0, 1.4, 0, 20, 5.0, true);
                 if (this.G.particles.bloodPool) this.G.particles.bloodPool(px, py, pz, 1.25, true);
               }
-              if (this.G.audio && this.G.audio.boneCrunch) this.G.audio.boneCrunch(0.75);
+              if (this.G.audio && this.G.audio.boneCrunch) this.G.audio.boneCrunch(0.85, px, py + 0.4, pz, 1.25);
             } else if (pkt.kind === 'p_finisher') {
               const bit = Number(d.bit) || 0;
               rp.deathZombieFinisher = true;
@@ -2100,12 +2100,17 @@ export class MultiplayerManager {
                 } else {
                   const side = bit === 1 ? 1 : -1;
                   if (this.G.particles.bloodSpray) this.G.particles.bloodSpray(px + side * 0.25, py + 0.30, pz, side * 1.6, 2.1, 0.2, 22, 5.6, true);
+                  if (this.G.particles.spawnLimb) {
+                    const col = bit === 2 ? rp.finisherCols.pants : rp.finisherCols.jacket;
+                    this.G.particles.spawnLimb(px + side * 0.24, py + 0.36, pz, side * 2.2, 3.6, side * 1.1, col, bit === 2 ? [0.15, 0.32, 0.22] : [0.13, 0.34, 0.13]);
+                  }
                   if (this.G.particles.bloodPool) this.G.particles.bloodPool(px, py, pz, bit === 8 ? 2.2 : 1.7, true);
                 }
               }
               if (this.G.audio) {
-                if ((bit === 2 || bit === 4) && this.G.audio.boneCrunch) this.G.audio.boneCrunch(0.9);
-                if (this.G.audio.fleshTear) this.G.audio.fleshTear(0.9);
+                if ((bit === 1 || bit === 2 || bit === 4) && this.G.audio.boneCrunch) this.G.audio.boneCrunch(0.95, px, py + 0.4, pz, 1.5);
+                if ((bit === 1 || bit === 4 || bit === 8) && this.G.audio.fleshTear) this.G.audio.fleshTear(0.95, px, py + 0.4, pz);
+                if ((bit === 2 || bit === 8) && this.G.audio.fleshBlood) this.G.audio.fleshBlood(0.88, px, py + 0.4, pz, 1.4);
               }
             } else {
               const stg = Number(d.stage) || 1;
@@ -2119,7 +2124,7 @@ export class MultiplayerManager {
                   if (this.G.particles.spawnLimb) this.G.particles.spawnLimb(px + side * 0.28, py + 0.34, pz, side * 2.5, 4.2, side * 1.2, col, [0.14, 0.50, 0.14]);
                   if (this.G.particles.bloodPool) this.G.particles.bloodPool(px, py, pz, stg === 1 ? 1.55 : 1.95, true);
                 }
-                if (this.G.audio && this.G.audio.fleshTear) this.G.audio.fleshTear(0.8);
+                if (this.G.audio && this.G.audio.fleshTear) this.G.audio.fleshTear(0.85, px, py + 0.4, pz);
               }
             }
           }

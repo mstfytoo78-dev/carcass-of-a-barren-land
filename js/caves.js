@@ -206,10 +206,10 @@ function buildDeepCaveMesh(rng) {
   const wallCols = [];
   const circleCols = []; // [lx, lz, radius, minY, top]
 
-  // 1. GROUNDED STONE ENTRANCE THRESHOLD (narrow & flush with tunnel mouth — zero protruding phantom slab!)
-  P.push(box(TUN_HW * 2 + 1.4, 2.2, 3.2, rockFloor, { x: 0, y: -1.15, z: 12.4, vary: 0.12 }));
+  // 1. GROUNDED SOLID STONE ENTRANCE THRESHOLD (flush with plaza & ramp — zero hole or floating edge!)
+  P.push(box(TUN_HW * 2 + 1.8, 2.2, 4.2, rockFloor, { x: 0, y: -1.14, z: 13.3, vary: 0.12 }));
 
-  // 2. SCULPTED SOLID ROCK TUNNEL SIDE WALLS + STEPPED SLOPE COLLIDERS (ZERO phantom hillside walls!)
+  // 2. SCULPTED SOLID ROCK TUNNEL SIDE WALLS + STEPPED SLOPE COLLIDERS (ZERO invisible hillside walls!)
   const segs = 12;
   const segLen = (RAMP_Z0 - RAMP_Z1) / segs; // 2.0m each
   const slopeAng = Math.atan2(DEPTH, RAMP_Z0 - RAMP_Z1); // ~26.5° comfortable descent
@@ -230,11 +230,11 @@ function buildDeepCaveMesh(rng) {
     P.push(box(3.2, 7.6, segLen + 0.85, rockDark, {
       x:  TUN_HW + 1.6, y: yMid + 2.4, z: zMid, rx: slopeAng, vary: 0.14,
     }));
-    // Exact per-segment tunnel wall colliders following the descending rock slope (never jutting above mountain!)
-    const wallTop = i <= 2 ? Math.min(6.2, yMid + 6.4) : yMid + 6.1;
+    // Exact per-segment tunnel wall colliders: strictly inside visible cliff wings at i=0..4 & 100% underground at i>=5!
+    const wallTop = i <= 3 ? Math.min(4.8 - i * 0.7, yMid + 5.35) : (yMid + 5.25);
     wallCols.push(
-      { x: -TUN_HW - 1.6, z: zMid, hx: 1.65, hz: segLen * 0.5 + 0.25, minY: yMid - 2.4, top: wallTop },
-      { x:  TUN_HW + 1.6, z: zMid, hx: 1.65, hz: segLen * 0.5 + 0.25, minY: yMid - 2.4, top: wallTop }
+      { x: -TUN_HW - 1.6, z: zMid, hx: 1.60, hz: segLen * 0.5 + 0.22, minY: yMid - 2.4, top: wallTop },
+      { x:  TUN_HW + 1.6, z: zMid, hx: 1.60, hz: segLen * 0.5 + 0.22, minY: yMid - 2.4, top: wallTop }
     );
 
     // WATERTIGHT SLOPED ARCHED TUNNEL CEILING on ALL segments (i = 0..segs-1, ZERO sky gaps!)
@@ -242,10 +242,10 @@ function buildDeepCaveMesh(rng) {
     P.push(box(TUN_HW * 2 + 5.2, 2.8, segLen + 1.25, rockDark, {
       x: 0, y: yMid + 6.65, z: zMid, rx: slopeAng, vary: 0.14,
     }));
-    // Exact sloped tunnel ceiling collider matching visual roof height
+    // Overhead ceiling-only collider (enforces jump cap & walking on ridge above, NEVER acts as a horizontal wall!)
     wallCols.push({
-      x: 0, z: zMid, hx: TUN_HW + 2.5, hz: segLen * 0.5 + 0.30,
-      minY: yMid + 5.15, top: yMid + 7.6, isCeiling: true,
+      x: 0, z: zMid, hx: TUN_HW + 2.4, hz: segLen * 0.5 + 0.30,
+      minY: yMid + 5.15, top: yMid + 7.55, isCeiling: true, ceilingOnly: true,
     });
     // Angled left & right vaulted arch haunches sealing wall-to-ceiling corners tightly!
     P.push(box(2.2, 1.8, segLen + 1.1, rockRib, {
@@ -255,13 +255,13 @@ function buildDeepCaveMesh(rng) {
       x:  TUN_HW - 0.35, y: yMid + 5.1, z: zMid, rx: slopeAng, rz:  0.48, vary: 0.14,
     }));
 
-    // Natural rocky wall rib reliefs (each backed by a real solid collider — zero walk-through ribs!)
-    if (i % 2 === 0) {
-      P.push(box(0.58, 5.0, 0.88, rockMid, { x: -TUN_HW + 0.16, y: yMid + 2.4, z: zMid, vary: 0.16 }));
-      P.push(box(0.58, 5.0, 0.88, rockMid, { x:  TUN_HW - 0.16, y: yMid + 2.4, z: zMid, vary: 0.16 }));
+    // Natural rocky interior wall ribs (deep tunnel only i >= 2, recessed into wall for wide 6.88m clear passage!)
+    if (i >= 2 && i % 2 === 0) {
+      P.push(box(0.40, 5.0, 0.84, rockMid, { x: -TUN_HW + 0.04, y: yMid + 2.4, z: zMid, vary: 0.16 }));
+      P.push(box(0.40, 5.0, 0.84, rockMid, { x:  TUN_HW - 0.04, y: yMid + 2.4, z: zMid, vary: 0.16 }));
       wallCols.push(
-        { x: -TUN_HW + 0.16, z: zMid, hx: 0.31, hz: 0.45, minY: yMid - 0.4, top: yMid + 5.0 },
-        { x:  TUN_HW - 0.16, z: zMid, hx: 0.31, hz: 0.45, minY: yMid - 0.4, top: yMid + 5.0 }
+        { x: -TUN_HW + 0.04, z: zMid, hx: 0.20, hz: 0.42, minY: yMid - 0.4, top: Math.min(wallTop, yMid + 4.9) },
+        { x:  TUN_HW - 0.04, z: zMid, hx: 0.20, hz: 0.42, minY: yMid - 0.4, top: Math.min(wallTop, yMid + 4.9) }
       );
     }
     if (i >= 1 && i % 2 === 1) {
@@ -272,42 +272,69 @@ function buildDeepCaveMesh(rng) {
     }
   }
 
-  // 3. SCULPTED SOLID ENTRANCE PORTAL ARCH, CLIFF WINGS & SEALED MOUTH CORNERS (ZERO hollow terrain-grid corner gaps!)
-  // Heavy natural rocky portal lintel, crown boulders & jagged hanging arch teeth
-  P.push(box(TUN_HW * 2 + 6.4, 2.4, 4.8, rockCap, { x: 0, y: 5.85, z: 11.2, vary: 0.15 }));
-  P.push(part(new THREE.DodecahedronGeometry(3.3, 1), rockCap, { x: 0, y: 6.2, z: 11.4, sx: 2.55, sy: 0.62, sz: 1.15, jit: 0.36, seed: 73, vary: 0.14 }));
-  P.push(part(new THREE.DodecahedronGeometry(2.4, 1), rockDark, { x: -2.8, y: 5.7, z: 12.1, sx: 1.25, sy: 0.65, sz: 0.9, jit: 0.32, seed: 74, vary: 0.14 }));
-  P.push(part(new THREE.DodecahedronGeometry(2.4, 1), rockDark, { x:  2.8, y: 5.7, z: 12.1, sx: 1.25, sy: 0.65, sz: 0.9, jit: 0.32, seed: 75, vary: 0.14 }));
-  for (const tx of [-2.3, -0.8, 0.9, 2.4]) {
-    P.push(part(new THREE.ConeGeometry(0.32, 0.95, 5), rockMid, { x: tx, y: 4.75, z: 13.0, rx: Math.PI, vary: 0.16 }));
-  }
-  // Solid entrance portal arch roof cap collider (blocks jumping through arch & walkable from above)
-  wallCols.push({ x: 0, z: 11.2, hx: TUN_HW + 3.1, hz: 2.4, minY: 4.7, top: 7.4, isCeiling: true });
+  // 3. v1.7.9.7 REBUILT NATURAL SOLID ROCK CAVE ENTRANCE FACADE
+  //    - 100% REAL layered stone cliffs, piers, boulders & vaulted rock arch (ZERO phantom walk-through rocks!)
+  //    - Exact 1:1 visual-to-collider match with wide unobstructed 7.2m × 5.15m doorway (ZERO invisible walls!)
+  for (const sgn of [-1, 1]) {
+    const sBase = sgn < 0 ? 710 : 750;
 
-  // Solid rocky cliff wings & flanking corner boulders sealing ALL terrain cutout corners (x = ±4..±8, z = +1..+13.5)!
-  const entranceCornerRocks = [
-    // Primary flanking portal corner boulders
-    { x: -TUN_HW - 1.9, z: 11.6, r: 2.35, y: 2.1, sy: 1.35, top: 5.7, seed: 71 },
-    { x:  TUN_HW + 1.9, z: 11.6, r: 2.35, y: 2.1, sy: 1.35, top: 5.7, seed: 72 },
-    // Outer mouth cheek boulders sealing left/right entrance terrain seams
-    { x: -TUN_HW - 3.6, z: 8.6,  r: 2.25, y: 1.7, sy: 1.22, top: 4.5, seed: 76 },
-    { x:  TUN_HW + 3.6, z: 8.6,  r: 2.25, y: 1.7, sy: 1.22, top: 4.5, seed: 77 },
-    // Mid-slope hillside corner anchors sealing the terrain cutout back edge cleanly into the mountain!
-    { x: -TUN_HW - 3.0, z: 4.2,  r: 2.15, y: 1.1, sy: 1.05, top: 3.3, seed: 78 },
-    { x:  TUN_HW + 3.0, z: 4.2,  r: 2.15, y: 1.1, sy: 1.05, top: 3.3, seed: 79 },
-    // Grounded outer corner scree boulders flanking threshold approach
-    { x: -TUN_HW - 2.6, z: 13.4, r: 1.35, y: 0.65, sy: 0.92, top: 1.95, seed: 80 },
-    { x:  TUN_HW + 2.6, z: 13.4, r: 1.35, y: 0.65, sy: 0.92, top: 1.95, seed: 81 },
-  ];
-  for (const rk of entranceCornerRocks) {
-    P.push(part(new THREE.DodecahedronGeometry(rk.r * 1.10, 1), rockMid, {
-      x: rk.x, y: rk.y, z: rk.z, sy: rk.sy, jit: 0.32, seed: rk.seed, vary: 0.14,
-    }));
-    circleCols.push([rk.x, rk.z, rk.r, -2.5, rk.top]);
+    // Tier 1: Massive Sculpted Portal Cliff Pier (inner face at x = ±3.70, strictly outside ±3.60 doorway!)
+    P.push(box(2.85, 3.6, 3.65, rockDark, { x: sgn * 5.15, y: 0.60, z: 11.4, vary: 0.15 }));
+    P.push(box(2.55, 3.1, 3.25, rockMid,  { x: sgn * 5.20, y: 3.85, z: 11.4, vary: 0.15 }));
+    P.push(part(new THREE.DodecahedronGeometry(1.42, 1), rockCap,  { x: sgn * 5.25, y: 1.35, z: 12.15, sx: 0.92, sy: 1.25, sz: 0.78, jit: 0.11, seed: sBase + 1, vary: 0.15 }));
+    P.push(part(new THREE.DodecahedronGeometry(1.38, 1), rockMid,  { x: sgn * 5.28, y: 3.65, z: 11.75, sx: 0.94, sy: 1.28, sz: 0.85, jit: 0.11, seed: sBase + 2, vary: 0.15 }));
+    P.push(part(new THREE.DodecahedronGeometry(1.32, 1), rockDark, { x: sgn * 5.22, y: 2.30, z: 10.45, sx: 0.95, sy: 1.45, sz: 0.88, jit: 0.11, seed: sBase + 3, vary: 0.15 }));
+    wallCols.push({ x: sgn * 5.15, z: 11.4, hx: 1.45, hz: 1.85, minY: -2.2, top: 5.45 });
+
+    // Tier 2A: Mid Natural Cliff Wing (seals left/right entrance terrain seams with 100% solid rock!)
+    P.push(box(3.50, 6.2, 4.10, rockDark, { x: sgn * 5.55, y: 1.25, z: 7.4, vary: 0.16 }));
+    P.push(part(new THREE.DodecahedronGeometry(1.65, 1), rockMid, { x: sgn * 5.65, y: 2.65, z: 7.8, sx: 0.96, sy: 1.05, sz: 1.02, jit: 0.11, seed: sBase + 4, vary: 0.15 }));
+    P.push(part(new THREE.DodecahedronGeometry(1.48, 1), rockCap, { x: sgn * 5.70, y: 1.50, z: 6.3, sx: 0.95, sy: 0.92, sz: 0.92, jit: 0.11, seed: sBase + 5, vary: 0.15 }));
+    wallCols.push({ x: sgn * 5.55, z: 7.4, hx: 1.80, hz: 2.10, minY: -4.0, top: 4.40 });
+
+    // Tier 2B: Rear Hillside Cliff Spur (tapers organically into mountain slope & seals cutout back edge!)
+    P.push(box(3.30, 5.4, 3.90, rockDark, { x: sgn * 5.45, y: 0.10, z: 3.6, vary: 0.16 }));
+    P.push(part(new THREE.DodecahedronGeometry(1.52, 1), rockMid, { x: sgn * 5.55, y: 1.35, z: 3.8, sx: 0.95, sy: 0.88, sz: 1.05, jit: 0.11, seed: sBase + 6, vary: 0.15 }));
+    wallCols.push({ x: sgn * 5.45, z: 3.6, hx: 1.70, hz: 2.00, minY: -5.0, top: 2.85 });
+
+    // Tier 3: Grounded Solid Flanking & Approach Scree Boulders (1:1 circleCols — zero ghost rocks, zero doorway obstruction!)
+    const sideBoulders = [
+      { x: sgn * 7.85, z: 8.4,  r: 1.65, cr: 1.62, y: 1.25, sy: 1.05, minY: -2.5, top: 3.15, seed: sBase + 10, col: rockMid },
+      { x: sgn * 7.45, z: 4.6,  r: 1.55, cr: 1.52, y: 0.85, sy: 0.88, minY: -2.5, top: 2.25, seed: sBase + 11, col: rockDark },
+      { x: sgn * 7.45, z: 12.1, r: 1.48, cr: 1.45, y: 1.05, sy: 1.02, minY: -2.0, top: 2.65, seed: sBase + 12, col: rockCap },
+      { x: sgn * 5.85, z: 14.0, r: 1.32, cr: 1.28, y: 0.68, sy: 0.86, minY: -2.0, top: 1.88, seed: sBase + 13, col: rockMid },
+    ];
+    for (const rk of sideBoulders) {
+      P.push(part(new THREE.DodecahedronGeometry(rk.r, 1), rk.col, {
+        x: rk.x, y: rk.y, z: rk.z, sy: rk.sy, jit: 0.12, seed: rk.seed, vary: 0.14,
+      }));
+      circleCols.push([rk.x, rk.z, rk.cr, rk.minY, rk.top]);
+    }
   }
-  // Angled rock cheek buttresses bridging portal boulders into hillside walls cleanly
-  P.push(box(2.6, 5.4, 9.6, rockDark, { x: -TUN_HW - 2.6, y: 1.9, z: 6.4, rx: slopeAng * 0.65, vary: 0.15 }));
-  P.push(box(2.6, 5.4, 9.6, rockDark, { x:  TUN_HW + 2.6, y: 1.9, z: 6.4, rx: slopeAng * 0.65, vary: 0.15 }));
+
+  // Tier 4: Sculpted Natural Arched Rock Brow / Overhead Crown (5.15m clear doorway below, solid walkable ridge above!)
+  // High vaulted arch springers seated cleanly atop Tier 1 pillars (never narrow player-height doorway!)
+  P.push(box(2.1, 1.45, 4.1, rockMid, { x: -3.45, y: 5.40, z: 11.4, rz: -0.42, vary: 0.15 }));
+  P.push(box(2.1, 1.45, 4.1, rockMid, { x:  3.45, y: 5.40, z: 11.4, rz:  0.42, vary: 0.15 }));
+  // Interlocking sculpted keystone & crown boulders forming an organic rocky cave brow
+  P.push(part(new THREE.DodecahedronGeometry(2.55, 1), rockCap,  { x:  0.00, y: 6.55, z: 11.50, sx: 1.55, sy: 0.62, sz: 0.96, jit: 0.16, seed: 730, vary: 0.15 }));
+  P.push(part(new THREE.DodecahedronGeometry(2.15, 1), rockDark, { x: -2.55, y: 6.20, z: 11.75, sx: 1.15, sy: 0.60, sz: 0.95, jit: 0.16, seed: 731, vary: 0.15 }));
+  P.push(part(new THREE.DodecahedronGeometry(2.15, 1), rockDark, { x:  2.55, y: 6.20, z: 11.75, sx: 1.15, sy: 0.60, sz: 0.95, jit: 0.16, seed: 732, vary: 0.15 }));
+  P.push(part(new THREE.DodecahedronGeometry(1.95, 1), rockMid,  { x: -4.75, y: 5.75, z: 11.40, sx: 1.05, sy: 0.58, sz: 1.05, jit: 0.15, seed: 733, vary: 0.15 }));
+  P.push(part(new THREE.DodecahedronGeometry(1.95, 1), rockMid,  { x:  4.75, y: 5.75, z: 11.40, sx: 1.05, sy: 0.58, sz: 1.05, jit: 0.15, seed: 734, vary: 0.15 }));
+  // Sloped hillside brow rocks bridging arch crown seamlessly into mountain slope above tunnel
+  P.push(part(new THREE.DodecahedronGeometry(2.80, 1), rockDark, { x:  0.00, y: 5.15, z: 8.20, sx: 1.75, sy: 0.54, sz: 1.05, jit: 0.15, seed: 735, vary: 0.15 }));
+  P.push(part(new THREE.DodecahedronGeometry(2.50, 1), rockMid,  { x: -2.40, y: 4.55, z: 7.40, sx: 1.15, sy: 0.52, sz: 1.05, jit: 0.15, seed: 736, vary: 0.15 }));
+  P.push(part(new THREE.DodecahedronGeometry(2.50, 1), rockMid,  { x:  2.40, y: 4.55, z: 7.40, sx: 1.15, sy: 0.52, sz: 1.05, jit: 0.15, seed: 737, vary: 0.15 }));
+  // High overhanging cave arch teeth (y = 4.95m — dramatic silhouette, well above players & vehicles!)
+  for (const tx of [-2.4, -0.9, 0.9, 2.4]) {
+    P.push(part(new THREE.ConeGeometry(0.28, 0.85, 5), rockMid, { x: tx, y: 4.95, z: 12.8, rx: Math.PI, vary: 0.16 }));
+  }
+  // Overhead ceiling-only colliders for arch crown & hillside brow (NEVER block horizontal walking through entrance!)
+  wallCols.push(
+    { x: 0, z: 11.5, hx: 6.1, hz: 2.35, minY: 5.15, top: 7.45, isCeiling: true, ceilingOnly: true },
+    { x: 0, z: 8.0,  hx: 5.4, hz: 2.10, minY: 3.75, top: 5.95, isCeiling: true, ceilingOnly: true }
+  );
 
   // 4. MASSIVE UNDERGROUND GREAT CAVERN (26m wide × 34m long × 9.2m tall at y = -12m!)
   const hallCenterZ = (RAMP_Z1 + HALL_Z1) * 0.5; // -29.0
@@ -318,10 +345,10 @@ function buildDeepCaveMesh(rng) {
   P.push(box(HALL_HW * 2 + 3.0, 3.0, hallLen + 3.0, rockFloor, { x: 0, y: fy - 1.5, z: hallCenterZ, vary: 0.14 }));
   // Massive solid watertight vaulted cavern rock ceiling (3.2m thick + arched perimeter coves on ALL 4 SIDES!)
   P.push(box(HALL_HW * 2 + 5.0, 3.2, hallLen + 5.0, rockDark, { x: 0, y: fy + HALL_H + 1.5, z: hallCenterZ, vary: 0.15 }));
-  // Solid cavern ceiling collider (completely underground: top = -12 + 9.2 + 2.6 = -0.2 < mountain surface!)
+  // Solid cavern ceiling collider (completely underground & ceilingOnly!)
   wallCols.push({
     x: 0, z: hallCenterZ, hx: HALL_HW + 2.0, hz: hallLen / 2 + 2.0,
-    minY: fy + HALL_H - 0.15, top: fy + HALL_H + 2.6, isCeiling: true,
+    minY: fy + HALL_H - 0.15, top: fy + HALL_H + 2.6, isCeiling: true, ceilingOnly: true,
   });
   // Vaulted ceiling coves along left, right, back AND front shoulder edges for a true closed dome!
   P.push(box(3.4, 2.4, hallLen + 2.0, rockRib, { x: -HALL_HW + 0.6, y: fy + HALL_H - 0.5, z: hallCenterZ, rz: -0.45, vary: 0.14 }));
@@ -337,23 +364,23 @@ function buildDeepCaveMesh(rng) {
   // Front cavern shoulder walls flanking the tunnel opening (x = -13..-3.6 and +3.6..+13 at z = -12)
   P.push(box(HALL_HW - TUN_HW + 1.2, HALL_H + 2.0, 2.6, rockDark, { x: -(HALL_HW + TUN_HW) / 2 - 0.3, y: fy + HALL_H / 2, z: RAMP_Z1, vary: 0.16 }));
   P.push(box(HALL_HW - TUN_HW + 1.2, HALL_H + 2.0, 2.6, rockDark, { x:  (HALL_HW + TUN_HW) / 2 + 0.3, y: fy + HALL_H / 2, z: RAMP_Z1, vary: 0.16 }));
-  // Heavy watertight header arch collar bridging tunnel ceiling seamlessly into great cavern ceiling (WITH SOLID COLLIDER!)
+  // Heavy watertight header arch collar bridging tunnel ceiling seamlessly into great cavern ceiling (WITH SOLID CEILING COLLIDER!)
   P.push(box(TUN_HW * 2 + 2.6, 5.2, 3.2, rockMid, { x: 0, y: fy + HALL_H - 1.6, z: RAMP_Z1 - 0.2, vary: 0.15 }));
   wallCols.push(
     { x: -HALL_HW - 1.1, z: hallCenterZ, hx: 1.3, hz: hallLen / 2 + 1.4, minY: fy - 2, top: fy + HALL_H + 0.8 },
     { x:  HALL_HW + 1.1, z: hallCenterZ, hx: 1.3, hz: hallLen / 2 + 1.4, minY: fy - 2, top: fy + HALL_H + 0.8 },
     { x: 0, z: HALL_Z1 - 1.2, hx: HALL_HW + 2.2, hz: 1.4, minY: fy - 2, top: fy + HALL_H + 0.8 },
-    { x: -(HALL_HW + TUN_HW) / 2 - 0.3, z: RAMP_Z1, hx: (HALL_HW - TUN_HW) / 2 + 0.6, hz: 1.3, minY: fy - 2, top: fy + HALL_H + 0.8 },
-    { x:  (HALL_HW + TUN_HW) / 2 + 0.3, z: RAMP_Z1, hx: (HALL_HW - TUN_HW) / 2 + 0.6, hz: 1.3, minY: fy - 2, top: fy + HALL_H + 0.8 },
-    { x: 0, z: RAMP_Z1 - 0.2, hx: TUN_HW + 1.3, hz: 1.6, minY: fy + 5.15, top: fy + HALL_H + 1.0, isCeiling: true }
+    { x: -(HALL_HW + TUN_HW) / 2 - 0.3, z: RAMP_Z1, hx: (HALL_HW - TUN_HW) / 2 + 0.3, hz: 1.3, minY: fy - 2, top: fy + HALL_H + 0.8 },
+    { x:  (HALL_HW + TUN_HW) / 2 + 0.3, z: RAMP_Z1, hx: (HALL_HW - TUN_HW) / 2 + 0.3, hz: 1.3, minY: fy - 2, top: fy + HALL_H + 0.8 },
+    { x: 0, z: RAMP_Z1 - 0.2, hx: TUN_HW + 1.3, hz: 1.6, minY: fy + 5.15, top: fy + HALL_H + 1.0, isCeiling: true, ceilingOnly: true }
   );
 
   // 4B. REAL SCULPTED SOLID CORNER ROCK BUTTRESSES AT EVERY SINGLE CAVERN CORNER (ZERO fake/hollow 90° corners!)
-  // 2 sculpted tunnel-to-cavern transition portal piers
+  // 2 sculpted tunnel-to-cavern transition portal piers (flush with TUN_HW — zero narrowing of tunnel exit!)
   for (const sgn of [-1, 1]) {
-    const px = sgn * (TUN_HW + 0.55), pz = RAMP_Z1 - 0.25;
-    P.push(cyl(1.15, 1.35, HALL_H + 0.4, 7, rockMid, { x: px, y: fy + HALL_H / 2, z: pz, jit: 0.22, seed: 210 + sgn, vary: 0.15 }));
-    P.push(part(new THREE.DodecahedronGeometry(1.35, 1), rockCap, { x: px, y: fy + 0.8, z: pz - 0.4, sy: 0.85, jit: 0.25, seed: 215 + sgn, vary: 0.14 }));
+    const px = sgn * (TUN_HW + 1.05), pz = RAMP_Z1 - 0.25;
+    P.push(cyl(1.15, 1.35, HALL_H + 0.4, 7, rockMid, { x: px, y: fy + HALL_H / 2, z: pz, jit: 0.16, seed: 210 + sgn, vary: 0.15 }));
+    P.push(part(new THREE.DodecahedronGeometry(1.30, 1), rockCap, { x: px, y: fy + 0.8, z: pz - 0.4, sy: 0.85, jit: 0.16, seed: 215 + sgn, vary: 0.14 }));
     circleCols.push([px, pz, 1.25, fy - 1.5, fy + HALL_H + 0.6]);
   }
   // 4 massive sculpted corner rock formations filling ALL 4 Great Cavern corners floor-to-ceiling!
@@ -479,6 +506,7 @@ export class Caves {
           ref: { kind: 'cave' },
         };
         if (w.isCeiling) col.isCeiling = true;
+        if (w.ceilingOnly) col.ceilingOnly = true;
         this.grid.add(col);
       }
       // Register ALL solid rock corner buttresses, portal boulders, pillars, stalagmites & crystal clusters!
@@ -567,7 +595,7 @@ export class Caves {
   }
 
   // Exact solid underground floor & ceiling query for Player, Dwellers, Camera & Projectiles!
-  // Returns null if outside or walking on TOP of the mountain above the cave.
+  // Returns null if outside or walking on TOP of the mountain/arch above the cave.
   floorInfoAt(x, z, curY) {
     for (let i = 0; i < this.caves.length; i++) {
       const c = this.caves[i];
@@ -575,13 +603,13 @@ export class Caves {
       const lx = rx * c.cos - rz * c.sin;
       const lz = rx * c.sin + rz * c.cos;
 
-      // 1. Entrance ramp & descending underground tunnel (z = +12.5 down to -12.0)
-      if (Math.abs(lx) <= TUN_HW + 0.6 && lz >= RAMP_Z1 - 0.5 && lz <= RAMP_Z0 + 0.8) {
+      // 1. Entrance ramp & descending underground tunnel (z = +13.5 down to -12.0)
+      if (Math.abs(lx) <= TUN_HW + 0.6 && lz >= RAMP_Z1 - 0.5 && lz <= RAMP_Z0 + 1.5) {
         const tRamp = clamp((RAMP_Z0 - lz) / (RAMP_Z0 - RAMP_Z1), 0, 1);
         const floorY = c.y - tRamp * DEPTH;
-        const ceilY = floorY + 5.4;
-        // Inside the open mouth cutout (lz >= 0.5 and below arch roof), use ramp floor; deeper under mountain, only if below roof!
-        if ((lz >= 0.5 && curY < c.y + 4.0) || curY < c.y - 0.6) {
+        const ceilY = floorY + 5.35;
+        // Player/entity is inside the tunnel ONLY when below the local tunnel roof (walking over the rocky hillside/arch stays outside!)
+        if (curY < floorY + 4.6) {
           const dark = clamp((RAMP_Z0 - 2.0 - lz) / 11.0, 0, 1);
           return { inCave: true, cave: c, floorY, ceilY, darkness: dark };
         }
@@ -686,7 +714,7 @@ export class Caves {
         if (head) this.G.ach.inc('headshots', 1);
       }
       if (this.G.rankings) this.G.rankings.recordKill(1);
-      if (this.G.audio) this.G.audio.goblinDeath(vol);
+      if (this.G.audio) this.G.audio.goblinDeath(vol, d.pos.x, d.pos.y + 1.1, d.pos.z);
       if (this.G.ui) this.G.ui.onKill('عفريت الكهف 👺', head);
       if (this.G.props) {
         this.G.props.dropBag(d.pos.x, d.pos.z, {
@@ -697,7 +725,7 @@ export class Caves {
         }, '👺 غنائم عفريت الكهف', 'bag', d.pos.y);
       }
     } else if (this.G.audio) {
-      this.G.audio.goblinHurt(vol);
+      this.G.audio.goblinHurt(vol, d.pos.x, d.pos.y + 1.1, d.pos.z);
     }
   }
 
@@ -769,9 +797,9 @@ export class Caves {
 
       // Eerie alien/goblin cave dialect echoing underground when player descends!
       d.chatCd -= dt;
-      if (d.chatCd <= 0 && dist < 38 && dy < 10) {
+      if (d.chatCd <= 0 && dist < 42 && dy < 12) {
         d.chatCd = d.alert ? (2.2 + Math.random() * 2.8) : (4.2 + Math.random() * 5.5);
-        if (G.audio) G.audio.goblinChatter(clamp((1 - dist / 38) * 0.72, 0.1, 0.72), d.alert);
+        if (G.audio) G.audio.goblinChatter(0.85, d.alert, d.pos.x, d.pos.y + 1.1, d.pos.z);
       }
 
       // Smart Cave Dweller (العثاريد) detection: sight + sound + pack-alerting + 10s last-seen pursuit memory!
@@ -897,7 +925,7 @@ export class Caves {
       // Spear thrust attack (strict wall-tight LOS!)
       if (dist < 2.25 && dy < 2.0 && d.atkCd <= 0 && p.hp > 0 && hasLineOfSight(this.grid, d.pos.x, d.pos.z, p.pos.x, p.pos.z, d.pos.y + 1.0, p.pos.y + 1.0)) {
         d.atkCd = 1.05;
-        if (G.audio) G.audio.goblinAttack(0.72);
+        if (G.audio) G.audio.goblinAttack(0.85, d.pos.x, d.pos.y + 1.1, d.pos.z);
         if (p.vehicle) {
           p.vehicle.hp = Math.max(0, p.vehicle.hp - d.dmg * 0.6);
           G.audio.carHit();

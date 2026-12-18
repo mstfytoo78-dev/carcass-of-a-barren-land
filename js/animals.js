@@ -224,8 +224,8 @@ export class Animals {
     }
     if (G.audio) {
       if (G.audio.carHit) G.audio.carHit();
-      if (G.audio.boneCrunch) G.audio.boneCrunch(0.85);
-      if (G.audio.cowHit) G.audio.cowHit(0.85);
+      if (G.audio.boneCrunch) G.audio.boneCrunch(0.88, a.pos.x, a.pos.y + 0.8, a.pos.z, 1.1);
+      if (G.audio.cowHit) G.audio.cowHit(0.85, a.pos.x, a.pos.y + 0.8, a.pos.z);
     }
 
     const dmg = hSpd >= 6.8 ? (a.maxHp + 25) : Math.max(14, hSpd * 4.8);
@@ -270,7 +270,7 @@ export class Animals {
       if (G.particles.bloodSpray) G.particles.bloodSpray(a.pos.x, a.pos.y + 0.9, a.pos.z, a.vel.x, 1.6, a.vel.z, 18, 6.2, true);
       if (G.particles.bloodPool) G.particles.bloodPool(a.pos.x, a.pos.y, a.pos.z, 1.05, true);
     }
-    if (G.audio && G.audio.cowHit) G.audio.cowHit(0.75);
+    if (G.audio && G.audio.cowHit) G.audio.cowHit(0.75, a.pos.x, a.pos.y + 0.8, a.pos.z);
     if (!this._isGuest()) {
       a.hp -= Number(dmg) || 35;
       if (a.hp <= 0) this._die(a, true);

@@ -1,4 +1,4 @@
-# 🧟 Zombie Dayjur — 3D Survival (v1.7.9.6)
+# 🧟 Zombie Dayjur — 3D Survival (v1.7.9.7)
 
 A 3D open-world zombie survival game built for Android and Web with Three.js. Play solo, team up with friends online over the internet, or connect over local Wi-Fi / phone hotspot with zero internet required.
 
@@ -9,6 +9,21 @@ Created and maintained by **Mustafa** ([`mstfytoo78-dev/carcass-of-a-barren-land
 <p align="center">
   <img src="assets/zombie-banner.gif" alt="Zombie Dayjur — 3D Zombie" width="320" />
 </p>
+
+## 🔥 What's New in v1.7.9.7
+- **🔊 Real Zombie Vocal & Bone/Flesh/Blood Audio Pack (`assets/sfx/*.m4a`):**
+  - Replaced zombie vocals (`idle`, `aggro`, `attack`, `hurt`, `death`, `scream`) with real `.m4a` recordings using smart non-silent active-burst waveform slicing.
+  - Wired real bone-crunch (`flesh_bone_tear.m4a`), flesh-rip (`flesh_tear.m4a`), and wet flesh/blood devouring (`flesh_blood.m4a`) audio into dismemberment, death finishers, vehicle impacts, and corpse shots.
+- **🎧 True 3D Surround Audio (`HRTF` Binaural + Physical Distance Rolloff):**
+  - Synced Web Audio `AudioListener` 3D position, yaw, and pitch every frame with binaural `HRTF` `PannerNode` (plus `StereoPanner` fallback), physical inverse-distance loudness attenuation (loud when close `0–8m`, moderate at `8–22m`, soft & air-damped at `22–48m`, silent past `48m`), and rear-head shadowing when enemies are behind you.
+  - Applied across zombies, cave dwellers, finisher gore cues, doors, animal impacts, and Co-Op gunfire/melee.
+- **🩸 More Physical, Audio-Synchronized Multi-Zombie Death Finisher:**
+  - Added physical corpse tugging & ground dragging (`applyFinisherTug` with blood drag trails when `#2` pulls legs), sudden recoil impulses, camera shake, flying limb/flesh debris chunks (`spawnLimb`), and millisecond-accurate 3D bone/flesh/blood/brawl audio cues for every role (`#1` arm ripper, `#2` leg taker, `#3` head blood drinker, `#4/#5` brawlers).
+- **🪨 Rebuilt Solid-Rock Cave Entrance Facade (Zero Fake Rocks, Zero Invisible Walls):**
+  - Removed walk-through phantom entrance boxes and eliminated all invisible doorway/hillside barriers by marking overhead cave/arch ceilings `ceilingOnly: true` (skipped by horizontal `resolveCollisions`, preserved for jump ceiling caps & walking over the ridge above).
+  - Rebuilt every cave entrance with layered natural solid rock piers, flanking cliff wings, scree boulders, and a vaulted rocky brow matching exact 1:1 colliders with a wide unobstructed `7.2m × 5.15m` doorway.
+
+---
 
 ## 🔥 What's New in v1.7.9.6
 - **🧟 Zombie-Only Multi-Zombie Choreographed Death Finisher (Full Co-Op Sync):**

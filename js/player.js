@@ -103,6 +103,8 @@ export class Player {
     this._deathSeverStage = 0;
     this._deathZombieFinisher = false;
     this._finisherFlags = 0;
+    this._finShake = 0;
+    this._finJerkT = 0;
     this._deathOrbitYaw = 0;
     this._deathBloodCd = 0;
     this._deathFeedT = 0;
@@ -615,6 +617,8 @@ export class Player {
     this._deathShownUI = false;
     this._deathSeverStage = 0;
     this._finisherFlags = 0;
+    this._finShake = 0;
+    this._finJerkT = 0;
     this._deathFeedT = 0;
     this._deathOrbitYaw = this.yaw + 0.65;
     this._deathBloodCd = 0.25;
@@ -675,7 +679,9 @@ export class Player {
       if (G.particles.bloodPool) G.particles.bloodPool(this.pos.x, floorY, this.pos.z, 1.15, true);
       if (isFall && G.particles.dust) G.particles.dust(this.pos.x, floorY + 0.12, this.pos.z);
     }
-    if (G.audio && G.audio.boneCrunch) G.audio.boneCrunch(isFall ? 0.95 : 0.80);
+    if (G.audio && G.audio.boneCrunch) {
+      G.audio.boneCrunch(isFall ? 0.98 : 0.86, this.pos.x, this.pos.y + 0.4, this.pos.z, isFall ? 1.55 : 1.25);
+    }
     if (G.mp && typeof G.mp.broadcastPhysEvent === 'function') {
       G.mp.broadcastPhysEvent('p_death', {
         x: Math.round(this.pos.x * 100) / 100,
@@ -702,7 +708,21 @@ export class Player {
     };
   }
 
-  // Choreographed Zombie-Only Finisher Dismemberment Bits:
+  // Physical corpse tugging/dragging during multi-zombie finisher (yanks corpse on ground + blood drag trail!)
+  applyFinisherTug(dx, dz, strength = 1.0, dragBlood = false) {
+    if (!this.deathSceneActive || !this._deathZombieFinisher) return false;
+    const len = Math.hypot(dx, dz) || 1;
+    const pull = clamp(strength, 0.15, 2.2) * 1.15;
+    this._deathVel.x = clamp(this._deathVel.x + (dx / len) * pull, -2.6, 2.6);
+    this._deathVel.z = clamp(this._deathVel.z + (dz / len) * pull, -2.6, 2.6);
+    this._finJerkT = Math.max(this._finJerkT || 0, 0.18);
+    if (dragBlood && this.G.particles && this.G.particles.bloodPool && Math.random() < 0.48) {
+      this.G.particles.bloodPool(this.pos.x, this.pos.y, this.pos.z, 0.52, false);
+    }
+    return true;
+  }
+
+  // Choreographed Zombie-Only Finisher Dismemberment Bits (v1.7.9.7: Physical Impulse + Camera Shake + Debris + Synced Real M4A Audio!)
   // bit 1 = Zombie #1 cuts right arm (armR)
   // bit 2 = Zombie #2 takes feet/legs (shinL + legR)
   // bit 4 = Zombie #3 decapitates head & drinks its dripping blood (head)
@@ -716,23 +736,43 @@ export class Player {
     const R = this.rig;
     const cols = this.getOutfitColorsHex();
     const px = this.pos.x, py = this.pos.y, pz = this.pos.z;
+    const backX = Math.sin(this.yaw), backZ = Math.cos(this.yaw);
+    const rightX = Math.cos(this.yaw), rightZ = -Math.sin(this.yaw);
 
     if (bit === 1) {
       this._deathSeverStage = Math.max(this._deathSeverStage, 1);
+      this._deathVel.x = clamp(this._deathVel.x + rightX * 1.45, -3.2, 3.2);
+      this._deathVel.z = clamp(this._deathVel.z + rightZ * 1.45, -3.2, 3.2);
+      this._deathVel.y = Math.max(this._deathVel.y, 0.45);
+      this._finShake = Math.max(this._finShake || 0, 0.24);
+      this._finJerkT = 0.34;
       if (R) {
         if (R.armR) R.armR.visible = false;
         if (R.stumpArmR) R.stumpArmR.visible = true;
       }
       if (G.particles) {
-        if (G.particles.bloodSpray) G.particles.bloodSpray(px + 0.28, py + 0.30, pz, 1.7, 2.2, 0.4, 24, 5.8, true);
+        if (G.particles.bloodSpray) G.particles.bloodSpray(px + rightX * 0.28, py + 0.30, pz + rightZ * 0.28, rightX * 1.8, 2.3, rightZ * 1.8, 26, 5.8, true);
         if (G.particles.bloodPool) G.particles.bloodPool(px, py, pz, 1.55, true);
+        if (G.particles.spawnLimb) {
+          G.particles.spawnLimb(
+            px + rightX * 0.32, py + 0.34, pz + rightZ * 0.32,
+            rightX * 3.1 + (Math.random() - 0.5) * 1.8, 3.6 + Math.random() * 1.4, rightZ * 3.1 + (Math.random() - 0.5) * 1.8,
+            cols.jacket, [0.11, 0.30, 0.11]
+          );
+        }
       }
       if (G.audio) {
-        if (G.audio.fleshTear) G.audio.fleshTear(0.94);
+        if (G.audio.boneCrunch) G.audio.boneCrunch(0.98, px, py + 0.4, pz, 1.45);
+        if (G.audio.fleshTear) G.audio.fleshTear(0.96, px, py + 0.4, pz, 1.05);
         if (G.audio.hurt) G.audio.hurt();
       }
     } else if (bit === 2) {
       this._deathSeverStage = Math.max(this._deathSeverStage, 2);
+      this._deathVel.x = clamp(this._deathVel.x - backX * 1.85, -3.5, 3.5);
+      this._deathVel.z = clamp(this._deathVel.z - backZ * 1.85, -3.5, 3.5);
+      this._deathVel.y = Math.max(this._deathVel.y, 0.55);
+      this._finShake = Math.max(this._finShake || 0, 0.28);
+      this._finJerkT = 0.38;
       if (R) {
         if (R.shinL) R.shinL.visible = false;
         if (R.legR) R.legR.visible = false;
@@ -740,39 +780,74 @@ export class Player {
         if (R.stumpLegR) R.stumpLegR.visible = true;
       }
       if (G.particles) {
-        if (G.particles.bloodSpray) G.particles.bloodSpray(px - 0.15, py + 0.24, pz - 0.45, -1.4, 2.0, -1.5, 24, 5.6, true);
+        if (G.particles.bloodSpray) G.particles.bloodSpray(px - backX * 0.45, py + 0.24, pz - backZ * 0.45, -backX * 1.8, 2.1, -backZ * 1.8, 26, 5.6, true);
         if (G.particles.bloodPool) G.particles.bloodPool(px, py, pz, 1.75, true);
+        if (G.particles.spawnLimb) {
+          G.particles.spawnLimb(
+            px - backX * 0.55, py + 0.24, pz - backZ * 0.55,
+            -backX * 3.4 + (Math.random() - 0.5) * 2.0, 3.3 + Math.random() * 1.5, -backZ * 3.4 + (Math.random() - 0.5) * 2.0,
+            cols.pants, [0.13, 0.34, 0.13]
+          );
+        }
       }
       if (G.audio) {
-        if (G.audio.boneCrunch) G.audio.boneCrunch(0.88);
-        if (G.audio.fleshTear) G.audio.fleshTear(0.92);
+        if (G.audio.boneCrunch) G.audio.boneCrunch(1.0, px, py + 0.4, pz, 1.55);
+        if (G.audio.fleshBlood) G.audio.fleshBlood(0.92, px, py + 0.4, pz, 1.40);
+        else if (G.audio.fleshTear) G.audio.fleshTear(0.94, px, py + 0.4, pz, 1.05);
       }
     } else if (bit === 4) {
       this._deathSeverStage = Math.max(this._deathSeverStage, 2);
+      this._deathVel.x = clamp(this._deathVel.x - backX * 1.35, -3.2, 3.2);
+      this._deathVel.z = clamp(this._deathVel.z - backZ * 1.35, -3.2, 3.2);
+      this._deathVel.y = Math.max(this._deathVel.y, 0.62);
+      this._finShake = Math.max(this._finShake || 0, 0.34);
+      this._finJerkT = 0.42;
       if (R) {
         if (R.head) R.head.visible = false;
         if (R.stumpHead) R.stumpHead.visible = true;
       }
       // Dramatic arterial neck blood fountain spraying upward!
       if (G.particles) {
-        if (G.particles.bloodSpray) G.particles.bloodSpray(px, py + 0.34, pz + 0.35, 0, 3.4, 0.3, 30, 6.8, true);
+        if (G.particles.bloodSpray) G.particles.bloodSpray(px + backX * 0.36, py + 0.34, pz + backZ * 0.36, 0, 3.5, 0, 32, 6.8, true);
         if (G.particles.bloodPool) G.particles.bloodPool(px, py, pz, 1.95, true);
+        if (G.particles.spawnLimb) {
+          G.particles.spawnLimb(
+            px + backX * 0.42, py + 0.38, pz + backZ * 0.42,
+            (Math.random() - 0.5) * 3.0, 4.4 + Math.random() * 1.6, (Math.random() - 0.5) * 3.0,
+            0x8f0d0d, [0.12, 0.12, 0.12]
+          );
+        }
       }
       if (G.audio) {
-        if (G.audio.boneCrunch) G.audio.boneCrunch(0.95);
-        if (G.audio.fleshTear) G.audio.fleshTear(0.98);
+        if (G.audio.boneCrunch) G.audio.boneCrunch(1.0, px, py + 0.45, pz, 1.70);
+        if (G.audio.fleshTear) G.audio.fleshTear(1.0, px, py + 0.45, pz, 1.05);
       }
     } else if (bit === 8) {
       this._deathSeverStage = Math.max(this._deathSeverStage, 2);
+      this._deathVel.x = clamp(this._deathVel.x - rightX * 1.40, -3.2, 3.2);
+      this._deathVel.z = clamp(this._deathVel.z - rightZ * 1.40, -3.2, 3.2);
+      this._deathVel.y = Math.max(this._deathVel.y, 0.40);
+      this._finShake = Math.max(this._finShake || 0, 0.25);
+      this._finJerkT = 0.36;
       if (R) {
         if (R.armL) R.armL.visible = false;
         if (R.stumpArmL) R.stumpArmL.visible = true;
       }
       if (G.particles) {
-        if (G.particles.bloodSpray) G.particles.bloodSpray(px - 0.26, py + 0.30, pz, -1.6, 2.3, -0.4, 28, 6.2, true);
+        if (G.particles.bloodSpray) G.particles.bloodSpray(px - rightX * 0.26, py + 0.30, pz - rightZ * 0.26, -rightX * 1.7, 2.3, -rightZ * 1.7, 28, 6.2, true);
         if (G.particles.bloodPool) G.particles.bloodPool(px, py, pz, 2.20, true);
+        if (G.particles.spawnLimb) {
+          G.particles.spawnLimb(
+            px - rightX * 0.30, py + 0.32, pz - rightZ * 0.30,
+            -rightX * 3.1 + (Math.random() - 0.5) * 1.8, 3.5 + Math.random() * 1.4, -rightZ * 3.1 + (Math.random() - 0.5) * 1.8,
+            cols.jacket, [0.11, 0.30, 0.11]
+          );
+        }
       }
-      if (G.audio && G.audio.fleshTear) G.audio.fleshTear(0.96);
+      if (G.audio) {
+        if (G.audio.fleshTear) G.audio.fleshTear(0.98, px, py + 0.4, pz, 1.05);
+        if (G.audio.fleshBlood) G.audio.fleshBlood(0.95, px, py + 0.4, pz, 1.55);
+      }
     }
 
     if (G.mp && typeof G.mp.broadcastPhysEvent === 'function') {
@@ -802,6 +877,8 @@ export class Player {
     this._deathSeverStage = 0;
     this._deathZombieFinisher = false;
     this._finisherFlags = 0;
+    this._finShake = 0;
+    this._finJerkT = 0;
     this._deathFeedT = 0;
     this._deathIsFall = false;
     this._deathBounced = false;
@@ -851,6 +928,8 @@ export class Player {
     this.deathSceneT += dt;
     const t = this.deathSceneT;
     const sdt = Math.min(dt, 0.05);
+    if (this._finShake > 0) this._finShake = Math.max(0, this._finShake - dt * 0.85);
+    if (this._finJerkT > 0) this._finJerkT = Math.max(0, this._finJerkT - dt);
 
     // 1. Realistic gravity, momentum, wall collision, bounce & downhill slope sliding!
     this._deathVel.y -= 19.0 * sdt;
@@ -883,7 +962,7 @@ export class Player {
           if (G.particles.dust) G.particles.dust(this.pos.x, floorY + 0.12, this.pos.z);
           if (G.particles.bloodPool) G.particles.bloodPool(this.pos.x, floorY, this.pos.z, 0.95, true);
         }
-        if (G.audio && G.audio.boneCrunch) G.audio.boneCrunch(0.65);
+        if (G.audio && G.audio.boneCrunch) G.audio.boneCrunch(0.75, this.pos.x, floorY + 0.3, this.pos.z, 1.1);
       } else {
         airborne = false;
         this._deathVel.y = 0;
@@ -965,6 +1044,7 @@ export class Player {
       const agony = hasFeedingZombie
         ? (t < 3.2 ? Math.max(0.14, 1 - t / 3.4) : 0.04)
         : (t < 1.35 ? Math.max(0, 1 - t / 1.35) * 0.32 : 0);
+      const jerkF = this._finJerkT > 0 ? Math.sin(this._finJerkT * 42) * Math.min(1, this._finJerkT * 3.5) : 0;
       const R = this.rig;
 
       if (slidingHard) {
@@ -990,12 +1070,12 @@ export class Player {
           R.forearmL.rotation.x = 0.55;
         }
       } else {
-        // Settled naturally along the terrain/slope tangent plane!
-        R.pelvis.position.y = lerp(R.pelvis.position.y, lerp(0.90, 0.20, fallF), Math.min(1, sdt * 10));
-        R.pelvis.rotation.x = lerp(R.pelvis.rotation.x, fallF * 1.50, Math.min(1, sdt * 10));
-        R.pelvis.rotation.z = lerp(R.pelvis.rotation.z, Math.sin(t * 9.5) * 0.14 * agony, Math.min(1, sdt * 10));
-        R.torso.rotation.x = lerp(R.torso.rotation.x, -0.08 + Math.sin(t * 11.0) * 0.12 * agony, Math.min(1, sdt * 10));
-        R.torso.rotation.y = lerp(R.torso.rotation.y, Math.sin(t * 7.5) * 0.18 * agony, Math.min(1, sdt * 10));
+        // Settled naturally along the terrain/slope tangent plane (+ kinetic twitch when zombies tug/sever!)
+        R.pelvis.position.y = lerp(R.pelvis.position.y, lerp(0.90, 0.20, fallF) + Math.abs(jerkF) * 0.055, Math.min(1, sdt * 12));
+        R.pelvis.rotation.x = lerp(R.pelvis.rotation.x, fallF * 1.50 + jerkF * 0.14, Math.min(1, sdt * 12));
+        R.pelvis.rotation.z = lerp(R.pelvis.rotation.z, Math.sin(t * 9.5) * 0.14 * agony + jerkF * 0.24, Math.min(1, sdt * 12));
+        R.torso.rotation.x = lerp(R.torso.rotation.x, -0.08 + Math.sin(t * 11.0) * 0.12 * agony + jerkF * 0.18, Math.min(1, sdt * 12));
+        R.torso.rotation.y = lerp(R.torso.rotation.y, Math.sin(t * 7.5) * 0.18 * agony + jerkF * 0.26, Math.min(1, sdt * 12));
         R.head.rotation.x = lerp(R.head.rotation.x, -0.20 + Math.sin(t * 14.0) * 0.26 * agony, Math.min(1, sdt * 10));
         R.head.rotation.y = lerp(R.head.rotation.y, 0.22 + Math.sin(t * 10.5) * 0.45 * agony, Math.min(1, sdt * 10));
         R.legL.rotation.x = lerp(R.legL.rotation.x, 0.16 + Math.sin(t * 12.0) * 0.42 * agony, Math.min(1, sdt * 10));
@@ -1044,15 +1124,19 @@ export class Player {
       }
     }
 
-    // Dramatic slow-orbiting death camera framing the full zombie swarm finisher or mountain fall cleanly!
+    // Dramatic slow-orbiting death camera framing the full zombie swarm finisher or mountain fall cleanly (+ physical sever shake!)
     const isFullFinisher = !!(this._deathZombieFinisher && (hasFeedingZombie || this._finisherFlags > 0));
     if (G.camera) {
       this._deathOrbitYaw += dt * (isFullFinisher ? 0.36 : 0.42);
       const dist = isFullFinisher ? 3.70 : 3.25;
-      const cx = this.pos.x + Math.sin(this._deathOrbitYaw) * dist;
-      const cz = this.pos.z + Math.cos(this._deathOrbitYaw) * dist;
+      const shakeAmp = this._finShake > 0 ? this._finShake * 0.32 : 0;
+      const sx = shakeAmp ? Math.sin(t * 58) * shakeAmp : 0;
+      const sy = shakeAmp ? Math.cos(t * 71) * shakeAmp * 0.72 : 0;
+      const sz = shakeAmp ? Math.sin(t * 49 + 1.3) * shakeAmp : 0;
+      const cx = this.pos.x + Math.sin(this._deathOrbitYaw) * dist + sx;
+      const cz = this.pos.z + Math.cos(this._deathOrbitYaw) * dist + sz;
       const cg = G.terrain ? G.terrain.getHeight(cx, cz) : this.pos.y;
-      const cy = Math.max(cg + 0.82, this.pos.y + (isFullFinisher ? 1.92 : 1.65));
+      const cy = Math.max(cg + 0.82, this.pos.y + (isFullFinisher ? 1.92 : 1.65)) + sy;
       G.camera.position.set(cx, cy, cz);
       G.camera.lookAt(this.pos.x, this.pos.y + (isFullFinisher ? 0.55 : 0.30), this.pos.z);
     }
@@ -2322,7 +2406,7 @@ export class Player {
           if (fallDist > 3.5 && landingWaterDepth < 1.1) {
             const fallDmg = Math.round(clamp((fallDist - 3.3) * 11.5, 6, 100));
             this.triggerStumble(clamp(0.55 + fallDist * 0.08, 0.65, 1.15), clamp(fallDist / 7.5, 0.45, 1.0));
-            if (G.audio && G.audio.boneCrunch) G.audio.boneCrunch(clamp(fallDist / 8, 0.45, 0.95));
+            if (G.audio && G.audio.boneCrunch) G.audio.boneCrunch(clamp(fallDist / 8, 0.50, 0.98), this.pos.x, floor + 0.3, this.pos.z, 1.25);
             if (G.particles) {
               G.particles.dust(this.pos.x, floor + 0.15, this.pos.z);
               if (G.particles.bloodSpray) G.particles.bloodSpray(this.pos.x, floor + 0.35, this.pos.z, 0, 1.0, 0, fallDmg >= 20 ? 14 : 7, 3.8, fallDmg >= 18);

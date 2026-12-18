@@ -1029,7 +1029,7 @@ export class Vehicles {
               a.vel.z += (nz + fz * 0.5) * 4.5;
               a.state = 'flee'; a.fleeT = 3.5; a.fx = nx; a.fz = nz;
               a.carHitCd = 0.45;
-              if (G.audio && G.audio.cowHit) G.audio.cowHit(0.45);
+              if (G.audio && G.audio.cowHit) G.audio.cowHit(0.65, a.pos.x, a.pos.y + 0.8, a.pos.z);
             }
           }
         }

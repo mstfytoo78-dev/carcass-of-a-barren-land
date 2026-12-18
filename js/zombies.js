@@ -306,7 +306,7 @@ export class Zombies {
     zmb.alert = true;
     zmb.lostT = 0;
     zmb.alertPos.set(x, zmb.pos.y, z);
-    this.G.audio.groan(0.68, this._voicePitch(zmb), 'aggro');
+    this.G.audio.groan(0.92, this._voicePitch(zmb), 'aggro', zmb.pos.x, zmb.pos.y + 1.4, zmb.pos.z);
     if (announce) this.G.ui.toast('😱 أيقظت زومبي نائم بالصوت!');
   }
 
@@ -461,8 +461,8 @@ export class Zombies {
       if (G.particles.bloodPool) G.particles.bloodPool(z.pos.x, z.pos.y, z.pos.z, 0.92, true);
     }
     if (G.audio) {
-      if (G.audio.boneCrunch) G.audio.boneCrunch(0.85);
-      if (G.audio.fleshTear) G.audio.fleshTear(0.7);
+      if (G.audio.boneCrunch) G.audio.boneCrunch(0.92, pt.x, pt.y, pt.z, 1.30);
+      if (G.audio.fleshTear) G.audio.fleshTear(0.85, pt.x, pt.y, pt.z, 0.95);
     }
     if (!fromNet && G.mp && typeof G.mp.broadcastPhysEvent === 'function') {
       G.mp.broadcastPhysEvent('z_crawl', { zid: z.netId, side: isLeft ? 'legL' : 'legR' });
@@ -498,7 +498,7 @@ export class Zombies {
         );
       }
     }
-    if (G.audio && G.audio.fleshTear) G.audio.fleshTear(0.75);
+    if (G.audio && G.audio.fleshTear) G.audio.fleshTear(0.88, pt.x, pt.y, pt.z, 0.95);
     if (!fromNet && G.mp && typeof G.mp.broadcastPhysEvent === 'function') {
       G.mp.broadcastPhysEvent('z_arm', { zid: z.netId, side: isLeft ? 'armL' : 'armR' });
     }
@@ -523,7 +523,10 @@ export class Zombies {
       if (G.particles.bloodSpray) G.particles.bloodSpray(pt.x, pt.y + 0.12, pt.z, dx, 0.9, dz, 18, 4.8, true);
       if (G.particles.bloodPool) G.particles.bloodPool(z.pos.x, z.pos.y, z.pos.z, 1.05 + Math.min(0.8, (z.bloodLevel || 1) * 0.14), true);
     }
-    if (G.audio && G.audio.splat) G.audio.splat();
+    if (G.audio) {
+      if (G.audio.fleshBlood) G.audio.fleshBlood(0.82, pt.x, pt.y, pt.z, 0.85);
+      else if (G.audio.splat) G.audio.splat();
+    }
     if (!fromNet && G.mp && typeof G.mp.broadcastPhysEvent === 'function') {
       G.mp.broadcastPhysEvent('z_corpse_hit', {
         zid: z.netId, dmg: Math.round(dmg),
@@ -551,7 +554,7 @@ export class Zombies {
       if (G.particles.bloodSpray) G.particles.bloodSpray(pt.x, pt.y, pt.z, vx, 2.2, vz, 24, 7.2, true);
       if (G.particles.bloodPool) G.particles.bloodPool(z.pos.x, z.pos.y, z.pos.z, 1.15, true);
     }
-    if (G.audio && G.audio.boneCrunch) G.audio.boneCrunch(0.9);
+    if (G.audio && G.audio.boneCrunch) G.audio.boneCrunch(0.95, pt.x, pt.y, pt.z, 1.35);
     this._addBloodSoak(z, 3);
 
     const ragVel = new THREE.Vector3(vx, vy, vz);
@@ -733,7 +736,7 @@ export class Zombies {
         if (this.G.particles.bloodSpray) this.G.particles.bloodSpray(z.pos.x, z.pos.y + 1.0, z.pos.z, rv.x, 2.0, rv.z, 20, 6.5, true);
         if (this.G.particles.bloodPool) this.G.particles.bloodPool(z.pos.x, z.pos.y, z.pos.z, 1.1, true);
       }
-      if (this.G.audio && this.G.audio.boneCrunch) this.G.audio.boneCrunch(0.8);
+      if (this.G.audio && this.G.audio.boneCrunch) this.G.audio.boneCrunch(0.90, z.pos.x, z.pos.y + 1.0, z.pos.z, 1.30);
       if (!z.alive || (Number(data.dmg) || 0) >= z.hp) {
         this._startRagdoll(z, rv);
       } else {
@@ -753,8 +756,6 @@ export class Zombies {
     const isGuest = !!(mp && typeof mp.isCoopGuest === 'function' && mp.isCoopGuest());
     const zone = opts.zone || (head ? 'head' : 'torso');
     const p = hitPoint || new THREE.Vector3(z.pos.x, z.pos.y + (head ? 1.5 : 1.0) * z.spec.scale, z.pos.z);
-    const d = Math.hypot(z.pos.x - this.G.player.pos.x, z.pos.z - this.G.player.pos.z);
-    const vVol = clamp((1 - d / 42) * 0.65, 0.08, 0.65);
 
     // Physical bullet recoil flinch + directional blood spray + body blood soaking!
     z.recoilT = 0.28;
@@ -781,7 +782,7 @@ export class Zombies {
       } else if ((zone === 'armL' || zone === 'armR') && dmg >= 22) {
         this.severArm(z, zone, p, true);
       }
-      this.G.audio.zombieHurt(vVol * 0.8, this._voicePitch(z));
+      this.G.audio.zombieHurt(0.88, this._voicePitch(z), z.pos.x, z.pos.y + 1.4, z.pos.z);
       if (typeof mp.sendZombieHit === 'function') {
         mp.sendZombieHit(z.netId, dmg, !!head, kx, kz, zone);
       }
@@ -838,7 +839,7 @@ export class Zombies {
         if (this.G.rankings) this.G.rankings.recordKill(1);
         this.G.ui.onKill(z.spec.name, head);
       }
-      this.G.audio.zombieDeath(vVol, this._voicePitch(z));
+      this.G.audio.zombieDeath(0.96, this._voicePitch(z), z.pos.x, z.pos.y + 1.4, z.pos.z);
       // drop loot bag occasionally (guaranteed for brutes/screamers)
       if (z.type === 'brute' || z.type === 'screamer' || Math.random() < 0.35) {
         const loot = rollLoot('zombie', z.type === 'brute' ? 3 : 2);
@@ -848,7 +849,7 @@ export class Zombies {
         mp.broadcastZombieDeath(z.netId, killerId, !!head, rv.x, rv.y, rv.z);
       }
     } else {
-      this.G.audio.zombieHurt(vVol * 0.8, this._voicePitch(z));
+      this.G.audio.zombieHurt(0.88, this._voicePitch(z), z.pos.x, z.pos.y + 1.4, z.pos.z);
     }
   }
 
@@ -971,11 +972,9 @@ export class Zombies {
     z.deathT = 0;
     this._addBloodSoak(z, 2);
     this._startRagdoll(z, new THREE.Vector3(Number(vx) || 0, Number(vy) || 1.6, Number(vz) || 0));
-    const d = Math.hypot(z.pos.x - this.G.player.pos.x, z.pos.z - this.G.player.pos.z);
-    const vVol = clamp((1 - d / 42) * 0.65, 0.08, 0.65);
     this.G.particles.blood(z.pos.x, z.pos.y + (head ? 1.5 : 1.0) * z.spec.scale, z.pos.z, !!head);
     if (this.G.particles && this.G.particles.bloodPool) this.G.particles.bloodPool(z.pos.x, z.pos.y, z.pos.z, 0.95, true);
-    this.G.audio.zombieDeath(vVol, this._voicePitch(z));
+    this.G.audio.zombieDeath(0.96, this._voicePitch(z), z.pos.x, z.pos.y + 1.4, z.pos.z);
     if (killerId && this.G.mp && killerId === this.G.mp.myId) {
       this.kills++;
       if (head) this.headshots++;
@@ -1207,6 +1206,8 @@ export class Zombies {
       z._finVictimKey = '';
       z._finBrawlCd = 0;
       z._finDrinkCd = 0;
+      z._finDrinkSfxCd = 0;
+      z._finTugCd = 0;
       if (z.rig && z.rig.armL && z.rig.armR) {
         z.rig.armL.rotation.z = 0;
         z.rig.armR.rotation.z = 0;
@@ -1232,6 +1233,7 @@ export class Zombies {
         cols: typeof p.getOutfitColorsHex === 'function' ? p.getOutfitColorsHex() : { jacket: 0x3b4d3b, skin: 0xd8a67f, pants: 0x2c332d, vest: 0x2b342b },
         flags: p._finisherFlags || 0,
         applyBit: (bit) => p.applyFinisherBit && p.applyFinisherBit(bit),
+        tug: (dx, dz, str, trail) => p.applyFinisherTug && p.applyFinisherTug(dx, dz, str, trail),
         brawlerA: null,
         brawlerB: null,
       };
@@ -1248,6 +1250,7 @@ export class Zombies {
           cols: rp.finisherCols || { jacket: 0x3b4d3b, skin: 0xd8a67f, pants: 0x2c332d, vest: 0x2b342b },
           flags: rp.finisherFlags || 0,
           applyBit: null,
+          tug: null,
           brawlerA: null,
           brawlerB: null,
         };
@@ -1378,6 +1381,7 @@ export class Zombies {
     z.rig.armL.rotation.z = 0;
     z.rig.armR.rotation.z = 0;
     if (z.rig.head) { z.rig.head.rotation.x = 0; z.rig.head.rotation.y = 0; }
+    if (z._finTugCd > 0) z._finTugCd -= dt;
 
     if (!inSpot) {
       // Sprinting urgently into finisher position!
@@ -1406,7 +1410,11 @@ export class Zombies {
         z.rig.legL.rotation.x = -0.25;
         z.rig.legR.rotation.x = 0.18;
       } else {
-        // Sawing / wrenching right arm off!
+        // Physically yanking & wrenching the player's right arm before snapping it off!
+        if (victim.tug && !(z._finTugCd > 0)) {
+          z._finTugCd = 0.24;
+          victim.tug(rightX, rightZ, 0.55, false);
+        }
         z.rig.body.rotation.x = 0.76 + sw * 0.14;
         z.rig.body.position.y = -0.24;
         z.rig.body.rotation.z = sw * 0.12;
@@ -1417,11 +1425,14 @@ export class Zombies {
       }
       z.atkCd -= dt;
       if (z.atkCd <= 0) {
-        z.atkCd = 0.52;
+        z.atkCd = 0.56;
         if (G.particles && G.particles.bloodSpray) {
           G.particles.bloodSpray(z.pos.x, z.pos.y + (cutReady ? 1.15 : 0.40), z.pos.z, (Math.random() - 0.5) * 1.5, 1.4, (Math.random() - 0.5) * 1.5, 9, 4.0, true);
         }
-        if (G.audio && G.audio.fleshTear && Math.random() < 0.55) G.audio.fleshTear(0.55);
+        if (G.audio) {
+          if (cutReady && G.audio.fleshBlood) G.audio.fleshBlood(0.76, z.pos.x, z.pos.y + 1.1, z.pos.z, 1.10);
+          else if (G.audio.fleshTear) G.audio.fleshTear(0.72, z.pos.x, z.pos.y + 0.5, z.pos.z, 0.85);
+        }
       }
     } else if (role === 'leg_taker') {
       const cutReady = vt >= 1.25 || !!(victim.flags & 2);
@@ -1440,7 +1451,11 @@ export class Zombies {
         z.rig.legL.rotation.x = -0.35;
         z.rig.legR.rotation.x = 0.25;
       } else {
-        // Gripping ankles & yanking legs backward!
+        // Gripping ankles & physically dragging the corpse backward along the ground with blood streak!
+        if (victim.tug && !(z._finTugCd > 0)) {
+          z._finTugCd = 0.22;
+          victim.tug(-backX, -backZ, 0.95, true);
+        }
         z.rig.body.rotation.x = 0.84 + sw * 0.12;
         z.rig.body.position.y = -0.28;
         z.rig.body.rotation.z = sw * 0.10;
@@ -1451,9 +1466,13 @@ export class Zombies {
       }
       z.atkCd -= dt;
       if (z.atkCd <= 0) {
-        z.atkCd = 0.58;
+        z.atkCd = 0.62;
         if (G.particles && G.particles.bloodSpray) {
           G.particles.bloodSpray(z.pos.x, z.pos.y + (cutReady ? 0.95 : 0.35), z.pos.z, (Math.random() - 0.5) * 1.4, 1.3, (Math.random() - 0.5) * 1.4, 8, 3.8, true);
+        }
+        if (G.audio) {
+          if (cutReady && G.audio.fleshBlood) G.audio.fleshBlood(0.74, z.pos.x, z.pos.y + 0.9, z.pos.z, 1.05);
+          else if (G.audio.fleshTear && Math.random() < 0.6) G.audio.fleshTear(0.68, z.pos.x, z.pos.y + 0.4, z.pos.z, 0.80);
         }
       }
     } else if (role === 'head_drinker') {
@@ -1480,6 +1499,7 @@ export class Zombies {
 
         // Continuous falling crimson blood stream dripping from severed neck straight onto Zombie #3's mouth!
         z._finDrinkCd = (z._finDrinkCd || 0) - dt;
+        z._finDrinkSfxCd = (z._finDrinkSfxCd || 0) - dt;
         if (z._finDrinkCd <= 0) {
           z._finDrinkCd = 0.19;
           const sc = z.spec.scale || 1;
@@ -1488,10 +1508,21 @@ export class Zombies {
           if (G.particles && G.particles.bloodSpray) {
             G.particles.bloodSpray(z.pos.x + fx, z.pos.y + 1.92 * sc, z.pos.z + fz, 0, -2.2, 0, 7, 2.2, true);
           }
-          if (G.audio && G.audio.fleshTear && Math.random() < 0.35) G.audio.fleshTear(0.45);
+        }
+        // Synchronized wet blood-drinking audio (لحم و دم.m4a) positioned right at Zombie #3's mouth!
+        if (z._finDrinkSfxCd <= 0) {
+          z._finDrinkSfxCd = 0.92;
+          if (G.audio) {
+            if (G.audio.fleshBlood) G.audio.fleshBlood(0.92, z.pos.x, z.pos.y + 1.85, z.pos.z, 1.45);
+            else if (G.audio.fleshTear) G.audio.fleshTear(0.65, z.pos.x, z.pos.y + 1.85, z.pos.z, 0.90);
+          }
         }
       } else {
-        // Wrenching & decapitating the player's head!
+        // Wrenching & twisting player's neck before decapitation!
+        if (victim.tug && !(z._finTugCd > 0)) {
+          z._finTugCd = 0.26;
+          victim.tug(backX, backZ, 0.65, false);
+        }
         z.rig.body.rotation.x = 0.78 + sw * 0.14;
         z.rig.body.position.y = -0.24;
         z.rig.body.rotation.z = sw * 0.16;
@@ -1524,8 +1555,8 @@ export class Zombies {
         if (z._finBrawlCd <= 0) {
           z._finBrawlCd = 0.65 + Math.random() * 0.35;
           if (G.audio) {
-            if (G.audio.groan) G.audio.groan(0.42, this._voicePitch(z), 'aggro');
-            if (G.audio.hit && Math.random() < 0.6) G.audio.hit();
+            if (G.audio.groan) G.audio.groan(0.88, this._voicePitch(z), 'aggro', z.pos.x, z.pos.y + 1.4, z.pos.z);
+            if (G.audio.hit && Math.random() < 0.7) G.audio.hit(z.pos.x, z.pos.y + 1.2, z.pos.z);
           }
         }
       } else {
@@ -1533,6 +1564,11 @@ export class Zombies {
         if (victim.applyBit && !(victim.flags & 8)) {
           victim.applyBit(8);
           victim.flags |= 8;
+        }
+        if (victim.tug && !(z._finTugCd > 0)) {
+          z._finTugCd = 0.32;
+          const side = role === 'brawler_a' ? 1 : -1;
+          victim.tug(rightX * side, rightZ * side, 0.45, false);
         }
         z.rig.body.rotation.x = 0.96 + Math.sin(z.animT * 1.7) * 0.15;
         z.rig.body.position.y = -0.28;
@@ -1544,11 +1580,14 @@ export class Zombies {
         z.rig.legR.rotation.x = -0.86;
         z.atkCd -= dt;
         if (z.atkCd <= 0) {
-          z.atkCd = 0.45 + Math.random() * 0.25;
+          z.atkCd = 0.55 + Math.random() * 0.25;
           if (G.particles && G.particles.bloodSpray) {
             G.particles.bloodSpray(victim.pos.x + (Math.random() - 0.5) * 0.35, victim.pos.y + 0.26, victim.pos.z + (Math.random() - 0.5) * 0.35, (Math.random() - 0.5) * 1.6, 1.5, (Math.random() - 0.5) * 1.6, 11, 4.2, true);
           }
-          if (G.audio && G.audio.fleshTear && Math.random() < 0.65) G.audio.fleshTear(0.62);
+          if (G.audio) {
+            if (G.audio.fleshBlood && Math.random() < 0.65) G.audio.fleshBlood(0.88, victim.pos.x, victim.pos.y + 0.3, victim.pos.z, 1.35);
+            else if (G.audio.fleshTear) G.audio.fleshTear(0.82, victim.pos.x, victim.pos.y + 0.3, victim.pos.z, 0.90);
+          }
         }
       }
     } else {
@@ -1724,9 +1763,9 @@ export class Zombies {
 
         if (z.atkCd > 0) z.atkCd -= dt;
         z.groanCd -= dt;
-        if (!z.sleeping && z.groanCd <= 0 && dist < 34) {
+        if (!z.sleeping && z.groanCd <= 0 && dist < 48) {
           z.groanCd = z.alert ? (4.0 + Math.random() * 5.0) : (6.5 + Math.random() * 9.0);
-          G.audio.groan(clamp((1 - dist / 34) * 0.52, 0.04, 0.52), this._voicePitch(z), z.alert ? 'aggro' : 'idle');
+          G.audio.groan(0.88, this._voicePitch(z), z.alert ? 'aggro' : 'idle', z.pos.x, z.pos.y + 1.4, z.pos.z);
         }
 
         if (z.sleeping) {
@@ -1746,7 +1785,7 @@ export class Zombies {
           if (dist < reach && dy < 1.85 && z.atkCd <= 0 && p.hp > 0 && !z.drowning
               && this.hasLOS(z.pos.x, z.pos.z, p.pos.x, p.pos.z, z.pos.y + 1.0, p.pos.y + 1.0)) {
             z.atkCd = z.type === 'runner' ? 0.85 : 1.2;
-            G.audio.zombieAttack(0.68, this._voicePitch(z));
+            G.audio.zombieAttack(0.95, this._voicePitch(z), z.pos.x, z.pos.y + 1.4, z.pos.z);
             if (p.vehicle) {
               p.vehicle.hp = Math.max(0, p.vehicle.hp - z.spec.dmg * 0.55);
               G.audio.carHit();
@@ -1914,10 +1953,10 @@ export class Zombies {
           if (z.spec.leader && z.screamCd <= 0) {
             z.screamCd = 18;
             this.alertNoise(z.pos.x, z.pos.z, 65);
-            G.audio.scream(clamp(1 - localDist / 60, 0.15, 0.95));
+            G.audio.scream(1.0, z.pos.x, z.pos.y + 1.5, z.pos.z);
             G.ui.toast('⚠️ قائد الزومبي صرخ واستدعى الفرقة!');
-          } else if (localDist < 30) {
-            G.audio.groan(clamp((1 - localDist / 30) * 0.65, 0.12, 0.65), this._voicePitch(z), 'aggro');
+          } else if (localDist < 48) {
+            G.audio.groan(0.95, this._voicePitch(z), 'aggro', z.pos.x, z.pos.y + 1.4, z.pos.z);
           }
         }
       } else if (z.alert) {
@@ -1929,11 +1968,11 @@ export class Zombies {
       if (z.atkCd > 0) z.atkCd -= dt;
       if (z.spitCd > 0) z.spitCd -= dt;
 
-      // groan ambience (eerie low groan when wandering, ragged growl when chasing)
+      // 3D physical distance-attenuated zombie voice (Close=loud, Medium=moderate, Far 22..48m=soft, >48m=silent!)
       z.groanCd -= dt;
-      if (z.groanCd <= 0 && localDist < 36) {
+      if (z.groanCd <= 0 && localDist < 48) {
         z.groanCd = z.alert ? (3.5 + Math.random() * 5.5) : (5.5 + Math.random() * 9.5);
-        G.audio.groan(clamp((1 - localDist / 36) * 0.58, 0.04, 0.58), this._voicePitch(z), z.alert ? 'aggro' : 'idle');
+        G.audio.groan(0.88, this._voicePitch(z), z.alert ? 'aggro' : 'idle', z.pos.x, z.pos.y + 1.4, z.pos.z);
       }
 
       // target movement with Smart Doorway Entry, Interior Search & Multi-Story Staircase Climbing!
@@ -1966,7 +2005,7 @@ export class Zombies {
             aim.y += 0.5 * 7.5 * flight * flight;
             aim.normalize();
             G.particles.spitAcid(origin, aim, z.spec.dmg);
-            if (localDist < 36) G.audio.spit();
+            if (localDist < 42) G.audio.spit(z.pos.x, z.pos.y + 1.45, z.pos.z);
           }
         } else if ((nav.navigating || goalDist > (z.crawling ? 1.15 : 1.45) || goalDy > 1.2) && z.lostT < maxLost) {
           moveSpd = z.spec.chase * nightBoost;
@@ -2057,7 +2096,7 @@ export class Zombies {
       } else if (hitCol && hitCol.ref && hitCol.ref.kind === 'structure' && hitCol.ref.type === 'wall' && z.atkCd <= 0) {
         z.atkCd = 1.1;
         G.structures.damage(hitCol.ref, z.spec.dmg);
-        if (localDist < 32) G.audio.hit();
+        if (localDist < 34) G.audio.hit(z.pos.x, z.pos.y + 1.1, z.pos.z);
       } else if (z.alert && z.atkCd <= 0 && G.props && G.props.doors && G.props.doors.length) {
         for (let di = 0; di < G.props.doors.length; di++) {
           const dr = G.props.doors[di];
@@ -2154,7 +2193,7 @@ export class Zombies {
               const rvz = Math.cos(z.yaw) * 1.8 + downZ * slideBoost;
               const rvy = clamp(Math.abs(impactVy) * 0.24, 1.2, 3.6);
               if (G.particles && G.particles.dust) G.particles.dust(z.pos.x, zh + 0.14, z.pos.z);
-              if (G.audio && G.audio.boneCrunch && localDist < 36) G.audio.boneCrunch(clamp((1 - localDist / 36) * 0.85, 0.15, 0.85));
+              if (G.audio && G.audio.boneCrunch && localDist < 38) G.audio.boneCrunch(0.92, z.pos.x, zh + 0.4, z.pos.z, 1.25);
               this.damage(z, fDmg, false, rvx * 0.45, rvz * 0.45, null, {
                 ragdollVel: new THREE.Vector3(rvx, rvy, rvz),
                 fromFall: true,
@@ -2181,7 +2220,7 @@ export class Zombies {
       if (localDist < reach && ldy < 1.85 && z.atkCd <= 0 && z.knockdownT <= 0 && p.hp > 0 && !z.drowning
           && this.hasLOS(z.pos.x, z.pos.z, p.pos.x, p.pos.z, z.pos.y + (z.crawling ? 0.5 : 1.0), p.pos.y + 1.0)) {
         z.atkCd = z.type === 'runner' ? 0.8 : z.crawling ? 1.05 : 1.15;
-        G.audio.zombieAttack(0.68, this._voicePitch(z));
+        G.audio.zombieAttack(0.96, this._voicePitch(z), z.pos.x, z.pos.y + 1.4, z.pos.z);
         if (p.vehicle) {
           p.vehicle.hp = Math.max(0, p.vehicle.hp - z.spec.dmg * 0.7);
           G.audio.carHit();

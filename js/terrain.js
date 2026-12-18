@@ -211,7 +211,7 @@ export class Terrain {
       const rx = x - cs.x, rz = z - cs.z;
       const lx = rx * cs.cos - rz * cs.sin;
       const lz = rx * cs.sin + rz * cs.cos;
-      if (Math.abs(lx) < 3.9 && lz > -1.0 && lz < 12.2) return true;
+      if (Math.abs(lx) < 4.1 && lz > -1.2 && lz < 12.6) return true;
     }
     return false;
   }

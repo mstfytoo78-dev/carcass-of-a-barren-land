@@ -219,7 +219,7 @@ export function resolveCollisions(grid, pos, r, ignore = null, filter = null, fo
     let moved = false;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
-      if (!c.solid || c.disabled || c === ignore || (ignore && c.ref && c.ref === ignore)) continue;
+      if (!c.solid || c.disabled || c.ceilingOnly || c === ignore || (ignore && c.ref && c.ref === ignore)) continue;
       if (filter && !filter(c)) continue;
       if (footY !== null) {
         if (c.top !== undefined && footY >= c.top - stepUp) continue;

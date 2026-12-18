@@ -1328,7 +1328,7 @@ export class Props {
 
     if (door.indestructible) {
       // Iron/Metal door NEVER breaks and NEVER shows HP % — only heavy metallic knocks & sparks!
-      if (dist < 34 && G.audio && G.audio.doorKnock) G.audio.doorKnock(true, vol);
+      if (dist < 42 && G.audio && G.audio.doorKnock) G.audio.doorKnock(true, vol, door.x, door.y + 1.1, door.z);
       if (G.particles) G.particles.burst(door.x, door.y + 1.1, door.z, 0xfbbf24, 6, 3.2, 6, 0.35, 0.25);
       if (dist < 18 && door._toastCd <= 0 && G.ui) {
         door._toastCd = 2.8;
@@ -1340,7 +1340,7 @@ export class Props {
     // Wood door: takes damage & breaks at 0% HP!
     door.hp = Math.max(0, door.hp - dmg);
     if (door.structRef) door.structRef.hp = door.hp;
-    if (dist < 34 && G.audio && G.audio.doorKnock) G.audio.doorKnock(false, vol);
+    if (dist < 42 && G.audio && G.audio.doorKnock) G.audio.doorKnock(false, vol, door.x, door.y + 1.1, door.z);
     if (G.particles) G.particles.wood(door.x, door.y + 1.0, door.z);
 
     if (door.hp <= 0) {
@@ -1352,7 +1352,7 @@ export class Props {
         const idx = G.structures.list.indexOf(door.structRef);
         if (idx >= 0) G.structures.list.splice(idx, 1);
       }
-      if (dist < 38 && G.audio && G.audio.doorBreak) G.audio.doorBreak();
+      if (dist < 50 && G.audio && G.audio.doorBreak) G.audio.doorBreak(door.x, door.y + 1.1, door.z);
       if (G.particles) G.particles.burst(door.x, door.y + 1.1, door.z, 0x8b623b, 18, 4.5, 8, 0.7, 0.45);
       if (dist < 24 && G.ui) G.ui.toast('💥 كسر الزومبي الباب الخشبي!');
       return true;
