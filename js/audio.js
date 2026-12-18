@@ -489,7 +489,8 @@ export class Audio {
         if (!inSeg) { inSeg = true; s0 = b * 0.05; }
       } else if (inSeg) {
         const s1 = b * 0.05;
-        if (raw.length && s0 - (raw[raw.length - 1][0] + raw[raw.length - 1][1]) < 0.22) {
+        const mergeGap = minDur >= 1.2 ? 0.38 : 0.22;
+        if (raw.length && s0 - (raw[raw.length - 1][0] + raw[raw.length - 1][1]) < mergeGap) {
           raw[raw.length - 1][1] = s1 - raw[raw.length - 1][0];
         } else {
           raw.push([s0, s1 - s0]);
@@ -505,9 +506,10 @@ export class Audio {
       if (d <= maxDur) {
         out.push([Math.max(0, st - 0.03), Math.min(dur - st, Math.max(minDur, d + 0.08))]);
       } else {
-        for (let off = st; off < st + d - 0.35; off += maxDur * 0.78) {
+        const stride = minDur >= 1.2 ? Math.max(1.15, maxDur * 0.62) : (maxDur * 0.78);
+        for (let off = st; off < st + d - 0.35; off += stride) {
           const sl = Math.min(maxDur, (st + d) - off);
-          if (sl >= minDur * 0.75) out.push([Math.max(0, off - 0.02), Math.min(dur - off, sl)]);
+          if (sl >= minDur * 0.72) out.push([Math.max(0, off - 0.02), Math.min(dur - off, sl)]);
         }
       }
     }
@@ -518,7 +520,7 @@ export class Audio {
     if (this._sfxLoading || !this.ctx || typeof fetch !== 'function') return;
     this._sfxLoading = true;
     const files = {
-      zombie: { url: './assets/sfx/zombie_voice.m4a',    minDur: 0.45, maxDur: 2.15 },
+      zombie: { url: './assets/sfx/zombie_voice.m4a',    minDur: 1.55, maxDur: 3.60 },
       bone:   { url: './assets/sfx/flesh_bone_tear.m4a', minDur: 0.75, maxDur: 2.10 },
       flesh:  { url: './assets/sfx/flesh_tear.m4a',      minDur: 0.45, maxDur: 1.05 },
       blood:  { url: './assets/sfx/flesh_blood.m4a',     minDur: 0.70, maxDur: 1.85 },
@@ -537,32 +539,55 @@ export class Audio {
     }
   }
 
+  _pickNonRepeatingWindow(key, wins) {
+    if (!wins || !wins.length) return -1;
+    if (wins.length === 1) return 0;
+    if (!this._recentSampleIdx) this._recentSampleIdx = {};
+    const hist = this._recentSampleIdx[key] || (this._recentSampleIdx[key] = []);
+    const keepN = Math.min(6, Math.max(1, wins.length - 1));
+    const fresh = [];
+    for (let i = 0; i < wins.length; i++) {
+      if (!hist.includes(i)) fresh.push(i);
+    }
+    const pool = fresh.length ? fresh : wins.map((_, i) => i);
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    hist.push(chosen);
+    while (hist.length > keepN) hist.shift();
+    return chosen;
+  }
+
   _playSample(key, opts = {}) {
-    if (!this.ctx || !this.enabled) return false;
+    if (!this.ctx || !this.enabled) return 0;
     const buf = this._sfxBuffers[key];
-    if (!buf) return false;
-    if (this._activeSampleNodes >= 12) return true; // cap polyphony cleanly without falling back to synth
+    if (!buf) return 0;
+    if (this._activeSampleNodes >= 14) return 0.9; // cap polyphony cleanly without falling back to synth
 
     const cat = opts.cat || 'creatures';
     const baseVol = Math.max(0, Math.min(1.35, Number(opts.vol ?? 0.85))) * this.volFor(cat);
-    if (baseVol < 0.004) return true;
+    if (baseVol < 0.004) return 0.9;
 
     let dest = this.master;
     if (opts.x !== undefined && this.spatial) {
       const bus = this._create3DBus(opts.x, opts.y, opts.z, opts.refDist || 5.0, opts.maxDist || 48.0);
-      if (!bus) return true; // beyond hearing radius -> stay silent!
+      if (!bus) return 0.9; // beyond hearing radius -> stay silent!
       dest = bus.input;
     }
 
     const wins = this._sfxWindows[key];
     let start = 0, playDur = Math.min(buf.duration, opts.maxDur || buf.duration);
     if (wins && wins.length) {
-      const pick = wins[Math.floor(Math.random() * wins.length)];
+      const idx = this._pickNonRepeatingWindow(key, wins);
+      const pick = wins[idx >= 0 ? idx : 0];
       start = pick[0];
       const capDur = opts.maxDur || pick[1];
       const minD = opts.minDur || 0.35;
-      playDur = Math.max(minD, Math.min(pick[1], capDur));
-      if (start + playDur > buf.duration) playDur = Math.max(0.15, buf.duration - start);
+      // Add slight organic duration variety so repeated cries never feel robotic!
+      const variedCap = capDur > minD ? (minD + Math.random() * (capDur - minD)) : capDur;
+      playDur = Math.max(minD, Math.min(Math.max(pick[1], minD), variedCap));
+      if (start + playDur > buf.duration) {
+        start = Math.max(0, buf.duration - playDur);
+        playDur = Math.max(0.18, buf.duration - start);
+      }
     }
 
     try {
@@ -574,22 +599,41 @@ export class Audio {
       const env = this.ctx.createGain();
       const now = this.ctx.currentTime + (opts.delay || 0);
       const realDur = playDur / rate;
-      const fadeIn = Math.min(0.032, realDur * 0.15);
-      const fadeOut = Math.min(0.11, realDur * 0.25);
+      const fadeIn = Math.min(0.036, realDur * 0.14);
+      const fadeOut = Math.min(0.14, realDur * 0.22);
 
       env.gain.setValueAtTime(0.0001, now);
       env.gain.linearRampToValueAtTime(baseVol, now + fadeIn);
       env.gain.setValueAtTime(baseVol, Math.max(now + fadeIn, now + realDur - fadeOut));
       env.gain.exponentialRampToValueAtTime(0.0001, now + realDur);
 
-      src.connect(env);
+      // Optional per-zombie-type acoustic tone shaping so brute/runner/spitter/screamer/walker each sound distinct!
+      let chainOut = src;
+      if (opts.eq && typeof this.ctx.createBiquadFilter === 'function') {
+        const eq = this.ctx.createBiquadFilter();
+        eq.type = opts.eq.type || 'peaking';
+        if (eq.frequency) eq.frequency.value = opts.eq.freq || 800;
+        if (opts.eq.q && eq.Q) eq.Q.value = opts.eq.q;
+        if (opts.eq.gain !== undefined && eq.gain) eq.gain.value = opts.eq.gain;
+        chainOut.connect(eq);
+        chainOut = eq;
+      }
+      if (opts.lpFreq && typeof this.ctx.createBiquadFilter === 'function') {
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = opts.lpFreq;
+        chainOut.connect(lp);
+        chainOut = lp;
+      }
+
+      chainOut.connect(env);
       env.connect(dest);
       this._activeSampleNodes++;
       src.onended = () => { this._activeSampleNodes = Math.max(0, this._activeSampleNodes - 1); };
       src.start(now, start, playDur + 0.02);
-      return true;
+      return realDur;
     } catch {
-      return false;
+      return 0;
     }
   }
   glassCrack(x, y, z) {
@@ -711,29 +755,39 @@ export class Audio {
   splat() { this._noise(0.2, 700, 'lowpass', 0.5, 1, 0, 'creatures'); }
 
   // Real zombie_voice.m4a sample playback routed through true 3D HRTF surround + distance rolloff!
-  // Automatically falls back to vocal-tract synth only while M4A is still decoding.
-  _zombieVoice(vol, pitch = 1, mode = 'idle', x, y, z) {
+  // Longer natural cries/growls (~1.6–3.6s), distinct per-type timbre (walker/runner/brute/spitter/screamer),
+  // non-repeating clip rotation, and returns exact spoken duration (seconds) so AI pauses ~1s before speaking again!
+  _zombieVoice(vol, pitch = 1, mode = 'idle', x, y, z, zType = 'walker') {
     const cVol = vol * this.volFor('creatures');
-    if (!this.ctx || !this.enabled || cVol < 0.015) return;
+    if (!this.ctx || !this.enabled || cVol < 0.015) return 0;
     const t = this.t;
-    if (mode === 'idle' && t - this._lastVoiceT < 0.28) return;
-    if (mode !== 'scream' && t - this._lastVoiceT < 0.08) return;
+    if (mode === 'idle' && t - this._lastVoiceT < 0.20) return 0;
+    if (mode !== 'scream' && t - this._lastVoiceT < 0.06) return 0;
     this._lastVoiceT = t;
 
     const modeCfg = {
-      idle:   { minDur: 0.75, maxDur: 1.85, pMul: 0.96, refDist: 5.0, maxDist: 48.0, gain: 0.95 },
-      aggro:  { minDur: 0.65, maxDur: 1.45, pMul: 1.04, refDist: 6.0, maxDist: 52.0, gain: 1.08 },
-      attack: { minDur: 0.42, maxDur: 0.92, pMul: 1.10, refDist: 5.5, maxDist: 44.0, gain: 1.10 },
-      hurt:   { minDur: 0.32, maxDur: 0.72, pMul: 1.15, refDist: 5.0, maxDist: 40.0, gain: 0.92 },
-      death:  { minDur: 0.85, maxDur: 1.70, pMul: 0.82, refDist: 5.5, maxDist: 46.0, gain: 1.02 },
-      scream: { minDur: 1.10, maxDur: 2.25, pMul: 1.18, refDist: 8.5, maxDist: 65.0, gain: 1.15 },
-    }[mode] || { minDur: 0.75, maxDur: 1.6, pMul: 1.0, refDist: 5.0, maxDist: 48.0, gain: 0.95 };
+      idle:   { minDur: 1.65, maxDur: 3.05, pMul: 0.96, refDist: 5.0, maxDist: 48.0, gain: 0.96 },
+      aggro:  { minDur: 1.85, maxDur: 3.35, pMul: 1.04, refDist: 6.2, maxDist: 54.0, gain: 1.08 },
+      attack: { minDur: 0.80, maxDur: 1.45, pMul: 1.10, refDist: 5.5, maxDist: 44.0, gain: 1.10 },
+      hurt:   { minDur: 0.55, maxDur: 1.10, pMul: 1.14, refDist: 5.0, maxDist: 40.0, gain: 0.94 },
+      death:  { minDur: 1.35, maxDur: 2.35, pMul: 0.80, refDist: 5.5, maxDist: 46.0, gain: 1.04 },
+      scream: { minDur: 2.15, maxDur: 3.70, pMul: 1.18, refDist: 8.5, maxDist: 66.0, gain: 1.16 },
+    }[mode] || { minDur: 1.65, maxDur: 3.05, pMul: 1.0, refDist: 5.0, maxDist: 48.0, gain: 0.96 };
+
+    const typeProfiles = {
+      walker:   { pBias: 1.00, eq: { type: 'peaking',   freq: 720,  q: 1.1, gain: 3.2 } },
+      runner:   { pBias: 1.14, eq: { type: 'highshelf', freq: 1650, gain: 5.2 } },
+      brute:    { pBias: 0.78, eq: { type: 'lowshelf',  freq: 320,  gain: 8.0 }, lpFreq: 1450 },
+      spitter:  { pBias: 1.08, eq: { type: 'peaking',   freq: 1380, q: 2.1, gain: 7.2 } },
+      screamer: { pBias: 1.24, eq: { type: 'peaking',   freq: 2350, q: 1.8, gain: 7.5 } },
+    };
+    const tp = typeProfiles[zType] || typeProfiles.walker;
 
     // When 3D world coordinates (x, y, z) are supplied, let _create3DBus compute exact physical
     // close/medium/far attenuation so close zombies sound loud & crisp and distant zombies sound soft!
-    const sampleVol = x !== undefined ? Math.min(1.25, Math.max(0.45, vol) * modeCfg.gain) : (vol * modeCfg.gain);
-    const rate = Math.max(0.62, Math.min(1.55, pitch * modeCfg.pMul * (0.94 + Math.random() * 0.12)));
-    if (this._playSample('zombie', {
+    const sampleVol = x !== undefined ? Math.min(1.25, Math.max(0.48, vol) * modeCfg.gain) : (vol * modeCfg.gain);
+    const rate = Math.max(0.58, Math.min(1.58, pitch * modeCfg.pMul * tp.pBias * (0.91 + Math.random() * 0.18)));
+    const playedDur = this._playSample('zombie', {
       vol: sampleVol,
       pitch: rate,
       cat: 'creatures',
@@ -742,26 +796,30 @@ export class Audio {
       maxDist: modeCfg.maxDist,
       minDur: modeCfg.minDur,
       maxDur: modeCfg.maxDur,
-    })) {
-      return;
+      eq: tp.eq,
+      lpFreq: tp.lpFreq,
+      zType,
+    });
+    if (playedDur > 0) {
+      return playedDur;
     }
 
     // Fallback vocal-tract synth (routed through 3D spatial bus if coordinates supplied!)
     let dest = this.master;
     if (x !== undefined) {
       dest = this._spatialWrap(x, y, z, 1.2, modeCfg.refDist, modeCfg.maxDist);
-      if (!dest) return;
+      if (!dest) return 0;
     }
 
-    const p = Math.max(0.45, Math.min(1.65, pitch)) * (0.92 + Math.random() * 0.16);
+    const p = Math.max(0.45, Math.min(1.65, pitch * tp.pBias)) * (0.90 + Math.random() * 0.20);
     const cfg = {
-      idle:   { f0: 84,  endF: 0.72, dur: 0.95 + Math.random() * 0.65, atk: 0.14, f1: [440, 290], f2: [1020, 720], f3: 2250, breath: 0.52, rattle: 24, jitter: 12, gain: 0.78 },
-      aggro:  { f0: 108, endF: 0.62, dur: 0.85 + Math.random() * 0.35, atk: 0.05, f1: [640, 340], f2: [1320, 820], f3: 2550, breath: 0.78, rattle: 31, jitter: 22, gain: 0.95 },
-      attack: { f0: 122, endF: 0.58, dur: 0.42 + Math.random() * 0.16, atk: 0.03, f1: [720, 380], f2: [1480, 900], f3: 2700, breath: 0.92, rattle: 36, jitter: 26, gain: 0.92 },
-      hurt:   { f0: 132, endF: 0.68, dur: 0.28 + Math.random() * 0.12, atk: 0.02, f1: [580, 330], f2: [1180, 780], f3: 2150, breath: 0.68, rattle: 28, jitter: 18, gain: 0.72 },
-      death:  { f0: 96,  endF: 0.42, dur: 1.15 + Math.random() * 0.35, atk: 0.06, f1: [500, 220], f2: [1040, 560], f3: 1850, breath: 0.85, rattle: 19, jitter: 15, gain: 0.85 },
-      scream: { f0: 210, endF: 0.64, dur: 1.05 + Math.random() * 0.25, atk: 0.05, f1: [820, 520], f2: [1850, 1150], f3: 3100, breath: 0.95, rattle: 42, jitter: 38, gain: 1.0 },
-    }[mode] || { f0: 84, endF: 0.72, dur: 1.0, atk: 0.12, f1: [440, 290], f2: [1020, 720], f3: 2250, breath: 0.55, rattle: 24, jitter: 12, gain: 0.8 };
+      idle:   { f0: 84,  endF: 0.70, dur: 1.75 + Math.random() * 1.05, atk: 0.16, f1: [440, 290], f2: [1020, 720], f3: 2250, breath: 0.52, rattle: 24, jitter: 14, gain: 0.78 },
+      aggro:  { f0: 108, endF: 0.60, dur: 1.90 + Math.random() * 1.15, atk: 0.06, f1: [640, 340], f2: [1320, 820], f3: 2550, breath: 0.78, rattle: 31, jitter: 24, gain: 0.95 },
+      attack: { f0: 122, endF: 0.58, dur: 0.78 + Math.random() * 0.38, atk: 0.03, f1: [720, 380], f2: [1480, 900], f3: 2700, breath: 0.92, rattle: 36, jitter: 26, gain: 0.92 },
+      hurt:   { f0: 132, endF: 0.68, dur: 0.52 + Math.random() * 0.26, atk: 0.02, f1: [580, 330], f2: [1180, 780], f3: 2150, breath: 0.68, rattle: 28, jitter: 18, gain: 0.72 },
+      death:  { f0: 96,  endF: 0.42, dur: 1.45 + Math.random() * 0.65, atk: 0.06, f1: [500, 220], f2: [1040, 560], f3: 1850, breath: 0.85, rattle: 19, jitter: 15, gain: 0.85 },
+      scream: { f0: 210, endF: 0.64, dur: 2.10 + Math.random() * 0.90, atk: 0.05, f1: [820, 520], f2: [1850, 1150], f3: 3100, breath: 0.95, rattle: 42, jitter: 38, gain: 1.0 },
+    }[mode] || { f0: 84, endF: 0.70, dur: 1.85, atk: 0.14, f1: [440, 290], f2: [1020, 720], f3: 2250, breath: 0.55, rattle: 24, jitter: 14, gain: 0.8 };
 
     const dur = cfg.dur;
     const f0 = cfg.f0 * p;
@@ -846,15 +904,16 @@ export class Audio {
     breath.start(t, Math.random() * 1.2);
     const stopAt = t + dur + 0.06;
     glot.stop(stopAt); fry.stop(stopAt); lfo.stop(stopAt); amOsc.stop(stopAt); breath.stop(stopAt);
+    return dur;
   }
 
-  groan(vol, pitch = 1, mode = 'idle', x, y, z) { this._zombieVoice(vol, pitch, mode, x, y, z); }
-  zombieAttack(vol, pitch = 1, x, y, z) { this._zombieVoice(vol, pitch, 'attack', x, y, z); }
-  zombieHurt(vol, pitch = 1, x, y, z) { this._zombieVoice(vol, pitch, 'hurt', x, y, z); }
-  zombieDeath(vol, pitch = 1, x, y, z) { this._zombieVoice(vol, pitch, 'death', x, y, z); }
-  scream(vol, x, y, z) { this._zombieVoice(Math.min(1.15, vol * 1.1), 1.1, 'scream', x, y, z); }
+  groan(vol, pitch = 1, mode = 'idle', x, y, z, zType = 'walker') { return this._zombieVoice(vol, pitch, mode, x, y, z, zType); }
+  zombieAttack(vol, pitch = 1, x, y, z, zType = 'walker') { return this._zombieVoice(vol, pitch, 'attack', x, y, z, zType); }
+  zombieHurt(vol, pitch = 1, x, y, z, zType = 'walker') { return this._zombieVoice(vol, pitch, 'hurt', x, y, z, zType); }
+  zombieDeath(vol, pitch = 1, x, y, z, zType = 'walker') { return this._zombieVoice(vol, pitch, 'death', x, y, z, zType); }
+  scream(vol, x, y, z, zType = 'screamer') { return this._zombieVoice(Math.min(1.15, vol * 1.1), 1.1, 'scream', x, y, z, zType); }
   spit(x, y, z) {
-    this._zombieVoice(0.55, 1.15, 'hurt', x, y, z);
+    this._zombieVoice(0.55, 1.15, 'hurt', x, y, z, 'spitter');
     const prevM = this.master;
     if (x !== undefined) {
       const bus = this._spatialWrap(x, y, z, 0.35, 5.0, 42.0);

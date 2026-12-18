@@ -32,27 +32,113 @@ export class Particles {
     this._acidGeo = new THREE.IcosahedronGeometry(0.16, 1);
     this._acidMat = new THREE.MeshBasicMaterial({ color: 0x55ff33 });
     this._tracerPool = [];
-    // Persistent ground blood decals & tumbling physical severed limbs (pooled for crisp mobile FPS!)
+    // Persistent physical terrain-conforming ground blood pools & tumbling severed limbs
     this.bloodPools = [];
     this.maxBloodPools = 32;
     this.limbs = [];
     this.maxLimbs = 14;
-    this._bloodPoolGeo = new THREE.CircleGeometry(1, 10);
-    this._bloodPoolGeo.rotateX(-Math.PI / 2);
+    this._lastNetBloodT = 0;
     this._bloodPoolMat = new THREE.MeshStandardMaterial({
       color: 0x6a0909, roughness: 0.22, metalness: 0.08,
-      transparent: true, opacity: 0.86, depthWrite: false,
+      transparent: true, opacity: 0.88, depthWrite: false,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     });
     this._bloodPoolDarkMat = new THREE.MeshStandardMaterial({
       color: 0x3f0404, roughness: 0.18, metalness: 0.10,
-      transparent: true, opacity: 0.90, depthWrite: false,
+      transparent: true, opacity: 0.92, depthWrite: false,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     });
     this._stumpMat = new THREE.MeshStandardMaterial({ color: 0x8f0d0d, roughness: 0.35 });
     this._limbMats = new Map();
     this._limbGeo = new THREE.BoxGeometry(1, 1, 1);
     this._stumpCapGeo = new THREE.BoxGeometry(0.92, 0.18, 0.92);
+  }
+
+  _disposeBloodPool(bp) {
+    if (!bp || !bp.mesh) return;
+    this.scene.remove(bp.mesh);
+    if (bp.mesh.geometry && typeof bp.mesh.geometry.dispose === 'function') {
+      bp.mesh.geometry.dispose();
+    }
+  }
+
+  _createConformedPoolGeo(segs = 12) {
+    // 1 center vertex + inner ring (segs) + outer organic ring (segs) = 25 vertices, 36 triangles
+    const vertCount = 1 + segs * 2;
+    const pos = new Float32Array(vertCount * 3);
+    const idx = [];
+    // Center fan -> inner ring (1..segs)
+    for (let i = 0; i < segs; i++) {
+      const a = 1 + i;
+      const b = 1 + ((i + 1) % segs);
+      idx.push(0, b, a);
+    }
+    // Inner ring -> outer ring (1+segs .. 2*segs)
+    for (let i = 0; i < segs; i++) {
+      const a0 = 1 + i;
+      const b0 = 1 + ((i + 1) % segs);
+      const a1 = 1 + segs + i;
+      const b1 = 1 + segs + ((i + 1) % segs);
+      idx.push(a0, b0, a1, b0, b1, a1);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    return geo;
+  }
+
+  _updatePoolVertices(bp, radius) {
+    const geo = bp.mesh.geometry;
+    const posAttr = geo.attributes.position;
+    const arr = posAttr.array;
+    const segs = bp.segs;
+    const terr = this.G && this.G.terrain;
+    const x0 = bp.x, y0 = bp.y, z0 = bp.z;
+    const flat = bp.onFlat;
+    const lift = 0.036;
+
+    const sampleY = (wx, wz) => {
+      if (flat || !terr) return y0 + lift;
+      return terr.getHeight(wx, wz) + lift;
+    };
+
+    // Center vertex conforms directly to exact terrain surface
+    const cY = sampleY(x0, z0);
+    arr[0] = 0; arr[1] = cY - y0; arr[2] = 0;
+
+    const cosR = Math.cos(bp.rotY), sinR = Math.sin(bp.rotY);
+    const dFlowX = bp.flowX || 0, dFlowZ = bp.flowZ || 0, flowAmt = bp.flowAmt || 0;
+
+    for (let ring = 0; ring < 2; ring++) {
+      const ringFrac = ring === 0 ? 0.52 : 1.0;
+      const baseIdx = 1 + ring * segs;
+      for (let i = 0; i < segs; i++) {
+        const ang = (i / segs) * Math.PI * 2;
+        const lobe = ring === 0 ? (0.94 + bp.lobes[i] * 0.08) : bp.lobes[i];
+        const lx = Math.cos(ang) * radius * ringFrac * lobe;
+        const lz = Math.sin(ang) * radius * ringFrac * lobe * bp.aspect;
+        let vx = lx * cosR - lz * sinR;
+        let vz = lx * sinR + lz * cosR;
+        // On hills/slopes, blood naturally stretches slightly downhill along the slope angle!
+        if (flowAmt > 0.01) {
+          const downDot = (vx * dFlowX + vz * dFlowZ) / Math.max(0.15, radius);
+          if (downDot > 0) {
+            const stretch = downDot * flowAmt * radius * ringFrac * 0.55;
+            vx += dFlowX * stretch;
+            vz += dFlowZ * stretch;
+          }
+        }
+        const wy = sampleY(x0 + vx, z0 + vz);
+        const vi = (baseIdx + i) * 3;
+        arr[vi] = vx;
+        arr[vi + 1] = wy - y0;
+        arr[vi + 2] = vz;
+      }
+    }
+    posAttr.needsUpdate = true;
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+    bp.lastGeoR = radius;
   }
 
   trim() {
@@ -65,7 +151,7 @@ export class Particles {
     }
     while (this.bloodPools.length > Math.min(this.maxBloodPools, 14)) {
       const bp = this.bloodPools.shift();
-      this.scene.remove(bp.mesh);
+      this._disposeBloodPool(bp);
       freed++;
     }
     while (this.limbs.length > 6) {
@@ -134,18 +220,40 @@ export class Particles {
     if (addPool && this.G && this.G.terrain) {
       const gx = x + nx * 0.45, gz = z + nz * 0.45;
       const gy = this.G.terrain.getHeight(gx, gz);
-      const surfY = (y > gy + 0.4 && y < gy + 3.8) ? gy : Math.min(y - 0.05, gy);
-      this.bloodPool(gx, Math.max(gy, surfY), gz, 0.55 + Math.min(0.65, count * 0.03), count >= 16);
+      const cInfo = this.G.caves ? this.G.caves.floorInfoAt(gx, gz, y) : null;
+      const surfY = cInfo ? cInfo.floorY : ((y > gy + 0.4 && y < gy + 3.8) ? gy : Math.min(y - 0.05, gy));
+      this.bloodPool(gx, cInfo ? surfY : Math.max(gy, surfY), gz, 0.55 + Math.min(0.65, count * 0.03), count >= 16);
     }
   }
 
-  // Persistent expanding crimson blood decal on ground/floors
-  bloodPool(x, y, z, radius = 0.78, dark = false) {
+  // Persistent physical terrain-conforming blood puddle (drapes cleanly along exact hill slopes & angles + Co-Op synced!)
+  bloodPool(x, y, z, radius = 0.78, dark = false, fromNet = false) {
     if (!this.scene) return null;
+    const terr = this.G && this.G.terrain;
+    const terrH = terr ? terr.getHeight(x, z) : y;
+    const cInfo = (this.G && this.G.caves) ? this.G.caves.floorInfoAt(x, z, y) : null;
+    const onFlat = !!cInfo || (terr && y > terrH + 0.22);
+    const baseY = onFlat ? y : terrH;
+
+    // Broadcast significant ground blood pools to Co-Op teammates (throttled cleanly to avoid flood!)
+    if (!fromNet && radius >= 0.46 && this.G && this.G.mp && typeof this.G.mp.broadcastPhysEvent === 'function') {
+      const now = Date.now();
+      if (now - (this._lastNetBloodT || 0) >= 180) {
+        this._lastNetBloodT = now;
+        this.G.mp.broadcastPhysEvent('blood_pool', {
+          x: Math.round(x * 100) / 100,
+          y: Math.round(baseY * 100) / 100,
+          z: Math.round(z * 100) / 100,
+          r: Math.round(radius * 100) / 100,
+          d: dark ? 1 : 0,
+        });
+      }
+    }
+
     // Merge/grow existing pool if very close so ground pools naturally soak and widen without spam!
     for (let i = this.bloodPools.length - 1; i >= 0; i--) {
       const p = this.bloodPools[i];
-      if (Math.hypot(p.x - x, p.z - z) < 0.85 && Math.abs(p.y - y) < 0.7) {
+      if (Math.hypot(p.x - x, p.z - z) < 0.85 && Math.abs(p.y - baseY) < 0.75) {
         p.targetR = Math.min(2.15, Math.max(p.targetR, radius) + 0.22);
         p.t = Math.min(p.t, 4.0);
         if (dark) p.mesh.material = this._bloodPoolDarkMat;
@@ -155,21 +263,42 @@ export class Particles {
     const maxP = Math.max(8, this.maxBloodPools || 32);
     while (this.bloodPools.length >= maxP) {
       const old = this.bloodPools.shift();
-      this.scene.remove(old.mesh);
+      this._disposeBloodPool(old);
     }
-    const mesh = new THREE.Mesh(this._bloodPoolGeo, dark ? this._bloodPoolDarkMat : this._bloodPoolMat);
-    mesh.position.set(x, y + 0.035, z);
-    mesh.rotation.y = Math.random() * Math.PI * 2;
-    mesh.scale.set(0.22, 1, 0.22);
+
+    const segs = 12;
+    const geo = this._createConformedPoolGeo(segs);
+    const mesh = new THREE.Mesh(geo, dark ? this._bloodPoolDarkMat : this._bloodPoolMat);
+    mesh.position.set(x, baseY, z);
     this.scene.add(mesh);
+
+    let flowX = 0, flowZ = 0, flowAmt = 0;
+    if (!onFlat && terr && typeof terr.slopeGrad === 'function') {
+      const sg = terr.slopeGrad(x, z, 0.75);
+      if (sg && sg.mag > 0.20) {
+        flowX = -sg.gx / sg.mag;
+        flowZ = -sg.gz / sg.mag;
+        flowAmt = Math.min(0.65, (sg.mag - 0.16) * 0.85);
+      }
+    }
+    const lobes = new Float32Array(segs);
+    for (let i = 0; i < segs; i++) lobes[i] = 0.84 + Math.random() * 0.30;
+
     const pool = {
-      mesh, x, y, z,
-      curR: 0.22,
-      targetR: Math.max(0.32, Math.min(2.0, radius)),
+      mesh, x, y: baseY, z,
+      segs,
+      onFlat,
+      rotY: Math.random() * Math.PI * 2,
+      lobes,
+      flowX, flowZ, flowAmt,
+      curR: 0.24,
+      lastGeoR: 0,
+      targetR: Math.max(0.32, Math.min(2.05, radius)),
       t: 0,
       life: 28,
-      aspect: 0.78 + Math.random() * 0.42,
+      aspect: 0.80 + Math.random() * 0.38,
     };
+    this._updatePoolVertices(pool, pool.curR);
     this.bloodPools.push(pool);
     return pool;
   }
@@ -369,21 +498,23 @@ export class Particles {
       }
     }
 
-    // Persistent ground blood pools (smooth organic expansion then slow fade-out)
+    // Persistent terrain-conforming ground blood pools (smooth organic expansion hugging slopes, then slow fade-out)
     for (let i = this.bloodPools.length - 1; i >= 0; i--) {
       const bp = this.bloodPools[i];
       bp.t += dt;
       if (bp.t >= bp.life) {
-        this.scene.remove(bp.mesh);
+        this._disposeBloodPool(bp);
         this.bloodPools.splice(i, 1);
         continue;
       }
       if (bp.curR < bp.targetR) {
-        bp.curR = Math.min(bp.targetR, bp.curR + (bp.targetR - bp.curR) * Math.min(1, dt * 6.5) + dt * 0.2);
+        bp.curR = Math.min(bp.targetR, bp.curR + (bp.targetR - bp.curR) * Math.min(1, dt * 6.5) + dt * 0.22);
       }
-      const fade = bp.t > bp.life - 4 ? Math.max(0.02, (bp.life - bp.t) / 4) : 1.0;
+      const fade = bp.t > bp.life - 4 ? Math.max(0.04, (bp.life - bp.t) / 4) : 1.0;
       const r = bp.curR * fade;
-      bp.mesh.scale.set(r, 1, r * bp.aspect);
+      if (Math.abs(r - (bp.lastGeoR || 0)) > 0.035) {
+        this._updatePoolVertices(bp, r);
+      }
     }
 
     // Physical tumbling severed limbs / gore chunks (gravity + terrain bounce + blood trail!)

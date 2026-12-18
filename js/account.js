@@ -11,6 +11,10 @@ export const ACCOUNT_PROVIDERS = {
 const ONBOARD_KEY = 'zs_onboard_done_v1';
 const ACTIVE_ACCT_KEY = 'zs_active_account_v1';
 const VAULT_PREFIX = 'zs_acct_vault_';
+const WORLDS_KEY = 'zs_worlds_v2';
+const FRIENDS_KEY = 'zs_friends_v1';
+const SETTINGS_KEY = 'zs_settings';
+const CF_VAULT_BASE = 'https://carcass-of-a-barren-land.mstfytoo78.workers.dev/vault/';
 const CLOUD_VAULT_BASE = 'https://ntfy.sh/jeefat_acct_v2_';
 const GIST_FILENAME = 'jeefat_al_qahl_save.json';
 
@@ -62,6 +66,20 @@ export class AccountManager {
       window.__onNativeAuthResult = (provider, identifier, displayName, token, ok, errMsg) => {
         this.handleNativeAuthResult(provider, identifier, displayName, token, ok, errMsg);
       };
+      // Auto-flush full account + worlds snapshot to permanent cloud when closing/backgrounding iPhone Safari or PC tab!
+      const flushOnLeave = () => {
+        if (!this.isLinked()) return;
+        try {
+          if (this.G && this.G.started && typeof this.G.save === 'function') this.G.save(true);
+          this.syncNow(true, { keepalive: true });
+        } catch {}
+      };
+      window.addEventListener('pagehide', flushOnLeave);
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'hidden') flushOnLeave();
+        });
+      }
     }
   }
 
@@ -137,12 +155,91 @@ export class AccountManager {
     } catch {}
   }
 
+  _collectWorldsBundle() {
+    let worlds = [];
+    const worldSaves = {};
+    try {
+      const raw = localStorage.getItem(WORLDS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) {
+        worlds = parsed.slice(0, 12);
+        for (const w of worlds) {
+          if (!w || !w.id) continue;
+          try {
+            const wRaw = localStorage.getItem(`zs_world_${w.id}`);
+            if (wRaw) worldSaves[w.id] = JSON.parse(wRaw);
+          } catch {}
+        }
+      }
+    } catch {}
+    return { worlds, worldSaves };
+  }
+
+  _restoreWorldsBundle(worlds, worldSaves) {
+    if (!Array.isArray(worlds)) return 0;
+    let restoredCount = 0;
+    try {
+      // Remove any stale world save keys not in the restored account's worlds list
+      const prevRaw = localStorage.getItem(WORLDS_KEY);
+      const prev = prevRaw ? JSON.parse(prevRaw) : [];
+      const nextIds = new Set(worlds.map(w => w && w.id).filter(Boolean));
+      if (Array.isArray(prev)) {
+        for (const pw of prev) {
+          if (pw && pw.id && !nextIds.has(pw.id)) {
+            try { localStorage.removeItem(`zs_world_${pw.id}`); } catch {}
+          }
+        }
+      }
+      localStorage.setItem(WORLDS_KEY, JSON.stringify(worlds));
+      const savesObj = (worldSaves && typeof worldSaves === 'object') ? worldSaves : {};
+      for (const w of worlds) {
+        if (!w || !w.id) continue;
+        if (savesObj[w.id]) {
+          try { localStorage.setItem(`zs_world_${w.id}`, JSON.stringify(savesObj[w.id])); } catch {}
+        }
+        restoredCount++;
+      }
+    } catch {}
+    return restoredCount;
+  }
+
+  _clearLocalWorlds() {
+    try {
+      const prevRaw = localStorage.getItem(WORLDS_KEY);
+      const prev = prevRaw ? JSON.parse(prevRaw) : [];
+      if (Array.isArray(prev)) {
+        for (const pw of prev) {
+          if (pw && pw.id) {
+            try { localStorage.removeItem(`zs_world_${pw.id}`); } catch {}
+          }
+        }
+      }
+      localStorage.setItem(WORLDS_KEY, '[]');
+    } catch {}
+  }
+
+  _collectFriends() {
+    try {
+      const raw = localStorage.getItem(FRIENDS_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr.slice(0, 100) : [];
+    } catch { return []; }
+  }
+
+  _collectSettings() {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch { return null; }
+  }
+
   _buildSnapshot() {
     const G = this.G;
     const ach = G.ach ? G.ach.toJSON() : { xp: 0, level: 1, stats: {}, unlocked: [] };
     const prof = G.profile || {};
+    const { worlds, worldSaves } = this._collectWorldsBundle();
     return {
-      schema: 2,
+      schema: 3,
       key: this.current ? this.current.key : 'guest',
       provider: this.current ? this.current.provider : 'guest',
       identifier: this.current ? this.current.identifier : '',
@@ -155,18 +252,22 @@ export class AccountManager {
       },
       achievements: ach,
       rankings: G.rankings ? G.rankings.toJSON() : null,
+      worlds,
+      worldSaves,
+      friends: this._collectFriends(),
+      settings: this._collectSettings(),
     };
   }
 
   _applySnapshot(snap) {
     const G = this.G;
-    if (!snap || typeof snap !== 'object') return;
+    if (!snap || typeof snap !== 'object') return { worldsRestored: 0 };
     if (snap.profile && G.profile) {
       if (snap.profile.name) G.profile.name = snap.profile.name;
       if (snap.profile.avatar) G.profile.avatar = snap.profile.avatar;
       if (snap.profile.outfit) G.profile.outfit = snap.profile.outfit;
       if (snap.profile.id) G.profile.id = snap.profile.id;
-      if (G.saveProfile) G.saveProfile();
+      if (G.saveProfile) G.saveProfile(true);
     }
     if (G.ach) {
       G.ach.loadData(snap.achievements || null);
@@ -174,7 +275,28 @@ export class AccountManager {
     if (G.rankings && snap.rankings) {
       G.rankings.loadData(snap.rankings);
     }
-    if (G.ui && G.ui.syncProfileUI) G.ui.syncProfileUI();
+    let worldsRestored = 0;
+    if (Array.isArray(snap.worlds)) {
+      worldsRestored = this._restoreWorldsBundle(snap.worlds, snap.worldSaves);
+    }
+    if (Array.isArray(snap.friends)) {
+      try { localStorage.setItem(FRIENDS_KEY, JSON.stringify(snap.friends.slice(0, 100))); } catch {}
+      if (G.mp && typeof G.mp._loadFriends === 'function') {
+        G.mp._loadFriends();
+      }
+    }
+    if (snap.settings && typeof snap.settings === 'object') {
+      try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(snap.settings)); } catch {}
+      if (typeof G._loadSettings === 'function') {
+        G.settings = G._loadSettings();
+        if (typeof G.applySettings === 'function') G.applySettings();
+      }
+    }
+    if (G.ui) {
+      if (G.ui.syncProfileUI) G.ui.syncProfileUI();
+      if (G.ui.renderWorlds) G.ui.renderWorlds();
+    }
+    return { worldsRestored };
   }
 
   _readLocalVault(key) {
@@ -212,13 +334,52 @@ export class AccountManager {
     } catch {}
   }
 
-  // Cross-device / cross-reinstall Cloud Vault for ALL providers (Google, Discord, GitHub)!
-  async _readCloudVault(key) {
+  // Primary Permanent Cloud Vault on our Cloudflare Durable Object SQLite backend (ALL devices: iPhone, PC, Android!)
+  async _readCfCloudVault(key) {
+    if (!key || typeof fetch !== 'function') return null;
+    try {
+      const url = `${CF_VAULT_BASE}${encodeURIComponent(key)}`;
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const t = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
+      const resp = await fetch(url, { method: 'GET', cache: 'no-store', signal: ctrl ? ctrl.signal : undefined });
+      if (t) clearTimeout(t);
+      if (!resp.ok) return null;
+      const snap = await resp.json();
+      if (snap && snap.key === key && snap.achievements) return snap;
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  async _writeCfCloudVault(key, snap, opts = {}) {
+    if (!key || !snap || typeof fetch !== 'function') return false;
+    try {
+      const url = `${CF_VAULT_BASE}${encodeURIComponent(key)}`;
+      const body = JSON.stringify(snap);
+      const ctrl = (!opts.keepalive && typeof AbortController === 'function') ? new AbortController() : null;
+      const t = ctrl ? setTimeout(() => ctrl.abort(), 9000) : null;
+      const resp = await fetch(url, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        body,
+        keepalive: !!opts.keepalive,
+        signal: ctrl ? ctrl.signal : undefined,
+      });
+      if (t) clearTimeout(t);
+      return !!resp.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  // Legacy ntfy fallback reader (ensures older v1.7.x accounts migrate seamlessly to Permanent Cloudflare Vault!)
+  async _readLegacyCloudVault(key) {
     if (!key || typeof fetch !== 'function') return null;
     try {
       const url = `${CLOUD_VAULT_BASE}${encodeURIComponent(key)}/json?poll=1&since=all`;
       const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-      const t = ctrl ? setTimeout(() => ctrl.abort(), 7000) : null;
+      const t = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
       const resp = await fetch(url, { method: 'GET', signal: ctrl ? ctrl.signal : undefined });
       if (t) clearTimeout(t);
       if (!resp.ok) return null;
@@ -243,24 +404,32 @@ export class AccountManager {
     }
   }
 
-  async _writeCloudVault(key, snap, force = false) {
+  async _readCloudVault(key) {
+    const cfSnap = await this._readCfCloudVault(key);
+    if (cfSnap) return cfSnap;
+    return this._readLegacyCloudVault(key);
+  }
+
+  async _writeCloudVault(key, snap, force = false, opts = {}) {
     if (!key || !snap || typeof fetch !== 'function') return false;
     const now = Date.now();
-    if (!force && now - this._lastCloudPushMs < 15000) return false;
+    if (!force && now - this._lastCloudPushMs < 10000) return false;
     this._lastCloudPushMs = now;
+    const cfOk = await this._writeCfCloudVault(key, snap, opts);
+    if (cfOk) return true;
+    // Fallback lightweight account-only push to legacy ntfy only if Cloudflare unreachable
     try {
+      const lite = {
+        schema: 2, key: snap.key, provider: snap.provider, identifier: snap.identifier,
+        updatedAt: snap.updatedAt, profile: snap.profile, achievements: snap.achievements, rankings: snap.rankings,
+      };
       const url = `${CLOUD_VAULT_BASE}${encodeURIComponent(key)}`;
-      // Keep payload compact (exclude huge unlocked array bloat only if > 40KB)
-      const body = JSON.stringify(snap);
-      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-      const t = ctrl ? setTimeout(() => ctrl.abort(), 7000) : null;
       const resp = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain; charset=utf-8', Cache: 'yes' },
-        body,
-        signal: ctrl ? ctrl.signal : undefined,
+        body: JSON.stringify(lite),
+        keepalive: !!opts.keepalive,
       });
-      if (t) clearTimeout(t);
       return !!resp.ok;
     } catch {
       return false;
@@ -354,19 +523,60 @@ export class AccountManager {
   _pickBestSnapshot(candidates) {
     const valid = candidates.filter(c => c && typeof c === 'object' && c.achievements);
     if (!valid.length) return null;
+    const hasData = (s) => (Number(s.achievements.xp) || 0) > 0 || (Array.isArray(s.worlds) && s.worlds.length > 0);
     valid.sort((a, b) => {
-      const xpDiff = (Number(b.achievements.xp) || 0) - (Number(a.achievements.xp) || 0);
-      if (xpDiff !== 0) return xpDiff;
+      const aHas = hasData(a) ? 1 : 0;
+      const bHas = hasData(b) ? 1 : 0;
+      if (bHas !== aHas) return bHas - aHas;
+      const aW = Array.isArray(a.worlds) ? a.worlds.length : 0;
+      const bW = Array.isArray(b.worlds) ? b.worlds.length : 0;
+      const aXp = Number(a.achievements.xp) || 0;
+      const bXp = Number(b.achievements.xp) || 0;
+      const aTs = Number(a.updatedAt) || 0;
+      const bTs = Number(b.updatedAt) || 0;
+      // Prefer newer timestamp whenever progress wasn't wiped (e.g. player built bases/worlds on PC then opened iPhone!)
+      if (Math.abs(bTs - aTs) > 1500) {
+        const newer = bTs > aTs ? b : a;
+        const older = bTs > aTs ? a : b;
+        const nXp = Number(newer.achievements.xp) || 0;
+        const oXp = Number(older.achievements.xp) || 0;
+        const nW = Array.isArray(newer.worlds) ? newer.worlds.length : 0;
+        const oW = Array.isArray(older.worlds) ? older.worlds.length : 0;
+        if (nXp >= oXp * 0.95 && (nW >= oW || (newer.schema || 0) >= 3)) {
+          return bTs > aTs ? 1 : -1;
+        }
+      }
+      if (bW !== aW && (b.schema || 0) >= 3 && (a.schema || 0) < 3) return 1;
+      if (aW !== bW && (a.schema || 0) >= 3 && (b.schema || 0) < 3) return -1;
+      if (bXp !== aXp) return bXp - aXp;
       const kDiff = (Number(b.rankings && b.rankings.totalKills) || 0) - (Number(a.rankings && a.rankings.totalKills) || 0);
       if (kDiff !== 0) return kDiff;
-      return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
+      return bTs - aTs;
     });
     return valid[0];
   }
 
+  // Silently check permanent cloud vault on startup if already signed in (e.g. played on PC, then opened iPhone Home Screen app!)
+  async pullLatestIfLinked() {
+    if (!this.isLinked()) return false;
+    try {
+      const key = this.current.key;
+      const cloudSnap = await this._readCloudVault(key);
+      if (!cloudSnap) return false;
+      const localSnap = this._buildSnapshot();
+      const best = this._pickBestSnapshot([cloudSnap, localSnap]);
+      if (best === cloudSnap && (Number(cloudSnap.updatedAt) || 0) > (Number(localSnap.updatedAt) || 0) + 1500) {
+        this._applySnapshot(cloudSnap);
+        this._writeLocalVault(key, cloudSnap);
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
   // Link or Sign-In with Google / Discord / GitHub!
-  // Automatically restores ALL old progress (Level, XP, Achievements, Stats, Rankings, Profile & Player ID)
-  // even after deleting the account or reinstalling the game!
+  // Automatically restores ALL old progress (Account, Profile, Outfits, Level, XP, Achievements, Rankings, Friends, Settings & ALL Worlds!)
+  // seamlessly across iPhone, PC, Android, and after reinstalling!
   async linkAccount(provider, rawIdentifier, opts = {}) {
     if (!ACCOUNT_PROVIDERS[provider]) {
       return { ok: false, error: 'مزود الحساب غير مدعوم' };
@@ -382,13 +592,14 @@ export class AccountManager {
     // Save currently linked account cleanly to ALL vaults before switching away!
     const wasLinked = this.isLinked();
     if (wasLinked) {
+      if (this.G && this.G.started && typeof this.G.save === 'function') this.G.save(true);
       await this.syncNow(true);
     }
 
     const key = computeAccountKey(provider, norm);
     const ghToken = provider === 'github' ? String(opts.ghToken || '').trim() : '';
 
-    // Check ALL persistent vaults (Cloud Vault + GitHub Gist + Android MediaStore/Native Vault + Local Vault)
+    // Check ALL persistent vaults (Permanent Cloudflare Cloud Vault + GitHub Gist + Android Native Vault + Local Vault)
     const [cloudVaultSnap, ghCloudSnap] = await Promise.all([
       this._readCloudVault(key),
       ghToken ? this._readGithubCloud(key, ghToken) : Promise.resolve(null),
@@ -410,28 +621,31 @@ export class AccountManager {
     this.markOnboardDone();
 
     let restored = false;
+    let worldsRestored = 0;
     if (best) {
-      // Returning to an OLD account -> restore its EXACT Level, XP, Achievements, Stats, Rankings & Profile!
+      // Returning to an OLD account -> restore its EXACT Account, Level, XP, Achievements, Rankings, Profile, Friends, Settings & ALL Worlds!
       restored = true;
-      this._applySnapshot(best);
+      const appRes = this._applySnapshot(best);
+      worldsRestored = (appRes && appRes.worldsRestored) || 0;
     } else {
       // Brand new linked account -> assign deterministic permanent Player ID tied to this email/account!
       const permId = computeAccountPlayerId(key);
       if (wasLinked) {
         if (this.G.ach) this.G.ach.reset();
         if (this.G.rankings) this.G.rankings.reset();
+        this._clearLocalWorlds();
       }
       if (this.G.profile) {
         this.G.profile.id = permId;
         if (opts.displayName) this.G.profile.name = String(opts.displayName).trim();
-        if (this.G.saveProfile) this.G.saveProfile();
+        if (this.G.saveProfile) this.G.saveProfile(true);
       }
     }
 
-    // Persist immediately across Local + Android Native/MediaStore Vault + Cloud Vault (+ GitHub Gist if token)
+    // Persist immediately across Local + Android Native Vault + Permanent Cloudflare Cloud Vault (+ GitHub Gist if token)
     await this.syncNow(true);
 
-    // Refresh Online Multiplayer inbox SSE stream for the restored/linked Player ID + sync Global Rankings!
+    // Refresh Online Multiplayer identity + Global Rankings + Lobby Worlds list!
     if (this.G.mp && typeof this.G.mp.refreshIdentity === 'function') {
       this.G.mp.refreshIdentity();
     }
@@ -441,24 +655,32 @@ export class AccountManager {
 
     const lvl = this.G.ach ? this.G.ach.getLevelInfo() : { level: 1, totalXp: 0 };
     const unlockedCount = this.G.ach ? this.G.ach.unlocked.size : 0;
-    if (this.G.ui && this.G.ui.syncProfileUI) this.G.ui.syncProfileUI();
-    return { ok: true, restored, provider, identifier: norm, key, level: lvl.level, xp: lvl.totalXp, unlockedCount };
+    if (this.G.ui) {
+      if (this.G.ui.syncProfileUI) this.G.ui.syncProfileUI();
+      if (this.G.ui.renderWorlds) this.G.ui.renderWorlds();
+    }
+    return { ok: true, restored, worldsRestored, provider, identifier: norm, key, level: lvl.level, xp: lvl.totalXp, unlockedCount };
   }
 
   async signOutToGuest() {
     if (this.isLinked()) {
-      // Always force-save to Local + Native MediaStore + Cloud Vault BEFORE signing out so returning later restores 100%!
+      // Always force-save FULL snapshot (Account + ALL Worlds) to Local + Native + Permanent Cloudflare Vault BEFORE signing out!
+      if (this.G && this.G.started && typeof this.G.save === 'function') this.G.save(true);
       await this.syncNow(true);
     }
     this.current = null;
     this._saveActiveSession();
-    // Isolate guest session cleanly so signing out resets to a fresh Level 1 guest (old account stays safely saved in its vaults!)
+    // Isolate guest session cleanly so signing out starts fresh (old account & ALL its worlds stay 100% safely saved in Cloud Vault!)
     if (this.G.ach) this.G.ach.reset();
     if (this.G.rankings) this.G.rankings.reset();
+    this._clearLocalWorlds();
     if (this.G.mp && typeof this.G.mp.refreshIdentity === 'function') {
       this.G.mp.refreshIdentity();
     }
-    if (this.G.ui && this.G.ui.syncProfileUI) this.G.ui.syncProfileUI();
+    if (this.G.ui) {
+      if (this.G.ui.syncProfileUI) this.G.ui.syncProfileUI();
+      if (this.G.ui.renderWorlds) this.G.ui.renderWorlds();
+    }
   }
 
   scheduleSync() {
@@ -467,16 +689,16 @@ export class AccountManager {
     this._syncTimer = setTimeout(() => {
       this._syncTimer = null;
       this.syncNow(false);
-    }, 1200);
+    }, 1500);
   }
 
-  async syncNow(forceCloud = false) {
+  async syncNow(forceCloud = false, opts = {}) {
     if (!this.isLinked()) return false;
     const snap = this._buildSnapshot();
     this._writeLocalVault(this.current.key, snap);
     this._writeNativeVault(this.current.key, snap);
-    await this._writeCloudVault(this.current.key, snap, forceCloud);
-    if (this.current.provider === 'github' && this.current.ghToken) {
+    await this._writeCloudVault(this.current.key, snap, forceCloud, opts);
+    if (!opts.keepalive && this.current.provider === 'github' && this.current.ghToken) {
       await this._writeGithubCloud(this.current.key, this.current.ghToken, snap);
     }
     return true;
@@ -504,10 +726,10 @@ export class AccountManager {
         };
         this._saveActiveSession();
       }
-      this._applySnapshot(snap);
+      const appRes = this._applySnapshot(snap);
       this.syncNow(true);
       const lvl = this.G.ach ? this.G.ach.getLevelInfo() : { level: 1 };
-      return { ok: true, level: lvl.level };
+      return { ok: true, level: lvl.level, worldsRestored: (appRes && appRes.worldsRestored) || 0 };
     } catch {
       return { ok: false, error: 'تعذّر قراءة ملف النسخة الاحتياطية' };
     }

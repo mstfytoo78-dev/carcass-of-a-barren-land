@@ -88,9 +88,16 @@ export class Player {
     this.sprintExhausted = false;
     this.autoWalk = false;
 
-    // v1.7.9.5 Player Physics: fall damage, slope-aligned ragdoll fall death & zombie-only devouring
+    // v1.7.9.5–v1.7.9.8 Player Physics: tiered fall damage, live hill rolling + tree/rock impacts, slope-aligned ragdoll death
     this.stumbleT = 0;
     this.stumbleIntensity = 0;
+    this.rolling = false;
+    this._rollVel = new THREE.Vector3();
+    this._rollTumble = 0;
+    this._rollDistAcc = 0;
+    this._rollObstacleCd = 0;
+    this._rollBloodCd = 0;
+    this._rollTime = 0;
     this._airPeakY = this.pos.y;
     this._wasAirborne = false;
     this._lastImpactVy = 0;
@@ -600,6 +607,209 @@ export class Player {
     if (this.G.ui && this.G.ui.syncSprintUI) this.G.ui.syncSprintUI();
   }
 
+  // Exact tiered fall damage: ~2m -> 5%, high (~9.5m) -> 70%, very high (>=13.5m) -> 100%!
+  computeFallDamage(fallDist) {
+    const d = Number(fallDist) || 0;
+    if (d < 1.85) return 0;
+    if (d <= 2.50) return 5;
+    if (d <= 9.50) return Math.round(5 + ((d - 2.50) / 7.0) * 65);
+    if (d < 13.50) return Math.round(70 + ((d - 9.50) / 4.0) * 30);
+    return 100;
+  }
+
+  startHillRoll(sg, fallDist = 2.0) {
+    if (this.hp <= 0 || this.vehicle || !sg || sg.mag < 0.28) return false;
+    const dirX = -sg.gx / (sg.mag || 1);
+    const dirZ = -sg.gz / (sg.mag || 1);
+    const initSpd = clamp(3.8 + fallDist * 0.65 + sg.mag * 3.5, 4.2, 11.5);
+    this.rolling = true;
+    this._rollTime = 0;
+    this._rollDistAcc = 0;
+    this._rollObstacleCd = 0;
+    this._rollSameObsCd = 0;
+    this._rollLastObsRef = null;
+    this._rollBloodCd = 0.22;
+    this.sprintToggle = false;
+    this.sprinting = false;
+    this.stance = 'stand';
+    this._rollVel.set(
+      dirX * initSpd + (this._lastMoveVx || 0) * 0.30,
+      0,
+      dirZ * initSpd + (this._lastMoveVz || 0) * 0.30
+    );
+    if (this.G.ui && this.G.ui.syncSprintUI) this.G.ui.syncSprintUI();
+    if (this.G.mp && typeof this.G.mp.broadcastPhysEvent === 'function') {
+      this.G.mp.broadcastPhysEvent('p_roll', {
+        on: 1,
+        x: Math.round(this.pos.x * 100) / 100,
+        y: Math.round(this.pos.y * 100) / 100,
+        z: Math.round(this.pos.z * 100) / 100,
+      });
+    }
+    return true;
+  }
+
+  _updateHillRoll(dt) {
+    const G = this.G;
+    const sdt = Math.min(dt, 0.05);
+    this._rollTime += sdt;
+    if (this._rollObstacleCd > 0) this._rollObstacleCd = Math.max(0, this._rollObstacleCd - sdt);
+    if (this._rollSameObsCd > 0) this._rollSameObsCd = Math.max(0, this._rollSameObsCd - sdt);
+
+    const cInfo = G.caves ? G.caves.floorInfoAt(this.pos.x, this.pos.z, this.pos.y) : null;
+    const floorBefore = this._floorHeight(this.pos.x, this.pos.z);
+    const terrH = G.terrain ? G.terrain.getHeight(this.pos.x, this.pos.z) : floorBefore;
+    const onFlatStruct = !!cInfo || floorBefore > terrH + 0.25;
+    const sg = (!onFlatStruct && G.terrain && G.terrain.slopeGrad)
+      ? G.terrain.slopeGrad(this.pos.x, this.pos.z, 0.7)
+      : { gx: 0, gz: 0, mag: 0, nx: 0, ny: 1, nz: 0 };
+
+    // Continuous downhill gravity acceleration while on a hillside
+    if (sg.mag >= 0.24) {
+      const inv = 1 / (1 + sg.mag * sg.mag);
+      const acc = 17.5 * (sg.mag - 0.14) * inv;
+      this._rollVel.x += (-sg.gx / sg.mag) * acc * sdt;
+      this._rollVel.z += (-sg.gz / sg.mag) * acc * sdt;
+    }
+
+    // Low drag on steep slopes so player keeps rolling until reaching flat terrain, strong braking on flat ground
+    const drag = sg.mag >= 0.30 ? 1.15 : sg.mag >= 0.20 ? 3.2 : 6.8;
+    const damp = Math.max(0, 1 - drag * sdt);
+    this._rollVel.x *= damp;
+    this._rollVel.z *= damp;
+
+    let spd = Math.hypot(this._rollVel.x, this._rollVel.z);
+    if (spd > 13.0) {
+      const sc = 13.0 / spd;
+      this._rollVel.x *= sc;
+      this._rollVel.z *= sc;
+      spd = 13.0;
+    }
+
+    const oldX = this.pos.x, oldZ = this.pos.z;
+    this.pos.x = clamp(this.pos.x + this._rollVel.x * sdt, -LIMIT, LIMIT);
+    this.pos.z = clamp(this.pos.z + this._rollVel.z * sdt, -LIMIT, LIMIT);
+
+    // Check collisions with trees, cacti, rocks, ores & cliff boulders during hill rolling (20% impact damage!)
+    const hitCol = resolveCollisions(G.grid, this.pos, 0.48, null, null, this.pos.y, 0.85, 0.35);
+    if (hitCol && hitCol.ref) {
+      const kind = hitCol.ref.kind;
+      const isTreeOrRock = (kind === 'tree' || kind === 'cactus' || kind === 'rock' || kind === 'ore' || kind === 'cave');
+      const sameObs = this._rollLastObsRef === hitCol.ref;
+      const cdReady = sameObs ? (this._rollSameObsCd <= 0) : (this._rollObstacleCd <= 0);
+      if (isTreeOrRock && cdReady && spd >= 1.7) {
+        this._rollObstacleCd = 0.45;
+        this._rollSameObsCd = 1.25;
+        this._rollLastObsRef = hitCol.ref;
+        const ox = this.pos.x - (hitCol.x !== undefined ? hitCol.x : this.pos.x);
+        const oz = this.pos.z - (hitCol.z !== undefined ? hitCol.z : this.pos.z);
+        const olen = Math.hypot(ox, oz) || 1;
+        const nx = ox / olen, nz = oz / olen;
+        const dot = this._rollVel.x * nx + this._rollVel.z * nz;
+        if (dot < 0) {
+          this._rollVel.x -= 1.45 * dot * nx;
+          this._rollVel.z -= 1.45 * dot * nz;
+        }
+        // Deflect slightly sideways around the tree trunk/boulder so gravity carries the player past instead of pinballing head-on!
+        const sideSign = (this._rollVel.x * (-nz) + this._rollVel.z * nx) >= 0 ? 1 : -1;
+        this._rollVel.multiplyScalar(0.65);
+        this._rollVel.x += nx * 1.1 + (-nz) * sideSign * 2.4;
+        this._rollVel.z += nz * 1.1 + ( nx) * sideSign * 2.4;
+
+        const obsLabel = (kind === 'tree' || kind === 'cactus')
+          ? 'الارتطام بشجرة أثناء التدحرج'
+          : 'الارتطام بصخرة أثناء التدحرج';
+        if (G.audio && G.audio.boneCrunch) {
+          G.audio.boneCrunch(0.92, this.pos.x, this.pos.y + 0.45, this.pos.z, 1.3);
+        }
+        if (G.particles) {
+          G.particles.dust(this.pos.x, this.pos.y + 0.25, this.pos.z);
+          if (G.particles.bloodSpray) {
+            G.particles.bloodSpray(this.pos.x, this.pos.y + 0.50, this.pos.z, nx, 1.1, nz, 14, 4.4, true);
+          }
+        }
+        if (G.mp && typeof G.mp.broadcastPhysEvent === 'function') {
+          G.mp.broadcastPhysEvent('p_roll_hit', {
+            kind,
+            x: Math.round(this.pos.x * 100) / 100,
+            y: Math.round(this.pos.y * 100) / 100,
+            z: Math.round(this.pos.z * 100) / 100,
+          });
+        }
+        this._lastMoveVx = this._rollVel.x;
+        this._lastMoveVz = this._rollVel.z;
+        this._lastImpactVy = -6.0;
+        this.damage(20, obsLabel);
+        if (this.hp <= 0) {
+          this.rolling = false;
+          return;
+        }
+      }
+    }
+
+    const stepD = Math.hypot(this.pos.x - oldX, this.pos.z - oldZ);
+    // ~1% damage per meter/tumble step while rolling downhill!
+    this._rollDistAcc += stepD;
+    while (this._rollDistAcc >= 1.0 && this.hp > 0) {
+      this._rollDistAcc -= 1.0;
+      this._lastMoveVx = this._rollVel.x;
+      this._lastMoveVz = this._rollVel.z;
+      this._lastImpactVy = -4.6;
+      this.damage(1, 'التدحرج من تلة');
+      if (this.hp <= 0) {
+        this.rolling = false;
+        return;
+      }
+    }
+
+    // Track ground height & advance tumbling rotation
+    const floor = this._floorHeight(this.pos.x, this.pos.z);
+    if (this.pos.y > floor + 0.65) {
+      this.vel.y -= 20 * sdt;
+      this.pos.y += this.vel.y * sdt;
+      if (this.pos.y <= floor) {
+        this.pos.y = floor;
+        this.vel.y = 0;
+        this.onGround = true;
+      } else {
+        this.onGround = false;
+      }
+    } else {
+      this.pos.y = floor;
+      this.vel.y = 0;
+      this.onGround = true;
+    }
+    this._rollTumble += Math.max(2.2, spd) * sdt * 2.25;
+
+    // Slope-conforming blood & dust trail during downhill roll
+    this._rollBloodCd -= sdt;
+    if (this._rollBloodCd <= 0 && spd > 1.8 && G.particles) {
+      this._rollBloodCd = 0.42;
+      G.particles.dust(this.pos.x, floor + 0.12, this.pos.z);
+      if (G.particles.bloodPool) G.particles.bloodPool(this.pos.x, floor, this.pos.z, 0.42, false);
+    }
+
+    // Enter water cleanly if rolling into river/lake
+    if (!cInfo && (WATER - floor) >= 1.12) {
+      this.rolling = false;
+      this._rollVel.set(0, 0, 0);
+      this.swimming = true;
+      this.onGround = false;
+      if (G.mp && typeof G.mp.broadcastPhysEvent === 'function') G.mp.broadcastPhysEvent('p_roll', { on: 0 });
+      return;
+    }
+
+    // Come to rest cleanly when reaching flat ground (or safety cap)
+    const curSpd = Math.hypot(this._rollVel.x, this._rollVel.z);
+    if ((curSpd < 1.15 && sg.mag < 0.26) || this._rollTime > 12.0) {
+      this.rolling = false;
+      this._rollVel.set(0, 0, 0);
+      this._lastImpactVy = 0;
+      this.triggerStumble(0.55, 0.55);
+      if (G.mp && typeof G.mp.broadcastPhysEvent === 'function') G.mp.broadcastPhysEvent('p_roll', { on: 0 });
+    }
+  }
+
   startDeathScene(source = '') {
     const G = this.G;
     if (G.structures && typeof G.structures.cancelMoveStructure === 'function') {
@@ -626,14 +836,17 @@ export class Player {
     this._deathTumble = 0;
     this._deathRoll = 0;
     this.stumbleT = 0;
+    this.rolling = false;
+    this._rollVel.set(0, 0, 0);
 
-    // Preserve fall momentum & sample mountain slope so body falls, bounces & slides realistically!
+    // Preserve fall/roll momentum & sample mountain slope so body falls, bounces & slides realistically!
     const impactVy = Math.abs(this._lastImpactVy || this.vel.y || 0);
-    const isFall = (source === 'السقوط من مرتفع') || impactVy > 6.5;
+    const fallSources = ['السقوط من مرتفع', 'التدحرج من تلة', 'الارتطام بشجرة أثناء التدحرج', 'الارتطام بصخرة أثناء التدحرج'];
+    const isFall = fallSources.includes(source) || impactVy > 6.5;
     this._deathIsFall = isFall;
 
-    // Multi-zombie choreographed finisher triggers STRICTLY on zombie kills (NEVER on fall/drown/hunger/thirst/bleed!)
-    const nonZombieSources = ['السقوط من مرتفع', 'الغرق', 'الجوع', 'العطش', 'نزيف'];
+    // Multi-zombie choreographed finisher triggers STRICTLY on zombie kills (NEVER on fall/roll/drown/hunger/thirst/bleed!)
+    const nonZombieSources = [...fallSources, 'الغرق', 'الجوع', 'العطش', 'نزيف'];
     this._deathZombieFinisher = !isFall && !nonZombieSources.includes(this.deathSource);
 
     const terr = G.terrain;
@@ -891,6 +1104,12 @@ export class Player {
     this._lastMoveVz = 0;
     this.stumbleT = 0;
     this.stumbleIntensity = 0;
+    this.rolling = false;
+    this._rollVel.set(0, 0, 0);
+    this._rollTumble = 0;
+    this._rollDistAcc = 0;
+    this._rollObstacleCd = 0;
+    this._rollTime = 0;
     this._wasAirborne = false;
     this._airPeakY = this.pos.y;
     if (this.rig) {
@@ -1235,6 +1454,8 @@ export class Player {
     this.stance = 'stand';
     this.swimming = false;
     this.underwater = false;
+    this.rolling = false;
+    this._rollVel.set(0, 0, 0);
     this.sprinting = false;
     this.sprintToggle = false;
     this.autoWalk = false;
@@ -1950,8 +2171,21 @@ export class Player {
       }
     }
 
+    // Live continuous downhill rolling somersault animation (3rd-person)!
+    if (this.rolling) {
+      pelY = 0.34;
+      pelRX = this._rollTumble || 0;
+      pelRZ = Math.sin((this._rollTumble || 0) * 0.72) * 0.48;
+      torsoRX = -0.35;
+      headRX = -0.45;
+      legLRX = 1.15; shinLRX = -1.65;
+      legRRX = 1.05; shinRRX = -1.55;
+      armLRX = 1.45; foreLRX = 1.25;
+      armRRX = 1.45; foreRRX = 1.25;
+    }
+
     // Physical stumble/trip animation after hard landing or crawler leg-grab!
-    if (this.stumbleT > 0) {
+    if (this.stumbleT > 0 && !this.rolling) {
       const sf = Math.min(1, this.stumbleT / 0.55) * (this.stumbleIntensity || 0.65);
       pelY -= 0.24 * sf;
       pelRX += -0.26 * sf;
@@ -2367,6 +2601,9 @@ export class Player {
         if (G.particles) G.particles.burst(this.pos.x, pY, this.pos.z, 0xa8ecff, 4, 1.8, this.underwater ? -2.2 : 5.5, 0.35, 0.28);
         if (!this.underwater && G.audio) G.audio.step(true);
       }
+    } else if (this.rolling) {
+      this._updateHillRoll(dt);
+      if (this.hp <= 0) return;
     } else {
       if (this.stumbleT > 0) this.stumbleT = Math.max(0, this.stumbleT - dt);
       const stumbleSlow = this.stumbleT > 0 ? 0.36 : 1.0;
@@ -2380,7 +2617,7 @@ export class Player {
       const bodyH = BODY_H[this.stance] || BODY_H.stand;
       resolveCollisions(G.grid, this.pos, 0.44, null, null, this.pos.y, bodyH, 0.38);
 
-      // Gravity, solid floor, fall damage & stumble/trip physics on hard landing!
+      // Gravity, solid floor, exact tiered fall damage (~2m=5%, high=70%, very high=100%) & live hill rolling!
       const floor = this._floorHeight(this.pos.x, this.pos.z);
       if (!this.onGround || this.pos.y > floor + 0.26) {
         if (!this._wasAirborne) {
@@ -2402,21 +2639,38 @@ export class Player {
           this.onGround = true;
           this._wasAirborne = false;
           this._airPeakY = floor;
-          // Realistic fall damage + stumble/trip when dropping from significant height onto solid ground!
-          if (fallDist > 3.5 && landingWaterDepth < 1.1) {
-            const fallDmg = Math.round(clamp((fallDist - 3.3) * 11.5, 6, 100));
-            this.triggerStumble(clamp(0.55 + fallDist * 0.08, 0.65, 1.15), clamp(fallDist / 7.5, 0.45, 1.0));
-            if (G.audio && G.audio.boneCrunch) G.audio.boneCrunch(clamp(fallDist / 8, 0.50, 0.98), this.pos.x, floor + 0.3, this.pos.z, 1.25);
-            if (G.particles) {
-              G.particles.dust(this.pos.x, floor + 0.15, this.pos.z);
-              if (G.particles.bloodSpray) G.particles.bloodSpray(this.pos.x, floor + 0.35, this.pos.z, 0, 1.0, 0, fallDmg >= 20 ? 14 : 7, 3.8, fallDmg >= 18);
-              else G.particles.blood(this.pos.x, floor + 0.35, this.pos.z, false);
+
+          if (landingWaterDepth < 1.1) {
+            const terrH = G.terrain ? G.terrain.getHeight(this.pos.x, this.pos.z) : floor;
+            const onFlatStruct = !!cInfoPre || floor > terrH + 0.25;
+            const sg = (!onFlatStruct && G.terrain && G.terrain.slopeGrad)
+              ? G.terrain.slopeGrad(this.pos.x, this.pos.z, 0.7)
+              : { gx: 0, gz: 0, mag: 0, nx: 0, ny: 1, nz: 0 };
+
+            const fallDmg = this.computeFallDamage(fallDist);
+            if (fallDmg > 0) {
+              this.triggerStumble(clamp(0.42 + fallDist * 0.07, 0.45, 1.15), clamp(fallDist / 7.5, 0.35, 1.0));
+              if (G.audio && G.audio.boneCrunch) {
+                G.audio.boneCrunch(clamp(fallDist / 8.5, 0.42, 0.98), this.pos.x, floor + 0.3, this.pos.z, fallDmg >= 40 ? 1.35 : 0.95);
+              }
+              if (G.particles) {
+                G.particles.dust(this.pos.x, floor + 0.15, this.pos.z);
+                if (G.particles.bloodSpray) {
+                  G.particles.bloodSpray(this.pos.x, floor + 0.35, this.pos.z, 0, 1.0, 0, fallDmg >= 35 ? 16 : fallDmg >= 12 ? 10 : 5, 3.8, fallDmg >= 12);
+                } else {
+                  G.particles.blood(this.pos.x, floor + 0.35, this.pos.z, false);
+                }
+              }
+              this.damage(fallDmg, 'السقوط من مرتفع');
+              if (this.hp <= 0) return;
             }
-            this.damage(fallDmg, 'السقوط من مرتفع');
-            if (this.hp <= 0) return;
+            // Landing from a drop onto a steep hill starts continuous downhill rolling until reaching flat ground!
+            if (!onFlatStruct && sg.mag >= 0.30 && (fallDist >= 1.35 || fallDmg > 0)) {
+              this.startHillRoll(sg, Math.max(fallDist, 1.8));
+            }
           }
           // Survived landing -> clear transient landing impact velocity so future zombie kills are never misclassified as falls!
-          this._lastImpactVy = 0;
+          if (!this.rolling) this._lastImpactVy = 0;
         }
       } else {
         this.pos.y = floor;
@@ -2506,8 +2760,12 @@ export class Player {
       ? Math.sin(performance.now() * (this.stance === 'prone' ? 0.0055 : sprinting ? 0.013 : 0.0095))
         * (this.stance === 'prone' ? 0.018 : sprinting ? 0.075 : 0.045)
       : 0;
-    const stumbleRoll = this.stumbleT > 0 ? Math.sin(this.stumbleT * 15) * 0.14 * (this.stumbleIntensity || 0.6) : 0;
-    const stumbleDip = this.stumbleT > 0 ? -Math.min(0.28, this.stumbleT * 0.32) * (this.stumbleIntensity || 0.6) : 0;
+    const stumbleRoll = this.rolling
+      ? Math.sin(this._rollTumble || 0) * 0.56
+      : (this.stumbleT > 0 ? Math.sin(this.stumbleT * 15) * 0.14 * (this.stumbleIntensity || 0.6) : 0);
+    const stumbleDip = this.rolling
+      ? -0.92
+      : (this.stumbleT > 0 ? -Math.min(0.28, this.stumbleT * 0.32) * (this.stumbleIntensity || 0.6) : 0);
 
     const isScopeActive = !!(G.weapons && G.weapons.scoped && G.weapons.def.scope);
     const minPivotY = this.pos.y + Math.max(0.36, Math.min(this.eyeH * 0.65, 0.95));

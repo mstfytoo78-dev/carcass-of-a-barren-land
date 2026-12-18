@@ -1,6 +1,9 @@
-# 🧟 Zombie Dayjur — 3D Survival (v1.7.9.7)
+# 🧟 Zombie Dayjur — 3D Survival (v1.7.9.8)
 
-A 3D open-world zombie survival game built for Android and Web with Three.js. Play solo, team up with friends online over the internet, or connect over local Wi-Fi / phone hotspot with zero internet required.
+A 3D open-world zombie survival game built for **Android (APK)**, **iPhone / iPad (iOS Safari PWA)**, and **PC / Mac Web Browsers** with Three.js. Play solo, team up with friends online over the internet, or connect over local Wi-Fi / phone hotspot with zero internet required.
+
+- **🌐 Play Directly on iPhone, iPad & PC (Web App / Add to Home Screen):** [`https://mstfytoo78-dev.github.io/carcass-of-a-barren-land/`](https://mstfytoo78-dev.github.io/carcass-of-a-barren-land/)
+- **📦 Android APK Releases:** [`mstfytoo78-dev/carcass-of-a-barren-land/releases`](https://github.com/mstfytoo78-dev/carcass-of-a-barren-land/releases)
 
 Created and maintained by **Mustafa** ([`mstfytoo78-dev/carcass-of-a-barren-land`](https://github.com/mstfytoo78-dev/carcass-of-a-barren-land)).
 
@@ -9,6 +12,26 @@ Created and maintained by **Mustafa** ([`mstfytoo78-dev/carcass-of-a-barren-land
 <p align="center">
   <img src="assets/zombie-banner.gif" alt="Zombie Dayjur — 3D Zombie" width="320" />
 </p>
+
+## 🔥 What's New in v1.7.9.8
+- **🌐 Dedicated iPhone (iOS Safari) & PC Web App Link + PWA Add-to-Home-Screen + Automatic In-Browser Updates (`manifest.webmanifest`, `sw.js`, `version.json`, `js/pwa.js`):**
+  - Open [`https://mstfytoo78-dev.github.io/carcass-of-a-barren-land/`](https://mstfytoo78-dev.github.io/carcass-of-a-barren-land/) directly on iPhone Safari or any PC browser and tap **Add to Home Screen** (`إضافة للشاشة الرئيسية`) / **Install** (`تثبيت اللعبة`) for full-screen native-app feel with custom PNG icons (`180×180`, `192×192`, `512×512`).
+  - Every new release updates automatically inside the browser simply by refreshing or reopening the Home Screen icon, showing a crisp `0%–100%` in-browser update/loading bar while preserving all saved worlds & accounts (and cleanly skipping inside the native Android APK WebView).
+- **☁️ Permanent Full-Account & All-Worlds Cloud Vault (`server-cf/src/index.js`, `js/account.js` Schema v3):**
+  - Added permanent chunked SQLite Durable Object Cloud Vault storage (`GET/PUT /vault/:key`) to the Cloudflare Worker alongside the live WebSocket relay.
+  - Signing in with **Google, Discord, or GitHub** automatically backs up and restores **everything**: Profile, Outfit, permanent `JQ-xxxxxx` ID, Level/XP, 1,000 Achievements, Rankings, Friends, Settings, AND **all Worlds (`zs_worlds_v2`) + full `zs_world_<id>` world saves** seamlessly across iPhone, PC, and Android!
+- **🪨 Complete Solid-Rock Burial of Cave Entrance Rear & Sides (`js/terrain.js`, `js/caves.js`):**
+  - Sculpted a tall natural mountain ridge right behind each cave portal and buried the entire rear & flanking tunnel roof under dense, interlocking **real solid 3D rock boulders & cliff buttresses** with 1:1 solid colliders (never blocking players walking inside the tunnel) and widened the front threshold stone floor to seal doorway corner seams.
+  - Hardened `floorInfoAt` so walking behind or beside a cave entrance can **never** enter from behind or drop underground/under the ramp, while the wide front archway (`7.2m × 5.15m`) stays unobstructed.
+- **🏔️ Tiered Fall Damage + Continuous Downhill Rolling + Tree/Rock Impact Damage (+ Co-Op Sync) (`js/player.js`, `js/multiplayer.js`):**
+  - Exact fall damage curve starting at `~2m`: `~2m` -> **`5%`**, high drop (`~9.5m`) -> **`70%`**, very high drop (`>=13.5m`) -> **`100%`** fatal.
+  - Landing from a drop onto a hill triggers **continuous physical downhill rolling** until reaching flat ground (`~1%` damage per meter/step rolled), plus **`20%` impact damage** whenever colliding with a tree, cactus, or rock while tumbling (with bounce, 3D bone crunch, arterial spray, and full Co-Op sync `p_roll` / `p_roll_hit`).
+- **🧟 Longer, Natural ~1s-Gap, Non-Repeating Zombie Voices Across All Types (`js/audio.js`, `js/zombies.js`):**
+  - Lengthened real `zombie_voice.m4a` vocal slices (`~1.7–3.6s`), added a ~1-second natural pause after each cry before speaking again, introduced a 6-clip anti-repeat ring buffer so consecutive voices always differ, and gave each zombie type (`walker`, `runner`, `brute`, `spitter`, `screamer`) distinct 3D acoustic EQ/pitch character.
+- **🩸 Physical Slope-Conforming Ground Blood Pools (+ Co-Op Sync) (`js/particles.js`, `js/multiplayer.js`):**
+  - Replaced flat horizontal disks with subdivided 3D terrain-conforming radial blood puddles that sample exact `terrain.getHeight(wx, wz)` per vertex, stretch gently downhill on slopes, dispose GPU geometry cleanly, and sync across Co-Op teammates (`blood_pool`).
+
+---
 
 ## 🔥 What's New in v1.7.9.7
 - **🔊 Real Zombie Vocal & Bone/Flesh/Blood Audio Pack (`assets/sfx/*.m4a`):**

@@ -12,6 +12,7 @@ html, body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
   background: #0b1015;
   color: #eef3f7;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Arabic', sans-serif;
@@ -4580,4 +4581,99 @@ body.editing-hud .ctl-item.hud-ctl.ed-selected {
   .tr-3d-stage { height: 92px; }
   .tr-name { font-size: 12.5px; }
 }
+
+/* v1.7.9.8 Web / iPhone / PC In-Browser Loader & PWA Add-to-Home-Screen */
+.web-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: radial-gradient(circle at 50% 35%, rgba(28, 39, 54, 0.96), rgba(9, 13, 20, 0.99));
+  transition: opacity 0.36s ease;
+}
+.web-loader.fade-out { opacity: 0; pointer-events: none; }
+.web-loader-card {
+  width: min(420px, 92vw);
+  padding: 24px 22px 20px;
+  border-radius: 20px;
+  background: rgba(15, 23, 36, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.web-loader-logo {
+  width: 78px;
+  height: 78px;
+  border-radius: 18px;
+  object-fit: cover;
+  border: 2px solid rgba(249, 115, 22, 0.65);
+  box-shadow: 0 10px 28px rgba(249, 115, 22, 0.28);
+}
+.web-loader-title {
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  color: #fff;
+}
+.web-loader-ver {
+  font-size: 12.5px;
+  color: #94a3b8;
+  font-weight: 700;
+}
+.web-loader-bar {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.10);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  margin-top: 4px;
+}
+.web-loader-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f97316, #fbbf24, #22c55e);
+  transition: width 0.25s ease;
+}
+.web-loader-meta {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: #e2e8f0;
+}
+.web-loader-meta strong { color: #fde047; font-size: 13px; }
+.dock-install {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.34), rgba(37, 99, 235, 0.42)) !important;
+  border-color: rgba(125, 211, 252, 0.65) !important;
+  color: #e0f2fe !important;
+}
+.ios-install-card {
+  width: min(460px, 94vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ios-step {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: #f1f5f9;
+}
+.ios-step strong { color: #fde047; }
+
 

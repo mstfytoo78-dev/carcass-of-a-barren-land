@@ -1,0 +1,36 @@
+{
+  "name": "Zombie Dayjur — 3D Survival",
+  "short_name": "Zombie Dayjur",
+  "description": "لعبة البقاء على قيد الحياة ثلاثية الأبعاد — تعمل على الآيفون والكمبيوتر والأندرويد مع اللعب الجماعي وحفظ سحابي دائم.",
+  "lang": "ar",
+  "dir": "rtl",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone", "minimal-ui"],
+  "orientation": "landscape",
+  "background_color": "#0b1015",
+  "theme_color": "#0b1015",
+  "categories": ["games", "action"],
+  "icons": [
+    {
+      "src": "./assets/icons/apple-touch-icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

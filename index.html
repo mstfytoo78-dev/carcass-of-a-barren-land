@@ -5,6 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0b1015" />
   <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Zombie Dayjur" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./assets/icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-icon-180.png" />
   <title>Zombie Dayjur — 3D</title>
   <link rel="stylesheet" href="./css/style.css" />
   <script type="importmap">
@@ -16,6 +22,20 @@
   </script>
 </head>
 <body>
+  <!-- Web / iPhone / PC In-Browser Loader & Auto-Update Progress Overlay (auto-hidden on Android APK) -->
+  <div id="web-loader" class="web-loader hidden" aria-live="polite">
+    <div class="web-loader-card">
+      <img class="web-loader-logo" src="./assets/icons/icon-192.png" alt="Zombie Dayjur" />
+      <h1 class="web-loader-title">Zombie Dayjur 3D</h1>
+      <div id="web-loader-ver" class="web-loader-ver">نسخة الويب والآيفون والكمبيوتر</div>
+      <div class="web-loader-bar"><div id="web-loader-fill" class="web-loader-fill"></div></div>
+      <div class="web-loader-meta">
+        <span id="web-loader-status">⏳ جاري التحميل داخل المتصفح...</span>
+        <strong id="web-loader-pct">0%</strong>
+      </div>
+    </div>
+  </div>
+
   <!-- Damage / low HP vignette -->
   <div id="vignette"></div>
 
@@ -137,13 +157,13 @@
 
     <!-- TOP-CENTER: Compact Game Title & Version Crest -->
     <div class="lobby-crest">
-      <div class="badge" id="menu-badge">Zombie Dayjur 3D • v1.7.9.7</div>
+      <div class="badge" id="menu-badge">Zombie Dayjur 3D • v1.7.9.8</div>
     </div>
 
     <!-- TOP-RIGHT: Update Info / Available Update Badge -->
     <button id="btn-corner-update" class="corner-update" title="معلومات التحديث">
       <span class="upd-dot"></span>
-      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.7.9.7</span>
+      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.7.9.8</span>
     </button>
 
     <!-- RIGHT SIDE DOCK: Rankings, Settings, Wardrobe, Achievements, Friends (Online + LAN Live!), Exit -->
@@ -155,6 +175,9 @@
       <button id="btn-friends" class="dock-btn dock-friends">
         <span>🌐 أونلاين</span>
         <span id="friends-online-pill" class="online-live-tag">🧪 تجريبي</span>
+      </button>
+      <button id="btn-web-install" class="dock-btn dock-install hidden" type="button">
+        <span>📲 إضافة للشاشة الرئيسية</span>
       </button>
       <button id="btn-exit" class="dock-btn dock-exit" data-i18n="exit">🚪 خروج</button>
     </div>
@@ -895,15 +918,16 @@
             <div class="about-box">
               <div class="about-row"><span data-i18n="game_label">اسم اللعبة:</span><strong data-i18n="game_title">Zombie Dayjur</strong></div>
               <div class="about-row"><span data-i18n="dev_label">المطور:</span><strong id="about-dev">مصطفى</strong></div>
-              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.7.9.7</strong></div>
+              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.7.9.8</strong></div>
               <div class="about-row"><span data-i18n="updates_label">التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm" data-i18n="check_updates">🔄 التحقق من التحديثات</button></div>
             </div>
-            <h3 id="about-changelog-title" class="changelog-title">⚡ أبرز التحديثات في إصدار v1.7.9.7:</h3>
+            <h3 id="about-changelog-title" class="changelog-title">⚡ أبرز التحديثات في إصدار v1.7.9.8:</h3>
             <ul id="about-changelog-list" class="changelog">
-              <li><strong>🔊 أصوات حقيقية 100% للزومبي وطحن العظام واللحم والدم:</strong> استبدال أصوات الزومبي بالكامل وإضافة أصوات تمزيق اللحم والعظام وتدفق الدم عند الفنش والموت وإصابة الزومبي.</li>
-              <li><strong>🎧 صوت محيطي ثلاثي الأبعاد 3D فيزيائي (HRTF):</strong> الزومبي البعيد صوته منخفض ومكتوم بالهواء، والمتوسط معتدل، والقريب عالي وواضح مع تحديد دقيق للاتجاه (يمين/يسار/أمام/خلف) في الفردي و Co-Op!</li>
-              <li><strong>🩸 تحسين فيزيائية فنش موت اللاعب مع مزامنة الصوت:</strong> سحب وجرّ فعلي للجثة على الأرض، ارتداد فيزيائي واهتزاز كاميرا وتطاير أشلاء بالتزامن بالملّي ثانية مع أصوات طحن العظام واللحم وشرب الدم وشجار الزومبي.</li>
-              <li><strong>🪨 إعادة بناء واجهة بداية دخول الكهف بالكامل:</strong> صخور حقيقية 100% متعددة الطبقات متطابقة مع التصادم بدون أي صخور وهمية وبدون أي جدار مخفي يمنع الدخول أو الخروج!</li>
+              <li><strong>🌐 رابط للآيفون والكمبيوتر + الشاشة الرئيسية (PWA):</strong> العب مباشرة من المتصفح وأضفها للشاشة الرئيسية مع تحديثات تلقائية وشريط تحميل داخل المتصفح عند إعادة التحميل!</li>
+              <li><strong>☁️ حفظ سحابي دائم لكل شيء:</strong> سجل دخولك على Google أو Discord أو GitHub لاستعادة حسابك وعوالمك ومبانيك وممتلكاتك وإعداداتك بالكامل على أي جهاز!</li>
+              <li><strong>🪨 تحصين خلف وجوانب الكهف بصخور حقيقية 100%:</strong> جبل طبيعي وصخور صلبة حقيقية تغلق خلف وجوانب مدخل الكهف تماماً — مستحيل الدخول من الخلف أو السقوط تحت الدرج!</li>
+              <li><strong>🏔️ سقوط متدرّج وتدحرج على التلال (+ Co-Op):</strong> ضرر من مترين (5%)، مرتفع عالٍ (70%)، مرتفع جداً (100%)، تدحرج متواصل على التلال (~1% لكل خطوة) و 20% عند كل ارتطام بشجرة أو صخرة!</li>
+              <li><strong>🧟 أصوات زومبي أطول ومتنوعة + 🩸 دم يتبع التلال:</strong> مدة صوت أطول مع صمت ~1 ثانية وعدم تكرار لنفس الصوت لكل أنواع الزومبي، وبرك دم فيزيائية تتبع زوايا التلال والأرض!</li>
             </ul>
           </div>
         </div>
@@ -1145,6 +1169,19 @@
     </div>
     <div id="trader-tabs" class="tr-shop-tabs"></div>
     <div id="trader-deals-list" class="tr-shop-grid"></div>
+  </div>
+
+  <!-- v1.7.9.8 iPhone (iOS Safari) Add-to-Home-Screen Guide Modal -->
+  <div id="ios-install-modal" class="overlay hidden">
+    <div class="card ios-install-card">
+      <div class="modal-head">
+        <h2>📲 إضافة Zombie Dayjur للشاشة الرئيسية</h2>
+        <button id="btn-ios-install-close" class="btn-sm" type="button">✕ إغلاق</button>
+      </div>
+      <div class="ios-step"><strong>1️⃣ في متصفح Safari (آيفون / آيباد):</strong> اضغط على زر <b>المشاركة ⬆️</b> في أسفل الشاشة.</div>
+      <div class="ios-step"><strong>2️⃣ اختر «إضافة إلى الشاشة الرئيسية» (Add to Home Screen):</strong> ثم اضغط <b>إضافة</b> لتعمل اللعبة بشاشة كاملة مثل التطبيق تماماً!</div>
+      <div class="ios-step"><strong>🔄 تحديثات تلقائية داخل المتصفح:</strong> عند كل تحديث جديد فقط أعد تحميل الصفحة أو أغلق اللعبة وافتحها من جديد وستتحدث تلقائياً مع حفظ عالمك وحسابك بالكامل!</div>
+    </div>
   </div>
 </body>
 </html>

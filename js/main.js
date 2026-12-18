@@ -26,6 +26,7 @@ import { AchievementManager } from './achievements.js';
 import { AccountManager } from './account.js';
 import { RankingsManager } from './rankings.js';
 import { preloadAllWeaponGLBs } from './glb.js';
+import { initWebPWA } from './pwa.js';
 import { UI } from './ui.js';
 
 export const QUALITY = {
@@ -52,6 +53,8 @@ class Game {
     this._migrateLegacySave();
     // Preload all 6 real 3D GLB weapons in background!
     preloadAllWeaponGLBs();
+    // Initialize Web / iPhone Safari / PC PWA loader, auto-updater & install prompt (no-op inside native Android APK)
+    initWebPWA();
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: (this.settings.quality === 'high' || this.settings.quality === 'ultra') && this.settings.graphicsEngine !== 'ultra_smooth' && !this.settings.ramSaver,
@@ -107,13 +110,16 @@ class Game {
     this.updater.check(true);
     // Connect immediately to the live real-players Rankings server on startup!
     this.rankings.syncWithServer(true);
+    if (this.account && typeof this.account.pullLatestIfLinked === 'function') {
+      this.account.pullLatestIfLinked();
+    }
     if (this.ui.syncMultiplayerUI) this.ui.syncMultiplayerUI();
     // Automatic world save whenever app backgrounds or closes (no manual save button needed!)
     window.addEventListener('pagehide', () => this.save());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
   }
 
-  saveProfile() {
+  saveProfile(skipCloud = false) {
     saveProfile(this.profile);
     if (this.lobby) this.lobby.applyOutfit(this.profile.outfit);
     if (this.player) {
@@ -127,7 +133,7 @@ class Game {
       }
     }
     if (this.ui && this.ui.renderSquadKillBar) this.ui.renderSquadKillBar();
-    if (this.account) this.account.scheduleSync();
+    if (!skipCloud && this.account) this.account.scheduleSync();
     if (this.rankings) this.rankings.pushToServer(true);
     if (this.mp) this.mp.broadcastOutfitChange(this.profile.outfit);
   }
@@ -219,6 +225,7 @@ class Game {
     const list = this.listWorlds().filter(w => w.id !== id);
     this._saveWorldsIndex(list);
     try { localStorage.removeItem(`zs_world_${id}`); } catch {}
+    if (this.account && typeof this.account.scheduleSync === 'function') this.account.scheduleSync();
   }
 
   _loadSettings() {
@@ -275,6 +282,7 @@ class Game {
 
   saveSettings() {
     try { localStorage.setItem('zs_settings', JSON.stringify(this.settings)); } catch {}
+    if (this.account && typeof this.account.scheduleSync === 'function') this.account.scheduleSync();
   }
 
   _resolvedQuality() {
@@ -631,7 +639,7 @@ class Game {
     }
   }
 
-  save() {
+  save(skipCloud = false) {
     if (!this.started || !this.player || !this.activeWorld) return;
     const data = {
       seed: this.seed,
@@ -658,6 +666,9 @@ class Game {
       if (idx >= 0) list[idx] = updated;
       else list.unshift(updated);
       this._saveWorldsIndex(list);
+      if (!skipCloud && this.account && typeof this.account.scheduleSync === 'function') {
+        this.account.scheduleSync();
+      }
     } catch {}
   }
 

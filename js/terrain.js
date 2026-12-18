@@ -54,20 +54,29 @@ export class Terrain {
       const d = Math.sqrt(dx * dx + dz * dz);
       if (d < s.r + 10) h = lerp(s.h, h, smoothstep(s.r, s.r + 10, d));
     }
-    // Raise natural rocky hill/mountain over each deep underground cave so cavern floor (-12m) stays dry above WATER!
+    // Raise natural rocky mountain massif burying the rear & sides of each cave entrance while keeping the front plaza smooth & open!
     for (const cs of this.caveSites) {
       const rx = x - cs.x, rz = z - cs.z;
       const lx = rx * cs.cos - rz * cs.sin;
       const lz = rx * cs.sin + rz * cs.cos;
-      // Entrance plaza & ramp collar (flat at cs.h)
-      const dMouth = Math.hypot(lx, lz - 13);
-      if (dMouth < 26) {
-        h = lerp(cs.h, h, smoothstep(10, 26, dMouth));
+      // Front entrance approach plaza (strictly IN FRONT of the portal, lz > 10.0, flat at cs.h)
+      const dPlaza = Math.hypot(lx * 0.85, lz - 19.5);
+      if (dPlaza < 20 && lz > 10.0) {
+        const flatW = (1 - smoothstep(8.5, 20.0, dPlaza)) * smoothstep(10.0, 13.6, lz);
+        h = lerp(h, cs.h, flatW);
       }
-      // Mountain dome covering the huge underground cavern (lz around -28)
-      const dDome = Math.hypot(lx * 0.85, (lz + 26) * 0.72);
+      // Tall natural mountain ridge right behind the rock portal (lz <= 13.0) burying the entire tunnel & cavern roof!
+      const dRidge = Math.hypot(lx * 0.70, (lz + 10.0) * 0.48);
+      if (dRidge < 34 && lz < 13.2) {
+        const backMask = 1 - smoothstep(7.2, 13.0, lz);
+        const ridgeH = cs.h + 7.6 * (1 - smoothstep(7.0, 30.0, dRidge));
+        const targetH = Math.max(h, lerp(cs.h, ridgeH, backMask));
+        h = lerp(h, targetH, backMask * (1 - smoothstep(22.0, 34.0, dRidge)));
+      }
+      // Deep cavern massif dome further back (lz around -28)
+      const dDome = Math.hypot(lx * 0.82, (lz + 28) * 0.68);
       if (dDome < 36) {
-        const domeH = cs.h + 4.2 * (1 - smoothstep(10, 32, dDome));
+        const domeH = cs.h + 6.2 * (1 - smoothstep(10, 32, dDome));
         h = lerp(Math.max(h, domeH), h, smoothstep(16, 36, dDome));
       }
     }
@@ -204,14 +213,14 @@ export class Terrain {
     }
   }
 
-  // Returns true if world point (x,z) lies inside a cave's carved underground entrance cutout
+  // Returns true if world point (x,z) lies inside a cave's carved front entrance portal cutout
   isCaveMouthHole(x, z) {
     for (let i = 0; i < this.caveSites.length; i++) {
       const cs = this.caveSites[i];
       const rx = x - cs.x, rz = z - cs.z;
       const lx = rx * cs.cos - rz * cs.sin;
       const lz = rx * cs.sin + rz * cs.cos;
-      if (Math.abs(lx) < 4.1 && lz > -1.2 && lz < 12.6) return true;
+      if (Math.abs(lx) < 4.1 && lz > 4.8 && lz < 12.6) return true;
     }
     return false;
   }

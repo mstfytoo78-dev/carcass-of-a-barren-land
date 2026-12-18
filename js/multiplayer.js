@@ -600,6 +600,9 @@ export class MultiplayerManager {
 
   _saveFriends() {
     try { localStorage.setItem(FRIENDS_KEY, JSON.stringify(this.friends.slice(0, 100))); } catch {}
+    if (this.G && this.G.account && typeof this.G.account.scheduleSync === 'function') {
+      this.G.account.scheduleSync();
+    }
   }
 
   _myProfile() {
@@ -1175,6 +1178,7 @@ export class MultiplayerManager {
       st: p.stance || 'stand',
       sw: !!p.swimming,
       stm: p.stumbleT > 0 ? 1 : 0,
+      rl: p.rolling ? 1 : 0,
       ds: p.deathSceneActive ? (1 + (p._deathSeverStage || 0)) : 0,
       zf: (p.deathSceneActive && p._deathZombieFinisher) ? 1 : 0,
       ff: p.deathSceneActive ? (p._finisherFlags || 0) : 0,
@@ -1966,6 +1970,7 @@ export class MultiplayerManager {
         rp.stance = pkt.st || 'stand';
         rp.swimming = !!pkt.sw;
         rp.stumbling = !!pkt.stm;
+        rp.rolling = !!pkt.rl;
         rp.deathStage = Number(pkt.ds) || 0;
         if (rp.deathStage === 0) {
           rp.deathZombieFinisher = false;
@@ -2125,6 +2130,31 @@ export class MultiplayerManager {
                   if (this.G.particles.bloodPool) this.G.particles.bloodPool(px, py, pz, stg === 1 ? 1.55 : 1.95, true);
                 }
                 if (this.G.audio && this.G.audio.fleshTear) this.G.audio.fleshTear(0.85, px, py + 0.4, pz);
+              }
+            }
+          }
+        } else if (pkt.kind === 'blood_pool') {
+          if (this.G.particles && typeof this.G.particles.bloodPool === 'function') {
+            this.G.particles.bloodPool(Number(d.x) || 0, Number(d.y) || 0, Number(d.z) || 0, Number(d.r) || 0.72, !!d.d, true);
+          }
+        } else if (pkt.kind === 'p_roll' || pkt.kind === 'p_roll_hit') {
+          const rp = this.remotePlayers.get(senderId);
+          if (rp) {
+            const px = Number.isFinite(d.x) ? Number(d.x) : rp.pos.x;
+            const py = Number.isFinite(d.y) ? Number(d.y) : rp.pos.y;
+            const pz = Number.isFinite(d.z) ? Number(d.z) : rp.pos.z;
+            if (pkt.kind === 'p_roll') {
+              rp.rolling = !!d.on;
+              if (rp.rolling && this.G.particles && this.G.particles.dust) {
+                this.G.particles.dust(px, py + 0.15, pz);
+              }
+            } else {
+              if (this.G.audio && this.G.audio.boneCrunch) {
+                this.G.audio.boneCrunch(0.88, px, py + 0.45, pz, 1.25);
+              }
+              if (this.G.particles) {
+                if (this.G.particles.dust) this.G.particles.dust(px, py + 0.2, pz);
+                if (this.G.particles.bloodSpray) this.G.particles.bloodSpray(px, py + 0.5, pz, 0, 1.2, 0, 12, 4.2, true);
               }
             }
           }
@@ -2763,14 +2793,25 @@ export class MultiplayerManager {
             torsoRY = (isTwoHand || wid === 'pistol' || wid === 'bow') ? 0.22 : 0.12;
           }
 
-          if (dStage === 0 && rp.stumbling) {
+          if (dStage === 0 && rp.rolling) {
+            rp.rollTumble = (rp.rollTumble || 0) + dt * 11.5;
+            bodyY = -0.52;
+            bodyRX = rp.rollTumble;
+            bodyRZ = Math.sin(rp.rollTumble * 0.72) * 0.45;
+            torsoRX = -0.35;
+            headRX = -0.45;
+            legLRX = 1.15; shinLRX = -1.65;
+            legRRX = 1.05; shinRRX = -1.55;
+            armLRX = 1.45; foreLRX = 1.25;
+            armRRX = 1.45; foreRRX = 1.25;
+          } else if (dStage === 0 && rp.stumbling) {
             bodyY -= 0.22;
             bodyRX -= 0.24;
             bodyRZ += Math.sin(now * 0.018) * 0.18;
             torsoRX -= 0.32;
           }
 
-          if (dStage === 0 && !rp.swimming && rp.stance !== 'prone') {
+          if (dStage === 0 && !rp.swimming && !rp.rolling && rp.stance !== 'prone') {
             const crouchComp = rp.stance === 'crouch' ? 0.32 : 0;
             if (wid === 'pistol') {
               armRRX = 1.44 + aimP + crouchComp + rec * 0.42; armRRY = 0.26; armRRZ = 0.05; foreRRX = 0.22;

@@ -23,10 +23,12 @@ const SHOP_WEAPON_IDS = new Set([
 ]);
 
 const CURRENT_RELEASE_NOTES = [
-  '• 🔊 أصوات حقيقية 100% للزومبي وطحن العظام واللحم والدم: استبدال أصوات الزومبي بالكامل وإضافة أصوات تمزيق اللحم والعظام وتدفق الدم عند الفنش والموت وإصابة الزومبي.',
-  '• 🎧 صوت محيطي ثلاثي الأبعاد 3D فيزيائي (HRTF): الزومبي البعيد صوته منخفض ومكتوم بالهواء، والمتوسط معتدل، والقريب عالي وواضح مع تحديد دقيق للاتجاه (يمين/يسار/أمام/خلف) في اللعب الفردي و Co-Op!',
-  '• 🩸 تحسين فيزيائية فنش موت اللاعب مع مزامنة الصوت: سحب وجرّ فعلي للجثة على الأرض، ارتداد فيزيائي واهتزاز كاميرا وتطاير أشلاء بالتزامن بالملّي ثانية مع أصوات طحن العظام وتمزيق اللحم وشرب الدم وشجار الزومبي.',
-  '• 🪨 إعادة بناء واجهة بداية دخول الكهف بالكامل: صخور حقيقية 100% متعددة الطبقات متطابقة مع التصادم بدون أي صخور وهمية وبدون أي جدار مخفي يمنع الدخول أو الخروج من بوابة الكهف!',
+  '• 🌐 رابط لعب مباشر للآيفون (iPhone Safari) والكمبيوتر (PC) + تطبيق شاشة رئيسية (PWA): العب مباشرة من المتصفح وأضف اللعبة للشاشة الرئيسية بضغطة زر، وعند أي تحديث جديد فقط أعد تحميل الصفحة أو أغلقها وافتحها وستتحدث تلقائياً مع شريط تحميل داخل المتصفح!',
+  '• ☁️ حفظ سحابي دائم وشامل لكل شيء (Google / Discord / GitHub): حفظ واستعادة تلقائية لحسابك، مستواك، إنجازاتك، إعداداتك، أصدقائك، وجميع عوالمك ومبانيك وممتلكاتك عبر الآيفون والكمبيوتر والأندرويد بدون أي فقدان!',
+  '• 🪨 تحصين خلف وجوانب مدخل الكهف بصخور حقيقية 100% وجبل طبيعي: إغلاق كامل لخلف وجوانب الكهف بصخور صلبة حقيقية وتضاريس جبلية — مستحيل الدخول من الخلف أو السقوط تحت الأرض وتحت الدرج مع بقاء المدخل الأمامي نظيفاً ومفتوحاً!',
+  '• 🏔️ فيزياء السقوط والتدحرج الواقعي على التلال (+ مزامنة Co-Op): ضرر السقوط يبدأ من مترين (~5%)، ومن مرتفع عالٍ (~70%)، ومن مرتفع جداً (100% قاتل)، وعند السقوط على تلة يتدحرج اللاعب حتى الوصول لمكان مستوٍ (~1% ضرر لكل خطوة تدحرج) و 20% ضرر عند كل ارتطام بشجرة أو صخرة!',
+  '• 🧟 أصوات زومبي أطول وأكثر تنوعاً وطبيعية لكل الأنواع: مدة كلام/صراخ أطول (~1.7–3.5 ثوانٍ) مع صمت طبيعي لمدة ~1 ثانية ثم يعود للحديث بصوت مختلف تماماً عن السابق لكل أنواع الزومبي في الصوت المحيطي 3D!',
+  '• 🩸 دم أرضي فيزيائي يتبع زوايا وتضاريس التلال (+ مزامنة Co-Op): برك الدم تلتصق تماماً بانحدار وزوايا التلال والأرض بدون طفو أو تداخل مع انسياب خفيف نحو الأسفل!',
 ].join('\n');
 
 const DEFAULT_FOOT = {
@@ -816,10 +818,10 @@ export class UI {
         }
         return;
       }
-      // Desktop / non-Android browser fallback: smoothly reveal manual drawer pre-selected to the tapped provider
+      // iPhone / PC / Web browser sign-in: reveal clean provider form for instant permanent Cloud Account + Worlds restore!
       if ($('auth-manual-box')) $('auth-manual-box').classList.remove('hidden');
       if (msgEl) {
-        msgEl.textContent = `💻 المتصفح المكتبي: أدخل معرّف ${ACCOUNT_PROVIDERS[prov].name} أدناه لإتمام الربط الفوري.`;
+        msgEl.textContent = `🌐 أدخل حساب ${ACCOUNT_PROVIDERS[prov].name} أدناه لتسجيل الدخول واستعادة حسابك وعوالمك المحفوظة فوراً.`;
         msgEl.className = 'auth-msg ok';
         msgEl.classList.remove('hidden');
       }
@@ -856,8 +858,8 @@ export class UI {
     if ($('btn-auth-sync')) {
       $('btn-auth-sync').onclick = async () => {
         if (!this.G.account) return;
-        const ok = await this.G.account.syncNow();
-        this.toast(ok ? '☁️ تم حفظ ومزامنة مستواك وإنجازاتك بنجاح!' : 'يرجى ربط حساب أولاً');
+        const ok = await this.G.account.syncNow(true);
+        this.toast(ok ? '☁️ تم حفظ ومزامنة حسابك وعوالمك وإعداداتك سحابياً بنجاح!' : 'يرجى ربط حساب أولاً');
       };
     }
 
@@ -867,7 +869,7 @@ export class UI {
         await this.G.account.signOutToGuest();
         this._authSwitching = false;
         this.openAuthModal(false);
-        this.toast('🚪 تم تسجيل الخروج — بيانات حسابك القديم محفوظة ويمكنك استعادتها لاحقاً');
+        this.toast('🚪 تم تسجيل الخروج — حسابك وعوالمك محفوظة سحابياً ويمكنك استعادتها بأي وقت');
       };
     }
 
@@ -879,13 +881,13 @@ export class UI {
         const tokVal = ($('inp-auth-token') && $('inp-auth-token').value) || '';
         const btn = $('btn-auth-submit');
         btn.disabled = true;
-        btn.textContent = '⏳ جاري التحقق واستعادة التقدم...';
+        btn.textContent = '⏳ جاري التحقق واستعادة الحساب والعوالم...';
         const res = await this.G.account.linkAccount(this._authProv, idVal, {
           displayName: nameVal,
           ghToken: tokVal,
         });
         btn.disabled = false;
-        btn.textContent = '🔗 ربط الحساب يدوياً';
+        btn.textContent = '🔗 تسجيل الدخول وحفظ التقدم';
         this.onNativeAuthComplete(res);
       };
     }
@@ -904,7 +906,7 @@ export class UI {
           a.click();
           a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1500);
-          this.toast('💾 تم تصدير ملف النسخة الاحتياطية لحسابك!');
+          this.toast('💾 تم تصدير ملف النسخة الاحتياطية الكاملة (حساب + عوالم)!');
         } catch {
           this.toast('تعذّر تصدير الملف على هذا الجهاز');
         }
@@ -921,8 +923,9 @@ export class UI {
           if (res.ok) {
             if (this.G.audio) this.G.audio.levelUp();
             this.syncProfileUI();
+            if (this.renderWorlds) this.renderWorlds();
             if ($('auth-modal')) $('auth-modal').classList.add('hidden');
-            this.toast(`🎉 تم استعادة النسخة الاحتياطية بنجاح! (المستوى ${res.level})`);
+            this.toast(`🎉 تم استعادة النسخة الاحتياطية بنجاح! (المستوى ${res.level}${res.worldsRestored ? ` • ${res.worldsRestored} عالم` : ''})`);
           } else {
             this.toast(`❌ ${res.error || 'ملف غير صالح'}`);
           }
@@ -933,7 +936,7 @@ export class UI {
     }
   }
 
-  // Called automatically when Android Google Account Picker or Discord/GitHub Browser returns to the game!
+  // Called automatically when Android Google Account Picker or Web/iPhone/PC Sign-In completes!
   onNativeAuthComplete(res) {
     const msgEl = $('auth-msg');
     if (!res || !res.ok) {
@@ -950,14 +953,16 @@ export class UI {
     }
     if (msgEl) msgEl.classList.add('hidden');
     this.syncProfileUI();
+    if (this.renderWorlds) this.renderWorlds();
     if ($('auth-modal')) $('auth-modal').classList.add('hidden');
     const provName = (ACCOUNT_PROVIDERS[res.provider] && ACCOUNT_PROVIDERS[res.provider].name) || res.provider || '';
     if (res.restored) {
       if (this.G.audio) this.G.audio.levelUp();
-      this.toast(`🎉 مرحباً بعودتك! تم استعادة المستوى ${res.level} (${res.unlockedCount} إنجاز) تلقائياً`);
+      const wTxt = res.worldsRestored > 0 ? ` و ${res.worldsRestored} عالم محفوظ` : '';
+      this.toast(`🎉 مرحباً بعودتك! تم استعادة المستوى ${res.level} (${res.unlockedCount} إنجاز${wTxt}) تلقائياً`);
     } else {
       if (this.G.audio) this.G.audio.achievement();
-      this.toast(`✅ تم تسجيل الدخول بحساب ${provName} تلقائياً وحفظ تقدمك!`);
+      this.toast(`✅ تم تسجيل الدخول بحساب ${provName} وحفظ حسابك وعوالمك سحابياً!`);
     }
   }
 
