@@ -157,13 +157,13 @@
 
     <!-- TOP-CENTER: Compact Game Title & Version Crest -->
     <div class="lobby-crest">
-      <div class="badge" id="menu-badge">Zombie Dayjur 3D • v1.7.9.9</div>
+      <div class="badge" id="menu-badge">Zombie Dayjur 3D • v1.8.0</div>
     </div>
 
     <!-- TOP-RIGHT: Update Info / Available Update Badge -->
     <button id="btn-corner-update" class="corner-update" title="معلومات التحديث">
       <span class="upd-dot"></span>
-      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.7.9.9</span>
+      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.8.0</span>
     </button>
 
     <!-- RIGHT SIDE DOCK: Rankings, Settings, Wardrobe, Achievements, Friends (Online + LAN Live!), Exit -->
@@ -580,24 +580,28 @@
     </div>
   </div>
 
-  <!-- Vault / Locker Side Drawer (🧰 خزنة: Outfits + Real 3D Weapons + Emotes Coming Soon!) -->
+  <!-- Full-Height Right-Side Vault / Armory (🧰 خزنة: Far-Right Category Rail + Front-Right Items List + Open Left 3D Hero!) -->
   <div id="wardrobe-modal" class="overlay vault-overlay hidden">
-    <div class="card vault-card">
-      <div class="modal-head">
-        <h2 data-i18n="vault_title">🧰 الخزنة</h2>
-        <button id="btn-wardrobe-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
+    <div class="vault-shell">
+      <div class="vault-panel">
+        <div class="modal-head vault-head">
+          <h2 data-i18n="vault_title">🧰 الخزنة</h2>
+          <button id="btn-wardrobe-close" class="btn-sm vault-close-btn" data-i18n="close">✕ إغلاق</button>
+        </div>
+        <div class="vault-body">
+          <div id="wardrobe-grid" class="wardrobe-grid scroll-list"></div>
+          <div id="vault-weapons-grid" class="vault-weapons-grid scroll-list hidden"></div>
+          <div id="vault-emotes-panel" class="vault-emotes-soon hidden">
+            <div class="soon-ico">💃🕺</div>
+            <div class="soon-badge" data-i18n="coming_soon">قريباً</div>
+            <p data-i18n="vault_emotes_desc">رقصات واحتفالات حصرية للّوبي قادمة في التحديثات القادمة!</p>
+          </div>
+        </div>
       </div>
-      <div id="vault-tabs" class="vault-tabs">
+      <div id="vault-tabs" class="vault-rail" role="tablist">
         <button type="button" class="vault-tab active" data-vtab="outfits" data-i18n="vault_outfits">👕 الملابس</button>
         <button type="button" class="vault-tab" data-vtab="weapons" data-i18n="vault_weapons">🔫 الأسلحة</button>
         <button type="button" class="vault-tab" data-vtab="emotes" data-i18n="vault_emotes">💃 الرقصات</button>
-      </div>
-      <div id="wardrobe-grid" class="wardrobe-grid scroll-list"></div>
-      <div id="vault-weapons-grid" class="vault-weapons-grid scroll-list hidden"></div>
-      <div id="vault-emotes-panel" class="vault-emotes-soon hidden">
-        <div class="soon-ico">💃🕺</div>
-        <div class="soon-badge" data-i18n="coming_soon">قريباً</div>
-        <p data-i18n="vault_emotes_desc">رقصات واحتفالات حصرية للّوبي قادمة في التحديثات القادمة!</p>
       </div>
     </div>
   </div>
@@ -943,10 +947,10 @@
             <div class="about-box">
               <div class="about-row"><span data-i18n="game_label">اسم اللعبة:</span><strong data-i18n="game_title">Zombie Dayjur</strong></div>
               <div class="about-row"><span data-i18n="dev_label">المطور:</span><strong id="about-dev">مصطفى</strong></div>
-              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.7.9.9</strong></div>
+              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.8.0</strong></div>
               <div class="about-row"><span data-i18n="updates_label">التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm" data-i18n="check_updates">🔄 التحقق من التحديثات</button></div>
             </div>
-            <h3 id="about-changelog-title" class="changelog-title">⚡ أبرز التحديثات في إصدار v1.7.9.9:</h3>
+            <h3 id="about-changelog-title" class="changelog-title">⚡ أبرز التحديثات في إصدار v1.8.0:</h3>
             <ul id="about-changelog-list" class="changelog">
               <li><strong>🌐 رابط للآيفون والكمبيوتر + الشاشة الرئيسية (PWA):</strong> العب مباشرة من المتصفح وأضفها للشاشة الرئيسية مع تحديثات تلقائية وشريط تحميل داخل المتصفح عند إعادة التحميل!</li>
               <li><strong>☁️ حفظ سحابي دائم لكل شيء:</strong> سجل دخولك على Google أو Discord أو GitHub لاستعادة حسابك وعوالمك ومبانيك وممتلكاتك وإعداداتك بالكامل على أي جهاز!</li>

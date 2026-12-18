@@ -20,8 +20,16 @@ function limbSeg(ax, ay, az, bx, by, bz, rA, rB, color, segs = 8) {
   return part(g, color);
 }
 
-export function buildWeaponMesh(id, withHands = false) {
-  const skin = 0xd2a37e, sleeve = 0x3b4f3a, cuff = 0x2a372a, glove = 0x202328, knuckle = 0x4c545e;
+export function buildWeaponMesh(id, withHands = false, outfit = null) {
+  const skin = (outfit && outfit.skin !== undefined) ? outfit.skin : 0xd2a37e;
+  const sleeve = (outfit && outfit.jacket !== undefined) ? outfit.jacket : 0x3b4f3a;
+  const cuff = (outfit && outfit.vest !== undefined) ? outfit.vest : 0x2a372a;
+  const glove = (outfit && outfit.jacket !== undefined)
+    ? new THREE.Color(outfit.jacket).lerp(new THREE.Color(outfit.vest !== undefined ? outfit.vest : 0x202328), 0.38).getHex()
+    : 0x202328;
+  const knuckle = (outfit && outfit.jacket !== undefined)
+    ? new THREE.Color(outfit.jacket).lerp(new THREE.Color(0xcbd5e1), 0.28).getHex()
+    : 0x4c545e;
   const wood = 0x6f4a2b, steel = 0x8f969c, dark = 0x222528, grip = 0x2d241e;
   const P = [];
 
@@ -98,13 +106,13 @@ export function buildWeaponMesh(id, withHands = false) {
       wx = gx + outX * 0.020; wy = gy - 0.018; wz = gz + 0.044;
     }
 
-    // Weld wrist ball/cuff directly onto palm back (0.00mm gap!) and run forearm cleanly to off-screen shoulder!
-    const wristEndX = wx + (sh[0] - wx) * 0.14;
-    const wristEndY = wy + (sh[1] - wy) * 0.14;
-    const wristEndZ = wz + (sh[2] - wz) * 0.14;
+    // Weld wrist ball/cuff directly onto palm back (0.00mm gap!) and run outfit jacket sleeve prominently to shoulder!
+    const wristEndX = wx + (sh[0] - wx) * 0.08;
+    const wristEndY = wy + (sh[1] - wy) * 0.08;
+    const wristEndZ = wz + (sh[2] - wz) * 0.08;
     P.push(limbSeg(gx + outX * 0.012, gy - 0.008, gz + 0.012, wx, wy, wz, 0.028, 0.032, glove, 8));
-    P.push(limbSeg(wx, wy, wz, wristEndX, wristEndY, wristEndZ, 0.033, 0.039, cuff, 8));
-    P.push(limbSeg(wristEndX, wristEndY, wristEndZ, sh[0], sh[1], sh[2], 0.040, 0.054, sleeve, 8));
+    P.push(limbSeg(wx, wy, wz, wristEndX, wristEndY, wristEndZ, 0.034, 0.041, cuff, 8));
+    P.push(limbSeg(wristEndX, wristEndY, wristEndZ, sh[0], sh[1], sh[2], 0.042, 0.056, sleeve, 8));
   };
 
   // Unified real 3D GLB weapon mounter (instant when cached, seamless hot-swap while loading!)
@@ -563,6 +571,29 @@ export class Weapons {
     if (this.G.ui && this.G.ui.setScopeUI) this.G.ui.setScopeUI(next && !!d.scope);
   }
 
+  applyOutfit(outfit) {
+    if (!outfit) return;
+    const nextKey = `${outfit.id || ''}_${outfit.jacket}_${outfit.vest}_${outfit.skin}`;
+    if (this._outfitKey === nextKey && this.outfitColors) return;
+    this._outfitKey = nextKey;
+    this.outfitColors = {
+      id: outfit.id,
+      skin: outfit.skin,
+      jacket: outfit.jacket,
+      vest: outfit.vest,
+    };
+    const curId = this.current || 'hands';
+    if (this.mesh) {
+      this.rig.remove(this.mesh);
+      this.mesh = null;
+    }
+    this.models = {};
+    this.models[curId] = buildWeaponMesh(curId, true, this.outfitColors);
+    this.mesh = this.models[curId];
+    this.rig.add(this.mesh);
+    if (this.G.engine) this.G.engine.applyToObject(this.mesh);
+  }
+
   equip(id) {
     if (!ITEMS[id]) return;
     this.cancelInspect();
@@ -573,7 +604,7 @@ export class Weapons {
     }
     if (this.scoped) this.toggleScope(false);
     if (this.mesh) this.rig.remove(this.mesh);
-    if (!this.models[id]) this.models[id] = buildWeaponMesh(id, true);
+    if (!this.models[id]) this.models[id] = buildWeaponMesh(id, true, this.outfitColors);
     this.mesh = this.models[id];
     this.rig.add(this.mesh);
     if (this.G.engine) this.G.engine.applyToObject(this.mesh);
@@ -684,13 +715,16 @@ export class Weapons {
     const dir = new THREE.Vector3();
     this.camera.getWorldPosition(origin);
     this.camera.getWorldDirection(dir);
-    if (G.player.viewMode === 'front' && !G.player.vehLeanOut) {
+    const leanOrig = (G.player.vehLeanOut && G.player._tmpLeanEye) ? G.player._tmpLeanEye : null;
+    if (G.player.viewMode === 'front') {
       const cp = Math.cos(G.player.pitch), sp = Math.sin(G.player.pitch);
-      origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.1, G.player.pos.z);
+      if (leanOrig) origin.copy(leanOrig);
+      else origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.1, G.player.pos.z);
       dir.set(-Math.sin(G.player.yaw) * cp, sp, -Math.cos(G.player.yaw) * cp).normalize();
-    } else if (G.player.viewMode === 'tp' && !G.player.vehLeanOut) {
+    } else if (G.player.viewMode === 'tp') {
       const aimPt = origin.clone().addScaledVector(dir, 12);
-      origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.1, G.player.pos.z);
+      if (leanOrig) origin.copy(leanOrig);
+      else origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.1, G.player.pos.z);
       dir.subVectors(aimPt, origin).normalize();
     }
 
@@ -859,12 +893,15 @@ export class Weapons {
     const dir = new THREE.Vector3();
     const origin = new THREE.Vector3();
     this.camera.getWorldDirection(dir);
-    if (G.player.viewMode === 'front' && !G.player.vehLeanOut) {
+    const leanOrig = (G.player.vehLeanOut && G.player._tmpLeanEye) ? G.player._tmpLeanEye : null;
+    if (G.player.viewMode === 'front') {
       const cp = Math.cos(G.player.pitch), sp = Math.sin(G.player.pitch);
       dir.set(-Math.sin(G.player.yaw) * cp, sp, -Math.cos(G.player.yaw) * cp).normalize();
-      origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.15, G.player.pos.z).addScaledVector(dir, 0.75);
-    } else if (G.player.viewMode === 'tp' && !G.player.vehLeanOut) {
-      origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.15, G.player.pos.z).addScaledVector(dir, 0.75);
+      if (leanOrig) origin.copy(leanOrig).addScaledVector(dir, 0.75);
+      else origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.15, G.player.pos.z).addScaledVector(dir, 0.75);
+    } else if (G.player.viewMode === 'tp') {
+      if (leanOrig) origin.copy(leanOrig).addScaledVector(dir, 0.75);
+      else origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.15, G.player.pos.z).addScaledVector(dir, 0.75);
     } else {
       this.camera.getWorldPosition(origin);
       origin.addScaledVector(dir, 0.75);
@@ -929,14 +966,17 @@ export class Weapons {
     const baseDir = new THREE.Vector3();
     this.camera.getWorldPosition(origin);
     this.camera.getWorldDirection(baseDir);
-    // In 3rd-person on-foot mode, advance ray origin to player's shoulder plane so walls behind the player aren't hit
-    if (G.player.viewMode === 'front' && !G.player.vehLeanOut && !(this.scoped && d.scope)) {
+    // In 3rd-person / Front view (on-foot OR leaning out of vehicle), fire accurately from player's aim shoulder!
+    const gunLeanOrig = (G.player.vehLeanOut && G.player._tmpLeanEye) ? G.player._tmpLeanEye : null;
+    if (G.player.viewMode === 'front' && !(this.scoped && d.scope)) {
       const cp = Math.cos(G.player.pitch), sp = Math.sin(G.player.pitch);
-      origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.1, G.player.pos.z);
+      if (gunLeanOrig) origin.copy(gunLeanOrig);
+      else origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.1, G.player.pos.z);
       baseDir.set(-Math.sin(G.player.yaw) * cp, sp, -Math.cos(G.player.yaw) * cp).normalize();
-    } else if (G.player.viewMode === 'tp' && !G.player.vehLeanOut && !(this.scoped && d.scope)) {
+    } else if (G.player.viewMode === 'tp' && !(this.scoped && d.scope)) {
       const aimPt = origin.clone().addScaledVector(baseDir, 90);
-      origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.1, G.player.pos.z);
+      if (gunLeanOrig) origin.copy(gunLeanOrig);
+      else origin.set(G.player.pos.x, G.player.pos.y + G.player.eyeH - 0.1, G.player.pos.z);
       baseDir.subVectors(aimPt, origin).normalize();
     }
     const muzzleStart = origin.clone().addScaledVector(baseDir, 0.65);
@@ -1117,13 +1157,16 @@ export class Weapons {
     // Warzone-style Idle Weapon Inspection: triggers automatically every 10s of standing still on the same screen!
     const busy = moving || this.triggerDown || this.swingT > 0 || this.reloadT > 0 || this.scoped || !!G.player.vehicle || G.player.hp <= 0;
     if (busy) {
+      const wasInsp = this.inspectT > 0;
       this.idleT = 0;
       this.inspectT = 0;
+      if (wasInsp && G.mp && typeof G.mp._sendMyStateNow === 'function') G.mp._sendMyStateNow(true);
     } else if (this.inspectT > 0) {
       this.inspectT += dt;
       if (this.inspectT >= this.inspectDur) {
         this.inspectT = 0;
         this.idleT = 0;
+        if (G.mp && typeof G.mp._sendMyStateNow === 'function') G.mp._sendMyStateNow(true);
       }
     } else {
       this.idleT += dt;
@@ -1133,6 +1176,7 @@ export class Weapons {
         this.inspectStyle = (this.inspectStyle + 1) % 4;
         this._inspectClick1 = false;
         this._inspectClick2 = false;
+        if (G.mp && typeof G.mp._sendMyStateNow === 'function') G.mp._sendMyStateNow(true);
       }
     }
 

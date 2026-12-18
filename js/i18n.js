@@ -1317,8 +1317,52 @@ const EXTRA_I18N = {
   },
 };
 
+const EXTRA_I18N_V180 = {
+  ar: {
+    veh_lean_on: '🔫 خرجت من نافذة السيارة في وضعية الهجوم! يمكنك تبديل المنظور والتصويب',
+    veh_lean_off: '🚗 عدت للداخل وأُغلقت النافذة',
+    release_notes_v168: '• 🧰 إعادة تصميم قائمة الخزنة بالكامل على اليمين (شريط التبويبات يميناً + قائمة كاملة أمامه بدون أي تداخل + كاميرا تُظهر شخصيتك كاملة على اليسار).\n• 🔫 تحسين مسكة الأسلحة: المسدس بيد واحدة مرفوعة بمستوى الصدر/الرأس، السنايبر بيد واحدة على الكتف الأيمن باتجاه اليسار، وتصحيح اتجاه الفأس والساطور للأمام تماماً.\n• 🚗 تطوير وضع الهجوم من نافذة السيارة: يعمل بكل المناظير (أول / ثالث / أمامي) مع جلوس شخصيتك على باب السيارة واختفاء النافذة وعودتها تلقائياً!\n• 🤸 إصلاح ضرر القفز والشقلبة: صفر ضرر عند القفز على نفس الأرض أو منحدر بسيط (الضرر فقط عند هبوط مترين حقيقيين).\n• 🧤 تطابق أكمام ويد المنظور الأول مع البدلة المختارة + حركات استعراض الأسلحة كل 10 ثوانٍ متزامنة مع الأصدقاء!',
+  },
+  en: {
+    veh_lean_on: '🔫 Leaning out the open window in Attack Mode! Switch camera views & aim freely',
+    veh_lean_off: '🚗 Returned inside cabin & closed window',
+    release_notes_v168: '• 🧰 Redesigned Full-Height Right-Side Vault (far-right category rail + front-right full list with zero overlap + full-body unobstructed hero camera on the left).\n• 🔫 Upgraded Weapon Holds: 1-handed raised tactical pistol, 1-handed right-shoulder sniper carry pointing left, and strictly forward-facing Axe & Machete blades.\n• 🚗 Vehicle Attack Mode Full Perspectives (FP / TP / Front): sit perched on the open door frame holding your weapon while the door glass rolls down and returns automatically!\n• 🤸 Fixed Jump Damage & Rolling: 0 damage on normal jumps across flat/mild slopes (damage only from real 2m+ drops).\n• 🧤 1st-person hands & sleeves match your equipped outfit + 10-second idle weapon inspections synced in Co-Op!',
+  },
+  tr: {
+    veh_lean_on: '🔫 Saldırı Modunda açık pencereden eğildin! Kamera açılarını değiştirip ateş edebilirsin',
+    veh_lean_off: '🚗 Araç içine dönüldü ve pencere kapandı',
+    release_notes_v168: '• 🧰 Sağ Taraf Tam Boy Kasa Yenilendi (en sağda kategoriler + önünde çakışmasız tam liste + solda tam boy kahraman kamerası).\n• 🔫 Gelişmiş Silah Tutuşları: Tek elle yüksek tabanca, sağ omuzda sola dönük keskin nişancı ve tamamen öne bakan Balta & Satır bıçakları.\n• 🚗 Araç Saldırı Modu Tüm Kameralar (1./3./Ön): Kapı çerçevesinde silahla oturma ve otomatik açılıp kapanan kapı camı!\n• 🤸 Zıplama Hasarı ve Yuvarlanma Düzeltildi: Normal zıplamalarda 0 hasar (sadece gerçek 2m+ düşüşlerde hasar).\n• 🧤 1. şahıs elleri kıyafetinle eşleşir + 10 saniyelik silah inceleme animasyonları Co-Op senkronize!',
+  },
+  fr: {
+    veh_lean_on: '🔫 Penché par la fenêtre ouverte en mode Attaque ! Changez de caméra et visez librement',
+    veh_lean_off: '🚗 Retour dans l’habitacle et fermeture de la vitre',
+    release_notes_v168: '• 🧰 Coffre Pleine Hauteur à Droite repensé (onglets à droite + liste complète devant sans chevauchement + caméra héros complète à gauche).\n• 🔫 Prises d’Armes améliorées : Pistolet levé à une main, Sniper porté sur l’épaule droite vers la gauche, et Hache & Machette lame vers l’avant.\n• 🚗 Mode Attaque Véhicule (1re/3e/Avant) : personnage assis sur la portière avec arme et vitre qui s’efface et revient automatiquement !\n• 🤸 Dégâts de Saut & Roulades corrigés : 0 dégât sur les sauts normaux (uniquement dès 2m de chute réelle).\n• 🧤 Mains 1re personne assorties à la tenue + inspections d’armes 10s synchronisées en Co-Op !',
+  },
+  es: {
+    veh_lean_on: '🔫 ¡Asomado por la ventana abierta en Modo Ataque! Cambia de cámara y apunta libremente',
+    veh_lean_off: '🚗 Regresaste al interior y se cerró la ventana',
+    release_notes_v168: '• 🧰 Bóveda Lateral Derecha de Altura Completa rediseñada (pestañas a la derecha + lista completa sin solapamientos + cámara de cuerpo completo a la izquierda).\n• 🔫 Mejores Agarres de Armas: Pistola elevada a una mano, Francotirador en el hombro derecho apuntando a la izquierda, y Hacha/Machete con filo hacia adelante.\n• 🚗 Modo Ataque en Vehículo (1.ª/3.ª/Frontal): sentado en el marco de la puerta con tu arma mientras el cristal desaparece y vuelve automáticamente.\n• 🤸 Daño de Salto y Volteretas corregidos: 0 daño en saltos normales (solo en caídas reales de 2m+).\n• 🧤 Manos en 1.ª persona a juego con tu traje + inspecciones de armas de 10s sincronizadas en Co-Op!',
+  },
+  de: {
+    veh_lean_on: '🔫 Im Angriffsmodus aus dem offenen Fenster gelehnt! Kameraansichten frei wechselbar',
+    veh_lean_off: '🚗 Zurück in der Kabine & Fenster geschlossen',
+    release_notes_v168: '• 🧰 Neuer Vollbild-Tresor rechts (Kategorien ganz rechts + vollständige Liste davor ohne Überlappung + freie Ganzkörper-Kamera links).\n• 🔫 Verbesserte Waffenhaltung: Einhändig erhobene Pistole, Scharfschützengewehr auf der rechten Schulter nach links zeigend, Axt & Machete Klinge strikt nach vorn.\n• 🚗 Fahrzeug-Angriffsmodus in allen Perspektiven (1./3./Front): auf dem Türrahmen sitzend mit Waffe und automatisch verschwindender Seitenscheibe!\n• 🤸 Sprungschaden & Rollen korrigiert: 0 Schaden bei normalen Sprüngen (Schaden erst ab 2m echtem Fall).\n• 🧤 Ego-Hände passen zum Outfit + 10-Sekunden-Waffeninspektion im Koop synchronisiert!',
+  },
+  ru: {
+    veh_lean_on: '🔫 Вы высунулись из открытого окна в режиме атаки! Меняйте камеру и стреляйте свободно',
+    veh_lean_off: '🚗 Вы вернулись в салон, окно закрылось',
+    release_notes_v168: '• 🧰 Обновлённое полноэкранное Хранилище справа (вкладки справа + полный список перед ними без наложений + полный обзор героя слева).\n• 🔫 Улучшенный хват оружия: пистолет одной рукой на уровне груди/головы, снайперка на правом плече стволом влево, топор и мачете лезвием строго вперёд.\n• 🚗 Режим атаки из авто во всех видах (1-е/3-е/Спереди): персонаж сидит на двери с оружием, а стекло исчезает и возвращается автоматически!\n• 🤸 Исправлен урон от прыжков и перекаты: 0 урона при обычном прыжке (урон только при реальном падении с 2м+).\n• 🧤 Руки от 1-го лица соответствуют костюму + 10-сек осмотр оружия синхронизирован в кооперативе!',
+  },
+  fa: {
+    veh_lean_on: '🔫 در حالت حمله از پنجره باز خودرو بیرون آمدید! می‌توانید دوربین را عوض کنید و شلیک کنید',
+    veh_lean_off: '🚗 به داخل کابین برگشتید و شیشه بسته شد',
+    release_notes_v168: '• 🧰 طراحی مجدد کامل گاوصندوق در سمت راست (دسته‌بندی‌ها در راست + لیست کامل جلو بدون هم‌پوشانی + نمایش تمام‌قد شخصیت در چپ).\n• 🔫 بهبود نحوه گرفتن سلاح‌ها: تپانچه تک‌دست بالا، اسنایپر تک‌دست روی شانه راست به سمت چپ، و جهت دقیق تیغه تبر و ساطور به جلو.\n• 🚗 حالت حمله از پنجره خودرو در تمام دوربین‌ها (اول/سوم/جلو): نشستن روی درب با سلاح همراه با باز و بسته شدن خودکار شیشه!\n• 🤸 رفع آسیب پرش و غلت زدن: صفر آسیب در پرش معمولی (آسیب فقط در سقوط واقعی ۲ متر به بالا).\n• 🧤 هماهنگی دست و آستین اول‌شخص با لباس انتخابی + انیمیشن بررسی سلاح هر ۱۰ ثانیه با همگام‌سازی Co-Op!',
+  },
+};
+
 for (const code of Object.keys(DICT)) {
   if (EXTRA_I18N[code]) Object.assign(DICT[code], EXTRA_I18N[code]);
+  if (EXTRA_I18N_V180[code]) Object.assign(DICT[code], EXTRA_I18N_V180[code]);
 }
 
 let _currentLang = 'ar';

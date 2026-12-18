@@ -1553,7 +1553,7 @@ body.editing-hud .ctl-item.ed-selected {
 
 .wardrobe-card { width: min(520px, 94vw); max-height: 85vh; display: flex; flex-direction: column; }
 .wardrobe-grid {
-  display: grid !important;
+  display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 9px;
 }
@@ -4950,74 +4950,175 @@ body.editing-hud .ctl-item.hud-ctl.ed-selected {
 }
 
 /* ============================================================================
- * v1.7.9.9: 3D Lobby Vault / Locker Side Drawer (Live Hero Camera Zoom!)
+ * v1.8.0: Full-Height Right-Side 3D Vault / Armory (Far-Right Category Rail + Front-Right Items List + Unobstructed Left 3D Hero!)
  * ============================================================================ */
+body.vault-open .lobby-profile,
+body.vault-open .lobby-crest,
+body.vault-open .lobby-dock,
+body.vault-open #btn-play,
+body.vault-open #btn-changelog {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  visibility: hidden !important;
+}
+body.vault-open .lobby-rotate-hint {
+  left: 26% !important;
+  transform: translateX(-50%) !important;
+}
 .vault-overlay {
-  background: transparent !important;
+  position: fixed;
+  inset: 0;
+  z-index: 62;
+  background: linear-gradient(90deg, transparent 0%, transparent 48%, rgba(6, 10, 18, 0.42) 62%, rgba(6, 10, 18, 0.78) 100%) !important;
   backdrop-filter: none !important;
+  direction: ltr !important;
+  display: flex;
   justify-content: flex-end !important;
-  align-items: center !important;
-  padding: 12px 14px !important;
+  align-items: stretch !important;
+  padding: 0 !important;
   pointer-events: none !important;
 }
-.vault-card {
+.vault-overlay.hidden {
+  display: none !important;
+}
+.vault-shell {
   pointer-events: auto;
-  width: min(410px, 52vw);
-  height: min(560px, 90vh);
-  max-height: 90vh;
-  background: rgba(10, 16, 26, 0.78) !important;
-  border: 1.5px solid rgba(251, 191, 36, 0.42) !important;
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  height: 100vh;
+  height: 100dvh;
+  width: min(490px, 50vw);
+  background: linear-gradient(180deg, rgba(10, 16, 28, 0.90) 0%, rgba(7, 11, 20, 0.94) 100%);
+  border-left: 1.5px solid rgba(251, 191, 36, 0.38);
+  box-shadow: -14px 0 42px rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(10px);
+}
+.vault-panel {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)) 14px;
+  gap: 10px;
+  direction: rtl;
 }
-.vault-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+html[dir="ltr"] .vault-panel {
+  direction: ltr;
+}
+.vault-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  margin: 0;
+}
+.vault-head h2 {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 900;
+  color: #fde68a;
+  letter-spacing: 0.2px;
+}
+.vault-close-btn {
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-weight: 800;
+}
+.vault-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.vault-body > .hidden,
+.wardrobe-grid.hidden,
+.vault-weapons-grid.hidden,
+.vault-emotes-soon.hidden {
+  display: none !important;
+}
+.vault-body > .scroll-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-inline-end: 3px;
+}
+.vault-rail {
+  width: 96px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: max(14px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) 8px;
+  background: rgba(5, 9, 16, 0.88);
+  border-left: 1px solid rgba(255, 255, 255, 0.10);
+  direction: rtl;
+}
+html[dir="ltr"] .vault-rail {
+  direction: ltr;
 }
 .vault-tab {
-  padding: 8px 6px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
+  width: 100%;
+  min-height: 62px;
+  padding: 10px 6px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
   color: #cbd5e1;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 800;
   cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+  line-height: 1.25;
+  transition: transform 0.12s, background 0.15s, border-color 0.15s;
 }
+.vault-tab:active { transform: scale(0.96); }
 .vault-tab.active {
   background: linear-gradient(135deg, #d94318, #f59e0b);
   border-color: #fde047;
   color: #ffffff;
+  box-shadow: 0 4px 16px rgba(245, 158, 11, 0.42);
 }
 .vault-weapons-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   align-content: start;
+  padding-bottom: 12px;
 }
 .vault-w-card {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  padding: 8px 6px;
+  padding: 9px 6px;
   border-radius: 12px;
   border: 1.5px solid rgba(255, 255, 255, 0.14);
-  background: rgba(15, 23, 42, 0.72);
+  background: rgba(15, 23, 42, 0.78);
   color: #f1f5f9;
   cursor: pointer;
   text-align: center;
 }
 .vault-w-card.active {
   border-color: #fde047;
-  background: linear-gradient(135deg, rgba(249, 115, 22, 0.34), rgba(234, 179, 8, 0.24));
-  box-shadow: 0 0 12px rgba(250, 204, 21, 0.38);
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.36), rgba(234, 179, 8, 0.24));
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.42);
 }
 .vault-w-thumb {
-  width: 78px;
+  width: 82px;
   height: 54px;
   object-fit: contain;
   filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.65));
@@ -5046,6 +5147,10 @@ body.editing-hud .ctl-item.hud-ctl.ed-selected {
   font-weight: 900;
 }
 .vault-emotes-soon p { margin: 0; font-size: 12.5px; color: #cbd5e1; }
-@media (max-width: 680px) {
-  .vault-card { width: min(320px, 56vw); }
+@media (max-width: 720px) {
+  .vault-shell { width: min(375px, 54vw); }
+  .vault-rail { width: 82px; gap: 6px; }
+  .vault-tab { min-height: 54px; font-size: 11px; padding: 8px 4px; }
+  body.vault-open .lobby-rotate-hint { left: 23% !important; }
 }
+

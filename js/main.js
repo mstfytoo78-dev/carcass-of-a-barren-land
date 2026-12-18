@@ -16,7 +16,7 @@ import { Inventory } from './items.js';
 import { Audio, DEFAULT_AUDIO } from './audio.js';
 import { Updater } from './updater.js';
 import { Caves } from './caves.js';
-import { LobbyStage, loadProfile, saveProfile } from './lobby.js';
+import { LobbyStage, loadProfile, saveProfile, getOutfit } from './lobby.js';
 import { applyLanguage } from './i18n.js';
 import { LightPool, GraphicsEngine } from './engine.js';
 import { InputManager, DEFAULT_KEYBINDS, DEFAULT_PADBINDS } from './input.js';
@@ -134,6 +134,9 @@ class Game {
     if (this.player) {
       this.player.applyOutfit(this.profile.outfit);
       if (this.engine && this.engine.isUltraSmooth && this.player.bodyRoot) this.engine.applyToObject(this.player.bodyRoot);
+    }
+    if (this.weapons && this.weapons.applyOutfit) {
+      this.weapons.applyOutfit(getOutfit(this.profile.outfit));
     }
     if (this.vehicles) {
       this.vehicles.applyOutfit(this.profile.outfit);
@@ -578,6 +581,7 @@ class Game {
       };
       this.player = new Player(this);
       this.weapons = new Weapons(this);
+      this.weapons.applyOutfit(getOutfit(this.profile.outfit));
 
       if (save && save.player) {
         this.inv.load(save.inv || {});

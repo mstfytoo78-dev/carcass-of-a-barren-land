@@ -36,14 +36,13 @@ export function createThirdPersonWeaponHolder(id) {
   holder.add(mesh);
 
   // Attach exact Left Support Handguard / Forend IK anchor sockets for every two-handed weapon!
-  // Pistol ONLY: both hands locked tightly together on the firing grip!
+  // Pistol is held ONE-HANDED raised at chest/head level (no left hand forcing two-hand grip!)
   const supportAnchors = {
     m4:          { pos: [0,  0.028, -0.292], palm: [0.22, 0.25, -0.292] },
     rifle:       { pos: [0,  0.020, -0.312], palm: [0.22, 0.25, -0.312] },
     sniper:      { pos: [0,  0.008, -0.245], palm: [0.22, 0.25, -0.245] },
     m60:         { pos: [0,  0.014, -0.330], palm: [0.22, 0.25, -0.330] },
     shotgun:     { pos: [0,  0.008, -0.315], palm: [0.22, 0.25, -0.315] },
-    pistol:      { pos: [-0.015, -0.010, 0.008], palm: [0.22, -0.01, -0.15] },
     fishing_rod: { pos: [-0.032,  0.032, -0.085], palm: [0.22, 0.20, -0.085] },
     spear:       { pos: [0,  0.115, -0.220], palm: [0.20, 0.30, -0.220] },
   };
@@ -101,6 +100,8 @@ export class Player {
     this._rollBloodCd = 0;
     this._rollTime = 0;
     this._airPeakY = this.pos.y;
+    this._airStartY = this.pos.y;
+    this._airJumped = false;
     this._wasAirborne = false;
     this._lastImpactVy = 0;
     this._lastMoveVx = 0;
@@ -428,6 +429,9 @@ export class Player {
     this.bodyMats.boots.color.setHex(o.boots);
     this.bodyMats.pack.color.setHex(o.pack);
     this.bodyMats.hair.color.setHex(o.hair);
+    if (this.G && this.G.weapons && this.G.weapons.applyOutfit) {
+      this.G.weapons.applyOutfit(o);
+    }
   }
 
   setChestLampOn(on) {
@@ -462,8 +466,15 @@ export class Player {
 
   toggleViewMode() {
     this.viewMode = this.viewMode === 'fp' ? 'tp' : this.viewMode === 'tp' ? 'front' : 'fp';
-    this.driverLookYaw = 0;
-    this.driverLookPitch = 0;
+    // Keep aim yaw/pitch intact when switching perspective during Vehicle Attack Mode or Turret!
+    const keepAim = !!(this.vehicle && ((this.vehSeat === 'passenger' && this.vehLeanOut) || this.vehSeat === 'turret'));
+    if (!keepAim) {
+      this.driverLookYaw = 0;
+      this.driverLookPitch = 0;
+    }
+    if (this.vehicle && this.vehSeat === 'passenger' && this.vehLeanOut && this.G.weapons) {
+      this.G.weapons.rig.visible = (this.viewMode === 'fp') && !(this.G.weapons.scoped && this.G.weapons.def.scope);
+    }
     if (this.G.ui) {
       if (this.G.ui.syncViewBtn) this.G.ui.syncViewBtn();
       const lang = (this.G.settings && this.G.settings.lang) || 'ar';
@@ -597,6 +608,10 @@ export class Player {
     if (this.stance === 'crouch') { this.setStance('stand'); return; }
     if (this.onGround && this.stamina > 8) {
       // Peaks at ~1.60m -> easily vaults over fences (1.18-1.38m), rocks, and onto car hoods/beds/roofs!
+      this._airStartY = this.pos.y;
+      this._airPeakY = this.pos.y;
+      this._airJumped = true;
+      this._wasAirborne = true;
       this.vel.y = 8.0;
       this.onGround = false;
       this.stamina = Math.max(0, this.stamina - 8);
@@ -1700,6 +1715,7 @@ export class Player {
     } else {
       this.G.ui.toast(`ركبت ${v.name} — بدّل المقاعد من الأسفل على اليمين`);
     }
+    if (this.G.vehicles && this.G.vehicles.syncSideWindows) this.G.vehicles.syncSideWindows();
     if (this.G.mp && typeof this.G.mp._sendMyStateNow === 'function') {
       this.G.mp._sendMyStateNow(true);
     }
@@ -1713,10 +1729,10 @@ export class Player {
     this.driverLookPitch = 0;
     if (next) {
       if (this.G.weapons) {
-        this.G.weapons.rig.visible = !(this.G.weapons.scoped && this.G.weapons.def.scope);
+        this.G.weapons.rig.visible = (this.viewMode === 'fp') && !(this.G.weapons.scoped && this.G.weapons.def.scope);
       }
       if (this.G.ui && this.G.ui.syncPassengerLeanUI) this.G.ui.syncPassengerLeanUI(true);
-      this.G.ui.toast('🔫 خرجت من نافذة السيارة في وضعية الهجوم! صوّب وأطلق النار على الزومبي');
+      this.G.ui.toast(tr('veh_lean_on') || '🔫 خرجت من نافذة السيارة في وضعية الهجوم! يمكنك تبديل المنظور والتصويب');
     } else {
       if (this.G.weapons) {
         this.G.weapons.triggerDown = false;
@@ -1724,8 +1740,9 @@ export class Player {
         this.G.weapons.rig.visible = false;
       }
       if (this.G.ui && this.G.ui.syncPassengerLeanUI) this.G.ui.syncPassengerLeanUI(false);
-      this.G.ui.toast('🚗 عدت للداخل في المقعد الجانبي');
+      this.G.ui.toast(tr('veh_lean_off') || '🚗 عدت للداخل وأُغلقت النافذة');
     }
+    if (this.G.vehicles && this.G.vehicles.syncSideWindows) this.G.vehicles.syncSideWindows();
     if (this.G.mp && typeof this.G.mp._sendMyStateNow === 'function') {
       this.G.mp._sendMyStateNow(true);
     }
@@ -1760,6 +1777,7 @@ export class Player {
     this.G.audio.setEngine(false, 0);
     this.G.ui.setDriveUI(false);
     if (this.G.ui && this.G.ui.syncVehicleSeatsUI) this.G.ui.syncVehicleSeatsUI();
+    if (this.G.vehicles && this.G.vehicles.syncSideWindows) this.G.vehicles.syncSideWindows();
     if (this.G.mp && typeof this.G.mp._sendMyStateNow === 'function') {
       this.G.mp._sendMyStateNow(true);
     }
@@ -2300,6 +2318,9 @@ export class Player {
       }
     } else {
       const crouchComp = st === 'crouch' ? 0.32 : 0;
+      const sniperAiming = wid === 'sniper' && ((w && (w.scoped || w.triggerDown || w.recoil > 0.05 || w.reloadT > 0)) || isProne || st === 'crouch');
+      const sniperOnShoulder = wid === 'sniper' && !sniperAiming && !isSwim && !this.rolling;
+
       if (wid === 'hands') {
         if (moving) {
           const amp = sprinting ? 0.85 : 0.48;
@@ -2312,13 +2333,23 @@ export class Player {
         }
         if (swing > 0) { armRRX = 1.48 + swing * 0.55; foreRRX = 0.5 - swing * 0.4; }
       } else if (wid === 'pistol' || wid === 'flare_gun') {
-        // Pro Modern Isosceles / Weaver Two-Handed Pistol Grip
-        armRRX = 1.44 + aimP + crouchComp + rec * 0.4;
-        armRRY = 0.26; armRRZ = 0.05; foreRRX = 0.22;
-        armLRX = 1.42 + aimP + crouchComp + rec * 0.35;
-        armLRY = -0.40; armLRZ = -0.05; foreLRX = 0.28;
+        // 1-HANDED TACTICAL RAISED PISTOL HOLD (chest / head-line level, left arm relaxed & balanced!)
+        armRRX = 1.62 + aimP + crouchComp + rec * 0.38;
+        armRRY = 0.14; armRRZ = 0.05; foreRRX = 0.24;
+        mountRX = -Math.PI / 2 - 0.12;
+        armLRX = (-sw * (moving ? 0.38 : 0)) + 0.18 + crouchComp * 0.3;
+        armLRY = -0.14; armLRZ = -0.08; foreLRX = 0.36;
+      } else if (sniperOnShoulder) {
+        // SIGNATURE 1-HANDED SNIPER RIGHT-SHOULDER CARRY (right hand holds grip on right shoulder, barrel/muzzle points LEFT!)
+        armRRX = 1.54 + crouchComp * 0.35;
+        armRRY = -0.16; armRRZ = 0.14; foreRRX = 1.18;
+        mountRX = -1.20;
+        mountRY = 1.24; // sweeps barrel (-Z) cleanly across toward player's LEFT (-X)!
+        mountRZ = -0.22;
+        armLRX = (-sw * (moving ? 0.44 : 0)) + 0.12;
+        armLRY = -0.10; armLRZ = -0.06; foreLRX = 0.28;
       } else if (isTwoHandGun) {
-        // Pro Spec-Ops Shouldered Rifle / M4 / Sniper / Shotgun / M60 Grip!
+        // Pro Spec-Ops Shouldered Rifle / M4 / Aiming Sniper / Shotgun / M60 Grip!
         const heavyDrop = wid === 'm60' ? -0.24 : 0;
         const sprintTuck = sprinting ? -0.38 : 0;
         armRRX = 1.14 + aimP + crouchComp + heavyDrop + sprintTuck + rec * 0.32;
@@ -2333,7 +2364,7 @@ export class Player {
         armRRX = 1.02 + crouchComp + swing * 0.95; armRRY = 0.16; armRRZ = 0.08; foreRRX = 0.52 - swing * 0.4;
         armLRX = 1.22 + crouchComp + swing * 0.5; armLRY = -0.46; foreLRX = 0.44;
       } else {
-        // Pro Melee / Hammer Combat Ready Hold + Overhead Chop Swing
+        // Pro Melee / Axe / Machete / Hammer Combat Ready Hold (sharp blade strictly FORWARD -Z!) + Overhead Chop Swing
         armRRX = 0.82 + crouchComp + swing * 1.25;
         armRRY = 0.12 - swing * 0.25; armRRZ = 0.12;
         foreRRX = 0.66 - swing * 0.45;
@@ -2341,13 +2372,25 @@ export class Player {
         armLRY = -0.22; foreLRX = 0.46;
       }
 
-      // 3. 3rd-Person Warzone 10-Second Idle Weapon Inspection (Synced with Weapons.inspectT!)
+      // 3. 3rd-Person Warzone 10-Second Idle Weapon Inspection (Synced with Weapons.inspectT & Co-Op!)
       if (w && w.inspectT > 0 && !moving) {
         const u = clamp(w.inspectT / (w.inspectDur || 3.2), 0, 1);
         const env = Math.sin(u * Math.PI);
         const style = w.inspectStyle || 0;
-        if (style === 0) {
-          // Left/Right Tactical Receiver & Optic Check
+        if (sniperOnShoulder) {
+          const tilt = Math.sin(u * Math.PI * 2);
+          armRRX -= 0.18 * env;
+          foreRRX -= 0.14 * env;
+          mountRX += 0.20 * env;
+          mountRY -= 0.28 * env + tilt * 0.16 * env;
+          headRX += -0.10 * env; headRY += 0.28 * env + tilt * 0.14 * env;
+        } else if (wid === 'pistol' || wid === 'flare_gun') {
+          const flip = Math.sin(u * Math.PI * 2);
+          armRRX += 0.16 * env; armRRY += 0.28 * env; foreRRX += 0.36 * env;
+          mountRY += 0.45 * env + flip * 0.34 * env;
+          mountRZ += flip * 0.52 * env;
+          headRX += 0.20 * env; headRY += -0.14 * env + flip * 0.12 * env;
+        } else if (style === 0) {
           const flip = Math.sin(u * Math.PI * 2);
           armRRX += 0.26 * env; armRRY += 0.28 * env; foreRRX += 0.34 * env;
           armLRX += 0.22 * env; armLRY -= 0.16 * env; foreLRX += 0.28 * env;
@@ -2355,14 +2398,12 @@ export class Player {
           mountRZ += -0.42 * flip * env;
           headRX += 0.24 * env; headRY += flip * 0.18 * env;
         } else if (style === 1) {
-          // Magazine Seating & Bolt / Chamber Tap Check
           const tap = Math.pow(Math.max(0, Math.sin(u * Math.PI * 3)), 4);
           armRRX += 0.34 * env; foreRRX += 0.42 * env;
           armLRX += 0.44 * env - tap * 0.22; armLRY -= 0.24 * env; foreLRX += 0.48 * env + tap * 0.26;
           mountRX += 0.35 * env; mountRY += 0.44 * env; mountRZ += 0.38 * env;
           headRX += 0.28 * env; headRY += 0.10 * env;
         } else if (style === 2) {
-          // Pro Flourish / Panoramic Barrel Sweep
           const sweep = Math.sin(u * Math.PI * 2);
           armRRX += 0.30 * env; armRRZ += 0.16 * env; foreRRX += 0.28 * env;
           armLRX += 0.18 * env; foreLRX += 0.22 * env;
@@ -2371,7 +2412,6 @@ export class Player {
           mountRZ += 0.44 * env;
           headRX += 0.18 * env; headRY += -sweep * 0.22 * env;
         } else {
-          // Tactical Cant & Firm Grip Reseat Slap
           const slap = Math.sin(clamp((u - 0.42) / 0.18, 0, 1) * Math.PI);
           armRRX += 0.20 * env - slap * 0.12; foreRRX += 0.28 * env;
           armLRX += 0.32 * env + slap * 0.28; foreLRX += 0.38 * env;
@@ -2379,6 +2419,7 @@ export class Player {
           headRX += 0.20 * env;
         }
       }
+      this._sniperOnShoulder = sniperOnShoulder;
     }
 
     // Live continuous FORWARD downhill rolling somersault animation (3rd-person)!
@@ -2438,9 +2479,9 @@ export class Player {
     this.bodyRoot.position.copy(this.pos);
     this.bodyRoot.rotation.set(0, this.rolling && Number.isFinite(this._rollYaw) ? this._rollYaw : this.yaw, 0);
 
-    // Exact 2-Bone Arm IK for Left Support Hand on ALL two-handed weapons (locked directly onto handguard/forend!)
+    // Exact 2-Bone Arm IK for Left Support Hand on two-handed weapons (skip during 1-hand Sniper Shoulder Carry!)
     const supSock = this._tpWeaponMesh && this._tpWeaponMesh.userData && this._tpWeaponMesh.userData.supportSocket;
-    if (supSock && !(isProne && moving) && !isSwim && !this.rolling) {
+    if (supSock && !this._sniperOnShoulder && !(isProne && moving) && !isSwim && !this.rolling) {
       this.bodyRoot.updateMatrixWorld(true);
       supSock.getWorldPosition(this._ikTargetL);
       R.torso.worldToLocal(this._ikTargetL);
@@ -2469,7 +2510,7 @@ export class Player {
     const isLeaning = isPassenger && this.vehLeanOut;
 
     if (isTurret) {
-      // ARMORED HUMVEE ROOF GUNNER TURRET: 360° gun ring rotation + pitch elevation + clear sight over barrel!
+      // ARMORED HUMVEE ROOF GUNNER TURRET: 360° gun ring rotation + pitch elevation + full FP / TP / Front views!
       if (v.turretGrp) v.turretGrp.rotation.y = this.driverLookYaw;
       if (v.turretPitchGrp) v.turretPitchGrp.rotation.x = -this.driverLookPitch;
       v.turretYaw = this.driverLookYaw;
@@ -2492,28 +2533,67 @@ export class Player {
       if (!this._tmpTurretEye) this._tmpTurretEye = new THREE.Vector3();
       this._tmpTurretEye.copy(pivotLocal).applyMatrix4(v.root.matrixWorld);
       if (this.viewMode === 'fp') {
-        // Slightly behind gun receiver looking right over the iron sights & armored shield!
         G.camera.position.copy(this._tmpTurretEye).addScaledVector(fwd, -0.42);
+      } else if (this.viewMode === 'front') {
+        G.camera.position.copy(this._tmpTurretEye).addScaledVector(fwd, 2.65);
+        G.camera.position.y += 0.35;
+        G.camera.lookAt(this._tmpTurretEye.x, this._tmpTurretEye.y - 0.15, this._tmpTurretEye.z);
       } else {
-        // Over-the-shoulder armored turret gunner view!
         G.camera.position.copy(this._tmpTurretEye).addScaledVector(fwd, -2.65);
         G.camera.position.y += 0.55;
       }
     } else if (isLeaning) {
-      // LEANING OUT PASSENGER WINDOW IN ATTACK STANCE:
-      v.root.updateMatrixWorld(false);
-      const eye = (seatDef && seatDef.leanEyeLocal) || v.passengerLeanEyeLocal || v.passengerEyeLocal || v.eyeLocal;
-      G.camera.position.copy(eye).applyMatrix4(v.root.matrixWorld);
+      // LEANING OUT PASSENGER WINDOW IN ATTACK STANCE — FULL 1ST-PERSON, 3RD-PERSON & FRONT PERSPECTIVES!
+      v.root.updateMatrixWorld(true);
+      const eyeLocal = (seatDef && seatDef.leanEyeLocal) || v.passengerLeanEyeLocal || v.passengerEyeLocal || v.eyeLocal;
+      if (!this._tmpLeanEye) this._tmpLeanEye = new THREE.Vector3();
+      this._tmpLeanEye.copy(eyeLocal).applyMatrix4(v.root.matrixWorld);
+
       const gPitch = v.groundPitch !== undefined ? v.groundPitch : v.pitch;
       const gRoll = v.groundRoll !== undefined ? v.groundRoll : v.roll;
       this._vehEuler.set(gPitch * 0.45, v.yaw, gRoll * 0.45, 'YXZ');
       this._vehQuat.setFromEuler(this._vehEuler);
       this._yawQuat.setFromAxisAngle(this._upAxis, this.driverLookYaw);
       this._pitchQuat.setFromAxisAngle(this._rightAxis, this.driverLookPitch);
-      G.camera.quaternion.copy(this._vehQuat).multiply(this._flipYQuat).multiply(this._yawQuat).multiply(this._pitchQuat);
-      const fwd = this._vehFwd.set(0, 0, -1).applyQuaternion(G.camera.quaternion);
+      if (!this._tmpLeanQuat) this._tmpLeanQuat = new THREE.Quaternion();
+      this._tmpLeanQuat.copy(this._vehQuat).multiply(this._flipYQuat).multiply(this._yawQuat).multiply(this._pitchQuat);
+
+      const fwd = this._vehFwd.set(0, 0, -1).applyQuaternion(this._tmpLeanQuat).normalize();
       this.yaw = Math.atan2(-fwd.x, -fwd.z);
       this.pitch = Math.asin(clamp(fwd.y, -0.99, 0.99));
+
+      const sideSign = (seatDef && seatDef.side !== undefined) ? seatDef.side : -1;
+      // Outward lateral vector from the passenger door in world space
+      const doorOutX = Math.cos(v.yaw) * sideSign;
+      const doorOutZ = -Math.sin(v.yaw) * sideSign;
+
+      if (this.viewMode === 'fp') {
+        G.camera.position.copy(this._tmpLeanEye);
+        G.camera.quaternion.copy(this._tmpLeanQuat);
+        if (G.weapons) G.weapons.rig.visible = !(G.weapons.scoped && G.weapons.def.scope);
+      } else if (this.viewMode === 'front') {
+        // FULL FRONT PERSPECTIVE: clear unobstructed view of your entire perched character sitting on the door holding weapon!
+        if (G.weapons) G.weapons.rig.visible = false;
+        const cx = this._tmpLeanEye.x + fwd.x * 2.45 + doorOutX * 0.85;
+        const cz = this._tmpLeanEye.z + fwd.z * 2.45 + doorOutZ * 0.85;
+        const gh = G.terrain ? G.terrain.getHeight(cx, cz) : v.pos.y;
+        const cy = Math.max(this._tmpLeanEye.y + 0.18 - fwd.y * 0.9, gh + 0.72);
+        G.camera.position.set(cx, cy, cz);
+        G.camera.lookAt(this._tmpLeanEye.x - doorOutX * 0.12, this._tmpLeanEye.y - 0.18, this._tmpLeanEye.z - doorOutZ * 0.12);
+      } else {
+        // FULL 3RD-PERSON OVER-THE-SHOULDER ATTACK PERSPECTIVE: shows full character perched on door frame aiming & shooting!
+        if (G.weapons) G.weapons.rig.visible = false;
+        const cx = this._tmpLeanEye.x - fwd.x * 2.95 + doorOutX * 0.58;
+        const cz = this._tmpLeanEye.z - fwd.z * 2.95 + doorOutZ * 0.58;
+        const gh = G.terrain ? G.terrain.getHeight(cx, cz) : v.pos.y;
+        const cy = Math.max(this._tmpLeanEye.y + 0.52 - fwd.y * 1.35, gh + 0.78);
+        G.camera.position.set(cx, cy, cz);
+        G.camera.lookAt(
+          this._tmpLeanEye.x + fwd.x * 16,
+          this._tmpLeanEye.y + fwd.y * 16 - 0.05,
+          this._tmpLeanEye.z + fwd.z * 16
+        );
+      }
     } else if (this.viewMode === 'fp') {
       // 100% RIGID CABIN-LOCKED 1ST-PERSON DRIVER / PASSENGER VIEW:
       v.root.updateMatrixWorld(false);
@@ -2551,23 +2631,92 @@ export class Player {
       this.yaw = v.yaw + Math.PI;
     }
 
-    // Seat the player's actual chosen 3D outfit rig inside the vehicle or standing in roof turret hatch!
+    // Seat the player's actual chosen 3D outfit rig inside the vehicle, perched on door window sill, or standing in turret!
     this._syncSeatedBody(v, isPassenger, isLeaning, isTurret, seatDef);
   }
 
   _syncSeatedBody(v, isPassenger, isLeaning, isTurret = false, seatDef = null) {
     if (!this.bodyRoot || !this.rig) return;
-    const showSeated = this.hp > 0 && (this.viewMode === 'tp' || this.viewMode === 'front') && !isLeaning;
+    // Show full 3D character body in TP & Front views — INCLUDING when perched on the open car door in Attack Mode!
+    const showSeated = this.hp > 0 && (this.viewMode === 'tp' || this.viewMode === 'front');
     this.bodyRoot.visible = showSeated;
     if (!showSeated) return;
 
     v.root.updateMatrixWorld(false);
-    const seatLocal = (seatDef && seatDef.seatLocal) || (isPassenger
-      ? (v.passengerSeatLocal || new THREE.Vector3(-0.44, 0.78, -0.05))
-      : (v.driverSeatLocal || new THREE.Vector3(0.44, 0.78, -0.05)));
+    const seatLocal = isLeaning
+      ? ((seatDef && seatDef.leanSeatLocal) || v.passengerLeanSeatLocal || new THREE.Vector3(-0.94, 1.12, 0.10))
+      : ((seatDef && seatDef.seatLocal) || (isPassenger
+        ? (v.passengerSeatLocal || new THREE.Vector3(-0.44, 0.78, -0.05))
+        : (v.driverSeatLocal || new THREE.Vector3(0.44, 0.78, -0.05))));
     if (!this._tmpSeatWorld) this._tmpSeatWorld = new THREE.Vector3();
     this._tmpSeatWorld.copy(seatLocal).applyMatrix4(v.root.matrixWorld);
     this.bodyRoot.position.copy(this._tmpSeatWorld);
+
+    const R = this.rig;
+    if (isLeaning) {
+      // PERCHED ON OPEN CAR DOOR WINDOW SILL HOLDING REAL EQUIPPED WEAPON & TRACKING LIVE AIM!
+      const sideSign = (seatDef && seatDef.side !== undefined) ? seatDef.side : -1;
+      const w = this.G.weapons;
+      const wid = w ? w.current : 'hands';
+      const rec = w ? (w.recoil || 0) : 0;
+      const swing = (w && w.swingT > 0) ? Math.sin((w.swingT / 0.34) * Math.PI) : 0;
+      const isTwoHandGun = ['shotgun', 'rifle', 'm4', 'm60', 'sniper'].includes(wid);
+
+      // Rotate character smoothly to face live aim yaw while anchored to the door sill
+      this.bodyRoot.quaternion.copy(v.root.quaternion).multiply(this._flipYQuat);
+      this._yawQuat.setFromAxisAngle(this._upAxis, this.driverLookYaw);
+      this.bodyRoot.quaternion.multiply(this._yawQuat);
+
+      if (this._tpWeaponMesh) this._tpWeaponMesh.visible = true;
+
+      const aimP = clamp(this.driverLookPitch || 0, -0.78, 0.85);
+      // Hips seated squarely on door sill, legs tucked inside the open window down into the car cabin!
+      R.pelvis.position.y = 0.06;
+      R.pelvis.rotation.set(0, 0, -sideSign * 0.10);
+      R.torso.rotation.set(-0.08 + aimP * 0.18, 0.16, 0);
+      R.head.rotation.set(clamp(aimP * 0.65, -0.5, 0.5), -0.12, 0);
+      R.legL.rotation.set(1.22, 0, -0.10);
+      R.legR.rotation.set(1.22, 0,  0.10);
+      R.shinL.rotation.set(-1.35, 0, 0);
+      R.shinR.rotation.set(-1.35, 0, 0);
+
+      let mountRX = -Math.PI / 2, mountRY = 0, mountRZ = 0;
+      if (wid === 'pistol' || wid === 'flare_gun') {
+        R.armR.rotation.set(1.62 + aimP + rec * 0.38, 0.14, 0.04);
+        R.forearmR.rotation.set(0.24, 0, 0);
+        R.armL.rotation.set(0.32, -0.18, -0.16); // resting hand steadying on door frame!
+        R.forearmL.rotation.set(0.55, 0, 0);
+        mountRX = -Math.PI / 2 - 0.12;
+      } else if (isTwoHandGun) {
+        R.armR.rotation.set(1.22 + aimP + rec * 0.30, 0.24, 0.10);
+        R.forearmR.rotation.set(0.52, 0, 0);
+        R.armL.rotation.set(1.28 + aimP + rec * 0.26, -0.62, -0.06);
+        R.forearmL.rotation.set(0.50, 0, 0);
+        mountRY = -0.10;
+      } else if (wid === 'bow') {
+        R.armL.rotation.set(1.50 + aimP, -0.16, 0); R.forearmL.rotation.set(0.10, 0, 0);
+        R.armR.rotation.set(1.38 + aimP,  0.42, 0); R.forearmR.rotation.set(1.18 - swing * 0.6, 0, 0);
+      } else {
+        R.armR.rotation.set(0.95 + aimP * 0.5 + swing * 1.15, 0.12, 0.12);
+        R.forearmR.rotation.set(0.58 - swing * 0.4, 0, 0);
+        R.armL.rotation.set(0.35, -0.20, -0.16);
+        R.forearmL.rotation.set(0.56, 0, 0);
+      }
+      if (R.weaponMount) R.weaponMount.rotation.set(mountRX, mountRY, mountRZ);
+
+      const supSock = this._tpWeaponMesh && this._tpWeaponMesh.userData && this._tpWeaponMesh.userData.supportSocket;
+      if (supSock && isTwoHandGun) {
+        this.bodyRoot.updateMatrixWorld(true);
+        supSock.getWorldPosition(this._ikTargetL);
+        R.torso.worldToLocal(this._ikTargetL);
+        const pref = this._tpWeaponMesh.userData.supportPalmRef;
+        pref.getWorldPosition(this._ikPalmL);
+        R.torso.worldToLocal(this._ikPalmL).sub(this._ikTargetL).normalize();
+        solveArmIK(R.armL, R.forearmL, this._ikTargetL, this._ikPoleL, this._ikPalmL, 0.26, 0.265);
+      }
+      return;
+    }
+
     this.bodyRoot.quaternion.copy(v.root.quaternion).multiply(this._flipYQuat);
     if (isTurret) {
       this._yawQuat.setFromAxisAngle(this._upAxis, this.driverLookYaw);
@@ -2576,7 +2725,6 @@ export class Player {
 
     if (this._tpWeaponMesh) this._tpWeaponMesh.visible = false;
 
-    const R = this.rig;
     if (isTurret) {
       // Standing armored roof gunner gripping the twin heavy MG spade handles!
       R.pelvis.position.y = 0.20;
@@ -2903,18 +3051,23 @@ export class Player {
       resolveCollisions(G.grid, this.pos, 0.44, null, null, this.pos.y, bodyH, 0.38);
 
       // Gravity, solid floor, exact tiered fall damage (~2m=5%, high=70%, very high=100%) & live hill rolling!
+      // Measures REAL vertical drop below takeoff ground (_airStartY) when jumping so normal jumps on flat
+      // or gently sloped ground NEVER take fall damage or trigger unwanted rolling!
       const floor = this._floorHeight(this.pos.x, this.pos.z);
       if (!this.onGround || this.pos.y > floor + 0.26) {
         if (!this._wasAirborne) {
           this._wasAirborne = true;
+          this._airStartY = this.pos.y;
           this._airPeakY = this.pos.y;
+          this._airJumped = false;
         } else if (this.pos.y > this._airPeakY) {
           this._airPeakY = this.pos.y;
         }
         this.vel.y -= 20 * dt;
         this.pos.y += this.vel.y * dt;
         if (this.pos.y <= floor) {
-          const fallDist = this._airPeakY - floor;
+          const takeoffDrop = Math.max(0, (this._airStartY !== undefined ? this._airStartY : this._airPeakY) - floor);
+          const fallDist = this._airJumped ? takeoffDrop : Math.max(takeoffDrop, this._airPeakY - floor);
           const landingWaterDepth = cInfoPre ? 0 : (WATER - floor);
           this._lastImpactVy = this.vel.y;
           this._lastMoveVx = dt > 0.001 ? (stepX / dt) : 0;
@@ -2923,7 +3076,9 @@ export class Player {
           this.vel.y = 0;
           this.onGround = true;
           this._wasAirborne = false;
+          this._airJumped = false;
           this._airPeakY = floor;
+          this._airStartY = floor;
 
           if (landingWaterDepth < 1.1) {
             const terrH = G.terrain ? G.terrain.getHeight(this.pos.x, this.pos.z) : floor;
@@ -2949,8 +3104,9 @@ export class Player {
               this.damage(fallDmg, 'السقوط من مرتفع');
               if (this.hp <= 0) return;
             }
-            // Landing from a ~1m+ drop onto a hill begins natural forward downhill rolling (0 damage unless cumulative drop >= 2m!)
-            if (!onFlatStruct && sg.mag >= 0.30 && (fallDist >= 0.95 || fallDmg > 0)) {
+            // Landing from a real >=1m elevation drop onto a genuinely steep hill begins natural forward rolling
+            // (NEVER triggered by a normal jump on flat or gently sloped terrain!)
+            if (!onFlatStruct && sg.mag >= 0.36 && (fallDist >= 1.0 || fallDmg > 0)) {
               this.startHillRoll(sg, fallDist);
             }
           }
@@ -2962,7 +3118,9 @@ export class Player {
         this.vel.y = 0;
         this.onGround = true;
         this._wasAirborne = false;
+        this._airJumped = false;
         this._airPeakY = floor;
+        this._airStartY = floor;
       }
 
       // Check post-step water depth so walking smoothly off a ledge/slope enters swim at exact chest/stomach height!

@@ -1183,6 +1183,9 @@ export class MultiplayerManager {
       zf: (p.deathSceneActive && p._deathZombieFinisher) ? 1 : 0,
       ff: p.deathSceneActive ? (p._finisherFlags || 0) : 0,
       w: (this.G.weapons && this.G.weapons.current) || 'hands',
+      it: (this.G.weapons && this.G.weapons.inspectT > 0) ? Math.round(this.G.weapons.inspectT * 100) / 100 : 0,
+      is: (this.G.weapons && this.G.weapons.inspectStyle) ? this.G.weapons.inspectStyle : 0,
+      sc: (this.G.weapons && this.G.weapons.scoped) ? 1 : 0,
       vi,
       vs,
       vl,
@@ -1981,9 +1984,16 @@ export class MultiplayerManager {
           if (pkt.ff !== undefined) rp.finisherFlags = (rp.finisherFlags || 0) | (Number(pkt.ff) || 0);
         }
         rp.weapon = pkt.w || 'hands';
+        if (pkt.it !== undefined) rp.inspectT = Number(pkt.it) || 0;
+        if (pkt.is !== undefined) rp.inspectStyle = Number(pkt.is) || 0;
+        if (pkt.sc !== undefined) rp.scoped = !!pkt.sc;
         rp.vehIdx = pkt.vi !== undefined ? Number(pkt.vi) : -1;
         rp.vehSeat = Number(pkt.vs) || 0;
+        const prevLean = !!rp.vehLean;
         rp.vehLean = !!pkt.vl;
+        if (prevLean !== rp.vehLean && this.G.vehicles && this.G.vehicles.syncSideWindows) {
+          this.G.vehicles.syncSideWindows();
+        }
 
         if (this.G.started && this.G.vehicles) {
           if (rp.vehIdx >= 0 && rp.vehSeat === 0 && pkt.vx !== undefined) {
@@ -2640,20 +2650,20 @@ export class MultiplayerManager {
             armLRX = 1.22 + aimP * 0.4 + rec * 0.18; armLRY = -0.16; foreLRX = 0.42;
           } else if (isLeaningOut) {
             rp.rig.root.rotation.set(0, rp.yaw, 0);
-            bodyY = -0.66;
+            bodyY = -0.80;
             bodyRZ = 0;
-            torsoRX = -0.18;
-            legLRX = 1.15; legRRX = 1.15;
-            shinLRX = -1.10; shinRRX = -1.10;
-            if (wid === 'pistol') {
-              armRRX = 1.44 + aimP + rec * 0.42; armRRY = 0.26; armRRZ = 0.05; foreRRX = 0.22;
-              useLeftIK = true;
+            torsoRX = -0.08 + aimP * 0.16;
+            legLRX = 1.22; legRRX = 1.22;
+            shinLRX = -1.35; shinRRX = -1.35;
+            if (wid === 'pistol' || wid === 'flare_gun') {
+              armRRX = 1.62 + aimP + rec * 0.38; armRRY = 0.14; armRRZ = 0.04; foreRRX = 0.24;
+              armLRX = 0.32; armLRY = -0.18; armLRZ = -0.16; foreLRX = 0.55;
             } else if (isTwoHand) {
-              armRRX = 1.16 + aimP + rec * 0.34; armRRY = 0.24; armRRZ = 0.10; foreRRX = 0.54;
+              armRRX = 1.22 + aimP + rec * 0.30; armRRY = 0.24; armRRZ = 0.10; foreRRX = 0.52;
               useLeftIK = true;
             } else {
-              armRRX = 0.95 + aimP + rec * 0.6; armRRY = 0.14; foreRRX = 0.52;
-              armLRX = 0.72; armLRY = -0.24; foreLRX = 0.58;
+              armRRX = 0.95 + aimP * 0.5 + rec * 0.6; armRRY = 0.12; armRRZ = 0.12; foreRRX = 0.56;
+              armLRX = 0.35; armLRY = -0.20; armLRZ = -0.16; foreLRX = 0.56;
             }
           } else {
             if (rp.outfit && rp.rig.outfitId !== rp.outfit && typeof rp.rig.applyOutfit === 'function') {
@@ -2824,16 +2834,28 @@ export class MultiplayerManager {
             torsoRX -= 0.32;
           }
 
+          let sockRX = -Math.PI / 2, sockRY = 0, sockRZ = 0;
           if (dStage === 0 && !rp.swimming && !rp.rolling && rp.stance !== 'prone') {
             const crouchComp = rp.stance === 'crouch' ? 0.32 : 0;
-            if (wid === 'pistol') {
-              armRRX = 1.44 + aimP + crouchComp + rec * 0.42; armRRY = 0.26; armRRZ = 0.05; foreRRX = 0.22;
-              armLRX = 1.42 + aimP + crouchComp + rec * 0.35; armLRY = -0.40; armLRZ = -0.05; foreLRX = 0.28;
-              useLeftIK = true;
+            const remoteSniperAiming = wid === 'sniper' && (!!rp.scoped || rec > 0.05 || rp.stance === 'crouch');
+            const remoteSniperShoulder = wid === 'sniper' && !remoteSniperAiming;
+            if (wid === 'pistol' || wid === 'flare_gun') {
+              // 1-Handed Raised Tactical Pistol Hold (chest / head-line level, left arm relaxed!)
+              armRRX = 1.62 + aimP + crouchComp + rec * 0.38; armRRY = 0.14; armRRZ = 0.05; foreRRX = 0.24;
+              sockRX = -Math.PI / 2 - 0.12;
+              armLRX = (moving ? -sw * 0.36 : 0) + 0.18 + crouchComp * 0.3; armLRY = -0.14; armLRZ = -0.08; foreLRX = 0.36;
+              useLeftIK = false;
+            } else if (remoteSniperShoulder) {
+              // 1-Handed Sniper Right-Shoulder Carry Pointing LEFT!
+              armRRX = 1.54 + crouchComp * 0.35; armRRY = -0.16; armRRZ = 0.14; foreRRX = 1.18;
+              sockRX = -1.20; sockRY = 1.24; sockRZ = -0.22;
+              armLRX = (moving ? -sw * 0.42 : 0) + 0.12; armLRY = -0.10; armLRZ = -0.06; foreLRX = 0.28;
+              useLeftIK = false;
             } else if (isTwoHand) {
               const heavyDrop = wid === 'm60' ? -0.22 : 0;
               armRRX = 1.14 + aimP + crouchComp + heavyDrop + rec * 0.34; armRRY = 0.24; armRRZ = 0.12; foreRRX = 0.56;
               armLRX = 1.24 + aimP + crouchComp + heavyDrop + rec * 0.28; armLRY = -0.64; armLRZ = -0.08; foreLRX = 0.52;
+              sockRY = -0.10;
               useLeftIK = true;
             } else if (wid === 'bow') {
               armLRX = 1.50 + aimP + crouchComp; armLRY = -0.16; foreLRX = 0.10;
@@ -2848,6 +2870,46 @@ export class MultiplayerManager {
               armRRX = -sw * 0.55 + 0.15; foreRRX = 0.42;
               armLRX = sw * 0.55 + 0.15; foreLRX = 0.42;
             }
+
+            // Live Co-Op Synced 10-Second Idle Weapon Inspection Animation on Remote Friends!
+            if (rp.inspectT > 0 && !moving) {
+              rp.inspectT += dt;
+              if (rp.inspectT >= 3.2) {
+                rp.inspectT = 0;
+              } else {
+                const u = clamp(rp.inspectT / 3.2, 0, 1);
+                const env = Math.sin(u * Math.PI);
+                const style = rp.inspectStyle || 0;
+                if (remoteSniperShoulder) {
+                  const tilt = Math.sin(u * Math.PI * 2);
+                  armRRX -= 0.18 * env; foreRRX -= 0.14 * env;
+                  sockRX += 0.20 * env; sockRY -= 0.28 * env + tilt * 0.16 * env;
+                  headRX -= 0.10 * env;
+                } else if (wid === 'pistol' || wid === 'flare_gun') {
+                  const flip = Math.sin(u * Math.PI * 2);
+                  armRRX += 0.16 * env; armRRY += 0.28 * env; foreRRX += 0.36 * env;
+                  sockRY += 0.45 * env + flip * 0.34 * env; sockRZ += flip * 0.52 * env;
+                  headRX += 0.20 * env;
+                } else if (style === 1) {
+                  const tap = Math.pow(Math.max(0, Math.sin(u * Math.PI * 3)), 4);
+                  armRRX += 0.34 * env; foreRRX += 0.42 * env;
+                  sockRX += 0.35 * env; sockRY += 0.44 * env; sockRZ += 0.38 * env;
+                  headRX += 0.26 * env - tap * 0.04;
+                } else {
+                  const flip = Math.sin(u * Math.PI * 2);
+                  armRRX += 0.26 * env; armRRY += 0.28 * env; foreRRX += 0.34 * env;
+                  sockRY += 0.62 * env + flip * 0.36 * env; sockRZ += -0.42 * flip * env;
+                  headRX += 0.22 * env;
+                }
+              }
+            } else if (moving && rp.inspectT > 0) {
+              rp.inspectT = 0;
+            }
+          }
+          if (rp.rig.weaponSocket) {
+            rp.rig.weaponSocket.rotation.x = lerp(rp.rig.weaponSocket.rotation.x, sockRX, k);
+            rp.rig.weaponSocket.rotation.y = lerp(rp.rig.weaponSocket.rotation.y, sockRY, k);
+            rp.rig.weaponSocket.rotation.z = lerp(rp.rig.weaponSocket.rotation.z, sockRZ, k);
           }
         }
 

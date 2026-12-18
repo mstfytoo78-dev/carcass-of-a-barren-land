@@ -12,29 +12,29 @@ const SPECS = {
 
 export const VEHICLE_SEATS = {
   pickup: [
-    { role: 'driver',    icon: '🛞', seat: [ 0.44, 0.72, -0.05], eye: [ 0.44, 1.56,  0.02] },
-    { role: 'passenger', icon: '👤', seat: [-0.44, 0.72, -0.05], eye: [-0.44, 1.56,  0.02], leanEye: [-1.18, 1.62,  0.06], leanSeat: [-0.96, 0.86,  0.06] },
+    { role: 'driver',    icon: '🛞', side:  1, winKey: 'fl', seat: [ 0.44, 0.72, -0.05], eye: [ 0.44, 1.56,  0.02] },
+    { role: 'passenger', icon: '👤', side: -1, winKey: 'fr', seat: [-0.44, 0.72, -0.05], eye: [-0.44, 1.56,  0.02], leanEye: [-1.18, 1.72,  0.10], leanSeat: [-0.94, 1.14,  0.10] },
   ],
   sedan: [
-    { role: 'driver',    icon: '🛞', seat: [ 0.44, 0.68,  0.08], eye: [ 0.44, 1.38,  0.12] },
-    { role: 'passenger', icon: '👤', seat: [-0.44, 0.68,  0.08], eye: [-0.44, 1.38,  0.12], leanEye: [-1.14, 1.44,  0.14], leanSeat: [-0.94, 0.82,  0.14] },
-    { role: 'passenger', icon: '👤', seat: [ 0.42, 0.68, -0.68], eye: [ 0.42, 1.38, -0.64], leanEye: [ 1.14, 1.44, -0.62], leanSeat: [ 0.94, 0.82, -0.62] },
-    { role: 'passenger', icon: '👤', seat: [-0.42, 0.68, -0.68], eye: [-0.42, 1.38, -0.64], leanEye: [-1.14, 1.44, -0.62], leanSeat: [-0.94, 0.82, -0.62] },
+    { role: 'driver',    icon: '🛞', side:  1, winKey: 'fl', seat: [ 0.44, 0.68,  0.08], eye: [ 0.44, 1.38,  0.12] },
+    { role: 'passenger', icon: '👤', side: -1, winKey: 'fr', seat: [-0.44, 0.68,  0.08], eye: [-0.44, 1.38,  0.12], leanEye: [-1.14, 1.56,  0.22], leanSeat: [-0.90, 1.02,  0.22] },
+    { role: 'passenger', icon: '👤', side:  1, winKey: 'rl', seat: [ 0.42, 0.68, -0.68], eye: [ 0.42, 1.38, -0.64], leanEye: [ 1.14, 1.56, -0.56], leanSeat: [ 0.90, 1.02, -0.56] },
+    { role: 'passenger', icon: '👤', side: -1, winKey: 'rr', seat: [-0.42, 0.68, -0.68], eye: [-0.42, 1.38, -0.64], leanEye: [-1.14, 1.56, -0.56], leanSeat: [-0.90, 1.02, -0.56] },
   ],
   jeep: [
-    { role: 'driver',    icon: '🛞', seat: [ 0.44, 0.74, -0.10], eye: [ 0.44, 1.62, -0.05] },
-    { role: 'passenger', icon: '👤', seat: [-0.44, 0.74, -0.10], eye: [-0.44, 1.62, -0.05], leanEye: [-1.18, 1.66, -0.02], leanSeat: [-0.98, 0.92, -0.02] },
-    { role: 'passenger', icon: '👤', seat: [ 0.44, 0.74, -0.82], eye: [ 0.44, 1.62, -0.78], leanEye: [ 1.18, 1.66, -0.78], leanSeat: [ 0.98, 0.92, -0.78] },
-    { role: 'passenger', icon: '👤', seat: [-0.44, 0.74, -0.82], eye: [-0.44, 1.62, -0.78], leanEye: [-1.18, 1.66, -0.78], leanSeat: [-0.98, 0.92, -0.78] },
-    { role: 'passenger', icon: '👤', seat: [ 0.44, 0.74, -1.48], eye: [ 0.44, 1.62, -1.44], leanEye: [ 1.18, 1.66, -1.44], leanSeat: [ 0.98, 0.92, -1.44] },
-    { role: 'passenger', icon: '👤', seat: [-0.44, 0.74, -1.48], eye: [-0.44, 1.62, -1.44], leanEye: [-1.18, 1.66, -1.44], leanSeat: [-0.98, 0.92, -1.44] },
+    { role: 'driver',    icon: '🛞', side:  1, winKey: 'fl', seat: [ 0.44, 0.74, -0.10], eye: [ 0.44, 1.62, -0.05] },
+    { role: 'passenger', icon: '👤', side: -1, winKey: 'fr', seat: [-0.44, 0.74, -0.10], eye: [-0.44, 1.62, -0.05], leanEye: [-1.18, 1.76, -0.02], leanSeat: [-0.92, 1.16, -0.02] },
+    { role: 'passenger', icon: '👤', side:  1, winKey: 'rl', seat: [ 0.44, 0.74, -0.82], eye: [ 0.44, 1.62, -0.78], leanEye: [ 1.18, 1.76, -0.78], leanSeat: [ 0.92, 1.16, -0.78] },
+    { role: 'passenger', icon: '👤', side: -1, winKey: 'rr', seat: [-0.44, 0.74, -0.82], eye: [-0.44, 1.62, -0.78], leanEye: [-1.18, 1.76, -0.78], leanSeat: [-0.92, 1.16, -0.78] },
+    { role: 'passenger', icon: '👤', side:  1, winKey: 'rl', seat: [ 0.44, 0.74, -1.48], eye: [ 0.44, 1.62, -1.44], leanEye: [ 1.18, 1.76, -1.44], leanSeat: [ 0.92, 1.16, -1.44] },
+    { role: 'passenger', icon: '👤', side: -1, winKey: 'rr', seat: [-0.44, 0.74, -1.48], eye: [-0.44, 1.62, -1.44], leanEye: [-1.18, 1.76, -1.44], leanSeat: [-0.92, 1.16, -1.44] },
   ],
   humvee: [
-    { role: 'driver',    icon: '🛞', seat: [ 0.44, 0.74, -0.10], eye: [ 0.44, 1.62, -0.04] },
-    { role: 'passenger', icon: '👤', seat: [-0.44, 0.74, -0.10], eye: [-0.44, 1.62, -0.04], leanEye: [-1.18, 1.66, -0.02], leanSeat: [-0.98, 0.92, -0.02] },
-    { role: 'passenger', icon: '👤', seat: [ 0.44, 0.74, -0.86], eye: [ 0.44, 1.62, -0.82], leanEye: [ 1.18, 1.66, -0.82], leanSeat: [ 0.98, 0.92, -0.82] },
-    { role: 'passenger', icon: '👤', seat: [-0.44, 0.74, -0.86], eye: [-0.44, 1.62, -0.82], leanEye: [-1.18, 1.66, -0.82], leanSeat: [-0.98, 0.92, -0.82] },
-    { role: 'turret',    icon: '🔫', seat: [ 0.00, 1.38, -0.44], eye: [ 0.00, 2.58, -0.22] },
+    { role: 'driver',    icon: '🛞', side:  1, winKey: 'fl', seat: [ 0.44, 0.74, -0.10], eye: [ 0.44, 1.62, -0.04] },
+    { role: 'passenger', icon: '👤', side: -1, winKey: 'fr', seat: [-0.44, 0.74, -0.10], eye: [-0.44, 1.62, -0.04], leanEye: [-1.18, 1.76, -0.02], leanSeat: [-0.92, 1.16, -0.02] },
+    { role: 'passenger', icon: '👤', side:  1, winKey: 'rl', seat: [ 0.44, 0.74, -0.86], eye: [ 0.44, 1.62, -0.82], leanEye: [ 1.18, 1.76, -0.82], leanSeat: [ 0.92, 1.16, -0.82] },
+    { role: 'passenger', icon: '👤', side: -1, winKey: 'rr', seat: [-0.44, 0.74, -0.86], eye: [-0.44, 1.62, -0.82], leanEye: [-1.18, 1.76, -0.82], leanSeat: [-0.92, 1.16, -0.82] },
+    { role: 'turret',    icon: '🔫', side:  0, winKey: null, seat: [ 0.00, 1.38, -0.44], eye: [ 0.00, 2.58, -0.22] },
   ],
 };
 
@@ -143,11 +143,11 @@ function buildVehicleMesh(type, colorOverride) {
     // Bumpers & fender flares
     P.push(box(2.08, 0.24, 0.26, bumper, { y: 0.52, z: 2.4 }));
     P.push(box(2.08, 0.24, 0.24, bumper, { y: 0.52, z: -2.42 }));
-    // Transparent glass panes (windshield, rear window, left & right windows)
+    // Transparent glass panes (windshield, rear window, left & right door windows)
     G.push({ w: 1.72, h: 0.7, x: 0, y: 1.48, z: 0.86, rx: -0.26 });
     G.push({ w: 1.7, h: 0.62, x: 0, y: 1.5, z: -0.56 });
-    G.push({ w: 1.24, h: 0.6, x: -0.92, y: 1.48, z: 0.12, ry: Math.PI / 2 });
-    G.push({ w: 1.24, h: 0.6, x: 0.92, y: 1.48, z: 0.12, ry: Math.PI / 2 });
+    G.push({ w: 1.24, h: 0.6, x: -0.92, y: 1.48, z: 0.12, ry: Math.PI / 2, winKey: 'fr' });
+    G.push({ w: 1.24, h: 0.6, x: 0.92, y: 1.48, z: 0.12, ry: Math.PI / 2, winKey: 'fl' });
 
     seatY = 0.68; seatZ = -0.05;
     dashY = 1.08; dashZ = 0.88;
@@ -215,8 +215,11 @@ function buildVehicleMesh(type, colorOverride) {
     P.push(box(1.96, 0.2, 0.22, bumper, { y: 0.46, z: -2.26 }));
     G.push({ w: 1.58, h: 0.62, x: 0, y: 1.3, z: 0.76, rx: -0.42 });
     G.push({ w: 1.58, h: 0.62, x: 0, y: 1.3, z: -0.98, rx: 0.38 });
-    G.push({ w: 1.56, h: 0.54, x: -0.86, y: 1.3, z: -0.12, ry: Math.PI / 2 });
-    G.push({ w: 1.56, h: 0.54, x: 0.86, y: 1.3, z: -0.12, ry: Math.PI / 2 });
+    // 4 individual door windows (front-right, front-left, rear-right, rear-left) so Attack Mode rolls down ONLY the active door's glass!
+    G.push({ w: 0.78, h: 0.54, x: -0.86, y: 1.3, z:  0.28, ry: Math.PI / 2, winKey: 'fr' });
+    G.push({ w: 0.78, h: 0.54, x:  0.86, y: 1.3, z:  0.28, ry: Math.PI / 2, winKey: 'fl' });
+    G.push({ w: 0.74, h: 0.54, x: -0.86, y: 1.3, z: -0.56, ry: Math.PI / 2, winKey: 'rr' });
+    G.push({ w: 0.74, h: 0.54, x:  0.86, y: 1.3, z: -0.56, ry: Math.PI / 2, winKey: 'rl' });
 
     seatY = 0.62; seatZ = -0.06;
     dashY = 0.98; dashZ = 0.82;
@@ -246,14 +249,16 @@ function buildVehicleMesh(type, colorOverride) {
   body.receiveShadow = true;
   root.add(body);
 
-  // Add semi-transparent glass panes so cabin interior is clearly visible!
+  // Add semi-transparent glass panes so cabin interior is clearly visible & door windows can vanish during Attack Mode!
   const gMat = getGlassMaterial();
+  const sideWindows = {};
   for (const gp of G) {
     const gm = new THREE.Mesh(new THREE.PlaneGeometry(gp.w, gp.h), gMat);
     gm.position.set(gp.x, gp.y, gp.z);
     if (gp.rx) gm.rotation.x = gp.rx;
     if (gp.ry) gm.rotation.y = gp.ry;
     root.add(gm);
+    if (gp.winKey) sideWindows[gp.winKey] = gm;
   }
 
   // Live Dashboard Instrument Cluster (Backlit Texture + 3 Animated 3D Needles!)
@@ -427,7 +432,7 @@ function buildVehicleMesh(type, colorOverride) {
   return {
     root, wheels, beam, nearGlow, headlightOrigin, headlightTarget, nearGlowOrigin, hlMat, eyeLocal,
     driverSeatLocal, passengerSeatLocal, passengerEyeLocal, passengerLeanEyeLocal, passengerLeanSeatLocal,
-    fuelCapLocal,
+    fuelCapLocal, sideWindows,
     steeringWheel, driverHands, handL, handR, armL, armR, shoulderL, shoulderR, driverBody,
     skinMat, sleeveMat, hairMat,
     speedNeedle, rpmNeedle, fuelNeedle,
@@ -563,6 +568,8 @@ export class Vehicles {
       idx,
       role: sd.role,
       icon: sd.icon,
+      side: sd.side !== undefined ? sd.side : (idx % 2 === 1 ? -1 : 1),
+      winKey: sd.winKey || null,
       seatLocal: new THREE.Vector3(sd.seat[0], sd.seat[1], sd.seat[2]),
       eyeLocal: new THREE.Vector3(sd.eye[0], sd.eye[1], sd.eye[2]),
       leanEyeLocal: sd.leanEye ? new THREE.Vector3(sd.leanEye[0], sd.leanEye[1], sd.leanEye[2]) : null,
@@ -1215,6 +1222,40 @@ export class Vehicles {
       }
 
       this._align(v, dt, v.bodyPitch, v.bodyRoll);
+    }
+    this.syncSideWindows();
+  }
+
+  // Automatically hides ONLY the door window glass where the local player or a Co-Op teammate is leaning out
+  // in Attack Mode, and restores the glass immediately when Attack Mode is turned off or they switch/exit!
+  syncSideWindows() {
+    const p = this.G && this.G.player;
+    const mp = this.G && this.G.mp;
+    for (let vi = 0; vi < this.list.length; vi++) {
+      const v = this.list[vi];
+      if (!v || !v.sideWindows) continue;
+      let openSet = null;
+      if (p && p.vehicle === v && p.vehSeat === 'passenger' && p.vehLeanOut && p.hp > 0) {
+        const sd = v.seats && v.seats[p.vehSeatIdx];
+        if (sd && sd.winKey) {
+          if (!openSet) openSet = new Set();
+          openSet.add(sd.winKey);
+        }
+      }
+      if (mp && mp.remotePlayers) {
+        for (const rp of mp.remotePlayers.values()) {
+          if (rp && rp.hp > 0 && rp.vehIdx === vi && rp.vehLean) {
+            const sd = v.seats && v.seats[Number(rp.vehSeat || 1)];
+            if (sd && sd.winKey) {
+              if (!openSet) openSet = new Set();
+              openSet.add(sd.winKey);
+            }
+          }
+        }
+      }
+      for (const [k, mesh] of Object.entries(v.sideWindows)) {
+        if (mesh) mesh.visible = !(openSet && openSet.has(k));
+      }
     }
   }
 

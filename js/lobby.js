@@ -297,9 +297,12 @@ export class LobbyStage {
   setCameraMode(mode = 'lobby') {
     this._camMode = mode === 'vault' ? 'vault' : 'lobby';
     if (this._camMode === 'vault') {
-      // Smooth dramatic zoom right onto the Hero character (positioned neatly on the left side while Vault panel opens on right!)
-      this._camPosTarget.set(-0.62, 1.56, 3.10);
-      this._camLookTarget.set(0.62, 1.24, 0.85);
+      // Frame the ENTIRE 3D Hero head-to-toe cleanly inside the open LEFT half of the screen
+      // while the full-height 🧰 Vault panel sits flush on the physical RIGHT (~48-52% width)!
+      const asp = (this.camera && this.camera.aspect) ? this.camera.aspect : 2.0;
+      const shiftX = Math.max(0.88, Math.min(1.52, asp * 0.64));
+      this._camPosTarget.set(shiftX, 1.32, 4.48);
+      this._camLookTarget.set(shiftX, 1.12, 0.85);
       this.targetYaw = 0.24;
     } else {
       this._camPosTarget.set(0, 1.86, 6.25);
@@ -1002,7 +1005,7 @@ export class LobbyStage {
     this.applyWeapon(this.currentWeaponId || 'm4');
   }
 
-  // Equip any real 3D/GLB in-game weapon on the Lobby Hero with tailored 2-bone IK grip sockets!
+  // Equip any real 3D/GLB in-game weapon on the Lobby Hero with realistic weapon-specific holds & 2-bone Arm IK!
   applyWeapon(weaponId = 'm4') {
     if (this._disposed || !this.riflePivot) return;
     const wid = LOBBY_WEAPONS.includes(weaponId) ? weaponId : 'm4';
@@ -1020,44 +1023,63 @@ export class LobbyStage {
       return;
     }
 
-    const isTwoHand = ['m4', 'rifle', 'sniper', 'shotgun', 'm60'].includes(wid);
+    const isSniper = wid === 'sniper';
+    const isTwoHand = ['m4', 'rifle', 'shotgun', 'm60'].includes(wid);
     const isPistol = wid === 'pistol' || wid === 'flare_gun';
     const isBow = wid === 'bow';
-    this._heroWeaponMode = isTwoHand ? 'two_hand' : isPistol ? 'pistol' : isBow ? 'bow' : 'melee';
+    this._heroWeaponMode = isSniper ? 'sniper' : isTwoHand ? 'two_hand' : isPistol ? 'pistol' : isBow ? 'bow' : 'melee';
 
     const mesh = buildWeaponMesh(wid, false);
-    if (isTwoHand) {
+    if (isSniper) {
+      // SIGNATURE 1-HANDED SNIPER RIGHT-SHOULDER CARRY:
+      // Right hand holds grip/stock near right shoulder while barrel rests across right shoulder
+      // with the muzzle (weapon -Z) pointing cleanly toward the Hero's LEFT side (+X) & slightly back!
+      mesh.rotation.order = 'YXZ';
+      mesh.rotation.set(0.24, -1.28, -0.18);
+      mesh.scale.setScalar(0.98);
+      this.gripSocketR.position.set(0.01, -0.06, 0.14);
+      this.palmRefR.position.set(0.18, -0.06, -0.10);
+      this.gripSocketL.position.set(0.0, 0.0, -0.20);
+      this.palmRefL.position.set(0.18, 0.18, -0.20);
+      this.magSocket.position.set(0.0, -0.12, -0.04);
+    } else if (isTwoHand) {
       mesh.rotation.set(0.06, -1.24, 0.14);
-      mesh.scale.setScalar(wid === 'sniper' ? 0.96 : wid === 'm60' ? 1.00 : 1.08);
+      mesh.scale.setScalar(wid === 'm60' ? 1.00 : 1.08);
       this.gripSocketR.position.set(0.005, -0.066, 0.074);
       this.palmRefR.position.set(0.18, -0.066, -0.18);
       this.gripSocketL.position.set(0.0, 0.024, wid === 'shotgun' ? -0.24 : -0.27);
       this.palmRefL.position.set(0.24, 0.24, -0.27);
       this.magSocket.position.set(0.0, -0.15, -0.095);
     } else if (isPistol) {
-      mesh.rotation.set(0.04, -0.68, 0.08);
-      mesh.scale.setScalar(1.16);
-      this.gripSocketR.position.set(0.0, -0.06, 0.04);
-      this.palmRefR.position.set(0.16, -0.06, -0.16);
-      this.gripSocketL.position.set(-0.02, -0.07, 0.02);
-      this.palmRefL.position.set(-0.18, -0.05, -0.16);
-      this.magSocket.position.set(0.0, -0.14, 0.04);
+      // 1-HANDED TACTICAL RAISED PISTOL HOLD (chest / head-line level, barrel angled cleanly up & forward!)
+      mesh.rotation.order = 'YXZ';
+      mesh.rotation.set(0.68, Math.PI - 0.16, -0.08);
+      mesh.scale.setScalar(1.18);
+      this.gripSocketR.position.set(0.0, -0.065, 0.045);
+      this.palmRefR.position.set(-0.16, -0.065, 0.18);
+      this.gripSocketL.position.set(0.0, -0.065, 0.045);
+      this.palmRefL.position.set(0.16, -0.065, 0.18);
+      this.magSocket.position.set(0.0, -0.14, 0.045);
     } else if (isBow) {
-      mesh.rotation.set(0.10, -0.95, 0.22);
+      mesh.rotation.set(0.08, Math.PI - 0.72, 0.14);
       mesh.scale.setScalar(0.95);
       this.gripSocketL.position.set(0.0, 0.0, -0.04);
-      this.palmRefL.position.set(0.20, 0.04, -0.20);
+      this.palmRefL.position.set(-0.18, 0.04, 0.18);
       this.gripSocketR.position.set(0.0, -0.06, 0.16);
-      this.palmRefR.position.set(0.16, -0.06, -0.10);
+      this.palmRefR.position.set(-0.16, -0.06, 0.10);
       this.magSocket.position.set(0.0, 0.0, 0.0);
     } else {
-      // Melee weapons (machete, axe, bat, hammer, spear): hero holds confidently angled across front!
-      mesh.rotation.set(0.32, -0.65, -0.58);
+      // MELEE WEAPONS (axe, machete, bat, hammer, spear):
+      // Hero faces +Z while weapon cutting blade is at local -Z -> rotate Y by Math.PI so the sharp
+      // cutting edge faces STRICTLY FORWARD (+Z away from the Hero — NEVER toward his face/chest!)
+      // Negative rotX (-0.22) leans the upper blade/head FORWARD away from the Hero's face!
+      mesh.rotation.order = 'YXZ';
+      mesh.rotation.set(-0.22, Math.PI + 0.12, -0.08);
       mesh.scale.setScalar(wid === 'spear' ? 0.86 : 1.06);
-      this.gripSocketR.position.set(0.0, -0.04, 0.0);
-      this.palmRefR.position.set(0.18, -0.04, -0.18);
-      this.gripSocketL.position.set(0.0, 0.18, -0.04);
-      this.palmRefL.position.set(0.20, 0.18, -0.20);
+      this.gripSocketR.position.set(0.0, -0.06, 0.0);
+      this.palmRefR.position.set(-0.18, -0.06, 0.16);
+      this.gripSocketL.position.set(0.0, 0.16, 0.0);
+      this.palmRefL.position.set(0.18, 0.16, 0.16);
       this.magSocket.position.set(0.0, 0.06, 0.0);
     }
     mesh.add(this.gripSocketR, this.palmRefR, this.gripSocketL, this.palmRefL, this.magSocket);
@@ -1072,49 +1094,84 @@ export class LobbyStage {
   _applyPose(dt) {
     const mode = this._heroWeaponMode || 'two_hand';
     let rPX = -0.04, rPY = 0.26, rPZ = 0.30;
-    if (mode === 'pistol') { rPX = -0.16; rPY = 0.29; rPZ = 0.36; }
-    else if (mode === 'melee') { rPX = -0.20; rPY = 0.28; rPZ = 0.28; }
-    else if (mode === 'bow') { rPX = 0.02; rPY = 0.30; rPZ = 0.32; }
+    if (mode === 'sniper') { rPX = -0.16; rPY = 0.63; rPZ = -0.04; }
+    else if (mode === 'pistol') { rPX = -0.32; rPY = 0.56; rPZ = 0.24; }
+    else if (mode === 'melee') { rPX = -0.31; rPY = 0.26; rPZ = 0.32; }
+    else if (mode === 'bow') { rPX = 0.06; rPY = 0.30; rPZ = 0.34; }
 
     let rRX = 0, rRY = 0, rRZ = 0;
-    let headRX = 0.02, headRY = 0.18 + Math.sin(this.t * 0.7) * 0.10;
-    let torsoRY = -0.18;
+    let headRX = 0.02, headRY = 0.16 + Math.sin(this.t * 0.7) * 0.10;
+    let torsoRY = mode === 'sniper' ? -0.10 : mode === 'pistol' ? -0.14 : -0.18;
     let magTapBlend = 0;
 
-    // 10-Second Warzone Idle Weapon Inspection Animations in the Lobby!
-    if (this.inspectT > 0 && mode !== 'hands') {
+    // 10-Second Weapon-Specific Idle Inspection Animations in the Lobby!
+    if (this.inspectT > 0) {
       const u = Math.min(1, this.inspectT / this.inspectDur);
       const env = Math.sin(u * Math.PI);
-      if (this.inspectStyle === 0) {
+      if (mode === 'sniper') {
+        // Sniper shoulder check: lifts barrel slightly off shoulder, tilts optic into view, glances left, then rests back!
         const tilt = Math.sin(u * Math.PI * 2);
-        rPY += 0.12 * env;
-        rPZ += 0.07 * env;
-        rRX += 0.24 * env + tilt * 0.32 * env;
-        rRY += 0.36 * env;
-        rRZ += -0.22 * tilt * env;
-        headRX = 0.22 * env;
-        headRY = 0.06 + tilt * 0.18 * env;
-      } else if (this.inspectStyle === 1 && mode === 'two_hand') {
-        const tap = Math.pow(Math.max(0, Math.sin(u * Math.PI * 3)), 4);
-        magTapBlend = Math.sin(Math.min(1, Math.max(0, (u - 0.15) / 0.70)) * Math.PI);
-        rPX += 0.04 * env;
-        rPY += 0.14 * env - tap * 0.03;
+        rPY += 0.07 * env;
         rPZ += 0.06 * env;
-        rRX += 0.36 * env - tap * 0.12;
+        rRX += -0.16 * env + tilt * 0.14 * env;
         rRY += 0.22 * env;
-        rRZ += 0.32 * env;
-        headRX = 0.26 * env;
-        headRY = 0.02 * env;
-      } else {
-        const sweep = Math.sin(u * Math.PI * 2);
-        rPY += 0.13 * env;
-        rPZ += 0.05 * env;
-        rRX += -0.18 * env;
-        rRY += 0.48 * env + sweep * 0.22 * env;
-        rRZ += -0.22 * env;
-        torsoRY = -0.18 - 0.10 * env;
-        headRX = 0.10 * env;
-        headRY = 0.26 + sweep * 0.16 * env;
+        rRZ += 0.14 * env;
+        headRX = -0.08 * env;
+        headRY = -0.24 * env + tilt * 0.14 * env;
+      } else if (mode === 'pistol') {
+        // 1-Handed Pistol Inspect: brings gun slightly forward to inspect slide/barrel side-to-side, then re-cocks!
+        const flip = Math.sin(u * Math.PI * 2);
+        rPX += 0.08 * env;
+        rPY += 0.04 * env;
+        rPZ += 0.12 * env;
+        rRX += -0.32 * env;
+        rRY += 0.35 * env + flip * 0.28 * env;
+        rRZ += flip * 0.48 * env;
+        headRX = 0.14 * env;
+        headRY = -0.14 * env + flip * 0.12 * env;
+      } else if (mode === 'melee') {
+        // Melee Blade Inspect: raises axe/machete forward (sharp edge still facing strictly forward!) & tilts left/right!
+        const sway = Math.sin(u * Math.PI * 2);
+        rPX += 0.09 * env;
+        rPY += 0.16 * env;
+        rPZ += 0.08 * env;
+        rRX += -0.18 * env + sway * 0.14 * env;
+        rRY += sway * 0.26 * env;
+        rRZ += sway * 0.22 * env;
+        headRX = 0.14 * env;
+        headRY = -0.12 * env + sway * 0.14 * env;
+      } else if (mode !== 'hands') {
+        if (this.inspectStyle === 0) {
+          const tilt = Math.sin(u * Math.PI * 2);
+          rPY += 0.12 * env;
+          rPZ += 0.07 * env;
+          rRX += 0.24 * env + tilt * 0.32 * env;
+          rRY += 0.36 * env;
+          rRZ += -0.22 * tilt * env;
+          headRX = 0.22 * env;
+          headRY = 0.06 + tilt * 0.18 * env;
+        } else if (this.inspectStyle === 1 && mode === 'two_hand') {
+          const tap = Math.pow(Math.max(0, Math.sin(u * Math.PI * 3)), 4);
+          magTapBlend = Math.sin(Math.min(1, Math.max(0, (u - 0.15) / 0.70)) * Math.PI);
+          rPX += 0.04 * env;
+          rPY += 0.14 * env - tap * 0.03;
+          rPZ += 0.06 * env;
+          rRX += 0.36 * env - tap * 0.12;
+          rRY += 0.22 * env;
+          rRZ += 0.32 * env;
+          headRX = 0.26 * env;
+          headRY = 0.02 * env;
+        } else {
+          const sweep = Math.sin(u * Math.PI * 2);
+          rPY += 0.13 * env;
+          rPZ += 0.05 * env;
+          rRX += -0.18 * env;
+          rRY += 0.48 * env + sweep * 0.22 * env;
+          rRZ += -0.22 * env;
+          torsoRY = -0.18 - 0.10 * env;
+          headRX = 0.10 * env;
+          headRY = 0.26 + sweep * 0.16 * env;
+        }
       }
     }
 
@@ -1133,11 +1190,13 @@ export class LobbyStage {
     this.charHead.rotation.y = mix(this.charHead.rotation.y, headRY);
 
     if (mode === 'hands') {
-      // Heroic unarmed fighter guard pose
-      this.armR.rotation.set(-0.36, 0.15, -0.12);
-      this.forearmR.rotation.set(-0.78, 0, 0);
-      this.armL.rotation.set(-0.42, -0.18, 0.12);
-      this.forearmL.rotation.set(-0.84, 0, 0);
+      // Heroic unarmed fighter guard pose (+ 10-second knuckle-check weave!)
+      const u = this.inspectT > 0 ? Math.min(1, this.inspectT / this.inspectDur) : 0;
+      const weave = this.inspectT > 0 ? Math.sin(u * Math.PI * 2) * Math.sin(u * Math.PI) * 0.28 : 0;
+      this.armR.rotation.set(-0.36 - Math.abs(weave) * 0.4, 0.15 + weave, -0.12);
+      this.forearmR.rotation.set(-0.78 - Math.abs(weave) * 0.35, 0, 0);
+      this.armL.rotation.set(-0.42 - Math.abs(weave) * 0.4, -0.18 + weave, 0.12);
+      this.forearmL.rotation.set(-0.84 - Math.abs(weave) * 0.35, 0, 0);
       return;
     }
 
@@ -1153,10 +1212,13 @@ export class LobbyStage {
     toTorso(this.palmRefR, this._ikPalmR).sub(this._ikTargetR).normalize();
     solveArmIK(this.armR, this.forearmR, this._ikTargetR, this._poleR, this._ikPalmR, 0.26, 0.265);
 
-    if (mode === 'melee') {
-      // Relaxed balanced combat left guard arm when holding 1-handed axe/machete/bat/hammer
-      this.armL.rotation.set(-0.28, -0.16, 0.14);
-      this.forearmL.rotation.set(-0.62, 0, 0);
+    if (mode === 'melee' || mode === 'pistol' || mode === 'sniper') {
+      // Natural relaxed left arm for 1-handed Pistol, 1-handed Shoulder Sniper, and 1-handed Melee weapons!
+      const idleSwing = Math.sin(this.t * 1.4) * 0.03;
+      const lArmRX = mode === 'sniper' ? (-0.08 + idleSwing) : mode === 'pistol' ? (-0.14 + idleSwing) : (-0.22 + idleSwing);
+      const lForeRX = mode === 'sniper' ? -0.26 : mode === 'pistol' ? -0.34 : -0.46;
+      this.armL.rotation.set(lArmRX, -0.10, 0.12);
+      this.forearmL.rotation.set(lForeRX, 0, 0);
     } else {
       toTorso(this.gripSocketL, this._ikTargetL);
       if (magTapBlend > 0.01) {
@@ -1191,6 +1253,7 @@ export class LobbyStage {
   resize(w, h) {
     this.camera.aspect = (w || 840) / (h || 390);
     this.camera.updateProjectionMatrix();
+    if (this._camMode === 'vault') this.setCameraMode('vault');
   }
 
   render(dt) {

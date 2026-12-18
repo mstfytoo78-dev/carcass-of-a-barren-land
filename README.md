@@ -1,4 +1,4 @@
-# 🧟 Zombie Dayjur — 3D Survival (v1.7.9.9)
+# 🧟 Zombie Dayjur — 3D Survival (v1.8.0)
 
 A 3D open-world zombie survival game built for **Android (APK)**, **iPhone / iPad (iOS Safari PWA)**, and **PC / Mac Web Browsers** with Three.js. Play solo, team up with friends online over the internet, or connect over local Wi-Fi / phone hotspot with zero internet required.
 
@@ -13,7 +13,25 @@ Created and maintained by **Mustafa** ([`mstfytoo78-dev/carcass-of-a-barren-land
   <img src="assets/zombie-banner.gif" alt="Zombie Dayjur — 3D Zombie" width="320" />
 </p>
 
-## 🔥 What's New in v1.7.9.9
+## 🔥 What's New in v1.8.0
+- **🧰 Redesigned Full-Height Right-Side Vault & Full-Body Hero Camera (`index.html`, `css/style.css`, `js/ui.js`, `js/lobby.js`):**
+  - Replaced the floating Vault box with a full-height edge-to-edge **Right-Side Armory/Vault** featuring a far-right vertical category rail (**Outfits / Weapons / Emotes**) and a front-right scrollable items list with zero tab overlap (`.wardrobe-grid` hidden specificity fixed) and Lobby HUD cleanly tucked away while inside the Vault.
+  - Recalibrated Vault camera framing (`setCameraMode('vault')`) dynamically across mobile and desktop aspect ratios so the entire 3D Hero stands unobstructed head-to-toe in the open left half of the screen.
+- **🔫 Signature Weapon Holds & Strictly Forward Melee Blades (`js/lobby.js`, `js/player.js`, `js/multiplayer.js`):**
+  - **Pistol / Flare Gun:** One-handed raised tactical hold at chest/head-line level with relaxed balanced left arm.
+  - **Sniper Rifle:** Signature one-handed carry resting across the **right shoulder** with the barrel/muzzle pointing cleanly **left** (automatically drops into 2-handed aim when scoping/firing/reloading in gameplay).
+  - **Axe & Machete:** Fixed Lobby & In-Game blade alignment so sharp cutting edges strictly face **forward away from the player** in 1P, 3P, and Lobby.
+- **🚗 Vehicle Attack Mode Full Perspectives (`FP / TP / Front`) + Smart Door Windows (`js/vehicles.js`, `js/player.js`, `js/weapons.js`, `js/multiplayer.js`):**
+  - Enabled full camera switching (**1st-Person**, **3rd-Person**, and **Front**) during Passenger Window Attack Mode, rendering your full character perched on the open car door sill holding and aiming your real equipped weapon.
+  - Added per-door glass tracking (`sideWindows`: `fl, fr, rl, rr`) so ONLY the active passenger's door window rolls down completely during Attack Mode and returns automatically when Attack Mode turns off or when switching seats/exiting (synced in Co-Op).
+- **🤸 Real Takeoff-Drop Jump & Roll Physics (`js/player.js`):**
+  - Fall distance during jumps now measures real vertical drop below takeoff ground (`_airStartY - floor`) instead of jump apex height — guaranteeing **0% fall damage and no unwanted rolling** on normal jumps across flat or mildly sloped terrain (damage strictly starts at real `>= 2m` drops).
+- **🧤 Outfit-Matched 1st-Person Hands & Co-Op Synced 10-Second Weapon Inspections (`js/weapons.js`, `js/player.js`, `js/main.js`, `js/multiplayer.js`):**
+  - 1st-person sleeves, cuffs, tactical gloves, and skin colors automatically match your equipped outfit (`Weapons.applyOutfit()`).
+  - 10-second idle weapon inspection animations work across Lobby, 1P, and 3P and broadcast live to Co-Op teammates (`it`, `is`).
+- **🌍 Full 8-Language Translation Parity (`js/i18n.js`):** Updated all new UI/toast strings and release notes across `ar, en, tr, fr, es, de, ru, fa`.
+
+## 🔥 Previous Update — v1.7.9.9
 - **🧰 3D Lobby Vault (`خزنة`), Expanded 6-Player Stage, Wall Weapon Rack & Back Window Zombies (`js/lobby.js`, `js/coop.js`, `js/ui.js`):**
   - Renamed Outfits to **Vault (`🧰 خزنة`)** with smooth camera zoom onto the Hero to switch **Outfits**, **real 3D/GLB Lobby Weapons** (`profile.lobbyWeapon`), and an **Emotes (Coming Soon)** tab.
   - Widened the 3D Lobby platform & 6-player formation (`SQUAD_SLOTS_6`), mounted a lit **Tactical 3D Wall Weapon Rack**, built a **center rear Lookout Window with repeating animated running & waving 3D zombies**, upgraded the 5-tier frosted Christmas Tree, and translated the 2027 countdown billboard across all 8 languages.
