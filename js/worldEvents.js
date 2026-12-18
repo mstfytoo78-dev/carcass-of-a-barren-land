@@ -11,19 +11,35 @@ import { ITEMS } from './items.js';
 import { buildWeaponMesh } from './weapons.js';
 
 export const TRADER_DEALS = [
-  { id: 'buy_flare_gun', cat: 'ammo',  label: '🚨 مسدس النجاة (فلير غان) + 1 طلقة', cost: { gold: 5 }, give: { flare_gun: 1, flare_ammo: 1 }, maxStock: 1 },
-  { id: 'buy_flare_ammo', cat: 'ammo', label: '🧨 طلقات فلير ×2',                   cost: { gold: 3 }, give: { flare_ammo: 2 },              maxStock: 3 },
-  { id: 'buy_sniper_am', cat: 'ammo',  label: '🟣 رصاص قناص .308 ×12',              cost: { gold: 2 }, give: { ammo_sniper: 12 },            maxStock: 4 },
-  { id: 'buy_556_am', cat: 'ammo',     label: '🟢 رصاص M4 (5.56) ×40',              cost: { gold: 2 }, give: { ammo_556: 40 },               maxStock: 5 },
-  { id: 'buy_762_am', cat: 'ammo',     label: '🟡 رصاص AKM/PKM (7.62) ×40',         cost: { gold: 2 }, give: { ammo_762: 40 },               maxStock: 5 },
-  { id: 'buy_medkit', cat: 'supplies',     label: '🏥 حقيبة إسعاف ×2',                  cost: { gold: 2 }, give: { medkit: 2 },                  maxStock: 4 },
-  { id: 'buy_foodpack', cat: 'supplies',   label: '🥫 طعام معلّب ×3 + 🧴 ماء ×3',       cost: { gold: 1 }, give: { canned: 3, water_bottle: 3 }, maxStock: 6 },
-  { id: 'buy_rod', cat: 'supplies',        label: '🎣 سنارة صيد + 🪓 فأس',              cost: { gold: 2 }, give: { fishing_rod: 1, axe: 1 },     maxStock: 2 },
-  { id: 'buy_fuel', cat: 'supplies',       label: '⛽ وقود ×2 + 🔧 طقم إصلاح',          cost: { gold: 2 }, give: { fuel: 2, repair_kit: 1 },     maxStock: 4 },
-  { id: 'buy_turret', cat: 'defense',     label: '🔫 برج رشاش آلي (دفاع)',             cost: { gold: 4 }, give: { turret: 1 },                  maxStock: 2 },
-  { id: 'buy_mine', cat: 'defense',       label: '💣 ألغام أرضية ×3',                  cost: { gold: 2 }, give: { landmine: 3 },                maxStock: 4 },
-  { id: 'sell_scrap', cat: 'sell',     label: '🪙 بيع 15 خردة ← 2 ذهب',             cost: { scrap: 15 }, give: { gold: 2 },                   maxStock: 8, isSell: true },
-  { id: 'sell_iron', cat: 'sell',      label: '🪙 بيع 6 حديد ← 2 ذهب',              cost: { iron: 6 },   give: { gold: 2 },                   maxStock: 8, isSell: true },
+  // ── 🔫 الأسلحة (نفس مجسمات أسلحة اللاعب 3D/GLB) ──
+  { id: 'buy_pistol',    cat: 'weapons',  previewItem: 'pistol',      label: 'مسدس 9 ملم + 24 طلقة',           cost: { gold: 2 }, give: { pistol: 1, ammo_9mm: 24 },     maxStock: 2 },
+  { id: 'buy_shotgun',   cat: 'weapons',  previewItem: 'shotgun',     label: 'بندقية خرطوش + 12 طلقة',         cost: { gold: 3 }, give: { shotgun: 1, ammo_shell: 12 },  maxStock: 2 },
+  { id: 'buy_rifle',     cat: 'weapons',  previewItem: 'rifle',       label: 'رشاش AKM + 30 طلقة',             cost: { gold: 4 }, give: { rifle: 1, ammo_762: 30 },      maxStock: 2 },
+  { id: 'buy_m4',        cat: 'weapons',  previewItem: 'm4',          label: 'بندقية M4 + 30 طلقة',            cost: { gold: 4 }, give: { m4: 1, ammo_556: 30 },         maxStock: 2 },
+  { id: 'buy_m60',       cat: 'weapons',  previewItem: 'm60',         label: 'بيكيسي PKM + 60 طلقة',           cost: { gold: 6 }, give: { m60: 1, ammo_762: 60 },        maxStock: 1 },
+  { id: 'buy_sniper',    cat: 'weapons',  previewItem: 'sniper',      label: 'قناص + 10 طلقات .308',           cost: { gold: 6 }, give: { sniper: 1, ammo_sniper: 10 },  maxStock: 1 },
+  { id: 'buy_flare_gun', cat: 'weapons',  previewItem: 'flare_gun',   label: 'مسدس النجاة (فلير) + طلقة',      cost: { gold: 5 }, give: { flare_gun: 1, flare_ammo: 1 }, maxStock: 1 },
+  { id: 'buy_machete',   cat: 'weapons',  previewItem: 'machete',     label: 'ساطور قتالي',                    cost: { gold: 2 }, give: { machete: 1 },                  maxStock: 3 },
+  { id: 'buy_bow',       cat: 'weapons',  previewItem: 'bow',         label: 'قوس صيد + 12 سهم',               cost: { gold: 2 }, give: { bow: 1, arrow: 12 },           maxStock: 2 },
+  // ── 🧨 الذخيرة ──
+  { id: 'buy_flare_ammo', cat: 'ammo',    previewItem: 'flare_ammo',  label: 'طلقات فلير ×2',                  cost: { gold: 3 }, give: { flare_ammo: 2 },               maxStock: 3 },
+  { id: 'buy_9mm_am',     cat: 'ammo',    previewItem: 'ammo_9mm',    label: 'رصاص 9 ملم ×36',                 cost: { gold: 1 }, give: { ammo_9mm: 36 },                maxStock: 6 },
+  { id: 'buy_shell_am',   cat: 'ammo',    previewItem: 'ammo_shell',  label: 'خرطوش ×18',                      cost: { gold: 2 }, give: { ammo_shell: 18 },              maxStock: 5 },
+  { id: 'buy_556_am',     cat: 'ammo',    previewItem: 'ammo_556',    label: 'رصاص M4 (5.56) ×40',             cost: { gold: 2 }, give: { ammo_556: 40 },                maxStock: 5 },
+  { id: 'buy_762_am',     cat: 'ammo',    previewItem: 'ammo_762',    label: 'رصاص AKM/PKM (7.62) ×40',        cost: { gold: 2 }, give: { ammo_762: 40 },                maxStock: 5 },
+  { id: 'buy_sniper_am',  cat: 'ammo',    previewItem: 'ammo_sniper', label: 'رصاص قناص .308 ×12',             cost: { gold: 2 }, give: { ammo_sniper: 12 },             maxStock: 4 },
+  // ── 🧰 المؤن والأدوات ──
+  { id: 'buy_medkit',     cat: 'supplies', previewItem: 'medkit',       label: 'حقيبة إسعاف ×2',               cost: { gold: 2 }, give: { medkit: 2 },                   maxStock: 4 },
+  { id: 'buy_foodpack',   cat: 'supplies', previewItem: 'canned',       label: 'طعام معلّب ×3 + ماء ×3',       cost: { gold: 1 }, give: { canned: 3, water_bottle: 3 },  maxStock: 6 },
+  { id: 'buy_waterpack',  cat: 'supplies', previewItem: 'water_bottle', label: 'زجاجات ماء ×4 + مشروب ×2',     cost: { gold: 1 }, give: { water_bottle: 4, soda: 2 },    maxStock: 6 },
+  { id: 'buy_rod',        cat: 'supplies', previewItem: 'fishing_rod',  label: 'سنارة صيد + فأس',              cost: { gold: 2 }, give: { fishing_rod: 1, axe: 1 },      maxStock: 2 },
+  { id: 'buy_fuel',       cat: 'supplies', previewItem: 'fuel',         label: 'جالون وقود ×2 + عدة إصلاح',    cost: { gold: 2 }, give: { fuel: 2, repair_kit: 1 },      maxStock: 4 },
+  // ── 🛡️ الدفاع ──
+  { id: 'buy_turret',     cat: 'defense',  previewItem: 'turret',       label: 'برج رشاش آلي (دفاع)',          cost: { gold: 4 }, give: { turret: 1 },                   maxStock: 2 },
+  { id: 'buy_mine',       cat: 'defense',  previewItem: 'landmine',     label: 'ألغام أرضية ×3',               cost: { gold: 2 }, give: { landmine: 3 },                 maxStock: 4 },
+  // ── 🪙 البيع ──
+  { id: 'sell_scrap',     cat: 'sell',     previewItem: 'scrap',        label: 'بيع 15 خردة ← 2 ذهب',          cost: { scrap: 15 }, give: { gold: 2 },                 maxStock: 8, isSell: true },
+  { id: 'sell_iron',      cat: 'sell',     previewItem: 'iron',         label: 'بيع 6 حديد ← 2 ذهب',           cost: { iron: 6 },   give: { gold: 2 },                 maxStock: 8, isSell: true },
 ];
 
 // Deterministic day hash so all 6 co-op players roll the exact same daily discount on the same day
@@ -636,13 +652,16 @@ export class WorldEvents {
     grp.add(npc);
 
     this.scene.add(grp);
+    if (this.G.engine && typeof this.G.engine.applyToObject === 'function') {
+      this.G.engine.applyToObject(grp);
+    }
 
-    // Interaction point is right in front of the open serving window (z + 2.85)
+    // Interaction point is right in front of the open serving window (z + 2.95)
     this.trader = {
       kind: 'trader',
       x: tx,
       y: ty + floorY,
-      z: tz + 2.85,
+      z: tz + 2.95,
       houseX: tx,
       houseZ: tz,
       safeRadius: 14,
@@ -686,9 +705,9 @@ export class WorldEvents {
       // Solid front porch pillars
       this.G.grid.add({ kind: 'box', x: tx - 2.9, z: tz + 2.95, hx: 0.14, hz: 0.14, solid: true, top: ty + floorY + 2.6, ref: { kind: 'wall' } });
       this.G.grid.add({ kind: 'box', x: tx + 2.9, z: tz + 2.95, hx: 0.14, hz: 0.14, solid: true, top: ty + floorY + 2.6, ref: { kind: 'wall' } });
-      // Interactable Trader window node
+      // Generous interactable Trader window node covering the entire front porch!
       this.G.grid.add({
-        kind: 'circle', x: tx, z: tz + 2.95, r: 1.35,
+        kind: 'circle', x: tx, z: tz + 3.05, r: 2.15,
         solid: false, ref: this.trader,
       });
     }
@@ -703,7 +722,7 @@ export class WorldEvents {
     if (!deal) return false;
     const rem = this.getDealStock(dealId);
     if (rem <= 0) {
-      if (!fromRemote) this.G.ui.toast('📦 نفد هذا الغرض من المخزون — يتجدد غداً!');
+      if (!fromRemote && this.G.ui && this.G.ui.toast) this.G.ui.toast('📦 نفد هذا الغرض من المخزون — يتجدد غداً!');
       return false;
     }
 
@@ -712,14 +731,17 @@ export class WorldEvents {
       const inv = this.G.inv;
       for (const [k, n] of Object.entries(effCost)) {
         if (!inv.has(k, n)) {
-          this.G.ui.toast('❌ مواردك لا تكفي لإتمام الصفقة!');
+          if (this.G.ui && this.G.ui.toast) this.G.ui.toast('❌ مواردك لا تكفي لإتمام الصفقة!');
           return false;
         }
       }
       for (const [k, n] of Object.entries(effCost)) inv.remove(k, n);
       for (const [k, n] of Object.entries(deal.give)) inv.add(k, n);
-      this.G.audio.pickup();
-      this.G.ui.toast(`✅ تم الشراء: ${deal.label}`);
+      if (this.G.audio && this.G.audio.pickup) this.G.audio.pickup();
+      if (this.G.ui) {
+        if (this.G.ui.updateHotbar) this.G.ui.updateHotbar();
+        if (this.G.ui.toast) this.G.ui.toast(`✅ ${deal.isSell ? 'تم البيع' : 'تم الشراء'}: ${deal.label}`);
+      }
     }
 
     this.traderStock[dealId] = Math.max(0, rem - 1);
@@ -1047,9 +1069,10 @@ export class WorldEvents {
         if (this.trader.shopLight) this.trader.shopLight.intensity = isNightNow ? 0.35 : 1.8;
         if (isNightNow) {
           const modal = document.getElementById('trader-modal');
-          if (modal && !modal.classList.contains('hidden')) {
-            modal.classList.add('hidden');
-            if (G.ui) G.ui.toast('🌙 أغلق التاجر محله مع حلول الليل! يفتح صباحاً.', 4);
+          if ((modal && !modal.classList.contains('hidden')) || (G.ui && G.ui.traderOpen)) {
+            if (G.ui && typeof G.ui.closeTraderShop === 'function') G.ui.closeTraderShop();
+            else if (modal) modal.classList.add('hidden');
+            if (G.ui && G.ui.toast) G.ui.toast('🌙 أغلق التاجر محله مع حلول الليل! يفتح صباحاً.', 4);
           }
         }
       }

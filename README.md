@@ -1,4 +1,4 @@
-# 🧟 Zombie Dayjur — 3D Survival (v1.7.9.5)
+# 🧟 Zombie Dayjur — 3D Survival (v1.7.9.6)
 
 A 3D open-world zombie survival game built for Android and Web with Three.js. Play solo, team up with friends online over the internet, or connect over local Wi-Fi / phone hotspot with zero internet required.
 
@@ -9,6 +9,21 @@ Created and maintained by **Mustafa** ([`mstfytoo78-dev/carcass-of-a-barren-land
 <p align="center">
   <img src="assets/zombie-banner.gif" alt="Zombie Dayjur — 3D Zombie" width="320" />
 </p>
+
+## 🔥 What's New in v1.7.9.6
+- **🧟 Zombie-Only Multi-Zombie Choreographed Death Finisher (Full Co-Op Sync):**
+  - Triggers **strictly when zombies kill the player** (never on fall, cliff, drowning, hunger, thirst, or bleed deaths).
+  - When multiple zombies swarm a fallen player, they split into distinct choreographed roles around the corpse:
+    1. **Zombie #1 (`arm_ripper`):** Cuts off the right arm, reveals the shoulder stump with arterial spray, and shakes/gnaws the severed 3D arm prop.
+    2. **Zombie #2 (`leg_taker`):** Tears off the player's lower legs/feet and drags away the severed 3D leg & boot prop.
+    3. **Zombie #3 (`head_drinker`):** Decapitates the player's head (triggering an upward neck blood fountain), raises the severed 3D Spec-Ops head overhead with both hands, tilts its head back, and **drinks the dripping blood** pouring down onto its mouth.
+    4. **Zombies #4 & #5 (`brawler_a` & `brawler_b`):** Face each other straddling the torso, **brawl and shove each other** over the body, then both drop down together to tear and devour the torso.
+  - Fully synced with Co-Op friends (`p_finisher`, `zf`/`ff` state fields, remote neck/leg/arm stumps) and cleanly restores all body parts & drops zombie finisher props upon respawn.
+- **🏪 Trader Bug Fixes & Full-Screen 25%-Transparent 3D Trader Shop:**
+  - Fixed Trader front-porch interaction range/angle/LOS wall clipping, added a complete purchasable **Weapons** catalog (`Pistol`, `Shotgun`, `AKM`, `M4`, `PKM`, `Sniper`, `Flare Gun`, `Machete`, `Bow`), synced purchased items to the hotbar immediately, blocked movement/look/touch bleed-through while shopping, and closed the shop cleanly at nightfall.
+  - Redesigned the Trader Shop into an **edge-to-edge full-screen 25%-transparent UI** showcasing crisp **real 3D product models** rendered directly from the exact same player-held 3D/GLB weapon meshes (`buildWeaponMesh`) & 3D loot models (`buildLootModel`), with clear confirmed Arabic names, stock bars, discounts, and touch drag-scroll.
+
+---
 
 ## 🔥 What's New in v1.7.9.5
 - **🏔️ Realistic Fall & Slope Death Physics (Player, Zombies & Co-Op Sync):**

@@ -1176,6 +1176,8 @@ export class MultiplayerManager {
       sw: !!p.swimming,
       stm: p.stumbleT > 0 ? 1 : 0,
       ds: p.deathSceneActive ? (1 + (p._deathSeverStage || 0)) : 0,
+      zf: (p.deathSceneActive && p._deathZombieFinisher) ? 1 : 0,
+      ff: p.deathSceneActive ? (p._finisherFlags || 0) : 0,
       w: (this.G.weapons && this.G.weapons.current) || 'hands',
       vi,
       vs,
@@ -1965,6 +1967,14 @@ export class MultiplayerManager {
         rp.swimming = !!pkt.sw;
         rp.stumbling = !!pkt.stm;
         rp.deathStage = Number(pkt.ds) || 0;
+        if (rp.deathStage === 0) {
+          rp.deathZombieFinisher = false;
+          rp.finisherFlags = 0;
+          rp.deathAnimT = 0;
+        } else {
+          if (pkt.zf !== undefined) rp.deathZombieFinisher = !!pkt.zf;
+          if (pkt.ff !== undefined) rp.finisherFlags = (rp.finisherFlags || 0) | (Number(pkt.ff) || 0);
+        }
         rp.weapon = pkt.w || 'hands';
         rp.vehIdx = pkt.vi !== undefined ? Number(pkt.vi) : -1;
         rp.vehSeat = Number(pkt.vs) || 0;
@@ -2056,7 +2066,7 @@ export class MultiplayerManager {
           this.G.zombies.applyPhysEvent(pkt.kind, d);
         } else if (pkt.kind === 'a_impact' && this.G.animals && this.G.animals.applyRemoteImpact) {
           this.G.animals.applyRemoteImpact(d.aid, d.dmg, d.vx, d.vy, d.vz);
-        } else if (pkt.kind === 'p_death' || pkt.kind === 'p_sever') {
+        } else if (pkt.kind === 'p_death' || pkt.kind === 'p_sever' || pkt.kind === 'p_finisher') {
           const rp = this.remotePlayers.get(senderId);
           if (rp) {
             const px = Number.isFinite(d.x) ? Number(d.x) : rp.pos.x;
@@ -2064,23 +2074,53 @@ export class MultiplayerManager {
             const pz = Number.isFinite(d.z) ? Number(d.z) : rp.pos.z;
             if (pkt.kind === 'p_death') {
               rp.deathStage = Math.max(rp.deathStage || 0, 1);
+              rp.deathZombieFinisher = !!d.zf;
+              rp.finisherFlags = 0;
               rp.deathAnimT = 0;
               if (this.G.particles) {
                 if (this.G.particles.bloodSpray) this.G.particles.bloodSpray(px, py + 0.85, pz, 0, 1.4, 0, 20, 5.0, true);
                 if (this.G.particles.bloodPool) this.G.particles.bloodPool(px, py, pz, 1.25, true);
               }
               if (this.G.audio && this.G.audio.boneCrunch) this.G.audio.boneCrunch(0.75);
+            } else if (pkt.kind === 'p_finisher') {
+              const bit = Number(d.bit) || 0;
+              rp.deathZombieFinisher = true;
+              rp.finisherFlags = (rp.finisherFlags || 0) | bit | (Number(d.flags) || 0);
+              rp.deathStage = Math.max(rp.deathStage || 1, bit === 1 ? 2 : 3);
+              rp.finisherCols = {
+                jacket: Number(d.jacket) || 0x3b4d3b,
+                skin: Number(d.skin) || 0xd8a67f,
+                pants: Number(d.pants) || 0x2c332d,
+                vest: Number(d.vest) || 0x2b342b,
+              };
+              if (this.G.particles) {
+                if (bit === 4) {
+                  if (this.G.particles.bloodSpray) this.G.particles.bloodSpray(px, py + 0.36, pz + 0.3, 0, 3.4, 0.3, 28, 6.6, true);
+                  if (this.G.particles.bloodPool) this.G.particles.bloodPool(px, py, pz, 1.95, true);
+                } else {
+                  const side = bit === 1 ? 1 : -1;
+                  if (this.G.particles.bloodSpray) this.G.particles.bloodSpray(px + side * 0.25, py + 0.30, pz, side * 1.6, 2.1, 0.2, 22, 5.6, true);
+                  if (this.G.particles.bloodPool) this.G.particles.bloodPool(px, py, pz, bit === 8 ? 2.2 : 1.7, true);
+                }
+              }
+              if (this.G.audio) {
+                if ((bit === 2 || bit === 4) && this.G.audio.boneCrunch) this.G.audio.boneCrunch(0.9);
+                if (this.G.audio.fleshTear) this.G.audio.fleshTear(0.9);
+              }
             } else {
               const stg = Number(d.stage) || 1;
+              const bitForStg = stg === 1 ? 1 : 8;
               rp.deathStage = Math.max(rp.deathStage || 1, 1 + stg);
-              const col = Number(d.col) || 0x3b4d3b;
-              const side = stg === 1 ? 1 : -1;
-              if (this.G.particles) {
-                if (this.G.particles.bloodSpray) this.G.particles.bloodSpray(px + side * 0.28, py + 0.28, pz, side * 1.6, 2.0, 0.3, 20, 5.6, true);
-                if (this.G.particles.spawnLimb) this.G.particles.spawnLimb(px + side * 0.28, py + 0.34, pz, side * 2.5, 4.2, side * 1.2, col, [0.14, 0.50, 0.14]);
-                if (this.G.particles.bloodPool) this.G.particles.bloodPool(px, py, pz, stg === 1 ? 1.55 : 1.95, true);
+              if (!(rp.finisherFlags & bitForStg)) {
+                const col = Number(d.col) || 0x3b4d3b;
+                const side = stg === 1 ? 1 : -1;
+                if (this.G.particles) {
+                  if (this.G.particles.bloodSpray) this.G.particles.bloodSpray(px + side * 0.28, py + 0.28, pz, side * 1.6, 2.0, 0.3, 20, 5.6, true);
+                  if (this.G.particles.spawnLimb) this.G.particles.spawnLimb(px + side * 0.28, py + 0.34, pz, side * 2.5, 4.2, side * 1.2, col, [0.14, 0.50, 0.14]);
+                  if (this.G.particles.bloodPool) this.G.particles.bloodPool(px, py, pz, stg === 1 ? 1.55 : 1.95, true);
+                }
+                if (this.G.audio && this.G.audio.fleshTear) this.G.audio.fleshTear(0.8);
               }
-              if (this.G.audio && this.G.audio.fleshTear) this.G.audio.fleshTear(0.8);
             }
           }
         }
@@ -2592,7 +2632,7 @@ export class MultiplayerManager {
           rp.rig.root.position.copy(rp.pos);
           rp.rig.root.rotation.set(0, rp.yaw, 0);
 
-          // Lazy bloody shoulder stumps for Co-Op death-scene dismemberment sync
+          // Lazy bloody shoulder, neck & leg stumps for Co-Op multi-zombie finisher sync
           if (!rp.rig._stumpsInit && rp.rig.torso) {
             rp.rig._stumpsInit = true;
             const sMat = new THREE.MeshStandardMaterial({ color: 0x990b0b, roughness: 0.30 });
@@ -2600,15 +2640,38 @@ export class MultiplayerManager {
             sr.position.set(0.27, 0.46, 0); sr.visible = false;
             const sl = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), sMat);
             sl.position.set(-0.27, 0.46, 0); sl.visible = false;
-            rp.rig.torso.add(sr, sl);
+            const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.11, 0.12, 8), sMat);
+            sh.position.set(0, 0.61, 0); sh.visible = false;
+            rp.rig.torso.add(sr, sl, sh);
             rp.rig.stumpArmR = sr;
             rp.rig.stumpArmL = sl;
+            rp.rig.stumpHead = sh;
+            if (rp.rig.body) {
+              const sll = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.14, 0.165), sMat);
+              sll.position.set(-0.135, 0.44, 0); sll.visible = false;
+              const slr = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.14, 0.165), sMat);
+              slr.position.set(0.135, 0.78, 0); slr.visible = false;
+              rp.rig.body.add(sll, slr);
+              rp.rig.stumpLegL = sll;
+              rp.rig.stumpLegR = slr;
+            }
           }
           const dStage = rp.deathStage || 0;
-          if (rp.rig.armR) rp.rig.armR.visible = dStage < 2;
-          if (rp.rig.stumpArmR) rp.rig.stumpArmR.visible = dStage >= 2;
-          if (rp.rig.armL) rp.rig.armL.visible = dStage < 3;
-          if (rp.rig.stumpArmL) rp.rig.stumpArmL.visible = dStage >= 3;
+          const fFlags = dStage > 0 ? (rp.finisherFlags || 0) : 0;
+          const cutArmR = dStage > 0 && ((fFlags & 1) || (fFlags === 0 && dStage >= 2));
+          const cutLegs = dStage > 0 && !!(fFlags & 2);
+          const cutHead = dStage > 0 && !!(fFlags & 4);
+          const cutArmL = dStage > 0 && ((fFlags & 8) || (fFlags === 0 && dStage >= 3));
+          if (rp.rig.armR) rp.rig.armR.visible = !cutArmR;
+          if (rp.rig.stumpArmR) rp.rig.stumpArmR.visible = cutArmR;
+          if (rp.rig.armL) rp.rig.armL.visible = !cutArmL;
+          if (rp.rig.stumpArmL) rp.rig.stumpArmL.visible = cutArmL;
+          if (rp.rig.head) rp.rig.head.visible = !cutHead;
+          if (rp.rig.stumpHead) rp.rig.stumpHead.visible = cutHead;
+          if (rp.rig.shinL) rp.rig.shinL.visible = !cutLegs;
+          if (rp.rig.legR) rp.rig.legR.visible = !cutLegs;
+          if (rp.rig.stumpLegL) rp.rig.stumpLegL.visible = cutLegs;
+          if (rp.rig.stumpLegR) rp.rig.stumpLegR.visible = cutLegs;
 
           if (dStage > 0) {
             rp.deathAnimT = (rp.deathAnimT || 0) + dt;

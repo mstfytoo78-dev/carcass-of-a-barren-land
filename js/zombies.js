@@ -1111,6 +1111,462 @@ export class Zombies {
     return { x: tx, z: tz, navigating: false };
   }
 
+  // ==================== v1.7.9.6 MULTI-ZOMBIE CHOREOGRAPHED DEATH FINISHER ====================
+  // Strictly triggers ONLY when zombies kill a player (never on fall/drown/hunger/thirst/bleed!).
+  // Roles:
+  //   #1 arm_ripper   -> rips off right arm & shakes/gnaws the severed 3D arm
+  //   #2 leg_taker    -> tears & drags away feet/lower legs
+  //   #3 head_drinker -> decapitates head, lifts it overhead with both hands & drinks pouring blood
+  //   #4 & #5 brawler_a / brawler_b -> brawl/shove each other fighting over the body, then drop to devour torso!
+  _buildSeveredProp(kind, cols = {}) {
+    ensureAssets();
+    const g = new THREE.Group();
+    const jacketMat = new THREE.MeshStandardMaterial({ color: cols.jacket || 0x3b4d3b, roughness: 0.78 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: cols.skin || 0xd8a67f, roughness: 0.72 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: cols.pants || 0x2c332d, roughness: 0.84 });
+    const vestMat = new THREE.MeshStandardMaterial({ color: cols.vest || 0x2b342b, roughness: 0.75 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.72 });
+    const visorMat = new THREE.MeshStandardMaterial({ color: 0x163144, roughness: 0.16, metalness: 0.80 });
+
+    if (kind === 'arm') {
+      const upper = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.28, 0.13), jacketMat);
+      upper.position.y = 0.08;
+      const lower = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.24, 0.115), jacketMat);
+      lower.position.y = -0.16;
+      const glove = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.12, 0.10), darkMat);
+      glove.position.y = -0.32;
+      const bloodCap = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.09, 0.145), STUMP_MAT);
+      bloodCap.position.y = 0.23;
+      g.add(upper, lower, glove, bloodCap);
+      g.rotation.z = 0.45;
+    } else if (kind === 'legs') {
+      // Torn lower leg + combat boot + second torn foot/ankle gripped together!
+      const calf = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.36, 0.155), pantsMat);
+      calf.position.set(0, -0.02, 0);
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.12, 0.25), darkMat);
+      boot.position.set(0, -0.24, 0.04);
+      const bloodCap = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.10, 0.165), STUMP_MAT);
+      bloodCap.position.set(0, 0.18, 0);
+      const foot2 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.11, 0.22), darkMat);
+      foot2.position.set(0.14, -0.18, 0.02);
+      foot2.rotation.z = -0.35;
+      const cap2 = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.08, 0.13), STUMP_MAT);
+      cap2.position.set(0.15, -0.10, 0.0);
+      g.add(calf, boot, bloodCap, foot2, cap2);
+      g.rotation.x = 0.35;
+    } else if (kind === 'head') {
+      // Severed player Spec-Ops helmeted head held upside-down so dripping neck blood pours into zombie's upturned mouth!
+      const skull = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.26, 0.25), skinMat);
+      const gaiter = new THREE.Mesh(new THREE.BoxGeometry(0.265, 0.11, 0.265), darkMat);
+      gaiter.position.set(0, -0.06, 0);
+      const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.295, 0.155, 0.305), vestMat);
+      helmet.position.set(0, 0.10, 0);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.055, 0.04), visorMat);
+      visor.position.set(0, 0.02, 0.135);
+      const neckBlood = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.115, 0.11, 8), STUMP_MAT);
+      neckBlood.position.set(0, -0.16, 0);
+      g.add(skull, gaiter, helmet, visor, neckBlood);
+    }
+    return g;
+  }
+
+  _attachFinisherProp(z, kind, cols) {
+    if (!z || !z.rig || !kind) return;
+    if (z._finPropKind === kind && z._finProp) return;
+    this._detachFinisherProp(z);
+    const prop = this._buildSeveredProp(kind, cols);
+    if (kind === 'arm') {
+      prop.position.set(0, -0.52, 0.08);
+      z.rig.armR.add(prop);
+    } else if (kind === 'legs') {
+      prop.position.set(0, -0.52, 0.12);
+      z.rig.armL.add(prop);
+    } else if (kind === 'head') {
+      // Held right above Zombie #3's upturned open face so blood pours directly from severed neck into its mouth!
+      prop.position.set(0, 2.02, 0.24);
+      prop.rotation.set(0.22, Math.PI, 0);
+      z.rig.body.add(prop);
+    }
+    z._finProp = prop;
+    z._finPropKind = kind;
+  }
+
+  _detachFinisherProp(z) {
+    if (z && z._finProp) {
+      if (z._finProp.parent) z._finProp.parent.remove(z._finProp);
+      z._finProp = null;
+      z._finPropKind = '';
+    }
+  }
+
+  clearFinisherProps() {
+    for (let i = 0; i < this.list.length; i++) {
+      const z = this.list[i];
+      this._detachFinisherProp(z);
+      z._finRole = null;
+      z._finVictimKey = '';
+      z._finBrawlCd = 0;
+      z._finDrinkCd = 0;
+      if (z.rig && z.rig.armL && z.rig.armR) {
+        z.rig.armL.rotation.z = 0;
+        z.rig.armR.rotation.z = 0;
+      }
+      if (z.rig && z.rig.head) {
+        z.rig.head.rotation.x = 0;
+        z.rig.head.rotation.y = 0;
+      }
+    }
+  }
+
+  _getFinisherVictim() {
+    const G = this.G;
+    const p = G.player;
+    const mp = G.mp;
+    if (p && p.deathSceneActive && p._deathZombieFinisher) {
+      return {
+        key: 'local',
+        isLocal: true,
+        pos: p.pos,
+        yaw: p.yaw,
+        t: p.deathSceneT || 0,
+        cols: typeof p.getOutfitColorsHex === 'function' ? p.getOutfitColorsHex() : { jacket: 0x3b4d3b, skin: 0xd8a67f, pants: 0x2c332d, vest: 0x2b342b },
+        flags: p._finisherFlags || 0,
+        applyBit: (bit) => p.applyFinisherBit && p.applyFinisherBit(bit),
+        brawlerA: null,
+        brawlerB: null,
+      };
+    }
+    if (mp && mp.remotePlayers && mp.remotePlayers.size > 0) {
+      for (const rp of mp.remotePlayers.values()) {
+        if (!rp || !(rp.deathStage > 0) || !rp.deathZombieFinisher) continue;
+        return {
+          key: rp.id,
+          isLocal: false,
+          pos: rp.pos,
+          yaw: rp.yaw || 0,
+          t: rp.deathAnimT || 0,
+          cols: rp.finisherCols || { jacket: 0x3b4d3b, skin: 0xd8a67f, pants: 0x2c332d, vest: 0x2b342b },
+          flags: rp.finisherFlags || 0,
+          applyBit: null,
+          brawlerA: null,
+          brawlerB: null,
+        };
+      }
+    }
+    return null;
+  }
+
+  _assignFinisherRoles(victim) {
+    const ROLE_ORDER = ['arm_ripper', 'leg_taker', 'head_drinker', 'brawler_a', 'brawler_b'];
+    const taken = new Set();
+    const candidates = [];
+
+    for (let i = 0; i < this.list.length; i++) {
+      const z = this.list[i];
+      if (!z.alive || z.sleeping || z.wakeT > 0) continue;
+      const d = Math.hypot(z.pos.x - victim.pos.x, z.pos.z - victim.pos.z);
+      if (d > 16.0 || Math.abs(z.pos.y - victim.pos.y) > 3.5) continue;
+      if (z._finVictimKey === victim.key && z._finRole && ROLE_ORDER.includes(z._finRole) && !taken.has(z._finRole)) {
+        taken.add(z._finRole);
+        if (z._finRole === 'brawler_a') victim.brawlerA = z;
+        if (z._finRole === 'brawler_b') victim.brawlerB = z;
+      } else {
+        candidates.push({ z, d });
+      }
+    }
+
+    candidates.sort((a, b) => a.d - b.d);
+    let extraIdx = 0;
+    for (let i = 0; i < candidates.length; i++) {
+      const z = candidates[i].z;
+      let chosen = null;
+      for (let r = 0; r < ROLE_ORDER.length; r++) {
+        if (!taken.has(ROLE_ORDER[r])) {
+          chosen = ROLE_ORDER[r];
+          taken.add(chosen);
+          break;
+        }
+      }
+      if (!chosen) {
+        chosen = 'eater';
+        z._finExtraIdx = extraIdx++;
+      }
+      z._finVictimKey = victim.key;
+      z._finRole = chosen;
+      if (chosen === 'brawler_a') victim.brawlerA = z;
+      if (chosen === 'brawler_b') victim.brawlerB = z;
+    }
+  }
+
+  _stepFinisherZombie(z, victim, dt, isGuest = false) {
+    const G = this.G;
+    const role = z._finRole || 'eater';
+    const vt = victim.t;
+    // Player lies on back rotated by victim.yaw: +back = head direction, -back = feet direction, +right = right arm!
+    const backX = Math.sin(victim.yaw), backZ = Math.cos(victim.yaw);
+    const rightX = Math.cos(victim.yaw), rightZ = -Math.sin(victim.yaw);
+
+    let spotX = victim.pos.x, spotZ = victim.pos.z;
+    let lookX = victim.pos.x, lookZ = victim.pos.z;
+    const isBrawling = (role === 'brawler_a' || role === 'brawler_b') && vt < 3.05;
+
+    if (role === 'arm_ripper') {
+      const severed = (vt >= 0.72) || !!(victim.flags & 1);
+      const pull = severed ? 1.12 : 0.78;
+      spotX = victim.pos.x + rightX * pull + backX * 0.14;
+      spotZ = victim.pos.z + rightZ * pull + backZ * 0.14;
+      lookX = victim.pos.x + rightX * 0.25 + backX * 0.14;
+      lookZ = victim.pos.z + rightZ * 0.25 + backZ * 0.14;
+    } else if (role === 'leg_taker') {
+      const severed = (vt >= 1.25) || !!(victim.flags & 2);
+      const pull = severed ? 1.48 : 1.05;
+      spotX = victim.pos.x - backX * pull + rightX * 0.16;
+      spotZ = victim.pos.z - backZ * pull + rightZ * 0.16;
+      lookX = victim.pos.x - backX * 0.45;
+      lookZ = victim.pos.z - backZ * 0.45;
+    } else if (role === 'head_drinker') {
+      const severed = (vt >= 1.80) || !!(victim.flags & 4);
+      const pull = severed ? 1.32 : 1.04;
+      spotX = victim.pos.x + backX * pull;
+      spotZ = victim.pos.z + backZ * pull;
+      lookX = victim.pos.x + backX * 0.45;
+      lookZ = victim.pos.z + backZ * 0.45;
+    } else if (role === 'brawler_a' || role === 'brawler_b') {
+      const side = role === 'brawler_a' ? 1 : -1;
+      const shoveOsc = isBrawling ? Math.sin(vt * 8.5 + (side > 0 ? 0 : Math.PI)) * 0.14 : 0;
+      const distSide = isBrawling ? (0.86 + shoveOsc) : 0.72;
+      spotX = victim.pos.x + rightX * side * distSide - backX * 0.12;
+      spotZ = victim.pos.z + rightZ * side * distSide - backZ * 0.12;
+      const rival = role === 'brawler_a' ? victim.brawlerB : victim.brawlerA;
+      if (isBrawling && rival) {
+        lookX = rival.pos.x;
+        lookZ = rival.pos.z;
+      } else if (isBrawling) {
+        lookX = victim.pos.x - rightX * side * 0.9;
+        lookZ = victim.pos.z - rightZ * side * 0.9;
+      } else {
+        lookX = victim.pos.x - backX * 0.10;
+        lookZ = victim.pos.z - backZ * 0.10;
+      }
+    } else {
+      const ang = ((z._finExtraIdx || 0) * 1.18) + 0.65;
+      spotX = victim.pos.x + Math.cos(ang) * 1.55;
+      spotZ = victim.pos.z + Math.sin(ang) * 1.55;
+    }
+
+    z.alert = true;
+    z.lostT = 0;
+
+    const sdx = spotX - z.pos.x, sdz = spotZ - z.pos.z;
+    const sDist = Math.hypot(sdx, sdz);
+    const inSpot = sDist < 0.65;
+    if (sDist > 0.22) {
+      const moveSpd = (z.crawling ? z.spec.chase * 0.6 : z.spec.chase * 1.38) * (isGuest ? 0.85 : 1.0);
+      const step = Math.min(sDist, moveSpd * dt);
+      z.pos.x += (sdx / (sDist || 1)) * step;
+      z.pos.z += (sdz / (sDist || 1)) * step;
+      z.pos.y = this.terrain ? this.terrain.getHeight(z.pos.x, z.pos.z) : victim.pos.y;
+    }
+
+    const desiredYaw = inSpot
+      ? Math.atan2(lookX - z.pos.x, lookZ - z.pos.z)
+      : Math.atan2(sdx, sdz);
+    z.yaw = angleLerp(z.yaw, desiredYaw, Math.min(1, dt * 12));
+
+    z.animT += dt * (isBrawling ? 12.5 : inSpot ? 9.8 : 7.5);
+    const sw = Math.sin(z.animT);
+    z.rig.armL.rotation.z = 0;
+    z.rig.armR.rotation.z = 0;
+    if (z.rig.head) { z.rig.head.rotation.x = 0; z.rig.head.rotation.y = 0; }
+
+    if (!inSpot) {
+      // Sprinting urgently into finisher position!
+      z.rig.body.rotation.x = 0.12;
+      z.rig.body.position.y = 0;
+      z.rig.body.rotation.z = Math.sin(z.animT * 0.6) * 0.08;
+      z.rig.legL.rotation.x = sw * 0.68;
+      z.rig.legR.rotation.x = -sw * 0.68;
+      z.rig.armL.rotation.x = -1.45 + sw * 0.35;
+      z.rig.armR.rotation.x = -1.45 - sw * 0.35;
+    } else if (role === 'arm_ripper') {
+      const cutReady = vt >= 0.72 || !!(victim.flags & 1);
+      if (cutReady) {
+        if (victim.applyBit && !(victim.flags & 1)) {
+          victim.applyBit(1);
+          victim.flags |= 1;
+        }
+        this._attachFinisherProp(z, 'arm', victim.cols);
+        // Rears up shaking & biting the severed right arm!
+        z.rig.body.rotation.x = 0.20 + Math.sin(z.animT * 1.4) * 0.12;
+        z.rig.body.position.y = -0.04;
+        z.rig.body.rotation.z = Math.sin(z.animT * 1.1) * 0.12;
+        if (z.rig.head) z.rig.head.rotation.x = 0.22 + Math.sin(z.animT * 2.2) * 0.18;
+        z.rig.armR.rotation.x = -2.05 + Math.sin(z.animT * 1.8) * 0.35;
+        z.rig.armL.rotation.x = -1.75 - Math.sin(z.animT * 1.8) * 0.28;
+        z.rig.legL.rotation.x = -0.25;
+        z.rig.legR.rotation.x = 0.18;
+      } else {
+        // Sawing / wrenching right arm off!
+        z.rig.body.rotation.x = 0.76 + sw * 0.14;
+        z.rig.body.position.y = -0.24;
+        z.rig.body.rotation.z = sw * 0.12;
+        z.rig.armR.rotation.x = -1.75 + sw * 0.55;
+        z.rig.armL.rotation.x = -1.65 - sw * 0.55;
+        z.rig.legL.rotation.x = -0.78;
+        z.rig.legR.rotation.x = -0.78;
+      }
+      z.atkCd -= dt;
+      if (z.atkCd <= 0) {
+        z.atkCd = 0.52;
+        if (G.particles && G.particles.bloodSpray) {
+          G.particles.bloodSpray(z.pos.x, z.pos.y + (cutReady ? 1.15 : 0.40), z.pos.z, (Math.random() - 0.5) * 1.5, 1.4, (Math.random() - 0.5) * 1.5, 9, 4.0, true);
+        }
+        if (G.audio && G.audio.fleshTear && Math.random() < 0.55) G.audio.fleshTear(0.55);
+      }
+    } else if (role === 'leg_taker') {
+      const cutReady = vt >= 1.25 || !!(victim.flags & 2);
+      if (cutReady) {
+        if (victim.applyBit && !(victim.flags & 2)) {
+          victim.applyBit(2);
+          victim.flags |= 2;
+        }
+        this._attachFinisherProp(z, 'legs', victim.cols);
+        // Pulling & claiming the severed feet/lower legs!
+        z.rig.body.rotation.x = 0.34 + Math.sin(z.animT * 1.3) * 0.12;
+        z.rig.body.position.y = -0.10;
+        z.rig.body.rotation.z = Math.sin(z.animT * 0.9) * 0.14;
+        z.rig.armL.rotation.x = -1.95 + Math.sin(z.animT * 1.5) * 0.30;
+        z.rig.armR.rotation.x = -1.60 - Math.sin(z.animT * 1.5) * 0.25;
+        z.rig.legL.rotation.x = -0.35;
+        z.rig.legR.rotation.x = 0.25;
+      } else {
+        // Gripping ankles & yanking legs backward!
+        z.rig.body.rotation.x = 0.84 + sw * 0.12;
+        z.rig.body.position.y = -0.28;
+        z.rig.body.rotation.z = sw * 0.10;
+        z.rig.armL.rotation.x = -1.80 + sw * 0.50;
+        z.rig.armR.rotation.x = -1.80 - sw * 0.50;
+        z.rig.legL.rotation.x = -0.82;
+        z.rig.legR.rotation.x = -0.82;
+      }
+      z.atkCd -= dt;
+      if (z.atkCd <= 0) {
+        z.atkCd = 0.58;
+        if (G.particles && G.particles.bloodSpray) {
+          G.particles.bloodSpray(z.pos.x, z.pos.y + (cutReady ? 0.95 : 0.35), z.pos.z, (Math.random() - 0.5) * 1.4, 1.3, (Math.random() - 0.5) * 1.4, 8, 3.8, true);
+        }
+      }
+    } else if (role === 'head_drinker') {
+      const cutReady = vt >= 1.80 || !!(victim.flags & 4);
+      if (cutReady) {
+        if (victim.applyBit && !(victim.flags & 4)) {
+          victim.applyBit(4);
+          victim.flags |= 4;
+        }
+        this._attachFinisherProp(z, 'head', victim.cols);
+        // Lifts severed head high above upturned mouth with BOTH arms and drinks dripping blood!
+        z.rig.body.rotation.x = -0.18 + Math.sin(z.animT * 0.9) * 0.06;
+        z.rig.body.position.y = 0;
+        z.rig.body.rotation.z = Math.sin(z.animT * 0.6) * 0.05;
+        if (z.rig.head) {
+          z.rig.head.rotation.x = -0.82 + Math.sin(z.animT * 2.2) * 0.10;
+        }
+        z.rig.armL.rotation.x = -2.68 + Math.sin(z.animT * 1.6) * 0.08;
+        z.rig.armR.rotation.x = -2.68 - Math.sin(z.animT * 1.6) * 0.08;
+        z.rig.armL.rotation.z = 0.24;
+        z.rig.armR.rotation.z = -0.24;
+        z.rig.legL.rotation.x = -0.12;
+        z.rig.legR.rotation.x = 0.12;
+
+        // Continuous falling crimson blood stream dripping from severed neck straight onto Zombie #3's mouth!
+        z._finDrinkCd = (z._finDrinkCd || 0) - dt;
+        if (z._finDrinkCd <= 0) {
+          z._finDrinkCd = 0.19;
+          const sc = z.spec.scale || 1;
+          const fx = Math.sin(z.yaw) * 0.22 * sc;
+          const fz = Math.cos(z.yaw) * 0.22 * sc;
+          if (G.particles && G.particles.bloodSpray) {
+            G.particles.bloodSpray(z.pos.x + fx, z.pos.y + 1.92 * sc, z.pos.z + fz, 0, -2.2, 0, 7, 2.2, true);
+          }
+          if (G.audio && G.audio.fleshTear && Math.random() < 0.35) G.audio.fleshTear(0.45);
+        }
+      } else {
+        // Wrenching & decapitating the player's head!
+        z.rig.body.rotation.x = 0.78 + sw * 0.14;
+        z.rig.body.position.y = -0.24;
+        z.rig.body.rotation.z = sw * 0.16;
+        if (z.rig.head) z.rig.head.rotation.x = 0.30;
+        z.rig.armL.rotation.x = -1.78 + sw * 0.48;
+        z.rig.armR.rotation.x = -1.78 - sw * 0.48;
+        z.rig.legL.rotation.x = -0.80;
+        z.rig.legR.rotation.x = -0.80;
+      }
+    } else if (role === 'brawler_a' || role === 'brawler_b') {
+      if (isBrawling) {
+        // Zombies #4 & #5 aggressively fight/shove/punch EACH OTHER over the corpse before eating it!
+        const phase = role === 'brawler_a' ? 0 : Math.PI;
+        const punch = Math.sin(z.animT * 1.45 + phase);
+        z.rig.body.rotation.x = 0.18 + Math.abs(punch) * 0.18;
+        z.rig.body.position.y = -0.04;
+        z.rig.body.rotation.z = punch * 0.24;
+        if (z.rig.head) {
+          z.rig.head.rotation.x = -0.10;
+          z.rig.head.rotation.y = -punch * 0.22;
+        }
+        z.rig.armL.rotation.x = -1.75 + punch * 1.05;
+        z.rig.armR.rotation.x = -1.75 - punch * 1.05;
+        z.rig.armL.rotation.z = -0.18;
+        z.rig.armR.rotation.z = 0.18;
+        z.rig.legL.rotation.x = punch * 0.38;
+        z.rig.legR.rotation.x = -punch * 0.38;
+
+        z._finBrawlCd = (z._finBrawlCd || 0) - dt;
+        if (z._finBrawlCd <= 0) {
+          z._finBrawlCd = 0.65 + Math.random() * 0.35;
+          if (G.audio) {
+            if (G.audio.groan) G.audio.groan(0.42, this._voicePitch(z), 'aggro');
+            if (G.audio.hit && Math.random() < 0.6) G.audio.hit();
+          }
+        }
+      } else {
+        // Brawl settled -> BOTH drop down over the torso tearing armL & devouring furiously!
+        if (victim.applyBit && !(victim.flags & 8)) {
+          victim.applyBit(8);
+          victim.flags |= 8;
+        }
+        z.rig.body.rotation.x = 0.96 + Math.sin(z.animT * 1.7) * 0.15;
+        z.rig.body.position.y = -0.28;
+        z.rig.body.rotation.z = Math.sin(z.animT * 0.9) * 0.09;
+        if (z.rig.head) z.rig.head.rotation.x = 0.30 + Math.sin(z.animT * 2.2) * 0.22;
+        z.rig.armL.rotation.x = -1.70 + sw * 0.58;
+        z.rig.armR.rotation.x = -1.70 - sw * 0.58;
+        z.rig.legL.rotation.x = -0.86;
+        z.rig.legR.rotation.x = -0.86;
+        z.atkCd -= dt;
+        if (z.atkCd <= 0) {
+          z.atkCd = 0.45 + Math.random() * 0.25;
+          if (G.particles && G.particles.bloodSpray) {
+            G.particles.bloodSpray(victim.pos.x + (Math.random() - 0.5) * 0.35, victim.pos.y + 0.26, victim.pos.z + (Math.random() - 0.5) * 0.35, (Math.random() - 0.5) * 1.6, 1.5, (Math.random() - 0.5) * 1.6, 11, 4.2, true);
+          }
+          if (G.audio && G.audio.fleshTear && Math.random() < 0.65) G.audio.fleshTear(0.62);
+        }
+      }
+    } else {
+      // Extra zombies (#6+) surround & feed!
+      z.rig.body.rotation.x = 0.98 + Math.sin(z.animT * 1.6) * 0.14;
+      z.rig.body.position.y = -0.26;
+      z.rig.body.rotation.z = Math.sin(z.animT * 0.8) * 0.08;
+      if (z.rig.head) z.rig.head.rotation.x = 0.28 + Math.sin(z.animT * 2.0) * 0.20;
+      z.rig.armL.rotation.x = -1.65 + sw * 0.52;
+      z.rig.armR.rotation.x = -1.65 - sw * 0.52;
+      z.rig.legL.rotation.x = -0.84;
+      z.rig.legR.rotation.x = -0.84;
+    }
+
+    z.rig.root.position.copy(z.pos);
+    z.rig.root.rotation.y = z.yaw;
+  }
+
   update(dt) {
     const G = this.G;
     const p = G.player;
@@ -1119,6 +1575,16 @@ export class Zombies {
     const mp = G.mp;
     const isGuest = !!(mp && typeof mp.isCoopGuest === 'function' && mp.isCoopGuest());
     const visDist = (G.viewDist || (G.quality && G.quality.viewDist) || 120) + 12;
+
+    // Detect active Zombie-Only Multi-Zombie Finisher victim (Local OR Co-Op Teammate!)
+    const finisherVictim = this._getFinisherVictim();
+    if (finisherVictim) {
+      this._hadFinisherActive = true;
+      this._assignFinisherRoles(finisherVictim);
+    } else if (this._hadFinisherActive) {
+      this._hadFinisherActive = false;
+      this.clearFinisherProps();
+    }
 
     // Helper to animate crawling, feeding, swimming, drowning, or standing zombie limbs!
     const animateLiveZombie = (z, effSpd, feeding, dtStep) => {
@@ -1215,6 +1681,7 @@ export class Zombies {
         const z = this.list[i];
         if (z._carHitCd > 0) z._carHitCd = Math.max(0, z._carHitCd - dt);
         if (!z.alive) {
+          if (z._finProp) this._detachFinisherProp(z);
           corpseCount++;
           z.deathT += dt;
           if (z.ragActive || z.twitchT > 0) {
@@ -1270,11 +1737,13 @@ export class Zombies {
           const f = z.wakeT / 0.55;
           z.rig.body.rotation.x = -f * (Math.PI / 2);
           z.rig.body.position.y = f * 0.22;
+        } else if (finisherVictim && z._finVictimKey === finisherVictim.key && z._finRole) {
+          this._stepFinisherZombie(z, finisherVictim, dt, true);
+          continue;
         } else {
-          const feeding = !!(p.deathSceneActive && dist < 2.2);
           // Local melee attack check against Guest player so synced zombies genuinely threaten Guest too!
           const reach = (p.vehicle ? 2.6 : z.crawling ? 1.65 : 1.75) * (z.type === 'brute' ? 1.25 : 1);
-          if (!feeding && dist < reach && dy < 1.85 && z.atkCd <= 0 && p.hp > 0 && !z.drowning
+          if (dist < reach && dy < 1.85 && z.atkCd <= 0 && p.hp > 0 && !z.drowning
               && this.hasLOS(z.pos.x, z.pos.z, p.pos.x, p.pos.z, z.pos.y + 1.0, p.pos.y + 1.0)) {
             z.atkCd = z.type === 'runner' ? 0.85 : 1.2;
             G.audio.zombieAttack(0.68, this._voicePitch(z));
@@ -1287,7 +1756,7 @@ export class Zombies {
               if (z.crawling && p.triggerStumble) p.triggerStumble(0.45, 0.35);
             }
           }
-          animateLiveZombie(z, effSpd, feeding, dt);
+          animateLiveZombie(z, effSpd, false, dt);
         }
         z.rig.root.position.copy(z.pos);
         z.rig.root.rotation.y = z.yaw;
@@ -1330,6 +1799,7 @@ export class Zombies {
       const z = this.list[i];
       if (z._carHitCd > 0) z._carHitCd = Math.max(0, z._carHitCd - dt);
       if (!z.alive) {
+        if (z._finProp) this._detachFinisherProp(z);
         corpseCount++;
         z.deathT += dt;
         if (z.ragActive || z.twitchT > 0) {
@@ -1409,46 +1879,9 @@ export class Zombies {
         continue;
       }
 
-      // Death-scene feeding mode: ONLY when local player OR a Co-Op teammate is in the death scene, nearby zombies swarm & devour!
-      let feedingVictim = null;
-      if (p.deathSceneActive && localDist < 14.0 && dy < 3.0) {
-        feedingVictim = { pos: p.pos, dist: localDist };
-      } else if (mp && mp.remotePlayers && mp.remotePlayers.size > 0) {
-        for (const rp of mp.remotePlayers.values()) {
-          if (!rp || !(rp.deathStage > 0)) continue;
-          const rpd = Math.hypot(rp.pos.x - z.pos.x, rp.pos.z - z.pos.z);
-          if (rpd < 14.0 && Math.abs(rp.pos.y - z.pos.y) < 3.0) {
-            feedingVictim = { pos: rp.pos, dist: rpd };
-            break;
-          }
-        }
-      }
-      let feeding = false;
-      if (feedingVictim) {
-        z.alert = true;
-        z.lostT = 0;
-        const fdx = feedingVictim.pos.x - z.pos.x, fdz = feedingVictim.pos.z - z.pos.z;
-        const fDist = feedingVictim.dist;
-        z.yaw = angleLerp(z.yaw, Math.atan2(fdx, fdz), Math.min(1, dt * 10));
-        if (fDist > 1.15) {
-          const feedSpd = z.crawling ? z.spec.chase * 0.45 : z.spec.chase * 1.05;
-          z.pos.x += (fdx / (fDist || 1)) * feedSpd * dt;
-          z.pos.z += (fdz / (fDist || 1)) * feedSpd * dt;
-          z.pos.y = this.terrain.getHeight(z.pos.x, z.pos.z);
-        } else {
-          feeding = true;
-          z.atkCd -= dt;
-          if (z.atkCd <= 0) {
-            z.atkCd = 0.55 + Math.random() * 0.35;
-            if (G.particles && G.particles.bloodSpray) {
-              G.particles.bloodSpray(feedingVictim.pos.x + (Math.random() - 0.5) * 0.4, feedingVictim.pos.y + 0.28, feedingVictim.pos.z + (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 1.5, 1.4, (Math.random() - 0.5) * 1.5, 10, 4.0, true);
-            }
-            if (G.audio && G.audio.fleshTear && Math.random() < 0.6) G.audio.fleshTear(0.55);
-          }
-        }
-        animateLiveZombie(z, fDist > 1.15 ? 3.5 : 0, feeding, dt);
-        z.rig.root.position.copy(z.pos);
-        z.rig.root.rotation.y = z.yaw;
+      // Multi-Zombie Choreographed Death Finisher (STRICTLY when zombies killed the local player or a Co-Op teammate!)
+      if (finisherVictim && z._finVictimKey === finisherVictim.key && z._finRole) {
+        this._stepFinisherZombie(z, finisherVictim, dt, false);
         continue;
       }
 

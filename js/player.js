@@ -101,6 +101,8 @@ export class Player {
     this.deathSource = '';
     this._deathShownUI = false;
     this._deathSeverStage = 0;
+    this._deathZombieFinisher = false;
+    this._finisherFlags = 0;
     this._deathOrbitYaw = 0;
     this._deathBloodCd = 0;
     this._deathFeedT = 0;
@@ -305,7 +307,7 @@ export class Player {
     const rightArm = makeArm(1);
     const leftArm = makeArm(-1);
 
-    // Hidden bloody shoulder stumps (revealed ONLY during visceral death scene when zombies tear limbs!)
+    // Hidden bloody stumps (arm, neck & legs — revealed ONLY during zombie finisher when zombies tear limbs/head!)
     const stumpMat = new THREE.MeshStandardMaterial({ color: 0x990b0b, roughness: 0.30 });
     const stumpArmR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), stumpMat);
     stumpArmR.position.set(0.27, 0.46, 0);
@@ -313,7 +315,10 @@ export class Player {
     const stumpArmL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), stumpMat);
     stumpArmL.position.set(-0.27, 0.46, 0);
     stumpArmL.visible = false;
-    torso.add(stumpArmR, stumpArmL);
+    const stumpHead = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.11, 0.12, 8), stumpMat);
+    stumpHead.position.set(0, 0.61, 0);
+    stumpHead.visible = false;
+    torso.add(stumpArmR, stumpArmL, stumpHead);
 
     // Weapon socket seated DEAD CENTER inside right hand's palm & curled fingertips (-Z weapon forward aligns with forearm -Y!)
     const weaponMount = new THREE.Group();
@@ -350,6 +355,14 @@ export class Player {
     };
     const leftLeg = makeLeg(-1);
     const rightLeg = makeLeg(1);
+
+    const stumpLegL = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.14, 0.165), stumpMat);
+    stumpLegL.position.set(-0.128, -0.42, 0);
+    stumpLegL.visible = false;
+    const stumpLegR = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.14, 0.165), stumpMat);
+    stumpLegR.position.set(0.128, -0.08, 0);
+    stumpLegR.visible = false;
+    pelvis.add(stumpLegL, stumpLegR);
 
     // Ensure EVERY player body mesh casts & receives crisp shadows!
     root.traverse((n) => {
@@ -388,7 +401,7 @@ export class Player {
       pelvis, torso, head, weaponMount,
       armR: rightArm.shoulder, forearmR: rightArm.forearm,
       armL: leftArm.shoulder, forearmL: leftArm.forearm,
-      stumpArmR, stumpArmL,
+      stumpArmR, stumpArmL, stumpHead, stumpLegL, stumpLegR,
       legL: leftLeg.hip, shinL: leftLeg.shin,
       legR: rightLeg.hip, shinR: rightLeg.shin,
     };
@@ -593,11 +606,15 @@ export class Player {
     if (G.ui && typeof G.ui.closeBuildMenu === 'function') {
       G.ui.closeBuildMenu();
     }
+    if (G.ui && typeof G.ui.closeTraderShop === 'function') {
+      G.ui.closeTraderShop();
+    }
     this.deathSceneActive = true;
     this.deathSceneT = 0;
     this.deathSource = source || 'زومبي';
     this._deathShownUI = false;
     this._deathSeverStage = 0;
+    this._finisherFlags = 0;
     this._deathFeedT = 0;
     this._deathOrbitYaw = this.yaw + 0.65;
     this._deathBloodCd = 0.25;
@@ -610,6 +627,10 @@ export class Player {
     const impactVy = Math.abs(this._lastImpactVy || this.vel.y || 0);
     const isFall = (source === 'السقوط من مرتفع') || impactVy > 6.5;
     this._deathIsFall = isFall;
+
+    // Multi-zombie choreographed finisher triggers STRICTLY on zombie kills (NEVER on fall/drown/hunger/thirst/bleed!)
+    const nonZombieSources = ['السقوط من مرتفع', 'الغرق', 'الجوع', 'العطش', 'نزيف'];
+    this._deathZombieFinisher = !isFall && !nonZombieSources.includes(this.deathSource);
 
     const terr = G.terrain;
     const floorY = this._floorHeight(this.pos.x, this.pos.z);
@@ -665,9 +686,113 @@ export class Player {
         vy: Math.round(this._deathVel.y * 10) / 10,
         vz: Math.round(this._deathVel.z * 10) / 10,
         fall: isFall ? 1 : 0,
+        zf: this._deathZombieFinisher ? 1 : 0,
       });
     }
     if (G.mp && typeof G.mp._sendMyStateNow === 'function') G.mp._sendMyStateNow(true);
+  }
+
+  getOutfitColorsHex() {
+    const m = this.bodyMats || {};
+    return {
+      jacket: (m.jacket && m.jacket.color) ? m.jacket.color.getHex() : 0x3b4d3b,
+      skin:   (m.skin && m.skin.color) ? m.skin.color.getHex() : 0xd8a67f,
+      pants:  (m.pants && m.pants.color) ? m.pants.color.getHex() : 0x2c332d,
+      vest:   (m.vest && m.vest.color) ? m.vest.color.getHex() : 0x2b342b,
+    };
+  }
+
+  // Choreographed Zombie-Only Finisher Dismemberment Bits:
+  // bit 1 = Zombie #1 cuts right arm (armR)
+  // bit 2 = Zombie #2 takes feet/legs (shinL + legR)
+  // bit 4 = Zombie #3 decapitates head & drinks its dripping blood (head)
+  // bit 8 = Zombies #4 & #5 brawl over torso then tear armL & devour body
+  applyFinisherBit(bit) {
+    if (!this.deathSceneActive || !this._deathZombieFinisher) return false;
+    if (this._finisherFlags & bit) return false;
+    this._finisherFlags |= bit;
+
+    const G = this.G;
+    const R = this.rig;
+    const cols = this.getOutfitColorsHex();
+    const px = this.pos.x, py = this.pos.y, pz = this.pos.z;
+
+    if (bit === 1) {
+      this._deathSeverStage = Math.max(this._deathSeverStage, 1);
+      if (R) {
+        if (R.armR) R.armR.visible = false;
+        if (R.stumpArmR) R.stumpArmR.visible = true;
+      }
+      if (G.particles) {
+        if (G.particles.bloodSpray) G.particles.bloodSpray(px + 0.28, py + 0.30, pz, 1.7, 2.2, 0.4, 24, 5.8, true);
+        if (G.particles.bloodPool) G.particles.bloodPool(px, py, pz, 1.55, true);
+      }
+      if (G.audio) {
+        if (G.audio.fleshTear) G.audio.fleshTear(0.94);
+        if (G.audio.hurt) G.audio.hurt();
+      }
+    } else if (bit === 2) {
+      this._deathSeverStage = Math.max(this._deathSeverStage, 2);
+      if (R) {
+        if (R.shinL) R.shinL.visible = false;
+        if (R.legR) R.legR.visible = false;
+        if (R.stumpLegL) R.stumpLegL.visible = true;
+        if (R.stumpLegR) R.stumpLegR.visible = true;
+      }
+      if (G.particles) {
+        if (G.particles.bloodSpray) G.particles.bloodSpray(px - 0.15, py + 0.24, pz - 0.45, -1.4, 2.0, -1.5, 24, 5.6, true);
+        if (G.particles.bloodPool) G.particles.bloodPool(px, py, pz, 1.75, true);
+      }
+      if (G.audio) {
+        if (G.audio.boneCrunch) G.audio.boneCrunch(0.88);
+        if (G.audio.fleshTear) G.audio.fleshTear(0.92);
+      }
+    } else if (bit === 4) {
+      this._deathSeverStage = Math.max(this._deathSeverStage, 2);
+      if (R) {
+        if (R.head) R.head.visible = false;
+        if (R.stumpHead) R.stumpHead.visible = true;
+      }
+      // Dramatic arterial neck blood fountain spraying upward!
+      if (G.particles) {
+        if (G.particles.bloodSpray) G.particles.bloodSpray(px, py + 0.34, pz + 0.35, 0, 3.4, 0.3, 30, 6.8, true);
+        if (G.particles.bloodPool) G.particles.bloodPool(px, py, pz, 1.95, true);
+      }
+      if (G.audio) {
+        if (G.audio.boneCrunch) G.audio.boneCrunch(0.95);
+        if (G.audio.fleshTear) G.audio.fleshTear(0.98);
+      }
+    } else if (bit === 8) {
+      this._deathSeverStage = Math.max(this._deathSeverStage, 2);
+      if (R) {
+        if (R.armL) R.armL.visible = false;
+        if (R.stumpArmL) R.stumpArmL.visible = true;
+      }
+      if (G.particles) {
+        if (G.particles.bloodSpray) G.particles.bloodSpray(px - 0.26, py + 0.30, pz, -1.6, 2.3, -0.4, 28, 6.2, true);
+        if (G.particles.bloodPool) G.particles.bloodPool(px, py, pz, 2.20, true);
+      }
+      if (G.audio && G.audio.fleshTear) G.audio.fleshTear(0.96);
+    }
+
+    if (G.mp && typeof G.mp.broadcastPhysEvent === 'function') {
+      G.mp.broadcastPhysEvent('p_finisher', {
+        bit,
+        flags: this._finisherFlags,
+        x: Math.round(px * 100) / 100,
+        y: Math.round(py * 100) / 100,
+        z: Math.round(pz * 100) / 100,
+        jacket: cols.jacket,
+        skin: cols.skin,
+        pants: cols.pants,
+        vest: cols.vest,
+      });
+      if (bit === 1 || bit === 8) {
+        G.mp.broadcastPhysEvent('p_sever', { stage: bit === 1 ? 1 : 2, col: cols.jacket });
+      }
+    }
+    if (G.mp && typeof G.mp._sendMyStateNow === 'function') G.mp._sendMyStateNow(true);
+    return true;
   }
 
   resetAfterRespawn() {
@@ -675,6 +800,8 @@ export class Player {
     this.deathSceneT = 0;
     this._deathShownUI = false;
     this._deathSeverStage = 0;
+    this._deathZombieFinisher = false;
+    this._finisherFlags = 0;
     this._deathFeedT = 0;
     this._deathIsFall = false;
     this._deathBounced = false;
@@ -690,14 +817,25 @@ export class Player {
     this._wasAirborne = false;
     this._airPeakY = this.pos.y;
     if (this.rig) {
+      if (this.rig.head) this.rig.head.visible = true;
       if (this.rig.armR) this.rig.armR.visible = true;
       if (this.rig.armL) this.rig.armL.visible = true;
+      if (this.rig.legL) this.rig.legL.visible = true;
+      if (this.rig.legR) this.rig.legR.visible = true;
+      if (this.rig.shinL) this.rig.shinL.visible = true;
+      if (this.rig.shinR) this.rig.shinR.visible = true;
+      if (this.rig.stumpHead) this.rig.stumpHead.visible = false;
       if (this.rig.stumpArmR) this.rig.stumpArmR.visible = false;
       if (this.rig.stumpArmL) this.rig.stumpArmL.visible = false;
+      if (this.rig.stumpLegL) this.rig.stumpLegL.visible = false;
+      if (this.rig.stumpLegR) this.rig.stumpLegR.visible = false;
       this.rig.pelvis.position.set(0, 0.90, 0);
       this.rig.pelvis.rotation.set(0, 0, 0);
       this.rig.torso.rotation.set(0, 0, 0);
       this.rig.head.rotation.set(0, 0, 0);
+    }
+    if (this.G.zombies && typeof this.G.zombies.clearFinisherProps === 'function') {
+      this.G.zombies.clearFinisherProps();
     }
     if (this.bodyRoot) {
       this.bodyRoot.quaternion.identity();
@@ -876,68 +1014,52 @@ export class Player {
         }
       }
 
-      // 4. Zombie mauling limb dismemberment: STRICTLY requires actual alive zombies feeding beside the body!
-      const jacketCol = (this.bodyMats && this.bodyMats.jacket && this.bodyMats.jacket.color)
-        ? this.bodyMats.jacket.color.getHex() : 0x3b4d3b;
-      if (hasFeedingZombie && this._deathFeedT >= 0.75 && this._deathSeverStage < 1) {
-        this._deathSeverStage = 1;
-        if (R.armR) R.armR.visible = false;
-        if (R.stumpArmR) R.stumpArmR.visible = true;
-        if (G.particles) {
-          if (G.particles.bloodSpray) G.particles.bloodSpray(this.pos.x + 0.28, this.pos.y + 0.28, this.pos.z, 1.6, 2.0, 0.4, 22, 5.8, true);
-          if (G.particles.spawnLimb) G.particles.spawnLimb(this.pos.x + 0.28, this.pos.y + 0.34, this.pos.z, 2.6, 4.2, 1.4, jacketCol, [0.14, 0.50, 0.14]);
-          if (G.particles.bloodPool) G.particles.bloodPool(this.pos.x, this.pos.y, this.pos.z, 1.55, true);
+      // 4. Zombie-ONLY finisher dismemberment (NEVER runs on fall, drown, hunger, thirst or bleed deaths!):
+      // Multi-zombie swarm roles in zombies.js trigger bits 1 (arm), 2 (legs), 4 (head + blood drinking), 8 (brawlers eating torso).
+      // Solo-zombie fallback ensures even a single killer zombie still performs an aggressive maul!
+      if (this._deathZombieFinisher && hasFeedingZombie) {
+        if (this._deathFeedT >= 0.85 && !(this._finisherFlags & 1)) {
+          this.applyFinisherBit(1);
         }
-        if (G.audio) {
-          if (G.audio.fleshTear) G.audio.fleshTear(0.92);
-          if (G.audio.hurt) G.audio.hurt();
-        }
-        if (G.mp && typeof G.mp.broadcastPhysEvent === 'function') {
-          G.mp.broadcastPhysEvent('p_sever', { stage: 1, col: jacketCol });
-        }
-      }
-      if (hasFeedingZombie && this._deathFeedT >= 1.75 && this._deathSeverStage < 2) {
-        this._deathSeverStage = 2;
-        if (R.armL) R.armL.visible = false;
-        if (R.stumpArmL) R.stumpArmL.visible = true;
-        if (G.particles) {
-          if (G.particles.bloodSpray) G.particles.bloodSpray(this.pos.x - 0.28, this.pos.y + 0.28, this.pos.z, -1.6, 2.1, -0.4, 24, 6.0, true);
-          if (G.particles.spawnLimb) G.particles.spawnLimb(this.pos.x - 0.28, this.pos.y + 0.34, this.pos.z, -2.5, 4.4, -1.2, jacketCol, [0.14, 0.50, 0.14]);
-          if (G.particles.bloodPool) G.particles.bloodPool(this.pos.x, this.pos.y, this.pos.z, 1.95, true);
-        }
-        if (G.audio && G.audio.fleshTear) G.audio.fleshTear(0.95);
-        if (G.mp && typeof G.mp.broadcastPhysEvent === 'function') {
-          G.mp.broadcastPhysEvent('p_sever', { stage: 2, col: jacketCol });
+        if (this._deathFeedT >= 2.15 && !(this._finisherFlags & 8)) {
+          this.applyFinisherBit(8);
         }
       }
     }
 
-    // Periodic visceral blood spurts ONLY while zombies are actively feeding on the body
+    // Periodic visceral blood spurts ONLY while zombies perform the death finisher
     this._deathBloodCd -= dt;
-    if (hasFeedingZombie && this._deathBloodCd <= 0 && t < 3.3 && G.particles && G.particles.bloodSpray) {
-      this._deathBloodCd = 0.55;
-      G.particles.bloodSpray(
-        this.pos.x + (Math.random() - 0.5) * 0.35,
-        this.pos.y + 0.24,
-        this.pos.z + (Math.random() - 0.5) * 0.35,
-        (Math.random() - 0.5) * 1.4, 1.5, (Math.random() - 0.5) * 1.4, 10, 3.8, true
-      );
+    if (this._deathZombieFinisher && hasFeedingZombie && this._deathBloodCd <= 0 && t < 4.9 && G.particles && G.particles.bloodSpray) {
+      this._deathBloodCd = 0.48;
+      if (this._finisherFlags & 4) {
+        // Arterial pulse from decapitated neck stump!
+        G.particles.bloodSpray(this.pos.x, this.pos.y + 0.32, this.pos.z + 0.25, (Math.random() - 0.5) * 0.8, 2.35, (Math.random() - 0.5) * 0.8, 12, 4.4, true);
+      } else {
+        G.particles.bloodSpray(
+          this.pos.x + (Math.random() - 0.5) * 0.35,
+          this.pos.y + 0.24,
+          this.pos.z + (Math.random() - 0.5) * 0.35,
+          (Math.random() - 0.5) * 1.4, 1.5, (Math.random() - 0.5) * 1.4, 10, 3.8, true
+        );
+      }
     }
 
-    // Dramatic slow-orbiting death camera following the fallen body cleanly above mountain slopes!
+    // Dramatic slow-orbiting death camera framing the full zombie swarm finisher or mountain fall cleanly!
+    const isFullFinisher = !!(this._deathZombieFinisher && (hasFeedingZombie || this._finisherFlags > 0));
     if (G.camera) {
-      this._deathOrbitYaw += dt * 0.42;
-      const dist = 3.25;
+      this._deathOrbitYaw += dt * (isFullFinisher ? 0.36 : 0.42);
+      const dist = isFullFinisher ? 3.70 : 3.25;
       const cx = this.pos.x + Math.sin(this._deathOrbitYaw) * dist;
       const cz = this.pos.z + Math.cos(this._deathOrbitYaw) * dist;
       const cg = G.terrain ? G.terrain.getHeight(cx, cz) : this.pos.y;
-      const cy = Math.max(cg + 0.72, this.pos.y + 1.65);
+      const cy = Math.max(cg + 0.82, this.pos.y + (isFullFinisher ? 1.92 : 1.65));
       G.camera.position.set(cx, cy, cz);
-      G.camera.lookAt(this.pos.x, this.pos.y + 0.30, this.pos.z);
+      G.camera.lookAt(this.pos.x, this.pos.y + (isFullFinisher ? 0.55 : 0.30), this.pos.z);
     }
 
-    // After 3.6s of the death scene, reveal the Game Over / Respawn screen!
-    if (!this._deathShownUI && t >= 3.6) {
+    // Reveal Game Over / Respawn screen after full finisher (5.2s) or normal/fall death (3.6s)!
+    const sceneDur = isFullFinisher ? 5.2 : 3.6;
+    if (!this._deathShownUI && t >= sceneDur) {
       this._deathShownUI = true;
       if (G.onDeath) G.onDeath(this.deathSource);
     }
@@ -1410,7 +1532,7 @@ export class Player {
       if (bestCap) return bestCap;
     }
 
-    const cols = this.G.grid.query(this.pos.x + fx * 1.4, this.pos.z + fz * 1.4, 4.2);
+    const cols = this.G.grid.query(this.pos.x + fx * 1.4, this.pos.z + fz * 1.4, 4.8);
     let best = null, bestScore = Infinity;
     const seen = new Set();
     for (const c of cols) {
@@ -1426,15 +1548,16 @@ export class Player {
       const tx = r.kind === 'vehicle' ? r.pos.x : (r.x !== undefined ? r.x : c.x);
       const tz = r.kind === 'vehicle' ? r.pos.z : (r.z !== undefined ? r.z : c.z);
       const ty = r.kind === 'vehicle' ? r.pos.y : (r.y !== undefined ? r.y : this.pos.y);
-      if (Math.abs(ty - this.pos.y) > (r.kind === 'ore' ? 2.8 : 2.2)) continue;
+      if (Math.abs(ty - this.pos.y) > ((r.kind === 'ore' || r.kind === 'trader') ? 2.8 : 2.2)) continue;
       const d = Math.hypot(tx - this.pos.x, tz - this.pos.z);
-      const maxD = r.kind === 'vehicle' ? 4.2 : r.kind === 'corpse' ? 3.4 : (isWorkbench || r.kind === 'fuel_pump') ? 3.4 : r.kind === 'door' ? 3.1 : r.kind === 'ore' ? 3.3 : 2.9;
+      const maxD = r.kind === 'trader' ? 4.6 : r.kind === 'vehicle' ? 4.2 : r.kind === 'corpse' ? 3.4 : (isWorkbench || r.kind === 'fuel_pump') ? 3.4 : r.kind === 'door' ? 3.1 : r.kind === 'ore' ? 3.3 : 2.9;
       if (d > maxD) continue;
       const dot = ((tx - this.pos.x) * fx + (tz - this.pos.z) * fz) / (d || 1);
-      if (dot < 0.05 && d > 1.7) continue;
+      if (dot < 0.05 && d > (r.kind === 'trader' ? 2.8 : 1.7)) continue;
       // Strict Line-of-Sight check: NEVER allow opening crates/bags/vehicles through solid walls!
-      if (r.kind !== 'ore' && r.kind !== 'door' && r.kind !== 'fuel_pump' && !hasLineOfSight(this.G.grid, this.pos.x, this.pos.z, tx, tz, eyeY, ty + 0.55, r)) continue;
-      const score = d - dot * 0.8 - (r.kind === 'corpse' ? 0.5 : r.kind === 'door' ? 0.35 : r.kind === 'fuel_pump' ? 0.45 : 0);
+      // Exempt 'trader' because the Trader cabin's own front serving counter & porch pillars sit right at its window!
+      if (r.kind !== 'ore' && r.kind !== 'door' && r.kind !== 'fuel_pump' && r.kind !== 'trader' && !hasLineOfSight(this.G.grid, this.pos.x, this.pos.z, tx, tz, eyeY, ty + 0.55, r)) continue;
+      const score = d - dot * 0.8 - (r.kind === 'trader' ? 0.65 : r.kind === 'corpse' ? 0.5 : r.kind === 'door' ? 0.35 : r.kind === 'fuel_pump' ? 0.45 : 0);
       if (score < bestScore) { bestScore = score; best = r; }
     }
     if (this.G.animals && !best) {
@@ -1951,7 +2074,7 @@ export class Player {
       if (regenRate > 0) this.hp = Math.min(100, this.hp + dt * regenRate);
     }
 
-    const uiBlockingInput = !!(G.ui && (G.ui.pauseOpen || G.ui.settingsOpen || G.ui.editorMode));
+    const uiBlockingInput = !!(G.ui && (G.ui.pauseOpen || G.ui.settingsOpen || G.ui.editorMode || G.ui.traderOpen));
 
     if (this.vehicle) {
       const v = this.vehicle;
@@ -2208,6 +2331,8 @@ export class Player {
             this.damage(fallDmg, 'السقوط من مرتفع');
             if (this.hp <= 0) return;
           }
+          // Survived landing -> clear transient landing impact velocity so future zombie kills are never misclassified as falls!
+          this._lastImpactVy = 0;
         }
       } else {
         this.pos.y = floor;

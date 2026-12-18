@@ -137,13 +137,13 @@
 
     <!-- TOP-CENTER: Compact Game Title & Version Crest -->
     <div class="lobby-crest">
-      <div class="badge" id="menu-badge">Zombie Dayjur 3D • v1.7.9.5</div>
+      <div class="badge" id="menu-badge">Zombie Dayjur 3D • v1.7.9.6</div>
     </div>
 
     <!-- TOP-RIGHT: Update Info / Available Update Badge -->
     <button id="btn-corner-update" class="corner-update" title="معلومات التحديث">
       <span class="upd-dot"></span>
-      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.7.9.5</span>
+      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.7.9.6</span>
     </button>
 
     <!-- RIGHT SIDE DOCK: Rankings, Settings, Wardrobe, Achievements, Friends (Online + LAN Live!), Exit -->
@@ -895,15 +895,14 @@
             <div class="about-box">
               <div class="about-row"><span data-i18n="game_label">اسم اللعبة:</span><strong data-i18n="game_title">Zombie Dayjur</strong></div>
               <div class="about-row"><span data-i18n="dev_label">المطور:</span><strong id="about-dev">مصطفى</strong></div>
-              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.7.9.5</strong></div>
+              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.7.9.6</strong></div>
               <div class="about-row"><span data-i18n="updates_label">التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm" data-i18n="check_updates">🔄 التحقق من التحديثات</button></div>
             </div>
-            <h3 id="about-changelog-title" class="changelog-title">⚡ أبرز التحديثات في إصدار v1.7.9.5:</h3>
+            <h3 id="about-changelog-title" class="changelog-title">⚡ أبرز التحديثات في إصدار v1.7.9.6:</h3>
             <ul id="about-changelog-list" class="changelog">
-              <li><strong>🏔️ فيزياء السقوط والموت الواقعية على المرتفعات (اللاعب والزومبي + تزامن Co-Op):</strong> عند السقوط من الجبال ينزلق الجسم ويتدحرج بفيزياء حقيقية مع محاذاة كاملة لسطح المنحدر بدون اختراق الصخور، وتمزيق الأطراف يحدث فقط عند وجود زومبي فعلي يهاجم الجثة!</li>
-              <li><strong>🚪 إصلاح مشكلة تداخل الأبواب:</strong> منع تركيب بابين (خشبي وحديدي) في نفس المكان أو فوق باب قائم، مع تركيب الأبواب بسلاسة في الفتحات الفارغة والمكسورة.</li>
-              <li><strong>🧱 قائمة مطرقة البناء 3D (شفافة 10% وتملأ زوايا الهاتف) + التحريك الحر:</strong> زر مخصص يفتح قائمة 3D واضحة لجميع مجسمات البناء بدون كتابة مزدحمة + ميزة «التحريك الحر» لتوجيه المجسم معك لأي مكان بدقة (مع خيار التبديل للالتصاق الشبكي).</li>
-              <li><strong>✋ تحريك وإزالة المجسمات المبنية + إرجاع الموارد:</strong> وجّه المطرقة نحو أي مجسم بنيته ليظهر زر «تحريك» لنقله لمكان جديد أو زر «إزالة» لهدمه وإرجاع موارد البناء بالكامل إلى الحقيبة مع مزامنة فورية للأصدقاء.</li>
+              <li><strong>🧟 فنش موت جماعي مخصص للزومبي فقط (+ تزامن Co-Op):</strong> عند موت اللاعب على يد حشد الزومبي يتوزعون واقعياً — الأول يقطع يده، والثاني يأخذ أطراف قدميه، والثالث يقطع الرأس ويرفعه ليشرب الدم المتدفق منه، والرابع والخامس يتشاجران على الجسد ثم يأكلونه معاً! (لا يعمل عند السقوط أو الجوع أو العطش).</li>
+              <li><strong>🏪 إصلاح مشاكل التاجر بالكامل:</strong> إصلاح مسافة وزاوية التفاعل عند شباك التاجر بدون حجب جدار الشرفة، إضافة جميع الأسلحة للشراء، تحديث الشريط السريع فوراً عند الشراء، ومنع تداخل اللمس أو الحركة أثناء فتح المتجر.</li>
+              <li><strong>🔫 متجر التاجر الجديد بملء الشاشة وشفافية 25% ومجسمات 3D حقيقية:</strong> عرض جميع الأسلحة والبضائع بنفس مجسمات أسلحة اللاعب ثلاثية الأبعاد بوضوح كامل مع أسمائها العربية المؤكدة وأسعارها ومخزونها المتبقي!</li>
             </ul>
           </div>
         </div>
@@ -1134,17 +1133,17 @@
 
   <script type="module" src="./js/main.js"></script>
 
-  <!-- v1.7.4 Safe Zone Trader Shop Modal -->
-  <div id="trader-modal" class="overlay hidden">
-    <div class="card" style="max-width:520px;width:92vw;max-height:82vh;display:flex;flex-direction:column;gap:10px;">
-      <div class="modal-head">
-        <h2>🏪 متجر التاجر — نقطة الأمان</h2>
-        <button id="btn-trader-close" class="btn-sm" type="button">✕ إغلاق</button>
+  <!-- v1.7.9.6 Full-Screen 25%-Transparent 3D Safe Zone Trader Shop -->
+  <div id="trader-modal" class="trader-shop-overlay hidden">
+    <div class="tr-shop-head">
+      <div class="tr-shop-title-wrap">
+        <h2 class="tr-shop-title">🏪 متجر التاجر — نقطة الأمان</h2>
+        <div id="trader-wallet" class="tr-shop-wallet"></div>
       </div>
-      <div id="trader-wallet" style="display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:#fde68a;background:rgba(15,23,42,.65);padding:8px 12px;border-radius:10px;"></div>
-      <div id="trader-tabs" style="display:flex;gap:6px;"></div>
-      <div id="trader-deals-list" style="overflow-y:auto;display:flex;flex-direction:column;gap:8px;max-height:54vh;"></div>
+      <button id="btn-trader-close" class="btn-sm tr-close-btn" type="button">✕ إغلاق</button>
     </div>
+    <div id="trader-tabs" class="tr-shop-tabs"></div>
+    <div id="trader-deals-list" class="tr-shop-grid"></div>
   </div>
 </body>
 </html>

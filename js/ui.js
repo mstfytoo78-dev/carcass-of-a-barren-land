@@ -11,14 +11,21 @@ import { ACCOUNT_PROVIDERS } from './account.js';
 import { RANKING_TABS, formatDurationAr } from './rankings.js';
 import { normalizeShadowLevel } from './sky.js';
 import { TRADER_DEALS } from './worldEvents.js';
+import { buildWeaponMesh } from './weapons.js';
+import { buildLootModel } from './lootModels.js';
+import { preloadAllWeaponGLBs, isWeaponGLBLoaded } from './glb.js';
 
 const $ = (id) => document.getElementById(id);
 
+const SHOP_WEAPON_IDS = new Set([
+  'pistol', 'shotgun', 'rifle', 'm4', 'm60', 'sniper', 'flare_gun',
+  'machete', 'bow', 'axe', 'pickaxe', 'hammer', 'fishing_rod', 'spear', 'bat',
+]);
+
 const CURRENT_RELEASE_NOTES = [
-  '• 🏔️ فيزياء السقوط والموت الواقعية على المرتفعات (اللاعب والزومبي + تزامن Co-Op): السقوط من الجبال ينزلق ويتدحرج واقعياً مع محاذاة الجسم لسطح المنحدر بدون اختراق الصخور، وتمزيق الأطراف يحدث فقط عند وجود زومبي فعلي يهاجم الجثة!',
-  '• 🚪 إصلاح تداخل الأبواب: منع وضع بابين (خشبي وحديدي) في نفس المكان أو فوق باب قائم، مع إمكانية تركيب الأبواب بسلاسة في الفتحات الفارغة والمكسورة.',
-  '• 🧱 قائمة مطرقة البناء ثلاثية الأبعاد (شفافة 10% وتملأ زوايا الشاشة): زر مخصص يفتح قائمة 3D واضحة لجميع مجسمات البناء بدون كتابة مزدحمة + وضع «تحريك حر» لتحريك المجسم معك لأي مكان بدقة!',
-  '• ✋ تحريك وإزالة المجسمات المبنية + إرجاع الموارد + مزامنة الأصدقاء: وجّه المطرقة لأي مجسم بنيته ليظهر زر «تحريك» لنقله لمكان جديد أو زر «إزالة» لهدمه واسترجاع موارد البناء بالكامل!',
+  '• 🧟 فنش موت جماعي مخصص للزومبي فقط (مع مزامنة كاملة للأصدقاء Co-Op): عند موت اللاعب على يد حشد الزومبي يتوزعون واقعياً — الأول يقطع يده، والثاني يأخذ أطراف قدميه، والثالث يقطع الرأس ويرفعه ليشرب الدم المتدفق منه، والرابع والخامس يتشاجران على الجسد ثم يأكلونه معاً! (لا يعمل عند السقوط أو الجوع أو العطش).',
+  '• 🏪 إصلاح مشاكل التاجر بالكامل: إصلاح مسافة وزاوية التفاعل عند شباك التاجر بدون حجب جدار الشرفة، إضافة جميع الأسلحة للشراء، تحديث الشريط السريع فوراً عند الشراء، ومنع تداخل اللمس أو الحركة أثناء فتح المتجر.',
+  '• 🔫 متجر التاجر الجديد بملء الشاشة وشفافية 25% مع مجسمات 3D حقيقية: عرض جميع الأسلحة والبضائع بنفس مجسمات أسلحة اللاعب ثلاثية الأبعاد بوضوح كامل وأسمائها العربية المؤكدة وأسعارها ومخزونها المتبقي!',
 ].join('\n');
 
 const DEFAULT_FOOT = {
@@ -63,7 +70,11 @@ export class UI {
     this.G = G;
     this.craftOpen = false;
     this.buildMenuOpen = false;
+    this.traderOpen = false;
+    this._traderTab = 'weapons';
     this._buildThumbCache = new Map();
+    this._itemThumbCache = new Map();
+    this._itemThumbGlb = new Map();
     this._bmRT = null;
     this._bmScene = null;
     this._bmCam = null;
@@ -89,7 +100,10 @@ export class UI {
 
     this._bindButtons();
     this._bindLobby();
-    if ($('btn-trader-close')) $('btn-trader-close').onclick = () => $('trader-modal').classList.add('hidden');
+    if ($('btn-trader-close')) $('btn-trader-close').onclick = () => this.closeTraderShop();
+    if ($('trader-modal')) {
+      $('trader-modal').addEventListener('pointerdown', (e) => { e.stopPropagation(); });
+    }
     if ($('btn-humvee-turret')) {
       const fireT = (e) => { e.preventDefault(); if (this.G.player) this.G.player.fireHumveeTurret(); };
       $('btn-humvee-turret').addEventListener('pointerdown', fireT);
@@ -113,10 +127,10 @@ export class UI {
     this.applyTouchLayouts();
   }
 
-  // Finger drag-to-scroll fallback for every scrollable panel (inventory, crafting,
+  // Finger drag-to-scroll fallback for every scrollable panel (inventory, crafting, trader shop,
   // full-screen settings tabs & content, achievements, auth, worlds, create-world, profile, pause, friends, chat).
   _enableDragScroll() {
-    const els = document.querySelectorAll('.scroll-list, .settings-content, .settings-tabs, .pause-left, .profile-card, .friends-sidebar, .fpanel, .chat-messages, .auth-card, .onboard-card, .cw-body');
+    const els = document.querySelectorAll('.scroll-list, .tr-shop-grid, .settings-content, .settings-tabs, .pause-left, .profile-card, .friends-sidebar, .fpanel, .chat-messages, .auth-card, .onboard-card, .cw-body');
     els.forEach(el => {
       let pid = null, lastY = 0, moved = 0, vel = 0, lastT = 0, raf = 0;
       el.addEventListener('pointerdown', (e) => {
@@ -167,76 +181,361 @@ export class UI {
     $('menu').classList.remove('hidden');
     $('hud').classList.add('hidden');
   }
-  openTraderShop() {
-    if (!$('trader-modal')) return;
-    $('trader-modal').classList.remove('hidden');
-    if (!this._traderTab) this._traderTab = 'ammo';
-    this.renderTraderShop();
+
+  // Renders crisp transparent-background 3D thumbnails for Trader goods directly from the EXACT
+  // player weapon models (buildWeaponMesh -> GLB/3D) & 3D loot models (buildLootModel), reusing _bmRT!
+  _renderItem3DThumb(itemId) {
+    if (!itemId) return '';
+    const isWeapon = SHOP_WEAPON_IDS.has(itemId);
+    const glbReadyNow = isWeapon ? isWeaponGLBLoaded(itemId) : true;
+    if (this._itemThumbCache.has(itemId)) {
+      if (!isWeapon || this._itemThumbGlb.get(itemId) || !glbReadyNow) {
+        return this._itemThumbCache.get(itemId);
+      }
+      // Weapon GLB finished loading after an earlier fallback render -> upgrade thumbnail automatically!
+      this._itemThumbCache.delete(itemId);
+    }
+
+    let obj = null;
+    try {
+      obj = isWeapon ? buildWeaponMesh(itemId, false) : buildLootModel(itemId);
+    } catch {
+      return '';
+    }
+    if (!obj) return '';
+
+    const S = 192;
+    const wrap = new THREE.Group();
+    wrap.add(obj);
+    const clonedMats = [];
+    obj.traverse((n) => {
+      if (!n.isMesh) return;
+      n.visible = true;
+      n.frustumCulled = false;
+      if (n.material) {
+        try {
+          const m = n.material.clone();
+          if (m.metalness !== undefined && m.metalness > 0.45) m.metalness = 0.45;
+          if (m.roughness !== undefined && m.roughness < 0.25) m.roughness = 0.28;
+          if (m.color && !m.map) {
+            m.emissive = m.color.clone();
+            m.emissiveIntensity = Math.max(m.emissiveIntensity || 0, 0.22);
+          }
+          n.material = m;
+          clonedMats.push(m);
+        } catch {}
+      }
+    });
+
+    wrap.updateMatrixWorld(true);
+    const bb = new THREE.Box3().setFromObject(wrap);
+    if (bb.isEmpty()) {
+      for (const m of clonedMats) { try { m.dispose(); } catch {} }
+      return '';
+    }
+    const center = new THREE.Vector3();
+    const size = new THREE.Vector3();
+    bb.getCenter(center);
+    bb.getSize(size);
+    obj.position.sub(center);
+    wrap.updateMatrixWorld(true);
+
+    // Side-profile showcase angle for firearms (barrel runs along -Z -> view from +X 3/4 broadside!)
+    const maxDim = Math.max(0.22, size.x, size.y, size.z);
+    let az = 0.70, el = 0.34, fillScale = 1.18;
+    if (isWeapon) {
+      if (['pistol', 'shotgun', 'rifle', 'm4', 'm60', 'sniper', 'flare_gun'].includes(itemId)) {
+        az = size.z >= size.x ? 1.32 : 0.34;
+        el = 0.14;
+        fillScale = 1.08;
+      } else if (['bow', 'machete', 'axe', 'pickaxe', 'hammer', 'bat', 'fishing_rod', 'spear'].includes(itemId)) {
+        az = 0.96;
+        el = 0.24;
+        fillScale = 1.14;
+      }
+    }
+    const halfFovRad = (34 * Math.PI / 180) * 0.5;
+    const dist = Math.max(0.45, ((maxDim * 0.5) / Math.tan(halfFovRad)) * fillScale);
+    const camPos = new THREE.Vector3(
+      Math.sin(az) * Math.cos(el) * dist,
+      Math.sin(el) * dist,
+      Math.cos(az) * Math.cos(el) * dist
+    );
+
+    let dataUrl = '';
+    const renderer = this.G && this.G.renderer;
+    if (renderer && typeof renderer.readRenderTargetPixels === 'function' && typeof document !== 'undefined') {
+      try {
+        if (!this._bmRT) {
+          this._bmRT = new THREE.WebGLRenderTarget(S, S, {
+            minFilter: THREE.LinearFilter,
+            magFilter: THREE.LinearFilter,
+            format: THREE.RGBAFormat,
+            type: THREE.UnsignedByteType,
+            depthBuffer: true,
+          });
+          this._bmScene = new THREE.Scene();
+          this._bmCam = new THREE.PerspectiveCamera(34, 1, 0.05, 40);
+          const hemi = new THREE.HemisphereLight(0xffffff, 0x475569, 1.85);
+          const keyL = new THREE.DirectionalLight(0xfff8eb, 2.35);
+          keyL.position.set(5, 8, 7);
+          const rimL = new THREE.DirectionalLight(0x7dd3fc, 1.15);
+          rimL.position.set(-6, 3, -5);
+          this._bmScene.add(hemi, keyL, rimL);
+        }
+
+        this._bmScene.add(wrap);
+        this._bmCam.near = Math.max(0.02, dist * 0.05);
+        this._bmCam.far = Math.max(25, dist * 8);
+        this._bmCam.updateProjectionMatrix();
+        this._bmCam.position.copy(camPos);
+        this._bmCam.lookAt(0, 0, 0);
+        this._bmCam.updateMatrixWorld(true);
+
+        const prevRT = renderer.getRenderTarget();
+        const prevCol = new THREE.Color();
+        renderer.getClearColor(prevCol);
+        const prevAlpha = renderer.getClearAlpha();
+        const prevAuto = renderer.autoClear;
+        const prevShadows = renderer.shadowMap ? renderer.shadowMap.enabled : false;
+
+        if (renderer.shadowMap) renderer.shadowMap.enabled = false;
+        renderer.autoClear = true;
+        renderer.setRenderTarget(this._bmRT);
+        renderer.setClearColor(0x000000, 0);
+        renderer.clear(true, true, true);
+        renderer.render(this._bmScene, this._bmCam);
+
+        const pixels = new Uint8Array(S * S * 4);
+        renderer.readRenderTargetPixels(this._bmRT, 0, 0, S, S, pixels);
+
+        renderer.setRenderTarget(prevRT);
+        renderer.setClearColor(prevCol, prevAlpha);
+        renderer.autoClear = prevAuto;
+        if (renderer.shadowMap) renderer.shadowMap.enabled = prevShadows;
+
+        this._bmScene.remove(wrap);
+
+        const cv = document.createElement('canvas');
+        cv.width = S;
+        cv.height = S;
+        const ctx = cv.getContext('2d');
+        const img = ctx.createImageData(S, S);
+        const dst = img.data;
+        for (let y = 0; y < S; y++) {
+          const srcOff = (S - 1 - y) * S * 4;
+          const dstOff = y * S * 4;
+          dst.set(pixels.subarray(srcOff, srcOff + S * 4), dstOff);
+        }
+        ctx.putImageData(img, 0, 0);
+        dataUrl = cv.toDataURL('image/png');
+      } catch {
+        this._bmScene && this._bmScene.remove(wrap);
+        dataUrl = '';
+      }
+    }
+
+    // Pure-JS multi-mesh 3D software triangle projection fallback (works even without WebGL readback!)
+    if (!dataUrl && typeof document !== 'undefined') {
+      try {
+        const cv = document.createElement('canvas');
+        cv.width = S;
+        cv.height = S;
+        const ctx = cv.getContext('2d');
+        if (ctx) {
+          const cam = new THREE.PerspectiveCamera(34, 1, Math.max(0.02, dist * 0.05), Math.max(25, dist * 8));
+          cam.position.copy(camPos);
+          cam.lookAt(0, 0, 0);
+          cam.updateMatrixWorld(true);
+          cam.updateProjectionMatrix();
+          const vp = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+          const tris = [];
+          const v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
+          const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), nrm = new THREE.Vector3();
+          const p0 = new THREE.Vector3(), p1 = new THREE.Vector3(), p2 = new THREE.Vector3();
+          const lightDir = new THREE.Vector3(0.45, 0.78, 0.42).normalize();
+          const mvp = new THREE.Matrix4();
+
+          wrap.updateMatrixWorld(true);
+          wrap.traverse((mesh) => {
+            if (!mesh.isMesh || !mesh.geometry || !mesh.geometry.attributes || !mesh.geometry.attributes.position) return;
+            const geo = mesh.geometry;
+            const pos = geo.attributes.position;
+            const idx = geo.index;
+            const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+            const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+            const baseR = (mat && mat.color) ? mat.color.r : 0.65;
+            const baseG = (mat && mat.color) ? mat.color.g : 0.68;
+            const baseB = (mat && mat.color) ? mat.color.b : 0.72;
+            const step = triCount > 1200 ? Math.ceil(triCount / 900) : 1;
+            mvp.multiplyMatrices(vp, mesh.matrixWorld);
+
+            for (let i = 0; i < triCount; i += step) {
+              const i0 = idx ? idx.getX(i * 3) : i * 3;
+              const i1 = idx ? idx.getX(i * 3 + 1) : i * 3 + 1;
+              const i2 = idx ? idx.getX(i * 3 + 2) : i * 3 + 2;
+              v0.fromBufferAttribute(pos, i0).applyMatrix4(mesh.matrixWorld);
+              v1.fromBufferAttribute(pos, i1).applyMatrix4(mesh.matrixWorld);
+              v2.fromBufferAttribute(pos, i2).applyMatrix4(mesh.matrixWorld);
+              e1.subVectors(v1, v0);
+              e2.subVectors(v2, v0);
+              nrm.crossVectors(e1, e2).normalize();
+
+              p0.copy(v0).applyMatrix4(vp);
+              p1.copy(v1).applyMatrix4(vp);
+              p2.copy(v2).applyMatrix4(vp);
+              const sx0 = (p0.x * 0.5 + 0.5) * S, sy0 = (0.5 - p0.y * 0.5) * S;
+              const sx1 = (p1.x * 0.5 + 0.5) * S, sy1 = (0.5 - p1.y * 0.5) * S;
+              const sx2 = (p2.x * 0.5 + 0.5) * S, sy2 = (0.5 - p2.y * 0.5) * S;
+              const ndl = Math.abs(nrm.dot(lightDir));
+              const lit = 0.45 + ndl * 0.68;
+              const r = Math.min(255, Math.round(baseR * 255 * lit));
+              const g = Math.min(255, Math.round(baseG * 255 * lit));
+              const b = Math.min(255, Math.round(baseB * 255 * lit));
+              tris.push({ z: (p0.z + p1.z + p2.z) / 3, sx0, sy0, sx1, sy1, sx2, sy2, fill: `rgb(${r},${g},${b})` });
+            }
+          });
+          tris.sort((a, b) => b.z - a.z);
+          for (let i = 0; i < tris.length; i++) {
+            const tr = tris[i];
+            ctx.beginPath();
+            ctx.moveTo(tr.sx0, tr.sy0);
+            ctx.lineTo(tr.sx1, tr.sy1);
+            ctx.lineTo(tr.sx2, tr.sy2);
+            ctx.closePath();
+            ctx.fillStyle = tr.fill;
+            ctx.fill();
+          }
+          dataUrl = cv.toDataURL('image/png');
+        }
+      } catch {
+        dataUrl = '';
+      }
+    }
+
+    for (const m of clonedMats) { try { m.dispose(); } catch {} }
+    if (dataUrl) {
+      this._itemThumbCache.set(itemId, dataUrl);
+      this._itemThumbGlb.set(itemId, glbReadyNow);
+    }
+    return dataUrl;
   }
+
+  openTraderShop() {
+    const modal = $('trader-modal');
+    if (!modal) return;
+    if (this.buildMenuOpen) this.closeBuildMenu();
+    if (this.craftOpen) this.toggleCraft(false);
+    if (this.G.weapons) this.G.weapons.triggerDown = false;
+    if (typeof document !== 'undefined' && document.pointerLockElement && document.exitPointerLock) {
+      try { document.exitPointerLock(); } catch {}
+    }
+    this.traderOpen = true;
+    modal.classList.remove('hidden');
+    if (!this._traderTab) this._traderTab = 'weapons';
+    this.renderTraderShop();
+
+    // Ensure all weapon GLBs are loaded & decoded so shop weapon cards display the exact real 3D GLBs!
+    if (!this._traderGlbPreloading) {
+      this._traderGlbPreloading = true;
+      preloadAllWeaponGLBs().then(() => {
+        setTimeout(() => {
+          this._traderGlbPreloading = false;
+          // Invalidate any weapon thumbnails rendered before GLB/textures finished decoding
+          for (const wid of SHOP_WEAPON_IDS) {
+            if (!this._itemThumbGlb.get(wid)) this._itemThumbCache.delete(wid);
+          }
+          if (this.traderOpen) this.renderTraderShop();
+        }, 280);
+      }).catch(() => { this._traderGlbPreloading = false; });
+    }
+  }
+
+  closeTraderShop() {
+    this.traderOpen = false;
+    const modal = $('trader-modal');
+    if (modal) modal.classList.add('hidden');
+  }
+
   renderTraderShop() {
     const inv = this.G.inv ? this.G.inv.items : {};
     const ev = this.G.events;
     const disc = ev ? (ev.traderDiscount || 0) : 0;
     const dayNum = ev ? (ev.traderDay || 1) : 1;
-    const tab = this._traderTab || 'ammo';
+    const tab = this._traderTab || 'weapons';
     const wEl = $('trader-wallet');
     if (wEl) {
       const badge = disc > 0
-        ? `<span style="background:linear-gradient(90deg,#dc2626,#f59e0b);color:#fff;padding:2px 8px;border-radius:999px;font-weight:800;font-size:11px;">🔥 تخفيض اليوم -${disc}%</span>`
-        : `<span style="background:rgba(148,163,184,.2);color:#cbd5e1;padding:2px 8px;border-radius:999px;font-size:11px;">📅 اليوم ${dayNum} • يتجدد المخزون غداً</span>`;
-      wEl.innerHTML = `${badge}<span>🪙 ذهب: <b>${inv.gold || 0}</b></span><span>🔩 خردة: <b>${inv.scrap || 0}</b></span><span>⚙️ حديد: <b>${inv.iron || 0}</b></span>`;
+        ? `<span class="tr-disc-pill">🔥 تخفيض اليوم -${disc}%</span>`
+        : `<span class="tr-day-pill">📅 اليوم ${dayNum} • يتجدد المخزون غداً</span>`;
+      wEl.innerHTML = `${badge}<span class="tr-wallet-pill">🪙 ذهب: <b>${inv.gold || 0}</b></span><span class="tr-wallet-pill">🔩 خردة: <b>${inv.scrap || 0}</b></span><span class="tr-wallet-pill">⛓️ حديد: <b>${inv.iron || 0}</b></span>`;
     }
     const tabsEl = $('trader-tabs');
-    const TABS = [['ammo', '🔫 أسلحة وذخيرة'], ['supplies', '🧰 مؤن وأدوات'], ['defense', '🛡️ دفاع'], ['sell', '🪙 بيع']];
+    const TABS = [
+      ['weapons', '🔫 الأسلحة'],
+      ['ammo', '🧨 الذخيرة'],
+      ['supplies', '🧰 مؤن وأدوات'],
+      ['defense', '🛡️ الدفاع'],
+      ['sell', '🪙 البيع'],
+    ];
     if (tabsEl) {
       tabsEl.innerHTML = TABS.map(([id, label]) => {
         const n = TRADER_DEALS.filter(d => d.cat === id && (!ev || ev.getDealStock(d.id) > 0)).length;
         const on = id === tab;
-        return `<button type="button" class="btn-sm trader-tab ${on ? 'save-sm' : ''}" data-tab="${id}" style="flex:1;white-space:nowrap;${on ? '' : 'opacity:.8'}">${label} <span style="opacity:.7">(${n})</span></button>`;
+        return `<button type="button" class="tr-tab-btn ${on ? 'active' : ''}" data-tab="${id}">${label} <span style="opacity:.78">(${n})</span></button>`;
       }).join('');
-      tabsEl.querySelectorAll('.trader-tab').forEach(btn => {
+      tabsEl.querySelectorAll('.tr-tab-btn').forEach(btn => {
         btn.onclick = () => { this._traderTab = btn.dataset.tab; this.renderTraderShop(); };
       });
     }
     const list = $('trader-deals-list');
     if (!list) return;
-    const itemChip = (id, n) => {
-      const it = ITEMS[id];
-      return `<span style="display:inline-flex;align-items:center;gap:3px;background:rgba(15,23,42,.7);border-radius:8px;padding:2px 7px;font-size:12px;">${it ? it.icon : '❔'} ${it ? it.name : id} <b>×${n}</b></span>`;
-    };
     // Hide items whose stock reached 0 (they reappear when restocked the next day!)
     const available = TRADER_DEALS.filter(d => d.cat === tab && (!ev || ev.getDealStock(d.id) > 0));
     if (available.length === 0) {
-      list.innerHTML = `<div style="text-align:center;padding:20px;color:#94a3b8;font-weight:700;">📦 لا يوجد شيء في هذا القسم الآن<br><span style="font-size:12px;font-weight:400;">يتجدد المخزون بالكامل كل يوم جديد.</span></div>`;
+      list.innerHTML = `<div class="tr-empty">📦 نفدت بضائع هذا القسم اليوم<br><span style="font-size:12px;font-weight:500;opacity:.8;">يتجدد المخزون بالكامل مع إشراقة اليوم التالي.</span></div>`;
       return;
     }
     list.innerHTML = available.map(d => {
       const rem = ev ? ev.getDealStock(d.id) : d.maxStock;
       const effCost = ev ? ev.getDealCost(d) : d.cost;
       const can = Object.entries(effCost).every(([k, n]) => (inv[k] || 0) >= n);
+      const previewId = d.previewItem || Object.keys(d.give)[0];
+      const thumbUrl = this._renderItem3DThumb(previewId);
+      const leadItem = ITEMS[previewId];
+      const mainQty = d.isSell ? (Object.values(d.cost)[0] || 1) : (d.give[previewId] || Object.values(d.give)[0] || 1);
+      const fill = Math.max(8, Math.round((rem / d.maxStock) * 100));
+
+      const giveChips = Object.entries(d.give).map(([k, n]) => {
+        const it = ITEMS[k];
+        return `<span class="tr-give-chip">${it ? it.name : k} <b>×${n}</b></span>`;
+      }).join('');
+
       const costHtml = Object.entries(effCost).map(([k, n]) => {
         const have = inv[k] || 0;
         const orig = d.cost[k];
         const it = ITEMS[k];
         const nm = it ? `${it.icon} ${it.name}` : k;
         const col = have >= n ? '#86efac' : '#fca5a5';
-        const was = (!d.isSell && orig > n) ? ` <s style="opacity:.55">×${orig}</s>` : '';
-        return `<span style="color:${col};font-size:12px;font-weight:700;">${nm}${was} ×${n} <span style="opacity:.65;font-weight:400;">(لديك ${have})</span></span>`;
-      }).join('<br>');
-      const giveHtml = Object.entries(d.give).map(([k, n]) => itemChip(k, n)).join(' ');
-      const lead = Object.keys(d.give)[0];
-      const leadIcon = ITEMS[lead] ? ITEMS[lead].icon : '📦';
-      const fill = Math.max(8, Math.round((rem / d.maxStock) * 100));
-      return `<div style="display:flex;align-items:center;gap:10px;background:rgba(30,41,59,.85);padding:10px 12px;border-radius:12px;border:1px solid ${can ? 'rgba(74,222,128,.35)' : 'rgba(255,255,255,.09)'};">
-        <div style="font-size:30px;line-height:1;width:42px;text-align:center;">${leadIcon}</div>
-        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;">
-          <div style="font-weight:800;font-size:14px;">${d.label}</div>
-          <div style="display:flex;flex-wrap:wrap;gap:4px;">${giveHtml}</div>
-          <div>${costHtml}</div>
-          <div style="height:4px;background:rgba(148,163,184,.25);border-radius:4px;overflow:hidden;" title="المتبقي ${rem}"><div style="width:${fill}%;height:100%;background:#fbbf24;"></div></div>
-          <div style="font-size:11px;color:#fbbf24;">المتبقي: ${rem}</div>
+        const was = (!d.isSell && orig > n) ? ` <s style="opacity:.6">×${orig}</s>` : '';
+        return `<span style="color:${col};">${nm}${was} <b>×${n}</b> <span style="opacity:.72;font-weight:600;">(لديك ${have})</span></span>`;
+      }).join('');
+
+      const visual = thumbUrl
+        ? `<img class="tr-3d-img" src="${thumbUrl}" alt="${d.label}" draggable="false" />`
+        : `<span style="font-size:42px;line-height:1;">${leadItem ? leadItem.icon : '📦'}</span>`;
+
+      return `<div class="tr-card ${can ? 'can-buy' : ''}">
+        <div class="tr-3d-stage">
+          ${visual}
+          <span class="tr-stock-tag">متبقي: ${rem}</span>
+          <span class="tr-qty-tag">${d.isSell ? 'بيع' : `×${mainQty}`}</span>
         </div>
-        <button class="btn-sm ${can ? 'save-sm' : ''} trader-buy-btn" data-deal="${d.id}" ${can ? '' : 'disabled style="opacity:.4"'}>${d.isSell ? 'بيع' : 'شراء'}</button>
+        <div class="tr-name">${d.label}</div>
+        <div class="tr-give-row">${giveChips}</div>
+        <div class="tr-cost-row">${costHtml}</div>
+        <div class="tr-stock-bar" title="المتبقي ${rem}"><div class="tr-stock-fill" style="width:${fill}%;"></div></div>
+        <button type="button" class="tr-buy-btn ${can ? 'ready' : ''} trader-buy-btn" data-deal="${d.id}" ${can ? '' : 'disabled'}>${d.isSell ? '🪙 بيع الآن' : '🛒 شراء الآن'}</button>
       </div>`;
     }).join('');
     list.querySelectorAll('.trader-buy-btn').forEach(btn => {
@@ -3258,6 +3557,11 @@ export class UI {
         return;
       }
       if (!G.started || !G.player) return;
+      if (e.code === 'Escape' && this.traderOpen) {
+        e.preventDefault();
+        this.closeTraderShop();
+        return;
+      }
       if (e.code === 'Escape' && this.buildMenuOpen) {
         e.preventDefault();
         this.closeBuildMenu();
@@ -3268,11 +3572,11 @@ export class UI {
       const act = G.input ? G.input.actionForKey(e.code, !!G.player.vehicle) : null;
       if (act) {
         if (act === 'craft') e.preventDefault();
-        G.input._triggerAction(act);
+        if (!this.traderOpen) G.input._triggerAction(act);
         return;
       }
 
-      if (this.craftOpen || this.pauseOpen || this.settingsOpen || this.editorMode) return;
+      if (this.craftOpen || this.pauseOpen || this.settingsOpen || this.editorMode || this.traderOpen) return;
       if (e.code === 'KeyB' && G.weapons && G.weapons.current === 'hammer' && !G.player.vehicle) {
         this.toggleBuildMenu();
         return;
@@ -3293,7 +3597,7 @@ export class UI {
     const canvas = G.renderer.domElement;
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('mousedown', (e) => {
-      if (!G.started || !G.weapons || this.craftOpen || this.buildMenuOpen || this.pauseOpen || this.settingsOpen || this.editorMode || G.settings.touch) return;
+      if (!G.started || !G.weapons || this.craftOpen || this.buildMenuOpen || this.traderOpen || this.pauseOpen || this.settingsOpen || this.editorMode || G.settings.touch) return;
       G.audio.init();
       if (document.pointerLockElement !== canvas) { canvas.requestPointerLock?.(); return; }
       if (e.button === 0) { G.weapons.triggerDown = true; G.weapons.fireOnce(); }
@@ -3301,12 +3605,12 @@ export class UI {
     });
     window.addEventListener('mouseup', () => { if (G.weapons) G.weapons.triggerDown = false; });
     window.addEventListener('mousemove', (e) => {
-      if (G.player && document.pointerLockElement === canvas && !this.craftOpen && !this.buildMenuOpen && !this.pauseOpen && !this.settingsOpen) {
+      if (G.player && document.pointerLockElement === canvas && !this.craftOpen && !this.buildMenuOpen && !this.traderOpen && !this.pauseOpen && !this.settingsOpen) {
         G.player.look(e.movementX, e.movementY);
       }
     });
     window.addEventListener('wheel', (e) => {
-      if (!G.started || !G.player || this.craftOpen || this.buildMenuOpen || this.pauseOpen || this.settingsOpen || (G.player.vehicle && G.player.vehSeat !== 'passenger')) return;
+      if (!G.started || !G.player || this.craftOpen || this.buildMenuOpen || this.traderOpen || this.pauseOpen || this.settingsOpen || (G.player.vehicle && G.player.vehSeat !== 'passenger')) return;
       const bar = G.inv.hotbar();
       if (bar.length < 2) return;
       const cur = Math.max(0, bar.indexOf(G.weapons.current));
@@ -3409,7 +3713,7 @@ export class UI {
     const lookPad = $('look-pad');
     let lookId = null, lx = 0, ly = 0;
     lookPad.addEventListener('pointerdown', (e) => {
-      if (this.editorMode || !G.started || !G.player || lookId !== null) return;
+      if (this.editorMode || this.traderOpen || !G.started || !G.player || lookId !== null) return;
       G.audio.init();
       lookId = e.pointerId;
       try { lookPad.setPointerCapture(lookId); } catch {}
