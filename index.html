@@ -157,27 +157,27 @@
 
     <!-- TOP-CENTER: Compact Game Title & Version Crest -->
     <div class="lobby-crest">
-      <div class="badge" id="menu-badge">Zombie Dayjur 3D • v1.7.9.8</div>
+      <div class="badge" id="menu-badge">Zombie Dayjur 3D • v1.7.9.9</div>
     </div>
 
     <!-- TOP-RIGHT: Update Info / Available Update Badge -->
     <button id="btn-corner-update" class="corner-update" title="معلومات التحديث">
       <span class="upd-dot"></span>
-      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.7.9.8</span>
+      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.7.9.9</span>
     </button>
 
     <!-- RIGHT SIDE DOCK: Rankings, Settings, Wardrobe, Achievements, Friends (Online + LAN Live!), Exit -->
     <div class="lobby-dock">
       <button id="btn-rankings" class="dock-btn dock-rank" data-i18n="rankings">🏅 التصنيف</button>
       <button id="btn-menu-settings" class="dock-btn" data-i18n="settings">⚙️ الإعدادات</button>
-      <button id="btn-wardrobe" class="dock-btn" data-i18n="wardrobe">🧥 الملابس</button>
+      <button id="btn-wardrobe" class="dock-btn" data-i18n="vault">🧰 خزنة</button>
       <button id="btn-achievements" class="dock-btn dock-ach" data-i18n="achievements">🏆 الإنجازات</button>
       <button id="btn-friends" class="dock-btn dock-friends">
-        <span>🌐 أونلاين</span>
-        <span id="friends-online-pill" class="online-live-tag">🧪 تجريبي</span>
+        <span data-i18n="online_btn">🌐 أونلاين</span>
+        <span id="friends-online-pill" class="online-live-tag" data-i18n="beta_short">🧪 تجريبي</span>
       </button>
       <button id="btn-web-install" class="dock-btn dock-install hidden" type="button">
-        <span>📲 إضافة للشاشة الرئيسية</span>
+        <span data-i18n="add_home_screen">📲 إضافة للشاشة الرئيسية</span>
       </button>
       <button id="btn-exit" class="dock-btn dock-exit" data-i18n="exit">🚪 خروج</button>
     </div>
@@ -580,14 +580,25 @@
     </div>
   </div>
 
-  <!-- Wardrobe / Outfits Modal -->
-  <div id="wardrobe-modal" class="overlay hidden">
-    <div class="card wardrobe-card">
+  <!-- Vault / Locker Side Drawer (🧰 خزنة: Outfits + Real 3D Weapons + Emotes Coming Soon!) -->
+  <div id="wardrobe-modal" class="overlay vault-overlay hidden">
+    <div class="card vault-card">
       <div class="modal-head">
-        <h2 data-i18n="wardrobe_title">🧥 تغيير ملابس الشخصية</h2>
+        <h2 data-i18n="vault_title">🧰 الخزنة</h2>
         <button id="btn-wardrobe-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
       </div>
+      <div id="vault-tabs" class="vault-tabs">
+        <button type="button" class="vault-tab active" data-vtab="outfits" data-i18n="vault_outfits">👕 الملابس</button>
+        <button type="button" class="vault-tab" data-vtab="weapons" data-i18n="vault_weapons">🔫 الأسلحة</button>
+        <button type="button" class="vault-tab" data-vtab="emotes" data-i18n="vault_emotes">💃 الرقصات</button>
+      </div>
       <div id="wardrobe-grid" class="wardrobe-grid scroll-list"></div>
+      <div id="vault-weapons-grid" class="vault-weapons-grid scroll-list hidden"></div>
+      <div id="vault-emotes-panel" class="vault-emotes-soon hidden">
+        <div class="soon-ico">💃🕺</div>
+        <div class="soon-badge" data-i18n="coming_soon">قريباً</div>
+        <p data-i18n="vault_emotes_desc">رقصات واحتفالات حصرية للّوبي قادمة في التحديثات القادمة!</p>
+      </div>
     </div>
   </div>
 
@@ -834,6 +845,20 @@
               </div>
             </div>
             <div class="srow col-row">
+              <div class="srow-top">
+                <span class="slabel" data-i18n="img_res">🖥️ دقة الصورة (Resolution)</span>
+                <strong id="val-res-info" class="ram-stat">1080p</strong>
+              </div>
+              <div class="seg" id="seg-res">
+                <button data-res="480">480p</button>
+                <button data-res="720">720p</button>
+                <button data-res="1080" class="active">1080p</button>
+                <button data-res="1440">1440p</button>
+                <button data-res="2160">4K</button>
+              </div>
+              <p class="hint" data-i18n="img_res_hint">✨ كلما ارتفعت الدقة أصبحت الصورة أوضح وأكثر حدة بدون بكسلة (مع حماية تلقائية لمواءمة معالج جهازك).</p>
+            </div>
+            <div class="srow col-row">
               <div class="slabel" data-i18n="img_quality">جودة الصورة</div>
               <div class="seg" id="seg-qual">
                 <button data-qual="low" data-i18n="q_low">منخفض</button>
@@ -918,10 +943,10 @@
             <div class="about-box">
               <div class="about-row"><span data-i18n="game_label">اسم اللعبة:</span><strong data-i18n="game_title">Zombie Dayjur</strong></div>
               <div class="about-row"><span data-i18n="dev_label">المطور:</span><strong id="about-dev">مصطفى</strong></div>
-              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.7.9.8</strong></div>
+              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.7.9.9</strong></div>
               <div class="about-row"><span data-i18n="updates_label">التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm" data-i18n="check_updates">🔄 التحقق من التحديثات</button></div>
             </div>
-            <h3 id="about-changelog-title" class="changelog-title">⚡ أبرز التحديثات في إصدار v1.7.9.8:</h3>
+            <h3 id="about-changelog-title" class="changelog-title">⚡ أبرز التحديثات في إصدار v1.7.9.9:</h3>
             <ul id="about-changelog-list" class="changelog">
               <li><strong>🌐 رابط للآيفون والكمبيوتر + الشاشة الرئيسية (PWA):</strong> العب مباشرة من المتصفح وأضفها للشاشة الرئيسية مع تحديثات تلقائية وشريط تحميل داخل المتصفح عند إعادة التحميل!</li>
               <li><strong>☁️ حفظ سحابي دائم لكل شيء:</strong> سجل دخولك على Google أو Discord أو GitHub لاستعادة حسابك وعوالمك ومبانيك وممتلكاتك وإعداداتك بالكامل على أي جهاز!</li>
@@ -954,6 +979,10 @@
   <div id="hud" class="hidden">
     <!-- Independently Customizable Minimap & Top Info -->
     <canvas id="minimap" class="ctl-item hud-ctl" data-ctl="minimap" data-group="foot" data-label="الخارطة المصغرة" width="116" height="116"></canvas>
+    <div id="waypoint-hud" class="waypoint-hud hidden">
+      <span id="waypoint-hud-txt">📍 0م</span>
+      <button id="btn-waypoint-clear-hud" class="wp-clear-x" type="button" title="مسح المسار">✕</button>
+    </div>
     <div id="hud-top-info" class="top-info ctl-item hud-ctl" data-ctl="hud-top-info" data-group="foot" data-label="الوقت واليوم والمنطقة">
       <div id="day-clock">☀️ اليوم 1 • 07:12</div>
       <div class="stat-line"><span id="biome-badge">🌲 الغابة</span><span id="kill-count">☠️ 0</span><span id="fps-badge">60 FPS</span></div>
@@ -1079,9 +1108,10 @@
         <button id="td-lights" class="tbtn sm ctl-item" data-ctl="td-lights" data-group="drive" data-label="الأضواء">💡</button>
         <button id="td-exit" class="tbtn warn ctl-item" data-ctl="td-exit" data-group="drive" data-label="نزول">🚪 نزول</button>
         <button id="btn-veh-lean" class="tbtn act veh-lean-btn ctl-item hidden" data-ctl="btn-veh-lean" data-group="drive" data-label="هجوم من النافذة">🔫 هجوم من النافذة</button>
-        <button id="td-fire" class="tbtn fire ctl-item hidden" data-ctl="td-fire" data-group="drive" data-label="إطلاق نار (راكب)">🔥</button>
-        <button id="td-reload" class="tbtn sm ctl-item hidden" data-ctl="td-reload" data-group="drive" data-label="تلقيم (راكب)">🔄</button>
+        <button id="td-fire" class="tbtn fire ctl-item hidden" data-ctl="td-fire" data-group="drive" data-label="إطلاق نار (راكب/مدفع)">🔥</button>
+        <button id="td-reload" class="tbtn sm ctl-item hidden" data-ctl="td-reload" data-group="drive" data-label="تلقيم (راكب/مدفع)">🔄</button>
         <button id="td-scope" class="tbtn sm ctl-item hidden" data-ctl="td-scope" data-group="drive" data-label="منظار (راكب)">🔍</button>
+        <div id="veh-seats-panel" class="veh-seats-panel ctl-item hidden" data-ctl="veh-seats-panel" data-group="drive" data-label="تبديل المقاعد"></div>
       </div>
     </div>
   </div>
@@ -1142,6 +1172,58 @@
           </div>
         </div>
 
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-Screen Interactive World Map Modal (Tap Minimap / M) -->
+  <div id="world-map-modal" class="overlay world-map-overlay hidden">
+    <div class="card world-map-card">
+      <div class="wmap-head">
+        <div class="wmap-head-left">
+          <h2 data-i18n="world_map_title">🗺️ خريطة العالم</h2>
+          <span id="wmap-dist-pill" class="wmap-dist-pill hidden">📍 0م</span>
+        </div>
+        <div class="wmap-head-actions">
+          <button id="btn-wmap-zoom-in" class="btn-sm" type="button">➕</button>
+          <button id="btn-wmap-zoom-out" class="btn-sm" type="button">➖</button>
+          <button id="btn-wmap-center" class="btn-sm accent-sm" type="button" data-i18n="wmap_center">🎯 موقعي</button>
+          <button id="btn-wmap-clear" class="btn-sm del-sm" type="button" data-i18n="wmap_clear">🗑️ مسح المسار</button>
+          <button id="btn-wmap-close" class="btn-sm" type="button" data-i18n="close">✕ إغلاق</button>
+        </div>
+      </div>
+      <div class="wmap-body">
+        <div class="wmap-stage">
+          <canvas id="world-map-canvas" width="640" height="640"></canvas>
+          <div class="wmap-hint" data-i18n="wmap_tap_hint">👆 اضغط على أي مكان لتحديد وجهة ورسم المسار والمسافة بالأمتار</div>
+        </div>
+        <aside class="wmap-side">
+          <div class="wmap-add-box">
+            <div class="wmap-add-title" data-i18n="wmap_add_place">📌 حفظ مكان جديد</div>
+            <input type="text" id="inp-wmap-name" class="tinput" maxlength="24" autocomplete="off" data-i18n-ph="wmap_name_ph" placeholder="اسم المكان (مثلاً: بيت، مخيم...)" />
+            <div id="wmap-icon-picker" class="wmap-icons">
+              <button type="button" class="wmap-ico-btn active" data-ico="🏠">🏠</button>
+              <button type="button" class="wmap-ico-btn" data-ico="🏕️">🏕️</button>
+              <button type="button" class="wmap-ico-btn" data-ico="⚔️">⚔️</button>
+              <button type="button" class="wmap-ico-btn" data-ico="🚗">🚗</button>
+              <button type="button" class="wmap-ico-btn" data-ico="⛏️">⛏️</button>
+              <button type="button" class="wmap-ico-btn" data-ico="⭐">⭐</button>
+            </div>
+            <div style="display:flex;gap:5px;">
+              <button id="btn-wmap-save-pin" class="btn-sm save-sm" style="flex:1;" type="button" data-i18n="wmap_save_pin">📍 حفظ المحدد</button>
+              <button id="btn-wmap-save-here" class="btn-sm accent-sm" style="flex:1;" type="button" data-i18n="wmap_save_here">🧭 حفظ موقعي</button>
+            </div>
+          </div>
+          <div class="wmap-add-title" data-i18n="wmap_saved_places">📍 الأماكن المحفوظة</div>
+          <div id="wmap-places-list" class="wmap-places-list scroll-list"></div>
+          <div class="wmap-legend">
+            <span>🔺 <span data-i18n="wmap_you">أنت</span></span>
+            <span>📍 <span data-i18n="wmap_target">الوجهة</span></span>
+            <span>💰 <span data-i18n="wmap_trader">التاجر</span></span>
+            <span>💎 <span data-i18n="wmap_caves">كهوف</span></span>
+            <span>🚗 <span data-i18n="wmap_cars">مركبات</span></span>
+          </div>
+        </aside>
       </div>
     </div>
   </div>

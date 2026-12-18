@@ -4,10 +4,38 @@ import { WATER, LIMIT } from './terrain.js';
 import { getOutfit } from './lobby.js';
 
 const SPECS = {
-  pickup: { name: 'شاحنة بيك أب', maxSpeed: 25.0, accel: 10.5, brake: 24, turn: 2.15, hp: 260, fuelBurn: 0.45, color: 0x8c2c24, climb: 1.15, suspTravel: 0.36 },
-  jeep:   { name: 'جيب عسكري',   maxSpeed: 25.0, accel: 11.4, brake: 26, turn: 2.45, hp: 320, fuelBurn: 0.50, color: 0x4b572a, climb: 1.28, suspTravel: 0.42 },
-  sedan:  { name: 'سيارة سيدان', maxSpeed: 25.0, accel: 10.8, brake: 24, turn: 2.25, hp: 200, fuelBurn: 0.38, color: 0x3b5875, climb: 0.96, suspTravel: 0.28 },
-  humvee: { name: 'همر عسكرية مدرعة', maxSpeed: 24.5, accel: 11.2, brake: 26, turn: 2.35, hp: 380, fuelBurn: 0.52, color: 0x3f4a2c, climb: 1.32, suspTravel: 0.44, hasTurret: true },
+  pickup: { name: 'شاحنة بيك أب', maxSpeed: 25.0, accel: 10.5, brake: 24, turn: 2.15, hp: 260, fuelBurn: 0.45, color: 0x8c2c24, climb: 1.15, suspTravel: 0.36, seatCount: 2 },
+  jeep:   { name: 'جيب عسكري',   maxSpeed: 25.0, accel: 11.4, brake: 26, turn: 2.45, hp: 320, fuelBurn: 0.50, color: 0x4b572a, climb: 1.28, suspTravel: 0.42, seatCount: 6 },
+  sedan:  { name: 'سيارة سيدان', maxSpeed: 25.0, accel: 10.8, brake: 24, turn: 2.25, hp: 200, fuelBurn: 0.38, color: 0x3b5875, climb: 0.96, suspTravel: 0.28, seatCount: 4 },
+  humvee: { name: 'همر عسكرية مدرعة', maxSpeed: 24.5, accel: 11.2, brake: 26, turn: 2.35, hp: 380, fuelBurn: 0.52, color: 0x3f4a2c, climb: 1.32, suspTravel: 0.44, hasTurret: true, seatCount: 5 },
+};
+
+export const VEHICLE_SEATS = {
+  pickup: [
+    { role: 'driver',    icon: '🛞', seat: [ 0.44, 0.72, -0.05], eye: [ 0.44, 1.56,  0.02] },
+    { role: 'passenger', icon: '👤', seat: [-0.44, 0.72, -0.05], eye: [-0.44, 1.56,  0.02], leanEye: [-1.18, 1.62,  0.06], leanSeat: [-0.96, 0.86,  0.06] },
+  ],
+  sedan: [
+    { role: 'driver',    icon: '🛞', seat: [ 0.44, 0.68,  0.08], eye: [ 0.44, 1.38,  0.12] },
+    { role: 'passenger', icon: '👤', seat: [-0.44, 0.68,  0.08], eye: [-0.44, 1.38,  0.12], leanEye: [-1.14, 1.44,  0.14], leanSeat: [-0.94, 0.82,  0.14] },
+    { role: 'passenger', icon: '👤', seat: [ 0.42, 0.68, -0.68], eye: [ 0.42, 1.38, -0.64], leanEye: [ 1.14, 1.44, -0.62], leanSeat: [ 0.94, 0.82, -0.62] },
+    { role: 'passenger', icon: '👤', seat: [-0.42, 0.68, -0.68], eye: [-0.42, 1.38, -0.64], leanEye: [-1.14, 1.44, -0.62], leanSeat: [-0.94, 0.82, -0.62] },
+  ],
+  jeep: [
+    { role: 'driver',    icon: '🛞', seat: [ 0.44, 0.74, -0.10], eye: [ 0.44, 1.62, -0.05] },
+    { role: 'passenger', icon: '👤', seat: [-0.44, 0.74, -0.10], eye: [-0.44, 1.62, -0.05], leanEye: [-1.18, 1.66, -0.02], leanSeat: [-0.98, 0.92, -0.02] },
+    { role: 'passenger', icon: '👤', seat: [ 0.44, 0.74, -0.82], eye: [ 0.44, 1.62, -0.78], leanEye: [ 1.18, 1.66, -0.78], leanSeat: [ 0.98, 0.92, -0.78] },
+    { role: 'passenger', icon: '👤', seat: [-0.44, 0.74, -0.82], eye: [-0.44, 1.62, -0.78], leanEye: [-1.18, 1.66, -0.78], leanSeat: [-0.98, 0.92, -0.78] },
+    { role: 'passenger', icon: '👤', seat: [ 0.44, 0.74, -1.48], eye: [ 0.44, 1.62, -1.44], leanEye: [ 1.18, 1.66, -1.44], leanSeat: [ 0.98, 0.92, -1.44] },
+    { role: 'passenger', icon: '👤', seat: [-0.44, 0.74, -1.48], eye: [-0.44, 1.62, -1.44], leanEye: [-1.18, 1.66, -1.44], leanSeat: [-0.98, 0.92, -1.44] },
+  ],
+  humvee: [
+    { role: 'driver',    icon: '🛞', seat: [ 0.44, 0.74, -0.10], eye: [ 0.44, 1.62, -0.04] },
+    { role: 'passenger', icon: '👤', seat: [-0.44, 0.74, -0.10], eye: [-0.44, 1.62, -0.04], leanEye: [-1.18, 1.66, -0.02], leanSeat: [-0.98, 0.92, -0.02] },
+    { role: 'passenger', icon: '👤', seat: [ 0.44, 0.74, -0.86], eye: [ 0.44, 1.62, -0.82], leanEye: [ 1.18, 1.66, -0.82], leanSeat: [ 0.98, 0.92, -0.82] },
+    { role: 'passenger', icon: '👤', seat: [-0.44, 0.74, -0.86], eye: [-0.44, 1.62, -0.82], leanEye: [-1.18, 1.66, -0.82], leanSeat: [-0.98, 0.92, -0.82] },
+    { role: 'turret',    icon: '🔫', seat: [ 0.00, 1.38, -0.44], eye: [ 0.00, 2.58, -0.22] },
+  ],
 };
 
 const box = (w, h, d, c, o = {}) => part(new THREE.BoxGeometry(w, h, d), c, o);
@@ -419,7 +447,7 @@ export class Vehicles {
 
   build(seed, save) {
     if (save && save.length) {
-      for (const s of save) this.spawn(s.type, s.x, s.z, s.yaw, s.fuel, s.hp, s.color);
+      for (const s of save) this.spawn(s.type, s.x, s.z, s.yaw, s.fuel, s.hp, s.color, s.turretMag);
       return;
     }
     const rng = mulberry32(seed + 4242);
@@ -435,7 +463,7 @@ export class Vehicles {
     }
     if (bestRp) this.spawn('pickup', bestRp.x + bestRp.nx * 2.2, bestRp.z + bestRp.nz * 2.2, bestRp.yaw, 85);
 
-    // 2. Spawn military jeep near the military camp, pickup/sedan near gas station
+    // 2. Spawn military humvee near the military camp, sedan near gas station
     for (const site of t.sites) {
       if (site.type === 'camp') this.spawn('humvee', site.x + 2, site.z + 23, Math.PI, 100);
       else if (site.type === 'station') this.spawn('sedan', site.x + 4, site.z + 11, site.rot, 100, undefined, 0x9c8635);
@@ -456,26 +484,74 @@ export class Vehicles {
     }
   }
 
-  spawn(type, x, z, yaw = 0, fuel = 80, hp, color) {
+  spawn(type, x, z, yaw = 0, fuel = 80, hp, color, turretMag) {
     const sp = SPECS[type] || SPECS.pickup;
     const built = buildVehicleMesh(type === 'humvee' ? 'jeep' : type, color || sp.color);
     let turretGrp = null;
+    let turretPitchGrp = null;
+    let turretRecoilGrp = null;
+    let turretMuzzle = null;
+    let turretFlash = null;
     if (type === 'humvee') {
       turretGrp = new THREE.Group();
-      const tMat = new THREE.MeshStandardMaterial({ color: 0x1e2428, roughness: 0.42, metalness: 0.62 });
-      const shieldMat = new THREE.MeshStandardMaterial({ color: 0x3f4a2c, roughness: 0.55, metalness: 0.35 });
-      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.50, 0.14, 12), shieldMat);
-      const shield = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.44, 0.08), shieldMat);
-      shield.position.set(0, 0.32, 0.34);
-      const gunBody = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 0.64), tMat);
-      gunBody.position.set(0, 0.38, 0.15);
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.92, 8), tMat);
+      const tMat = new THREE.MeshStandardMaterial({ color: 0x1b2024, roughness: 0.36, metalness: 0.72 });
+      const shieldMat = new THREE.MeshStandardMaterial({ color: 0x3b4729, roughness: 0.52, metalness: 0.38 });
+      const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a63a, roughness: 0.32, metalness: 0.78 });
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.52, 0.14, 14), shieldMat);
+      // Split armored gunner shield with clear front aiming aperture
+      const shieldL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.46, 0.06), shieldMat);
+      shieldL.position.set(-0.27, 0.34, 0.34);
+      const shieldR = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.46, 0.06), shieldMat);
+      shieldR.position.set(0.27, 0.34, 0.34);
+      const shieldLow = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.06), shieldMat);
+      shieldLow.position.set(0, 0.22, 0.34);
+      // Pintle mount post
+      const pintle = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.34, 8), tMat);
+      pintle.position.set(0, 0.20, 0.12);
+
+      turretPitchGrp = new THREE.Group();
+      turretPitchGrp.position.set(0, 0.40, 0.12);
+
+      turretRecoilGrp = new THREE.Group();
+      const gunBody = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.17, 0.68), tMat);
+      gunBody.position.set(0, 0, 0.14);
+      const topCover = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.05, 0.42), new THREE.MeshStandardMaterial({ color: 0x262c32, roughness: 0.4, metalness: 0.65 }));
+      topCover.position.set(0, 0.10, 0.12);
+      const shroud = new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.054, 0.34, 10), tMat);
+      shroud.rotation.x = Math.PI / 2;
+      shroud.position.set(0, 0.01, 0.62);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.88, 10), tMat);
       barrel.rotation.x = Math.PI / 2;
-      barrel.position.set(0, 0.40, 0.85);
-      const ammoBox = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.28), new THREE.MeshStandardMaterial({ color: 0x4b572a, roughness: 0.6 }));
-      ammoBox.position.set(-0.18, 0.32, 0.18);
-      turretGrp.add(ring, shield, gunBody, barrel, ammoBox);
-      turretGrp.position.set(0, 1.92, -0.18);
+      barrel.position.set(0, 0.01, 0.92);
+      const muzzleBrake = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.036, 0.14, 8), tMat);
+      muzzleBrake.rotation.x = Math.PI / 2;
+      muzzleBrake.position.set(0, 0.01, 1.38);
+      // Twin spade rear firing handles
+      const gripL = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.16, 6), tMat);
+      gripL.position.set(-0.075, -0.02, -0.24);
+      const gripR = gripL.clone(); gripR.position.x = 0.075;
+      // 250-round heavy ammo box + golden brass cartridge belt
+      const ammoBox = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.24, 0.32), new THREE.MeshStandardMaterial({ color: 0x4b572a, roughness: 0.58 }));
+      ammoBox.position.set(-0.20, -0.06, 0.12);
+      const ammoBelt = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.035, 0.14), brassMat);
+      ammoBelt.position.set(-0.11, 0.03, 0.12);
+      ammoBelt.rotation.z = -0.35;
+      // Glowing muzzle flash cone (flashes cleanly on each round fired!)
+      turretFlash = new THREE.Mesh(
+        new THREE.ConeGeometry(0.16, 0.44, 6),
+        new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.92 })
+      );
+      turretFlash.rotation.x = Math.PI / 2;
+      turretFlash.position.set(0, 0.01, 1.62);
+      turretFlash.visible = false;
+
+      turretMuzzle = new THREE.Object3D();
+      turretMuzzle.position.set(0, 0.01, 1.48);
+
+      turretRecoilGrp.add(gunBody, topCover, shroud, barrel, muzzleBrake, gripL, gripR, ammoBox, ammoBelt, turretFlash, turretMuzzle);
+      turretPitchGrp.add(turretRecoilGrp);
+      turretGrp.add(ring, shieldL, shieldR, shieldLow, pintle, turretPitchGrp);
+      turretGrp.position.set(0, 1.94, -0.22);
       (built.body || built.root).add(turretGrp);
     }
     const y = this.terrain.getHeight(x, z);
@@ -483,12 +559,23 @@ export class Vehicles {
     built.root.rotation.y = yaw;
     this.scene.add(built.root);
 
+    const seatDefs = (VEHICLE_SEATS[type] || VEHICLE_SEATS.pickup).map((sd, idx) => ({
+      idx,
+      role: sd.role,
+      icon: sd.icon,
+      seatLocal: new THREE.Vector3(sd.seat[0], sd.seat[1], sd.seat[2]),
+      eyeLocal: new THREE.Vector3(sd.eye[0], sd.eye[1], sd.eye[2]),
+      leanEyeLocal: sd.leanEye ? new THREE.Vector3(sd.leanEye[0], sd.leanEye[1], sd.leanEye[2]) : null,
+      leanSeatLocal: sd.leanSeat ? new THREE.Vector3(sd.leanSeat[0], sd.leanSeat[1], sd.leanSeat[2]) : null,
+    }));
+
     const v = {
       kind: 'vehicle',
       netId: this.list.length,
       type,
       name: sp.name,
       spec: sp,
+      seats: seatDefs,
       color: color || sp.color,
       pos: new THREE.Vector3(x, y, z),
       vel: new THREE.Vector3(),
@@ -514,7 +601,19 @@ export class Vehicles {
       noiseCd: 0,
       ...built,
       turretGrp,
+      turretPitchGrp,
+      turretRecoilGrp,
+      turretMuzzle,
+      turretFlash,
       turretCd: 0,
+      turretMag: Number.isFinite(Number(turretMag)) ? clamp(Number(turretMag), 0, 250) : 250,
+      turretMaxMag: 250,
+      turretReloadT: 0,
+      turretReloadDur: 2.6,
+      turretRecoil: 0,
+      turretFlashT: 0,
+      turretYaw: 0,
+      turretPitch: 0,
       hasTurret: !!(sp && sp.hasTurret),
       pitch: 0, roll: 0,
       // v1.2.1: independent 4-corner suspension (FL, FR, RL, RR):
@@ -708,6 +807,21 @@ export class Vehicles {
     const vd2 = vd * vd;
 
     for (const v of this.list) {
+      if (v.hasTurret) {
+        if (v.turretFlashT > 0) {
+          v.turretFlashT = Math.max(0, v.turretFlashT - dt);
+          if (v.turretFlash) {
+            v.turretFlash.visible = v.turretFlashT > 0;
+            v.turretFlash.rotation.z += dt * 45;
+          }
+        } else if (v.turretFlash && v.turretFlash.visible) {
+          v.turretFlash.visible = false;
+        }
+        if (v.turretRecoil > 0) {
+          v.turretRecoil = Math.max(0, v.turretRecoil - dt * 1.4);
+          if (v.turretRecoilGrp) v.turretRecoilGrp.position.z = -v.turretRecoil;
+        }
+      }
       const dxP = v.pos.x - px, dzP = v.pos.z - pz;
       const d2P = dxP * dxP + dzP * dzP;
       v.root.visible = v.driver || v.passengerLocal || !!v.remoteDriverId || d2P < vd2;
@@ -1178,6 +1292,7 @@ export class Vehicles {
     return this.list.map(v => ({
       type: v.type, x: v.pos.x, z: v.pos.z, yaw: v.yaw,
       fuel: Math.round(v.fuel), hp: Math.round(v.hp), color: v.color,
+      ...(v.hasTurret ? { turretMag: v.turretMag } : {}),
     }));
   }
 }

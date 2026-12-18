@@ -1160,7 +1160,7 @@ export class MultiplayerManager {
     const p = this.G.player;
     const v = p.vehicle;
     const vi = v && v.netId !== undefined ? v.netId : -1;
-    const vs = p.vehSeat === 'passenger' ? 1 : 0;
+    const vs = v ? (Number(p.vehSeatIdx) || 0) : 0;
     const vl = (p.vehSeat === 'passenger' && p.vehLeanOut) ? 1 : 0;
     const stPkt = {
       type: 'state',
@@ -2590,11 +2590,13 @@ export class MultiplayerManager {
           }
         }
 
-        // Check if remote teammate is riding/driving a vehicle!
+        // Check if remote teammate is riding/driving/manning turret on a vehicle!
         const veh = (rp.vehIdx >= 0 && this.G.vehicles && this.G.vehicles.list) ? this.G.vehicles.list[rp.vehIdx] : null;
         const inVehicle = !!veh;
-        const isSeatedInside = inVehicle && !(rp.vehSeat === 1 && rp.vehLean);
-        const isLeaningOut = inVehicle && rp.vehSeat === 1 && rp.vehLean;
+        const rSeatDef = (inVehicle && veh.seats && veh.seats[rp.vehSeat]) || null;
+        const isRemoteTurret = inVehicle && ((rSeatDef && rSeatDef.role === 'turret') || (veh.hasTurret && rp.vehSeat === 4));
+        const isLeaningOut = inVehicle && !isRemoteTurret && rp.vehSeat > 0 && !!rp.vehLean;
+        const isSeatedInside = inVehicle && !isLeaningOut;
 
         if (rp.rig.weaponMesh) {
           rp.rig.weaponMesh.visible = !isSeatedInside;
@@ -2616,16 +2618,27 @@ export class MultiplayerManager {
 
         if (inVehicle) {
           veh.root.updateMatrixWorld(false);
-          const seatLocal = rp.vehSeat === 0
-            ? (veh.driverSeatLocal || new THREE.Vector3(-0.46, 0.70, -0.05))
-            : isLeaningOut
-              ? (veh.passengerLeanSeatLocal || new THREE.Vector3(1.12, 1.02, 0.06))
-              : (veh.passengerSeatLocal || new THREE.Vector3(0.46, 0.70, -0.05));
+          const seatLocal = isLeaningOut
+            ? ((rSeatDef && rSeatDef.leanSeatLocal) || veh.passengerLeanSeatLocal || new THREE.Vector3(-0.96, 0.92, 0.06))
+            : ((rSeatDef && rSeatDef.seatLocal) || (rp.vehSeat === 0
+              ? (veh.driverSeatLocal || new THREE.Vector3(0.44, 0.72, -0.05))
+              : (veh.passengerSeatLocal || new THREE.Vector3(-0.44, 0.72, -0.05))));
           this._tmpSeatPos.copy(seatLocal).applyMatrix4(veh.root.matrixWorld);
           rp.rig.root.position.copy(this._tmpSeatPos);
           rp.pos.copy(this._tmpSeatPos);
 
-          if (isLeaningOut) {
+          if (isRemoteTurret) {
+            rp.rig.root.rotation.set(0, rp.yaw, 0);
+            if (veh.turretGrp) veh.turretGrp.rotation.y = (rp.yaw - veh.yaw - Math.PI);
+            if (veh.turretPitchGrp) veh.turretPitchGrp.rotation.x = -aimP;
+            bodyY = -0.68;
+            torsoRX = -0.14;
+            headRX = aimP * 0.5;
+            legLRX = 0.15; legRRX = -0.12;
+            shinLRX = -0.22; shinRRX = -0.18;
+            armRRX = 1.22 + aimP * 0.4 + rec * 0.18; armRRY = 0.16; foreRRX = 0.42;
+            armLRX = 1.22 + aimP * 0.4 + rec * 0.18; armLRY = -0.16; foreLRX = 0.42;
+          } else if (isLeaningOut) {
             rp.rig.root.rotation.set(0, rp.yaw, 0);
             bodyY = -0.66;
             bodyRZ = 0;
@@ -2794,11 +2807,11 @@ export class MultiplayerManager {
           }
 
           if (dStage === 0 && rp.rolling) {
-            rp.rollTumble = (rp.rollTumble || 0) + dt * 11.5;
-            bodyY = -0.52;
-            bodyRX = rp.rollTumble;
-            bodyRZ = Math.sin(rp.rollTumble * 0.72) * 0.45;
-            torsoRX = -0.35;
+            rp.rollTumble = (rp.rollTumble || 0) + dt * 7.4;
+            bodyY = -0.50;
+            bodyRX = -rp.rollTumble;
+            bodyRZ = Math.sin(rp.rollTumble * 0.55) * 0.24;
+            torsoRX = -0.38;
             headRX = -0.45;
             legLRX = 1.15; shinLRX = -1.65;
             legRRX = 1.05; shinRRX = -1.55;

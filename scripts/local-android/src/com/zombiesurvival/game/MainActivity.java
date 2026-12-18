@@ -116,9 +116,9 @@ public class MainActivity extends Activity {
         public String getAppVersion() {
             try {
                 PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
-                return pi.versionName != null ? pi.versionName : "1.7.9.8";
+                return pi.versionName != null ? pi.versionName : "1.7.9.9";
             } catch (Throwable e) {
-                return "1.7.9.8";
+                return "1.7.9.9";
             }
         }
 

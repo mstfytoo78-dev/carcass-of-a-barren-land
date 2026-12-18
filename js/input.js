@@ -268,6 +268,10 @@ export class InputManager {
       if (actionId === 'vehExit' || actionId === 'interact') p.exitVehicle();
       else if (actionId === 'vehLights' || actionId === 'flashlight') G.vehicles.toggleLights(p.vehicle);
       else if (actionId === 'viewMode') p.toggleViewMode();
+      else if (actionId === 'reload') {
+        if (p.vehSeat === 'turret') p.reloadHumveeTurret();
+        else if (p.vehSeat === 'passenger' && p.vehLeanOut && G.weapons) G.weapons.startReload();
+      }
       return;
     }
 

@@ -331,15 +331,13 @@ export const WEAPON_GLB_CONFIG = {
   machete: {
     url: './assets/cleaver.glb',
     name: 'cleaver_3d',
-    // This model's own authored axes don't line up with a simple yaw like the other weapons
-    // (its blade was exported thin along local Z with its length running diagonally across X/Y),
-    // so all three axes were solved by PCA on the real mesh vertices to bring blade-tip-up/
-    // handle-down/edge-thin-sideways in line with the +Y up, -Z forward convention.
-    rotX: -2.246594833087647,
-    rotY: 1.5707866713483598,
+    // Aligned via real vertex PCA + 180° world-Y flip so the wide sharp cutting edge faces
+    // strictly FORWARD (-Z away from player) with handle seated cleanly in the grip!
+    rotX: 2.246594833087647,
+    rotY: -1.5707866713483598,
     rotZ: 0,
     scale: 0.08,
-    pos: [0, 0.083, 0.025],
+    pos: [0, 0.083, -0.025],
   },
 };
 

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { part, mergeGeometries, clamp } from './utils.js';
 import { WATER } from './terrain.js';
 import { ITEMS, BUILD_MATS, BUILD_PIECES } from './items.js';
+import { tr } from './i18n.js';
 
 const box = (w, h, d, c, o = {}) => part(new THREE.BoxGeometry(w, h, d), c, o);
 
@@ -883,6 +884,7 @@ export class Structures {
       if (this.G.audio) this.G.audio.empty();
       if (this.G.ui) {
         if (this.ghostBlockReason === 'door_exists') this.G.ui.toast('⚠️ يوجد باب بالفعل في هذا المكان!');
+        else if (this.ghostBlockReason === 'no_support') this.G.ui.toast(tr('roofNeedSupport') || '⚠️ لا يمكن بناء السقف في الهواء بدون جدار أو عمود!');
         else if (this.ghostBlockReason === 'overlap') this.G.ui.toast('⚠️ يوجد مجسم مماثل بالفعل في هذا المكان!');
         else if (this.ghostBlockReason === 'water') this.G.ui.toast('⚠️ لا يمكن النقل داخل الماء العميق');
         else this.G.ui.toast('⚠️ مكان غير صالح لتثبيت المجسم');
@@ -1166,9 +1168,11 @@ export class Structures {
     const hasRes = moving ? true : !!(pDef && mDef && this.G.inv.has(mDef.res, pDef.cost));
     const groundOk = baseY > WATER + 0.2;
     const overlapReason = this._checkPieceOverlap(piece, gx, y, gz, rot, moving);
+    const roofSupported = piece !== 'roof' || this._hasRoofSupport(gx, y, gz, rot, moving);
 
     let blockReason = null;
     if (!groundOk) blockReason = 'water';
+    else if (!roofSupported) blockReason = 'no_support';
     else if (overlapReason) blockReason = overlapReason;
     else if (!hasRes) blockReason = 'res';
     const valid = !blockReason;
@@ -1191,6 +1195,46 @@ export class Structures {
       this.aimedStruct = null;
       this._updateAimHighlight(null);
     }
+  }
+
+  // Structural support check: a roof CANNOT float in mid-air — it must rest on at least one
+  // wall (full/door/window/corner/legacy wall), staircase, or connect to an adjacent already-supported roof!
+  _hasRoofSupport(gx, y, gz, rot = 0, ignoreStruct = null) {
+    const half = GRID * 0.5; // 1.5m
+    const wallPieces = new Set(['wall_full', 'wall_door', 'wall_win', 'corner', 'stairs']);
+    for (let i = 0; i < this.list.length; i++) {
+      const s = this.list[i];
+      if (!s || s === ignoreStruct) continue;
+      if (s.type === 'wall') {
+        // Legacy placed wooden/stone wall
+        const topY = (s.y || 0) + 2.4;
+        if (Math.abs(topY - y) <= 1.25 && Math.hypot(s.x - gx, s.z - gz) <= half + 1.35) return true;
+        continue;
+      }
+      if (s.type !== 'freebuild') continue;
+      if (wallPieces.has(s.piece)) {
+        const topY = (s.y || 0) + WALL_H;
+        if (Math.abs(topY - y) > 0.95) continue;
+        // Check wall center / edge midpoint against the roof footprint (3x3m + generous snap margin)
+        if (s.piece === 'wall_full' || s.piece === 'wall_door' || s.piece === 'wall_win') {
+          const sr = s.rot || 0;
+          const edgeZ = -GRID / 2;
+          const wx = s.x + edgeZ * Math.sin(sr);
+          const wz = s.z + edgeZ * Math.cos(sr);
+          if (Math.hypot(wx - gx, wz - gz) <= half + 0.95) return true;
+        } else {
+          // corner or stairs: centered on (s.x, s.z)
+          if (Math.hypot(s.x - gx, s.z - gz) <= half + 1.25) return true;
+        }
+      } else if (s.piece === 'roof') {
+        // Adjacent supported roof tile at same elevation (bridges across room cleanly!)
+        if (Math.abs((s.y || 0) - y) <= 0.65) {
+          const d = Math.hypot(s.x - gx, s.z - gz);
+          if (d >= 0.9 && d <= GRID + 0.75) return true;
+        }
+      }
+    }
+    return false;
   }
 
   tryPlaceCurrent() {
@@ -1224,6 +1268,13 @@ export class Structures {
     const pDef = BUILD_PIECES.find(p => p.id === this.buildPiece);
     const mDef = BUILD_MATS.find(m => m.id === this.buildMat);
     if (!pDef || !mDef) return false;
+
+    // Require wall/pillar/stairs/adjacent roof support when building a roof!
+    if (this.buildPiece === 'roof' && !this._hasRoofSupport(this.ghostPos.x, this.ghostPos.y, this.ghostPos.z, this.ghostRot, null)) {
+      if (this.G.audio) this.G.audio.empty();
+      if (this.G.ui) this.G.ui.toast(tr('roofNeedSupport') || '⚠️ لا يمكن بناء السقف في الهواء بدون جدار أو عمود!');
+      return false;
+    }
 
     // Strict overlap check (re-evaluated live so rapid taps NEVER stack two doors in the same doorway!)
     const overlapReason = this._checkPieceOverlap(this.buildPiece, this.ghostPos.x, this.ghostPos.y, this.ghostPos.z, this.ghostRot, null);

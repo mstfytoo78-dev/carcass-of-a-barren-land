@@ -76,9 +76,11 @@ export class Player {
     this.stamina = 100;
     this.onGround = true;
     this.vehicle = null;
-    this.vehSeat = null;
+    this.vehSeat = null; // 'driver' | 'passenger' | 'turret' | null
+    this.vehSeatIdx = 0;
+    this.turretTriggerDown = false;
     if (this.bodyRoot) this.bodyRoot.rotation.set(0, this.yaw, 0);
-    if (this._tpWeaponMesh) this._tpWeaponMesh.visible = true; // 'driver' | 'passenger' | null
+    if (this._tpWeaponMesh) this._tpWeaponMesh.visible = true;
     this.vehLeanOut = false;
     this.stepDist = 0;
     this.hurtFlash = 0;
@@ -558,7 +560,11 @@ export class Player {
     const zoomScale = (this.G.weapons && this.G.weapons.scoped) ? (this.G.weapons.def.scope ? 0.32 : 0.65) : 1;
     const sens = (this.G.settings.sens || 0.0024) * zoomScale;
     if (this.vehicle) {
-      if (this.vehSeat === 'passenger' && this.vehLeanOut) {
+      if (this.vehSeat === 'turret') {
+        // Armored Humvee Roof Turret: FULL 360° rotation + realistic gun elevation/depression!
+        this.driverLookYaw -= dx * sens;
+        this.driverLookPitch = clamp(this.driverLookPitch - dy * sens, -0.52, 0.72);
+      } else if (this.vehSeat === 'passenger' && this.vehLeanOut) {
         // Leaning out the passenger door window in Attack Stance: FULL 360° yaw + pitch aiming at zombies!
         this.driverLookYaw -= dx * sens;
         this.driverLookPitch = clamp(this.driverLookPitch - dy * sens, -0.78, 0.85);
@@ -608,34 +614,39 @@ export class Player {
   }
 
   // Exact tiered fall damage: ~2m -> 5%, high (~9.5m) -> 70%, very high (>=13.5m) -> 100%!
+  // Zero damage on any jump or drop below ~2 meters (1.95m)!
   computeFallDamage(fallDist) {
     const d = Number(fallDist) || 0;
-    if (d < 1.85) return 0;
-    if (d <= 2.50) return 5;
-    if (d <= 9.50) return Math.round(5 + ((d - 2.50) / 7.0) * 65);
+    if (d < 1.95) return 0;
+    if (d <= 2.55) return 5;
+    if (d <= 9.50) return Math.round(5 + ((d - 2.55) / 6.95) * 65);
     if (d < 13.50) return Math.round(70 + ((d - 9.50) / 4.0) * 30);
     return 100;
   }
 
-  startHillRoll(sg, fallDist = 2.0) {
-    if (this.hp <= 0 || this.vehicle || !sg || sg.mag < 0.28) return false;
+  startHillRoll(sg, fallDist = 1.0) {
+    if (this.hp <= 0 || this.vehicle || !sg || sg.mag < 0.30) return false;
     const dirX = -sg.gx / (sg.mag || 1);
     const dirZ = -sg.gz / (sg.mag || 1);
-    const initSpd = clamp(3.8 + fallDist * 0.65 + sg.mag * 3.5, 4.2, 11.5);
+    // Controlled, natural downhill roll velocity (never exaggerated!)
+    const initSpd = clamp(2.8 + Math.min(fallDist, 6.0) * 0.45 + sg.mag * 2.1, 3.0, 7.6);
     this.rolling = true;
     this._rollTime = 0;
+    this._rollStartY = this.pos.y;
+    this._rollInitDrop = Math.max(0, Number(fallDist) || 0);
     this._rollDistAcc = 0;
     this._rollObstacleCd = 0;
     this._rollSameObsCd = 0;
     this._rollLastObsRef = null;
-    this._rollBloodCd = 0.22;
+    this._rollBloodCd = 1.35;
+    this._rollYaw = Math.atan2(-dirX, -dirZ); // face downhill so somersault rolls FORWARD!
     this.sprintToggle = false;
     this.sprinting = false;
     this.stance = 'stand';
     this._rollVel.set(
-      dirX * initSpd + (this._lastMoveVx || 0) * 0.30,
+      dirX * initSpd + (this._lastMoveVx || 0) * 0.22,
       0,
-      dirZ * initSpd + (this._lastMoveVz || 0) * 0.30
+      dirZ * initSpd + (this._lastMoveVz || 0) * 0.22
     );
     if (this.G.ui && this.G.ui.syncSprintUI) this.G.ui.syncSprintUI();
     if (this.G.mp && typeof this.G.mp.broadcastPhysEvent === 'function') {
@@ -664,31 +675,37 @@ export class Player {
       ? G.terrain.slopeGrad(this.pos.x, this.pos.z, 0.7)
       : { gx: 0, gz: 0, mag: 0, nx: 0, ny: 1, nz: 0 };
 
-    // Continuous downhill gravity acceleration while on a hillside
-    if (sg.mag >= 0.24) {
+    // Realistic downhill gravity on steep slopes only (controlled speed, no exaggerated sliding!)
+    if (sg.mag >= 0.30) {
       const inv = 1 / (1 + sg.mag * sg.mag);
-      const acc = 17.5 * (sg.mag - 0.14) * inv;
+      const acc = 11.8 * (sg.mag - 0.20) * inv;
       this._rollVel.x += (-sg.gx / sg.mag) * acc * sdt;
       this._rollVel.z += (-sg.gz / sg.mag) * acc * sdt;
     }
 
-    // Low drag on steep slopes so player keeps rolling until reaching flat terrain, strong braking on flat ground
-    const drag = sg.mag >= 0.30 ? 1.15 : sg.mag >= 0.20 ? 3.2 : 6.8;
+    // Natural rolling friction: gentle on steep slopes, brisk recovery once slope eases
+    const drag = sg.mag >= 0.36 ? 1.65 : sg.mag >= 0.26 ? 3.8 : 7.2;
     const damp = Math.max(0, 1 - drag * sdt);
     this._rollVel.x *= damp;
     this._rollVel.z *= damp;
 
     let spd = Math.hypot(this._rollVel.x, this._rollVel.z);
-    if (spd > 13.0) {
-      const sc = 13.0 / spd;
+    if (spd > 8.6) {
+      const sc = 8.6 / spd;
       this._rollVel.x *= sc;
       this._rollVel.z *= sc;
-      spd = 13.0;
+      spd = 8.6;
+    }
+    if (spd > 0.6) {
+      this._rollYaw = Math.atan2(-this._rollVel.x, -this._rollVel.z);
     }
 
     const oldX = this.pos.x, oldZ = this.pos.z;
     this.pos.x = clamp(this.pos.x + this._rollVel.x * sdt, -LIMIT, LIMIT);
     this.pos.z = clamp(this.pos.z + this._rollVel.z * sdt, -LIMIT, LIMIT);
+
+    // Total vertical drop since jump/fall peak: ZERO damage unless cumulative drop >= 2.0m!
+    const totalDrop = (this._rollInitDrop || 0) + Math.max(0, (this._rollStartY || this.pos.y) - this.pos.y);
 
     // Check collisions with trees, cacti, rocks, ores & cliff boulders during hill rolling (20% impact damage!)
     const hitCol = resolveCollisions(G.grid, this.pos, 0.48, null, null, this.pos.y, 0.85, 0.35);
@@ -697,9 +714,9 @@ export class Player {
       const isTreeOrRock = (kind === 'tree' || kind === 'cactus' || kind === 'rock' || kind === 'ore' || kind === 'cave');
       const sameObs = this._rollLastObsRef === hitCol.ref;
       const cdReady = sameObs ? (this._rollSameObsCd <= 0) : (this._rollObstacleCd <= 0);
-      if (isTreeOrRock && cdReady && spd >= 1.7) {
-        this._rollObstacleCd = 0.45;
-        this._rollSameObsCd = 1.25;
+      if (isTreeOrRock && cdReady && spd >= 1.8) {
+        this._rollObstacleCd = 0.55;
+        this._rollSameObsCd = 1.35;
         this._rollLastObsRef = hitCol.ref;
         const ox = this.pos.x - (hitCol.x !== undefined ? hitCol.x : this.pos.x);
         const oz = this.pos.z - (hitCol.z !== undefined ? hitCol.z : this.pos.z);
@@ -707,39 +724,57 @@ export class Player {
         const nx = ox / olen, nz = oz / olen;
         const dot = this._rollVel.x * nx + this._rollVel.z * nz;
         if (dot < 0) {
-          this._rollVel.x -= 1.45 * dot * nx;
-          this._rollVel.z -= 1.45 * dot * nz;
+          this._rollVel.x -= 1.35 * dot * nx;
+          this._rollVel.z -= 1.35 * dot * nz;
         }
-        // Deflect slightly sideways around the tree trunk/boulder so gravity carries the player past instead of pinballing head-on!
         const sideSign = (this._rollVel.x * (-nz) + this._rollVel.z * nx) >= 0 ? 1 : -1;
-        this._rollVel.multiplyScalar(0.65);
-        this._rollVel.x += nx * 1.1 + (-nz) * sideSign * 2.4;
-        this._rollVel.z += nz * 1.1 + ( nx) * sideSign * 2.4;
+        this._rollVel.multiplyScalar(0.58);
+        this._rollVel.x += nx * 1.0 + (-nz) * sideSign * 2.1;
+        this._rollVel.z += nz * 1.0 + ( nx) * sideSign * 2.1;
 
-        const obsLabel = (kind === 'tree' || kind === 'cactus')
-          ? 'الارتطام بشجرة أثناء التدحرج'
-          : 'الارتطام بصخرة أثناء التدحرج';
-        if (G.audio && G.audio.boneCrunch) {
-          G.audio.boneCrunch(0.92, this.pos.x, this.pos.y + 0.45, this.pos.z, 1.3);
-        }
-        if (G.particles) {
-          G.particles.dust(this.pos.x, this.pos.y + 0.25, this.pos.z);
-          if (G.particles.bloodSpray) {
-            G.particles.bloodSpray(this.pos.x, this.pos.y + 0.50, this.pos.z, nx, 1.1, nz, 14, 4.4, true);
+        if (totalDrop >= 1.95) {
+          const obsLabel = (kind === 'tree' || kind === 'cactus')
+            ? 'الارتطام بشجرة أثناء التدحرج'
+            : 'الارتطام بصخرة أثناء التدحرج';
+          if (G.audio && G.audio.boneCrunch) {
+            G.audio.boneCrunch(0.90, this.pos.x, this.pos.y + 0.45, this.pos.z, 1.25);
+          }
+          if (G.particles) {
+            G.particles.dust(this.pos.x, this.pos.y + 0.25, this.pos.z);
+            if (G.particles.bloodSpray && Math.random() < 0.45) {
+              G.particles.bloodSpray(this.pos.x, this.pos.y + 0.50, this.pos.z, nx, 1.0, nz, 8, 3.6, false);
+            }
+          }
+          if (G.mp && typeof G.mp.broadcastPhysEvent === 'function') {
+            G.mp.broadcastPhysEvent('p_roll_hit', {
+              kind,
+              x: Math.round(this.pos.x * 100) / 100,
+              y: Math.round(this.pos.y * 100) / 100,
+              z: Math.round(this.pos.z * 100) / 100,
+            });
+          }
+          this._lastMoveVx = this._rollVel.x;
+          this._lastMoveVz = this._rollVel.z;
+          this._lastImpactVy = -6.0;
+          this.damage(20, obsLabel);
+          if (this.hp <= 0) {
+            this.rolling = false;
+            return;
           }
         }
-        if (G.mp && typeof G.mp.broadcastPhysEvent === 'function') {
-          G.mp.broadcastPhysEvent('p_roll_hit', {
-            kind,
-            x: Math.round(this.pos.x * 100) / 100,
-            y: Math.round(this.pos.y * 100) / 100,
-            z: Math.round(this.pos.z * 100) / 100,
-          });
-        }
+      }
+    }
+
+    const stepD = Math.hypot(this.pos.x - oldX, this.pos.z - oldZ);
+    // Only deal ~1% roll damage per meter AFTER total vertical drop reaches >= 2.0 meters!
+    if (totalDrop >= 1.95) {
+      this._rollDistAcc += stepD;
+      while (this._rollDistAcc >= 1.0 && this.hp > 0) {
+        this._rollDistAcc -= 1.0;
         this._lastMoveVx = this._rollVel.x;
         this._lastMoveVz = this._rollVel.z;
-        this._lastImpactVy = -6.0;
-        this.damage(20, obsLabel);
+        this._lastImpactVy = -4.6;
+        this.damage(1, 'التدحرج من تلة');
         if (this.hp <= 0) {
           this.rolling = false;
           return;
@@ -747,22 +782,7 @@ export class Player {
       }
     }
 
-    const stepD = Math.hypot(this.pos.x - oldX, this.pos.z - oldZ);
-    // ~1% damage per meter/tumble step while rolling downhill!
-    this._rollDistAcc += stepD;
-    while (this._rollDistAcc >= 1.0 && this.hp > 0) {
-      this._rollDistAcc -= 1.0;
-      this._lastMoveVx = this._rollVel.x;
-      this._lastMoveVz = this._rollVel.z;
-      this._lastImpactVy = -4.6;
-      this.damage(1, 'التدحرج من تلة');
-      if (this.hp <= 0) {
-        this.rolling = false;
-        return;
-      }
-    }
-
-    // Track ground height & advance tumbling rotation
+    // Track ground height & advance FORWARD tumbling rotation
     const floor = this._floorHeight(this.pos.x, this.pos.z);
     if (this.pos.y > floor + 0.65) {
       this.vel.y -= 20 * sdt;
@@ -779,14 +799,16 @@ export class Player {
       this.vel.y = 0;
       this.onGround = true;
     }
-    this._rollTumble += Math.max(2.2, spd) * sdt * 2.25;
+    this._rollTumble += Math.max(1.8, spd) * sdt * 1.95;
 
-    // Slope-conforming blood & dust trail during downhill roll
+    // Subtle dust + RARE blood droplets (only occasionally when hurt from a >=2m fall, never excessive!)
     this._rollBloodCd -= sdt;
     if (this._rollBloodCd <= 0 && spd > 1.8 && G.particles) {
-      this._rollBloodCd = 0.42;
+      this._rollBloodCd = 1.45;
       G.particles.dust(this.pos.x, floor + 0.12, this.pos.z);
-      if (G.particles.bloodPool) G.particles.bloodPool(this.pos.x, floor, this.pos.z, 0.42, false);
+      if (totalDrop >= 2.0 && Math.random() < 0.22 && G.particles.bloodPool) {
+        G.particles.bloodPool(this.pos.x, floor, this.pos.z, 0.34, false);
+      }
     }
 
     // Enter water cleanly if rolling into river/lake
@@ -799,13 +821,13 @@ export class Player {
       return;
     }
 
-    // Come to rest cleanly when reaching flat ground (or safety cap)
+    // Come to rest cleanly once slope eases or momentum settles (max 6.5s so never exaggerated!)
     const curSpd = Math.hypot(this._rollVel.x, this._rollVel.z);
-    if ((curSpd < 1.15 && sg.mag < 0.26) || this._rollTime > 12.0) {
+    if ((curSpd < 1.35 && sg.mag < 0.30) || curSpd < 0.55 || this._rollTime > 6.5) {
       this.rolling = false;
       this._rollVel.set(0, 0, 0);
       this._lastImpactVy = 0;
-      this.triggerStumble(0.55, 0.55);
+      this.triggerStumble(0.40, 0.45);
       if (G.mp && typeof G.mp.broadcastPhysEvent === 'function') G.mp.broadcastPhysEvent('p_roll', { on: 0 });
     }
   }
@@ -1407,21 +1429,183 @@ export class Player {
   fireHumveeTurret() {
     const v = this.vehicle;
     const G = this.G;
-    if (!v || !v.hasTurret || (v.turretCd || 0) > 0) return false;
-    v.turretCd = 0.14;
-    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(G.camera.quaternion).normalize();
-    const origin = new THREE.Vector3(v.pos.x, v.pos.y + 2.32, v.pos.z);
-    if (v.turretGrp) v.turretGrp.rotation.y = Math.atan2(dir.x, dir.z) - v.yaw;
-    if (G.audio && G.audio.gunshot) G.audio.gunshot('m60');
-    if (G.particles) {
-      G.particles.burst(origin.x + dir.x * 1.1, origin.y + dir.y * 1.1, origin.z + dir.z * 1.1, 0xfacc15, 6, 3.0, 2.0, 0.14, 0.10);
-      if (G.particles.tracer) G.particles.tracer(origin.x, origin.y, origin.z, origin.x + dir.x * 55, origin.y + dir.y * 55, origin.z + dir.z * 55, 0xfef08a);
+    if (!v || !v.hasTurret || this.vehSeat !== 'turret' || (v.turretCd || 0) > 0 || (v.turretReloadT || 0) > 0) return false;
+    if ((v.turretMag || 0) <= 0) {
+      this.reloadHumveeTurret();
+      return false;
     }
-    if (G.events && G.events.hitGlassRay) G.events.hitGlassRay(origin, dir, 75);
-    if (G.events && G.events.hitBossRay && G.events.hitBossRay(origin, dir, 75, 55)) return true;
-    const zhit = G.zombies && G.zombies.raycast ? G.zombies.raycast(origin, dir, 75) : null;
-    if (zhit && zhit.zombie && G.zombies.damage) {
-      G.zombies.damage(zhit.zombie, 55, zhit.head);
+
+    v.turretMag = Math.max(0, (v.turretMag || 0) - 1);
+    v.turretCd = 0.105; // Realistic heavy machine gun full-auto cadence (~570 RPM)
+    v.turretRecoil = 0.125;
+    v.turretFlashT = 0.055;
+
+    // Subtle realistic heavy-MG recoil kick
+    this.driverLookPitch = clamp(this.driverLookPitch + 0.0065, -0.52, 0.72);
+    this.driverLookYaw += (Math.random() - 0.5) * 0.005;
+
+    v.root.updateMatrixWorld(true);
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(G.camera.quaternion).normalize();
+    // Slight realistic automatic MG dispersion
+    dir.x += (Math.random() - 0.5) * 0.016;
+    dir.y += (Math.random() - 0.5) * 0.016;
+    dir.z += (Math.random() - 0.5) * 0.016;
+    dir.normalize();
+
+    const origin = G.camera.position.clone();
+    const muzzlePos = new THREE.Vector3(v.pos.x, v.pos.y + 2.38, v.pos.z);
+    if (v.turretMuzzle) {
+      v.turretMuzzle.getWorldPosition(muzzlePos);
+    }
+
+    if (G.audio && G.audio.shot) G.audio.shot('m60');
+    if (G.zombies && G.zombies.alertNoise) G.zombies.alertNoise(v.pos.x, v.pos.z, 64);
+
+    // Hit detection against glass, bosses, zombies, cave dwellers, animals & terrain
+    const maxDist = 115;
+    let hitDist = maxDist;
+    let hitPoint = origin.clone().addScaledVector(dir, maxDist);
+
+    if (G.events && G.events.hitGlassRay) G.events.hitGlassRay(origin, dir, maxDist);
+    let didHit = false;
+    if (G.events && G.events.hitBossRay && G.events.hitBossRay(origin, dir, maxDist, 58)) {
+      didHit = true;
+      if (G.ui && G.ui.flashHit) G.ui.flashHit(true);
+    }
+    const zhit = G.zombies && G.zombies.raycast ? G.zombies.raycast(origin, dir, hitDist) : null;
+    if (zhit && zhit.zombie && zhit.dist < hitDist) {
+      hitDist = zhit.dist;
+      hitPoint = zhit.point ? zhit.point.clone() : origin.clone().addScaledVector(dir, hitDist);
+      if (G.zombies.damage) G.zombies.damage(zhit.zombie, 58, zhit.head, dir.x * 4.2, dir.z * 4.2, hitPoint);
+      if (G.ui && G.ui.flashHit) G.ui.flashHit(!!zhit.head);
+      didHit = true;
+    }
+    if (!didHit && G.caves && G.caves.raycastDwellers) {
+      const dhit = G.caves.raycastDwellers(origin, dir, hitDist);
+      if (dhit && dhit.dweller) {
+        hitDist = dhit.dist;
+        hitPoint = dhit.point ? dhit.point.clone() : origin.clone().addScaledVector(dir, hitDist);
+        if (G.caves.damageDweller) G.caves.damageDweller(dhit.dweller, 58, dhit.head);
+        if (G.ui && G.ui.flashHit) G.ui.flashHit(!!dhit.head);
+        didHit = true;
+      }
+    }
+    if (!didHit && G.animals && G.animals.raycast) {
+      const ahit = G.animals.raycast(origin, dir, hitDist);
+      if (ahit && ahit.animal) {
+        hitDist = ahit.dist;
+        hitPoint = ahit.point ? ahit.point.clone() : origin.clone().addScaledVector(dir, hitDist);
+        G.animals.damage(ahit.animal, 58, ahit.head, dir.x * 3.5, dir.z * 3.5, hitPoint);
+        if (G.ui && G.ui.flashHit) G.ui.flashHit(!!ahit.head);
+      }
+    }
+
+    if (G.particles) {
+      G.particles.burst(muzzlePos.x, muzzlePos.y, muzzlePos.z, 0xfacc15, 5, 3.2, 1.5, 0.12, 0.08);
+      if (G.particles.tracer) G.particles.tracer(muzzlePos, hitPoint, 0xfef08a);
+      if (!didHit && G.particles.spark) G.particles.spark(hitPoint.x, hitPoint.y, hitPoint.z);
+    }
+    if (G.mp && typeof G.mp.broadcastShoot === 'function') {
+      G.mp.broadcastShoot('m60', muzzlePos, hitPoint);
+    }
+    if (v.turretMag <= 0 && G.inv && G.inv.count && G.inv.count('ammo_rifle') > 0) {
+      this.reloadHumveeTurret();
+    }
+    return true;
+  }
+
+  reloadHumveeTurret() {
+    const v = this.vehicle;
+    const G = this.G;
+    if (!v || !v.hasTurret || this.vehSeat !== 'turret') return false;
+    const maxMag = v.turretMaxMag || 250;
+    if ((v.turretReloadT || 0) > 0 || (v.turretMag || 0) >= maxMag) return false;
+    const avail = G.inv && G.inv.count ? G.inv.count('ammo_rifle') : 0;
+    if (avail <= 0) {
+      if (G.audio && G.audio.empty) G.audio.empty();
+      if (G.ui) G.ui.toast(tr('turret_no_ammo') || '⚠️ لا توجد ذخيرة بندقية (M4) لإعادة تلقيم مدفع المدرعة!');
+      return false;
+    }
+    v.turretReloadT = v.turretReloadDur || 2.6;
+    if (G.audio && G.audio.reload) G.audio.reload();
+    if (G.ui) G.ui.toast(tr('turret_reloading') || '🔄 جاري إعادة تلقيم المدفع المدرع (250 طلقة)...');
+    return true;
+  }
+
+  _finishTurretReload(v) {
+    if (!v || !v.hasTurret) return;
+    const G = this.G;
+    const maxMag = v.turretMaxMag || 250;
+    const need = Math.max(0, maxMag - (v.turretMag || 0));
+    const avail = G.inv && G.inv.count ? G.inv.count('ammo_rifle') : 0;
+    const take = Math.min(need, avail);
+    if (take > 0) {
+      G.inv.remove('ammo_rifle', take);
+      v.turretMag = (v.turretMag || 0) + take;
+      if (G.audio && G.audio.pickup) G.audio.pickup();
+      if (G.ui && G.ui.updateHotbar) G.ui.updateHotbar();
+    }
+  }
+
+  _isVehicleSeatOccupiedByRemote(v, seatIdx) {
+    const mp = this.G.mp;
+    if (!mp || !mp.remotePlayers || !this.G.vehicles) return false;
+    const vIdx = this.G.vehicles.list.indexOf(v);
+    if (vIdx < 0) return false;
+    for (const rp of mp.remotePlayers.values()) {
+      if (rp.vehIdx === vIdx && Number(rp.vehSeat || 0) === seatIdx) return true;
+    }
+    if (seatIdx === 0 && v.remoteDriverId) return true;
+    return false;
+  }
+
+  switchVehicleSeat(targetIdx) {
+    const v = this.vehicle;
+    if (!v || this.hp <= 0) return false;
+    const seats = v.seats || [];
+    const idx = Number(targetIdx);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= seats.length) return false;
+    if (idx === this.vehSeatIdx) return true;
+    if (this._isVehicleSeatOccupiedByRemote(v, idx)) {
+      if (this.G.audio && this.G.audio.empty) this.G.audio.empty();
+      if (this.G.ui) this.G.ui.toast(tr('seat_occupied') || '⚠️ هذا المقعد مشغول بلاعب آخر!');
+      return false;
+    }
+    const nextSeat = seats[idx];
+    const role = nextSeat.role || (idx === 0 ? 'driver' : 'passenger');
+
+    this.vehSeatIdx = idx;
+    this.vehSeat = role;
+    this.vehLeanOut = false;
+    this.turretTriggerDown = false;
+    this.driverLookYaw = 0;
+    this.driverLookPitch = 0;
+
+    v.driver = (role === 'driver');
+    v.passengerLocal = (role !== 'driver');
+    if (role === 'driver' && this.G.sky && this.G.sky.isNight && !v.lights) {
+      this.G.vehicles.toggleLights(v);
+    }
+
+    if (this.G.weapons) {
+      this.G.weapons.triggerDown = false;
+      this.G.weapons.toggleScope(false);
+      this.G.weapons.rig.visible = false;
+    }
+    if (this.G.audio && this.G.audio.pickup) this.G.audio.pickup();
+    if (this.G.ui) {
+      this.G.ui.setDriveUI(true, role);
+      if (this.G.ui.syncVehicleSeatsUI) this.G.ui.syncVehicleSeatsUI();
+      if (role === 'turret') {
+        this.G.ui.toast(tr('seat_turret_toast') || '🔫 انتقلت لمدفع المدرعة (250 طلقة — ذخيرة M4)!');
+      } else if (role === 'driver') {
+        this.G.ui.toast(tr('seat_driver_toast') || '🛞 انتقلت لمقعد السائق');
+      } else {
+        this.G.ui.toast(`${tr('seat_pass_toast') || '👤 انتقلت للمقعد'} ${idx + 1}`);
+      }
+    }
+    if (this.G.mp && typeof this.G.mp._sendMyStateNow === 'function') {
+      this.G.mp._sendMyStateNow(true);
     }
     return true;
   }
@@ -1444,13 +1628,34 @@ export class Player {
 
   enterVehicle(v, seat = 'auto') {
     if (this.vehicle || !v) return;
-    const resolvedSeat = seat === 'auto' ? (v.remoteDriverId ? 'passenger' : 'driver') : seat;
+    const seats = v.seats && v.seats.length ? v.seats : [{ idx: 0, role: 'driver' }, { idx: 1, role: 'passenger' }];
+    let seatIdx = 0;
+    if (seat === 'passenger') {
+      seatIdx = seats.findIndex((s, i) => i > 0 && !this._isVehicleSeatOccupiedByRemote(v, i));
+      if (seatIdx < 0) seatIdx = Math.min(1, seats.length - 1);
+    } else if (seat === 'turret') {
+      const ti = seats.findIndex(s => s.role === 'turret');
+      seatIdx = ti >= 0 ? ti : 0;
+    } else if (seat === 'auto') {
+      if (this._isVehicleSeatOccupiedByRemote(v, 0)) {
+        seatIdx = seats.findIndex((s, i) => i > 0 && !this._isVehicleSeatOccupiedByRemote(v, i));
+        if (seatIdx < 0) {
+          if (this.G.ui) this.G.ui.toast(tr('veh_full') || '⚠️ المركبة ممتلئة بالكامل!');
+          return;
+        }
+      } else {
+        seatIdx = 0;
+      }
+    }
+    const resolvedSeat = (seats[seatIdx] && seats[seatIdx].role) || (seatIdx === 0 ? 'driver' : 'passenger');
     if (this.G.props && this.G.props.heldFuelPump && this.G.props.detachFuelPump) {
       this.G.props.detachFuelPump(this.G.props.heldFuelPump);
     }
     this.vehicle = v;
+    this.vehSeatIdx = seatIdx;
     this.vehSeat = resolvedSeat;
     this.vehLeanOut = false;
+    this.turretTriggerDown = false;
     this.stance = 'stand';
     this.swimming = false;
     this.underwater = false;
@@ -1462,7 +1667,8 @@ export class Player {
     this.driverLookYaw = 0;
     this.driverLookPitch = 0;
     this._fpVehInit = false;
-    if (resolvedSeat === 'passenger') {
+    if (resolvedSeat !== 'driver') {
+      v.driver = false;
       v.passengerLocal = true;
     } else {
       v.driver = true;
@@ -1483,13 +1689,16 @@ export class Player {
     if (this.G.ui && this.G.ui.closeBuildMenu) this.G.ui.closeBuildMenu();
     this.G.audio.setEngine(true, v.speed || 0);
     this.G.ui.setDriveUI(true, resolvedSeat);
+    if (this.G.ui.syncVehicleSeatsUI) this.G.ui.syncVehicleSeatsUI();
     if (this.G.ui.syncStanceUI) this.G.ui.syncStanceUI();
     if (this.G.ui.syncSprintUI) this.G.ui.syncSprintUI();
     if (this.G.ui.syncAutoWalkUI) this.G.ui.syncAutoWalkUI();
-    if (resolvedSeat === 'passenger') {
-      this.G.ui.toast(`🚗 ركبت بجانب صديقك في ${v.name}! اضغط «🔫 هجوم من النافذة» لإطلاق النار`);
+    if (resolvedSeat === 'turret') {
+      this.G.ui.toast(tr('seat_turret_toast') || '🔫 ركبت مدفع المدرعة (250 طلقة — ذخيرة M4)!');
+    } else if (resolvedSeat === 'passenger') {
+      this.G.ui.toast(`🚗 ركبت في ${v.name} (مقعد ${seatIdx + 1})! اضغط «🔫 هجوم من النافذة» أو بدّل مقعدك`);
     } else {
-      this.G.ui.toast(`ركبت ${v.name} — اسحب الشاشة لتحريك الكاميرا و👁️ لتبديل المنظور`);
+      this.G.ui.toast(`ركبت ${v.name} — بدّل المقاعد من الأسفل على اليمين`);
     }
     if (this.G.mp && typeof this.G.mp._sendMyStateNow === 'function') {
       this.G.mp._sendMyStateNow(true);
@@ -1503,14 +1712,12 @@ export class Player {
     this.vehLeanOut = next;
     this.driverLookPitch = 0;
     if (next) {
-      // Lean out the passenger window in full attack stance!
       if (this.G.weapons) {
         this.G.weapons.rig.visible = !(this.G.weapons.scoped && this.G.weapons.def.scope);
       }
       if (this.G.ui && this.G.ui.syncPassengerLeanUI) this.G.ui.syncPassengerLeanUI(true);
       this.G.ui.toast('🔫 خرجت من نافذة السيارة في وضعية الهجوم! صوّب وأطلق النار على الزومبي');
     } else {
-      // Duck back safely inside passenger cabin
       if (this.G.weapons) {
         this.G.weapons.triggerDown = false;
         this.G.weapons.toggleScope(false);
@@ -1528,17 +1735,19 @@ export class Player {
   exitVehicle() {
     const v = this.vehicle;
     if (!v) return;
-    const wasPassenger = this.vehSeat === 'passenger';
-    if (wasPassenger) {
+    const wasDriver = this.vehSeat === 'driver';
+    if (!wasDriver) {
       v.passengerLocal = false;
     } else {
       v.driver = false;
     }
     this.vehicle = null;
     this.vehSeat = null;
+    this.vehSeatIdx = 0;
     this.vehLeanOut = false;
+    this.turretTriggerDown = false;
     this._fpVehInit = false;
-    const sideSign = wasPassenger ? -1 : 1;
+    const sideSign = !wasDriver ? -1 : 1;
     const lx = Math.cos(v.yaw) * 2.5 * sideSign, lz = -Math.sin(v.yaw) * 2.5 * sideSign;
     this.pos.set(v.pos.x + lx, this.G.terrain.getHeight(v.pos.x + lx, v.pos.z + lz), v.pos.z + lz);
     this.yaw = v.yaw + Math.PI;
@@ -1550,6 +1759,7 @@ export class Player {
     }
     this.G.audio.setEngine(false, 0);
     this.G.ui.setDriveUI(false);
+    if (this.G.ui && this.G.ui.syncVehicleSeatsUI) this.G.ui.syncVehicleSeatsUI();
     if (this.G.mp && typeof this.G.mp._sendMyStateNow === 'function') {
       this.G.mp._sendMyStateNow(true);
     }
@@ -2171,12 +2381,12 @@ export class Player {
       }
     }
 
-    // Live continuous downhill rolling somersault animation (3rd-person)!
+    // Live continuous FORWARD downhill rolling somersault animation (3rd-person)!
     if (this.rolling) {
-      pelY = 0.34;
-      pelRX = this._rollTumble || 0;
-      pelRZ = Math.sin((this._rollTumble || 0) * 0.72) * 0.48;
-      torsoRX = -0.35;
+      pelY = 0.36;
+      pelRX = -(this._rollTumble || 0); // negative X = head pitches FORWARD (-Z) downhill!
+      pelRZ = Math.sin((this._rollTumble || 0) * 0.55) * 0.24;
+      torsoRX = -0.38;
       headRX = -0.45;
       legLRX = 1.15; shinLRX = -1.65;
       legRRX = 1.05; shinRRX = -1.55;
@@ -2199,7 +2409,7 @@ export class Player {
 
     // Smooth interpolation of every joint
     R.pelvis.position.y = lerp(R.pelvis.position.y, pelY, rate);
-    R.pelvis.rotation.x = lerp(R.pelvis.rotation.x, pelRX, rate);
+    R.pelvis.rotation.x = this.rolling ? pelRX : lerp(R.pelvis.rotation.x, pelRX, rate);
     R.pelvis.rotation.z = lerp(R.pelvis.rotation.z, pelRZ, rate);
     R.torso.rotation.x = lerp(R.torso.rotation.x, torsoRX, rate);
     R.torso.rotation.y = lerp(R.torso.rotation.y, torsoRY, rate);
@@ -2224,13 +2434,13 @@ export class Player {
       R.weaponMount.rotation.z = lerp(R.weaponMount.rotation.z, mountRZ, rate);
     }
 
-    if (this._tpWeaponMesh) this._tpWeaponMesh.visible = true;
+    if (this._tpWeaponMesh) this._tpWeaponMesh.visible = !this.rolling;
     this.bodyRoot.position.copy(this.pos);
-    this.bodyRoot.rotation.set(0, this.yaw, 0);
+    this.bodyRoot.rotation.set(0, this.rolling && Number.isFinite(this._rollYaw) ? this._rollYaw : this.yaw, 0);
 
     // Exact 2-Bone Arm IK for Left Support Hand on ALL two-handed weapons (locked directly onto handguard/forend!)
     const supSock = this._tpWeaponMesh && this._tpWeaponMesh.userData && this._tpWeaponMesh.userData.supportSocket;
-    if (supSock && !(isProne && moving) && !isSwim) {
+    if (supSock && !(isProne && moving) && !isSwim && !this.rolling) {
       this.bodyRoot.updateMatrixWorld(true);
       supSock.getWorldPosition(this._ikTargetL);
       R.torso.worldToLocal(this._ikTargetL);
@@ -2253,14 +2463,46 @@ export class Player {
     if (!v) return;
     this.pos.copy(v.pos);
 
+    const seatDef = (v.seats && v.seats[this.vehSeatIdx]) || null;
+    const isTurret = this.vehSeat === 'turret' && v.hasTurret;
     const isPassenger = this.vehSeat === 'passenger';
     const isLeaning = isPassenger && this.vehLeanOut;
 
-    if (isLeaning) {
+    if (isTurret) {
+      // ARMORED HUMVEE ROOF GUNNER TURRET: 360° gun ring rotation + pitch elevation + clear sight over barrel!
+      if (v.turretGrp) v.turretGrp.rotation.y = this.driverLookYaw;
+      if (v.turretPitchGrp) v.turretPitchGrp.rotation.x = -this.driverLookPitch;
+      v.turretYaw = this.driverLookYaw;
+      v.turretPitch = this.driverLookPitch;
+      v.root.updateMatrixWorld(true);
+
+      const gPitch = v.groundPitch !== undefined ? v.groundPitch : v.pitch;
+      const gRoll = v.groundRoll !== undefined ? v.groundRoll : v.roll;
+      this._vehEuler.set(gPitch * 0.45, v.yaw, gRoll * 0.45, 'YXZ');
+      this._vehQuat.setFromEuler(this._vehEuler);
+      this._yawQuat.setFromAxisAngle(this._upAxis, this.driverLookYaw);
+      this._pitchQuat.setFromAxisAngle(this._rightAxis, this.driverLookPitch);
+      G.camera.quaternion.copy(this._vehQuat).multiply(this._flipYQuat).multiply(this._yawQuat).multiply(this._pitchQuat);
+
+      const fwd = this._vehFwd.set(0, 0, -1).applyQuaternion(G.camera.quaternion);
+      this.yaw = Math.atan2(-fwd.x, -fwd.z);
+      this.pitch = Math.asin(clamp(fwd.y, -0.99, 0.99));
+
+      const pivotLocal = (seatDef && seatDef.eyeLocal) || new THREE.Vector3(0, 2.58, -0.22);
+      if (!this._tmpTurretEye) this._tmpTurretEye = new THREE.Vector3();
+      this._tmpTurretEye.copy(pivotLocal).applyMatrix4(v.root.matrixWorld);
+      if (this.viewMode === 'fp') {
+        // Slightly behind gun receiver looking right over the iron sights & armored shield!
+        G.camera.position.copy(this._tmpTurretEye).addScaledVector(fwd, -0.42);
+      } else {
+        // Over-the-shoulder armored turret gunner view!
+        G.camera.position.copy(this._tmpTurretEye).addScaledVector(fwd, -2.65);
+        G.camera.position.y += 0.55;
+      }
+    } else if (isLeaning) {
       // LEANING OUT PASSENGER WINDOW IN ATTACK STANCE:
-      // Smoothly mounted outside the passenger door window with full 360° yaw + pitch aiming & gun visibility!
       v.root.updateMatrixWorld(false);
-      const eye = v.passengerLeanEyeLocal || v.passengerEyeLocal || v.eyeLocal;
+      const eye = (seatDef && seatDef.leanEyeLocal) || v.passengerLeanEyeLocal || v.passengerEyeLocal || v.eyeLocal;
       G.camera.position.copy(eye).applyMatrix4(v.root.matrixWorld);
       const gPitch = v.groundPitch !== undefined ? v.groundPitch : v.pitch;
       const gRoll = v.groundRoll !== undefined ? v.groundRoll : v.roll;
@@ -2274,10 +2516,8 @@ export class Player {
       this.pitch = Math.asin(clamp(fwd.y, -0.99, 0.99));
     } else if (this.viewMode === 'fp') {
       // 100% RIGID CABIN-LOCKED 1ST-PERSON DRIVER / PASSENGER VIEW:
-      // Computed directly from post-physics v.root.matrixWorld -> ZERO receding/pull-back at 0..90 km/h,
-      // ZERO acceleration wobble, horizontal LEFT/RIGHT look ONLY locked to the car's tilt/flip plane!
       v.root.updateMatrixWorld(false);
-      const eye = (isPassenger && v.passengerEyeLocal) ? v.passengerEyeLocal : v.eyeLocal;
+      const eye = (seatDef && seatDef.eyeLocal) || ((isPassenger && v.passengerEyeLocal) ? v.passengerEyeLocal : v.eyeLocal);
       G.camera.position.copy(eye).applyMatrix4(v.root.matrixWorld);
       const gPitch = v.groundPitch !== undefined ? v.groundPitch : v.pitch;
       const gRoll = v.groundRoll !== undefined ? v.groundRoll : v.roll;
@@ -2311,28 +2551,49 @@ export class Player {
       this.yaw = v.yaw + Math.PI;
     }
 
-    // v1.7.0: Seat the player's actual chosen 3D outfit rig inside the vehicle in 3rd-person view!
-    this._syncSeatedBody(v, isPassenger, isLeaning);
+    // Seat the player's actual chosen 3D outfit rig inside the vehicle or standing in roof turret hatch!
+    this._syncSeatedBody(v, isPassenger, isLeaning, isTurret, seatDef);
   }
 
-  _syncSeatedBody(v, isPassenger, isLeaning) {
+  _syncSeatedBody(v, isPassenger, isLeaning, isTurret = false, seatDef = null) {
     if (!this.bodyRoot || !this.rig) return;
     const showSeated = this.hp > 0 && (this.viewMode === 'tp' || this.viewMode === 'front') && !isLeaning;
     this.bodyRoot.visible = showSeated;
     if (!showSeated) return;
 
     v.root.updateMatrixWorld(false);
-    const seatLocal = isPassenger
+    const seatLocal = (seatDef && seatDef.seatLocal) || (isPassenger
       ? (v.passengerSeatLocal || new THREE.Vector3(-0.44, 0.78, -0.05))
-      : (v.driverSeatLocal || new THREE.Vector3(0.44, 0.78, -0.05));
+      : (v.driverSeatLocal || new THREE.Vector3(0.44, 0.78, -0.05)));
     if (!this._tmpSeatWorld) this._tmpSeatWorld = new THREE.Vector3();
     this._tmpSeatWorld.copy(seatLocal).applyMatrix4(v.root.matrixWorld);
     this.bodyRoot.position.copy(this._tmpSeatWorld);
     this.bodyRoot.quaternion.copy(v.root.quaternion).multiply(this._flipYQuat);
+    if (isTurret) {
+      this._yawQuat.setFromAxisAngle(this._upAxis, this.driverLookYaw);
+      this.bodyRoot.quaternion.multiply(this._yawQuat);
+    }
 
     if (this._tpWeaponMesh) this._tpWeaponMesh.visible = false;
 
     const R = this.rig;
+    if (isTurret) {
+      // Standing armored roof gunner gripping the twin heavy MG spade handles!
+      R.pelvis.position.y = 0.20;
+      R.pelvis.rotation.set(0, 0, 0);
+      R.torso.rotation.set(-0.14, 0, 0);
+      R.head.rotation.set(clamp(this.driverLookPitch * 0.5, -0.35, 0.35), 0, 0);
+      R.legL.rotation.set(0.15, 0, 0);
+      R.legR.rotation.set(-0.12, 0, 0);
+      R.shinL.rotation.set(-0.22, 0, 0);
+      R.shinR.rotation.set(-0.18, 0, 0);
+      R.armR.rotation.set(1.22 + this.driverLookPitch * 0.4, 0.16, 0);
+      R.forearmR.rotation.set(0.42, 0, 0);
+      R.armL.rotation.set(1.22 + this.driverLookPitch * 0.4, -0.16, 0);
+      R.forearmL.rotation.set(0.42, 0, 0);
+      return;
+    }
+
     R.pelvis.position.y = 0.08;
     R.pelvis.rotation.set(0, 0, 0);
     R.torso.rotation.set(-0.06, 0, 0);
@@ -2371,7 +2632,13 @@ export class Player {
     // Survival vitals drain (v1.7.9.4: thirst slowed by an additional 10% so player does not get thirsty too fast!)
     this.food = Math.max(0, this.food - dt * 0.09 * 0.95);
     this.water = Math.max(0, this.water - dt * 0.13 * 0.95 * 0.90);
-    if (this.vehicle && this.vehicle.turretCd > 0) this.vehicle.turretCd = Math.max(0, this.vehicle.turretCd - dt);
+    if (this.vehicle) {
+      if (this.vehicle.turretCd > 0) this.vehicle.turretCd = Math.max(0, this.vehicle.turretCd - dt);
+      if (this.vehicle.turretReloadT > 0) {
+        this.vehicle.turretReloadT = Math.max(0, this.vehicle.turretReloadT - dt);
+        if (this.vehicle.turretReloadT <= 0) this._finishTurretReload(this.vehicle);
+      }
+    }
     if (this.downed) {
       this.downTimer -= dt;
       if (this.downTimer <= 0) {
@@ -2392,18 +2659,36 @@ export class Player {
       if (regenRate > 0) this.hp = Math.min(100, this.hp + dt * regenRate);
     }
 
-    const uiBlockingInput = !!(G.ui && (G.ui.pauseOpen || G.ui.settingsOpen || G.ui.editorMode || G.ui.traderOpen));
+    const uiBlockingInput = !!(G.ui && (G.ui.pauseOpen || G.ui.settingsOpen || G.ui.editorMode || G.ui.traderOpen || G.ui.worldMapOpen));
 
     if (this.vehicle) {
       const v = this.vehicle;
-      if (this.vehSeat === 'passenger') {
-        // Co-Op Front Passenger: friend drives while passenger rides or leans out the door window to shoot!
+      if (this.vehSeat === 'turret') {
+        // Armored Humvee Roof Gunner Turret: full-auto 250-round heavy MG using real M4 ammo!
         this.driveInput.throttle = 0;
         this.driveInput.steer = 0;
         this.driveInput.brake = false;
         this.pos.copy(v.pos);
         G.audio.setEngine(v.fuel > 0 && v.hp > 0, v.speed);
-        this.syncVehicleCamera(0);
+        this.syncVehicleCamera(dt);
+        if (G.weapons) {
+          G.weapons.triggerDown = false;
+          G.weapons.rig.visible = false;
+        }
+        if (this.turretTriggerDown && !uiBlockingInput) {
+          this.fireHumveeTurret();
+        }
+        this.interactTarget = null;
+        return;
+      }
+      if (this.vehSeat === 'passenger') {
+        // Co-Op / Multi-Seat Passenger: rides or leans out the door window to shoot!
+        this.driveInput.throttle = 0;
+        this.driveInput.steer = 0;
+        this.driveInput.brake = false;
+        this.pos.copy(v.pos);
+        G.audio.setEngine(v.fuel > 0 && v.hp > 0, v.speed);
+        this.syncVehicleCamera(dt);
         if (this.vehLeanOut && G.weapons) {
           G.weapons.update(dt, false, false);
         } else if (G.weapons) {
@@ -2664,9 +2949,9 @@ export class Player {
               this.damage(fallDmg, 'السقوط من مرتفع');
               if (this.hp <= 0) return;
             }
-            // Landing from a drop onto a steep hill starts continuous downhill rolling until reaching flat ground!
-            if (!onFlatStruct && sg.mag >= 0.30 && (fallDist >= 1.35 || fallDmg > 0)) {
-              this.startHillRoll(sg, Math.max(fallDist, 1.8));
+            // Landing from a ~1m+ drop onto a hill begins natural forward downhill rolling (0 damage unless cumulative drop >= 2m!)
+            if (!onFlatStruct && sg.mag >= 0.30 && (fallDist >= 0.95 || fallDmg > 0)) {
+              this.startHillRoll(sg, fallDist);
             }
           }
           // Survived landing -> clear transient landing impact velocity so future zombie kills are never misclassified as falls!

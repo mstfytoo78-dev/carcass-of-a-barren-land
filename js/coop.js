@@ -3,14 +3,14 @@
 export const ONLINE_COOP_ENABLED = true;
 export const MAX_SQUAD_PLAYERS = 6;
 
-// 6-Player Tactical Semi-Circle Formation on the Enlarged Lobby Platform (Host at slot 0 center-front!)
+// 6-Player Spacious Tactical Formation on the Expanded Lobby Platform (Host at slot 0 center-front!)
 export const SQUAD_SLOTS_6 = [
-  { slot: 0, x:  0.00, z:  0.42, yaw:  0.18, role: 'host' },
-  { slot: 1, x: -1.18, z:  0.05, yaw:  0.34, role: 'member' },
-  { slot: 2, x:  1.18, z:  0.05, yaw: -0.04, role: 'member' },
-  { slot: 3, x: -1.96, z: -0.62, yaw:  0.46, role: 'member' },
-  { slot: 4, x:  1.96, z: -0.62, yaw: -0.18, role: 'member' },
-  { slot: 5, x:  0.00, z: -1.05, yaw:  0.10, role: 'member' },
+  { slot: 0, x:  0.00, z:  0.85, yaw:  0.16, role: 'host' },
+  { slot: 1, x: -1.45, z:  0.15, yaw:  0.30, role: 'member' },
+  { slot: 2, x:  1.45, z:  0.15, yaw: -0.08, role: 'member' },
+  { slot: 3, x: -2.45, z: -0.85, yaw:  0.42, role: 'member' },
+  { slot: 4, x:  2.45, z: -0.85, yaw: -0.22, role: 'member' },
+  { slot: 5, x:  0.00, z: -1.35, yaw:  0.06, role: 'member' },
 ];
 
 const COOP_MIRROR_PREFIX = 'zs_coop_mirror_';

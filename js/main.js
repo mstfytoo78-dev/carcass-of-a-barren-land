@@ -57,10 +57,14 @@ class Game {
     initWebPWA();
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: (this.settings.quality === 'high' || this.settings.quality === 'ultra') && this.settings.graphicsEngine !== 'ultra_smooth' && !this.settings.ramSaver,
+      antialias: this.settings.graphicsEngine !== 'ultra_smooth',
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.dpr));
+    if (this.renderer.domElement && this.renderer.domElement.style) {
+      this.renderer.domElement.style.imageRendering = 'auto';
+    }
+    this.quality = this._resolvedQuality();
+    this.renderer.setPixelRatio(this.quality.dpr);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = this.settings.hdr ? 1.5 : 1.0;
@@ -95,6 +99,8 @@ class Game {
     window.addEventListener('resize', () => {
       this.camera.aspect = window.innerWidth / window.innerHeight;
       this.camera.updateProjectionMatrix();
+      this.quality = this._resolvedQuality();
+      this.renderer.setPixelRatio(this.quality.dpr);
       this.renderer.setSize(window.innerWidth, window.innerHeight);
       if (this.lobby) this.lobby.resize(window.innerWidth, window.innerHeight);
     });
@@ -121,7 +127,10 @@ class Game {
 
   saveProfile(skipCloud = false) {
     saveProfile(this.profile);
-    if (this.lobby) this.lobby.applyOutfit(this.profile.outfit);
+    if (this.lobby) {
+      this.lobby.applyOutfit(this.profile.outfit);
+      if (this.lobby.applyWeapon) this.lobby.applyWeapon(this.profile.lobbyWeapon || 'm4');
+    }
     if (this.player) {
       this.player.applyOutfit(this.profile.outfit);
       if (this.engine && this.engine.isUltraSmooth && this.player.bodyRoot) this.engine.applyToObject(this.player.bodyRoot);
@@ -232,6 +241,7 @@ class Game {
     const lowMemDefault = (typeof navigator !== 'undefined' && navigator.deviceMemory && navigator.deviceMemory <= 4) ? true : false;
     const def = {
       quality: isTouchDevice() ? 'medium' : 'high',
+      resolution: 1080,           // 480 | 720 | 1080 | 1440 | 2160 (4K)
       graphicsEngine: 'standard', // 'standard' | 'ultra_smooth' (Experimental BETA)
       ramSaver: lowMemDefault,    // RAM Pressure Relief (تخفيف الضغط على الذاكرة العشوائية)
       viewDist: 75,
@@ -258,6 +268,7 @@ class Game {
       return {
         ...def,
         ...s,
+        resolution: [480, 720, 1080, 1440, 2160].includes(Number(s.resolution)) ? Number(s.resolution) : def.resolution,
         graphicsEngine: s.graphicsEngine === 'ultra_smooth' ? 'ultra_smooth' : 'standard',
         ramSaver: s.ramSaver !== undefined ? !!s.ramSaver : def.ramSaver,
         viewDist: [50, 75, 100].includes(Number(s.viewDist)) ? Number(s.viewDist) : def.viewDist,
@@ -285,6 +296,55 @@ class Game {
     if (this.account && typeof this.account.scheduleSync === 'function') this.account.scheduleSync();
   }
 
+  _computeResolutionDpr(resH) {
+    const targetH = [480, 720, 1080, 1440, 2160].includes(Number(resH)) ? Number(resH) : 1080;
+    const winW = (typeof window !== 'undefined' && window.innerWidth) || 1280;
+    const winH = (typeof window !== 'undefined' && window.innerHeight) || 720;
+    const shortSide = Math.max(240, Math.min(winW, winH));
+    const longSide = Math.max(shortSide, Math.max(winW, winH));
+    // Safe WebGL renderbuffer / texture limit clamp so 1440p & 4K NEVER crash mobile GPUs or glitch!
+    const glCap = (this.renderer && this.renderer.capabilities && this.renderer.capabilities.maxTextureSize)
+      ? Math.min(this.renderer.capabilities.maxTextureSize, 4096)
+      : 4096;
+    const maxSafeDpr = Math.min(3.5, Math.max(1.0, (glCap * 0.96) / longSide));
+    const desiredDpr = targetH / shortSide;
+    const minFloor = targetH <= 480 ? 0.72 : targetH <= 720 ? 0.95 : 1.0;
+    const dpr = Math.max(minFloor, Math.min(maxSafeDpr, desiredDpr));
+    return { dpr, maxSafeDpr, targetH, renderW: Math.round(winW * dpr), renderH: Math.round(winH * dpr) };
+  }
+
+  _applyTextureSharpness(targetH) {
+    if (!this.renderer || !this.renderer.capabilities) return;
+    const hwMax = typeof this.renderer.capabilities.getMaxAnisotropy === 'function'
+      ? this.renderer.capabilities.getMaxAnisotropy()
+      : 4;
+    const desired = Math.min(hwMax || 4, targetH >= 1440 ? 16 : targetH >= 1080 ? 8 : targetH >= 720 ? 4 : 2);
+    const applyOnScene = (sc) => {
+      if (!sc || typeof sc.traverse !== 'function') return;
+      sc.traverse((n) => {
+        if (!n.isMesh || !n.material) return;
+        const mats = Array.isArray(n.material) ? n.material : [n.material];
+        for (let i = 0; i < mats.length; i++) {
+          const m = mats[i];
+          if (!m) continue;
+          const maps = [m.map, m.normalMap, m.roughnessMap, m.bumpMap];
+          for (let j = 0; j < maps.length; j++) {
+            const tx = maps[j];
+            if (!tx) continue;
+            tx.magFilter = THREE.LinearFilter;
+            tx.minFilter = THREE.LinearMipmapLinearFilter;
+            if (tx.anisotropy !== desired) {
+              tx.anisotropy = desired;
+              tx.needsUpdate = true;
+            }
+          }
+        }
+      });
+    };
+    applyOnScene(this.scene);
+    if (this.lobby && this.lobby.scene) applyOnScene(this.lobby.scene);
+  }
+
   _resolvedQuality() {
     const base = QUALITY[this.settings.quality] || QUALITY.medium;
     const vd = VIEW_MAP[this.settings.viewDist] || 265;
@@ -296,7 +356,8 @@ class Game {
     let shadowRange = shPreset.range;
     let shadowType = shPreset.type;
     let maxZombies = base.maxZombies;
-    let dpr = base.dpr;
+    const resInfo = this._computeResolutionDpr(this.settings.resolution);
+    const dpr = resInfo.dpr;
     if (this.settings.graphicsEngine === 'ultra_smooth') {
       gR = Math.min(gR, 2);
       shadowSize = Math.min(shadowSize, 1024);
@@ -308,11 +369,14 @@ class Game {
       // Keep crisp 1024+ PCFSoft shadows even under RAM Saver (never crush shadows to blocky 512px squares!)
       shadowSize = Math.min(shadowSize, 1024);
       maxZombies = Math.min(maxZombies, 14);
-      dpr = Math.min(dpr, 0.95);
     }
     return {
       ...base,
       dpr,
+      maxSafeDpr: resInfo.maxSafeDpr,
+      resolution: resInfo.targetH,
+      renderW: resInfo.renderW,
+      renderH: resInfo.renderH,
       shadowLevel: shKey,
       shadowSize,
       shadowRange,
@@ -338,7 +402,9 @@ class Game {
     this.quality = this._resolvedQuality();
     this.viewDist = this.quality.viewDist;
 
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.dpr));
+    this.renderer.setPixelRatio(this.quality.dpr);
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this._applyTextureSharpness(this.quality.resolution);
     const prevShEn = this.renderer.shadowMap.enabled;
     const prevShType = this.renderer.shadowMap.type;
     const nextShType = this.quality.shadowType || THREE.PCFSoftShadowMap;
@@ -358,6 +424,7 @@ class Game {
 
     if (this.audio) this.audio.applyVolumes(this.settings.audio);
     applyLanguage(this.settings.lang || 'ar');
+    if (this.lobby && typeof this.lobby.refreshLanguage === 'function') this.lobby.refreshLanguage();
 
     if (!this.weapons || !this.weapons.scoped) {
       this.camera.fov = this.settings.fov || 72;
@@ -440,7 +507,8 @@ class Game {
 
       this.quality = this._resolvedQuality();
       this.viewDist = this.quality.viewDist;
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.dpr));
+      this.renderer.setPixelRatio(this.quality.dpr);
+      this.renderer.setSize(window.innerWidth, window.innerHeight);
       this.renderer.shadowMap.enabled = !!this.quality.shadows;
       this.renderer.shadowMap.type = this.quality.shadowType || THREE.PCFShadowMap;
       this.renderer.toneMappingExposure = this.settings.hdr ? 1.5 : 1.0;
@@ -504,6 +572,10 @@ class Game {
       this.animals = new Animals(this);
       this.animals.build(this.seed);
       if (save && save.kills) this.zombies.kills = save.kills;
+      this.mapData = {
+        waypoint: (save && save.mapData && save.mapData.waypoint && Number.isFinite(save.mapData.waypoint.x)) ? save.mapData.waypoint : null,
+        places: (save && save.mapData && Array.isArray(save.mapData.places)) ? save.mapData.places : [],
+      };
       this.player = new Player(this);
       this.weapons = new Weapons(this);
 
@@ -651,6 +723,7 @@ class Game {
       props: this.props.toJSON(),
       structures: this.structures.toJSON(),
       vehicles: this.vehicles.toJSON(),
+      mapData: this.mapData || { waypoint: null, places: [] },
     };
     try {
       localStorage.setItem(`zs_world_${this.activeWorld.id}`, JSON.stringify(data));

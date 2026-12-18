@@ -1,4 +1,4 @@
-# 🧟 Zombie Dayjur — 3D Survival (v1.7.9.8)
+# 🧟 Zombie Dayjur — 3D Survival (v1.7.9.9)
 
 A 3D open-world zombie survival game built for **Android (APK)**, **iPhone / iPad (iOS Safari PWA)**, and **PC / Mac Web Browsers** with Three.js. Play solo, team up with friends online over the internet, or connect over local Wi-Fi / phone hotspot with zero internet required.
 
@@ -12,6 +12,28 @@ Created and maintained by **Mustafa** ([`mstfytoo78-dev/carcass-of-a-barren-land
 <p align="center">
   <img src="assets/zombie-banner.gif" alt="Zombie Dayjur — 3D Zombie" width="320" />
 </p>
+
+## 🔥 What's New in v1.7.9.9
+- **🧰 3D Lobby Vault (`خزنة`), Expanded 6-Player Stage, Wall Weapon Rack & Back Window Zombies (`js/lobby.js`, `js/coop.js`, `js/ui.js`):**
+  - Renamed Outfits to **Vault (`🧰 خزنة`)** with smooth camera zoom onto the Hero to switch **Outfits**, **real 3D/GLB Lobby Weapons** (`profile.lobbyWeapon`), and an **Emotes (Coming Soon)** tab.
+  - Widened the 3D Lobby platform & 6-player formation (`SQUAD_SLOTS_6`), mounted a lit **Tactical 3D Wall Weapon Rack**, built a **center rear Lookout Window with repeating animated running & waving 3D zombies**, upgraded the 5-tier frosted Christmas Tree, and translated the 2027 countdown billboard across all 8 languages.
+- **🗺️ Interactive Full-Screen World Map + Live Route & Custom Saved Places (`index.html`, `js/ui.js`, `js/main.js`):**
+  - Tap the HUD minimap (or press `M`) to open the full-screen terrain map, tap anywhere to drop a waypoint with a **live dashed route line & distance in meters** on both the full map and HUD minimap, and save custom named places (e.g., `🏠 بيت`) persisted in World Saves & Cloud Vault.
+- **🚙 Armored Humvee 250-Round Roof Turret (M4 Ammo) + Customizable Multi-Seat Switcher (`js/vehicles.js`, `js/player.js`, `js/multiplayer.js`, `js/ui.js`):**
+  - Fixed and wired the Armored Humvee 360° roof machine gun with a realistic **250-round belt** reloading from real **`ammo_rifle`** (M4 ammo), `G.audio.shot('m60')`, tracer rounds, recoil, and muzzle flash.
+  - Added per-vehicle seat layouts (**Pickup: 2**, **Sedan: 4**, **Jeep: 6**, **Armored Humvee: 5 incl. Roof Turret**) and a compact bottom-right square seat switcher (`#veh-seats-panel`) fully customizable in the Driving HUD Layout Editor with Co-Op seat occupancy sync.
+- **🐄 Realistic Sculpted 3D Cows & Sheep + Chickens & Animated Flying Sky Birds (`js/animals.js`):**
+  - Rebuilt Cows and Sheep with multi-part anatomical bodies, grazing head animation, hooves, curved horns, udders, layered fluffy fleece, and swishing tails; added huntable **Chicken** flocks and **Flying Sky Bird** flocks.
+- **🖥️ Graphics Image Resolution Selector (`480p / 720p / 1080p / 1440p / 4K`) (`index.html`, `js/main.js`, `js/engine.js`):**
+  - Crisp GPU-safe supersampled DPR scaling + anisotropic texture filtering with zero pixelation across Lobby and In-Game.
+- **🔧 Core Fixes & Complete 8-Language Translation Parity (`js/glb.js`, `js/structures.js`, `js/player.js`, `js/caves.js`, `js/terrain.js`, `js/i18n.js`):**
+  - Flipped Machete/Cleaver (`cleaver.glb`) cutting edge strictly forward (`-Z`).
+  - Enforced Roof structural support (ghost turns red & blocks floating roofs unless supported by a wall, corner, stairs, or adjacent roof).
+  - Fixed Hill Rolling to tumble **forward** downhill from `>= 1.0m` drops with **0 damage below `2m`** and rare blood.
+  - Fixed Cave Entrance flat threshold slab sinking and smoothed/grounded left & right corner rocks cleanly.
+  - Synced full translations across all **8 supported languages** (`ar, en, tr, fr, es, de, ru, fa`) as a permanent release standard.
+
+---
 
 ## 🔥 What's New in v1.7.9.8
 - **🌐 Dedicated iPhone (iOS Safari) & PC Web App Link + PWA Add-to-Home-Screen + Automatic In-Browser Updates (`manifest.webmanifest`, `sw.js`, `version.json`, `js/pwa.js`):**

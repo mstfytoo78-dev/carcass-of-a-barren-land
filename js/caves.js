@@ -206,8 +206,14 @@ function buildDeepCaveMesh(rng) {
   const wallCols = [];
   const circleCols = []; // [lx, lz, radius, minY, top]
 
-  // 1. GROUNDED SOLID STONE ENTRANCE THRESHOLD (wide & deep — seals front doorway corners with zero white terrain slit!)
-  P.push(box(TUN_HW * 2 + 4.8, 2.6, 6.2, rockFloor, { x: 0, y: -1.32, z: 12.8, vary: 0.12 }));
+  // 1. GROUNDED SOLID STONE ENTRANCE THRESHOLD + LEFT/RIGHT CORNER APPROACH APRON
+  //    - Front flat threshold ends STRICTLY at z = 12.0 (RAMP_Z0) so players walking onto the descending ramp NEVER sink under a horizontal slab!
+  P.push(box(TUN_HW * 2 + 6.4, 3.2, 4.2, rockFloor, { x: 0, y: -1.62, z: 14.1, vary: 0.12 }));
+  //    - Clean grounded left & right corner stone terraces hugging the outside of the portal piers (z = 6.0..15.8) so corners look super neat & solid!
+  for (const sgn of [-1, 1]) {
+    P.push(box(5.6, 3.4, 9.8, rockFloor, { x: sgn * (TUN_HW + 3.0), y: -1.72, z: 10.9, vary: 0.13 }));
+    P.push(box(4.8, 3.8, 8.2, rockDark,  { x: sgn * (TUN_HW + 4.4), y: -1.94, z: 4.5, vary: 0.14 }));
+  }
 
   // 2. SCULPTED SOLID ROCK TUNNEL SIDE WALLS + STEPPED SLOPE COLLIDERS (ZERO invisible hillside walls!)
   const segs = 12;
@@ -272,44 +278,44 @@ function buildDeepCaveMesh(rng) {
     }
   }
 
-  // 3. v1.7.9.8 REBUILT NATURAL SOLID ROCK CAVE ENTRANCE FACADE + MASSIVE SOLID REAR & SIDE BOULDER MASSIF
-  //    - Front doorway stays wide open (7.2m × 5.15m) with ZERO invisible walls & ZERO corner slits!
-  //    - Rear & sides (z = -8..+12) are completely buried in real solid 3D rock boulders & cliffs with 1:1 colliders!
+  // 3. v1.7.9.9 REBUILT NATURAL SOLID ROCK CAVE ENTRANCE FACADE + DEEPLY GROUNDED LEFT/RIGHT CORNERS & REAR MASSIF
+  //    - Front doorway stays wide open (7.2m × 5.15m) with ZERO sinking & ZERO floating side rocks!
+  //    - Rear & sides (z = -8..+12) are deeply seated into the earth down to y = -4.2m with 1:1 solid colliders!
   const tunnelFloorAt = (z) => -clamp((RAMP_Z0 - z) / (RAMP_Z0 - RAMP_Z1), 0, 1) * DEPTH;
   for (const sgn of [-1, 1]) {
     const sBase = sgn < 0 ? 710 : 750;
 
-    // Tier 1: Massive Sculpted Portal Cliff Pier (inner face at x = ±3.70, strictly outside ±3.60 doorway!)
-    P.push(box(2.85, 3.6, 3.65, rockDark, { x: sgn * 5.15, y: 0.60, z: 11.4, vary: 0.15 }));
-    P.push(box(2.55, 3.1, 3.25, rockMid,  { x: sgn * 5.20, y: 3.85, z: 11.4, vary: 0.15 }));
-    P.push(part(new THREE.DodecahedronGeometry(1.42, 1), rockCap,  { x: sgn * 5.25, y: 1.35, z: 12.15, sx: 0.92, sy: 1.25, sz: 0.78, jit: 0.11, seed: sBase + 1, vary: 0.15 }));
-    P.push(part(new THREE.DodecahedronGeometry(1.38, 1), rockMid,  { x: sgn * 5.28, y: 3.65, z: 11.75, sx: 0.94, sy: 1.28, sz: 0.85, jit: 0.11, seed: sBase + 2, vary: 0.15 }));
-    P.push(part(new THREE.DodecahedronGeometry(1.32, 1), rockDark, { x: sgn * 5.22, y: 2.30, z: 10.45, sx: 0.95, sy: 1.45, sz: 0.88, jit: 0.11, seed: sBase + 3, vary: 0.15 }));
-    wallCols.push({ x: sgn * 5.15, z: 11.4, hx: 1.45, hz: 1.85, minY: -2.6, top: 5.85 });
+    // Tier 1: Massive Sculpted Portal Cliff Pier seated deep into the ground (bottom at y = -3.8m, ZERO floating!)
+    P.push(box(3.05, 6.8, 3.85, rockDark, { x: sgn * 5.20, y: -0.40, z: 11.4, vary: 0.15 }));
+    P.push(box(2.65, 3.2, 3.35, rockMid,  { x: sgn * 5.20, y: 3.85, z: 11.4, vary: 0.15 }));
+    P.push(part(new THREE.DodecahedronGeometry(1.52, 1), rockCap,  { x: sgn * 5.25, y: 1.15, z: 12.15, sx: 0.96, sy: 1.38, sz: 0.85, jit: 0.11, seed: sBase + 1, vary: 0.15 }));
+    P.push(part(new THREE.DodecahedronGeometry(1.42, 1), rockMid,  { x: sgn * 5.28, y: 3.65, z: 11.75, sx: 0.96, sy: 1.30, sz: 0.88, jit: 0.11, seed: sBase + 2, vary: 0.15 }));
+    P.push(part(new THREE.DodecahedronGeometry(1.40, 1), rockDark, { x: sgn * 5.22, y: 2.10, z: 10.45, sx: 0.98, sy: 1.55, sz: 0.92, jit: 0.11, seed: sBase + 3, vary: 0.15 }));
+    wallCols.push({ x: sgn * 5.20, z: 11.4, hx: 1.55, hz: 1.95, minY: -4.0, top: 5.85 });
 
-    // Tier 2A: Heavy Mid Natural Cliff Wing (reaches up to mountain ridge so sides are 100% solid rock!)
-    P.push(box(4.20, 9.2, 4.60, rockDark, { x: sgn * 5.95, y: 3.20, z: 7.4, vary: 0.16 }));
-    P.push(part(new THREE.DodecahedronGeometry(2.15, 1), rockMid, { x: sgn * 6.05, y: 5.45, z: 7.6, sx: 1.05, sy: 1.15, sz: 1.08, jit: 0.13, seed: sBase + 4, vary: 0.15 }));
-    P.push(part(new THREE.DodecahedronGeometry(1.95, 1), rockCap, { x: sgn * 6.15, y: 3.10, z: 6.2, sx: 1.05, sy: 1.12, sz: 1.05, jit: 0.13, seed: sBase + 5, vary: 0.15 }));
-    wallCols.push({ x: sgn * 5.95, z: 7.4, hx: 2.15, hz: 2.35, minY: -4.5, top: 7.90 });
+    // Tier 2A: Heavy Mid Natural Cliff Wing extending deep down to y = -4.2m (seals left/right corners completely!)
+    P.push(box(4.60, 12.2, 4.90, rockDark, { x: sgn * 6.05, y: 1.85, z: 7.4, vary: 0.16 }));
+    P.push(part(new THREE.DodecahedronGeometry(2.25, 1), rockMid, { x: sgn * 6.05, y: 5.10, z: 7.6, sx: 1.08, sy: 1.25, sz: 1.10, jit: 0.13, seed: sBase + 4, vary: 0.15 }));
+    P.push(part(new THREE.DodecahedronGeometry(2.15, 1), rockCap, { x: sgn * 6.25, y: 1.85, z: 6.4, sx: 1.12, sy: 1.35, sz: 1.12, jit: 0.13, seed: sBase + 5, vary: 0.15 }));
+    wallCols.push({ x: sgn * 6.05, z: 7.4, hx: 2.35, hz: 2.50, minY: -4.8, top: 7.90 });
 
-    // Tier 2B: Rear Hillside Cliff Buttress (completely seals rear side flanks from z = 5.5 back to z = -2.0!)
-    P.push(box(4.40, 10.4, 5.40, rockDark, { x: sgn * 6.15, y: 3.40, z: 2.6, vary: 0.16 }));
-    P.push(part(new THREE.DodecahedronGeometry(2.35, 1), rockMid, { x: sgn * 6.20, y: 6.10, z: 2.8, sx: 1.08, sy: 1.12, sz: 1.15, jit: 0.13, seed: sBase + 6, vary: 0.15 }));
-    P.push(part(new THREE.DodecahedronGeometry(2.20, 1), rockCap, { x: sgn * 5.95, y: 5.85, z: -1.4, sx: 1.12, sy: 1.05, sz: 1.12, jit: 0.14, seed: sBase + 7, vary: 0.15 }));
-    wallCols.push({ x: sgn * 6.15, z: 2.6, hx: 2.25, hz: 2.75, minY: -5.5, top: 8.60 });
+    // Tier 2B: Rear Hillside Cliff Buttress extending deep down to y = -4.5m!
+    P.push(box(4.80, 13.0, 5.60, rockDark, { x: sgn * 6.20, y: 2.10, z: 2.6, vary: 0.16 }));
+    P.push(part(new THREE.DodecahedronGeometry(2.45, 1), rockMid, { x: sgn * 6.20, y: 5.75, z: 2.8, sx: 1.10, sy: 1.20, sz: 1.15, jit: 0.13, seed: sBase + 6, vary: 0.15 }));
+    P.push(part(new THREE.DodecahedronGeometry(2.35, 1), rockCap, { x: sgn * 5.95, y: 5.50, z: -1.4, sx: 1.15, sy: 1.15, sz: 1.15, jit: 0.14, seed: sBase + 7, vary: 0.15 }));
+    wallCols.push({ x: sgn * 6.20, z: 2.6, hx: 2.45, hz: 2.85, minY: -5.5, top: 8.60 });
 
-    // Tier 3: Dense Grounded Solid Flanking, Side & Rear Scree Boulders (100% REAL solid circleCols!)
+    // Tier 3: Grounded Solid Flanking, Side & Rear Scree Boulders (deeply seated into ground — ZERO floating edges!)
     const sideBoulders = [
-      { x: sgn * 7.85, z: 8.6,  r: 1.95, cr: 1.90, y: 2.85, sy: 1.35, minY: -3.0, top: 5.65, seed: sBase + 10, col: rockMid },
-      { x: sgn * 8.15, z: 4.8,  r: 2.15, cr: 2.10, y: 4.10, sy: 1.32, minY: -3.5, top: 7.10, seed: sBase + 11, col: rockDark },
-      { x: sgn * 7.85, z: 0.6,  r: 2.30, cr: 2.25, y: 5.10, sy: 1.25, minY: -3.5, top: 8.15, seed: sBase + 12, col: rockCap },
-      { x: sgn * 7.15, z: -3.8, r: 2.40, cr: 2.32, y: 5.80, sy: 1.18, minY: -3.5, top: 8.80, seed: sBase + 13, col: rockMid },
-      { x: sgn * 9.85, z: 6.4,  r: 1.85, cr: 1.80, y: 2.60, sy: 1.18, minY: -3.0, top: 4.95, seed: sBase + 14, col: rockCap },
-      { x: sgn * 9.95, z: 1.8,  r: 2.05, cr: 2.00, y: 3.90, sy: 1.20, minY: -3.0, top: 6.50, seed: sBase + 15, col: rockDark },
-      { x: sgn * 9.45, z: -2.8, r: 2.15, cr: 2.08, y: 4.85, sy: 1.15, minY: -3.0, top: 7.50, seed: sBase + 16, col: rockMid },
-      { x: sgn * 7.55, z: 12.1, r: 1.55, cr: 1.52, y: 1.10, sy: 1.05, minY: -2.2, top: 2.85, seed: sBase + 17, col: rockCap },
-      { x: sgn * 5.95, z: 14.0, r: 1.35, cr: 1.30, y: 0.72, sy: 0.88, minY: -2.2, top: 1.98, seed: sBase + 18, col: rockMid },
+      { x: sgn * 7.85, z: 8.8,  r: 2.15, cr: 2.00, y: 1.45, sy: 1.65, minY: -4.0, top: 5.10, seed: sBase + 10, col: rockMid },
+      { x: sgn * 8.15, z: 4.8,  r: 2.35, cr: 2.18, y: 2.35, sy: 1.75, minY: -4.2, top: 6.50, seed: sBase + 11, col: rockDark },
+      { x: sgn * 7.85, z: 0.6,  r: 2.45, cr: 2.30, y: 3.65, sy: 1.65, minY: -4.2, top: 7.75, seed: sBase + 12, col: rockCap },
+      { x: sgn * 7.15, z: -3.8, r: 2.50, cr: 2.35, y: 4.55, sy: 1.55, minY: -4.2, top: 8.50, seed: sBase + 13, col: rockMid },
+      { x: sgn * 9.85, z: 6.8,  r: 2.05, cr: 1.90, y: 0.95, sy: 1.55, minY: -4.0, top: 4.25, seed: sBase + 14, col: rockCap },
+      { x: sgn * 9.95, z: 2.0,  r: 2.25, cr: 2.08, y: 2.20, sy: 1.65, minY: -4.0, top: 6.00, seed: sBase + 15, col: rockDark },
+      { x: sgn * 9.45, z: -2.8, r: 2.30, cr: 2.12, y: 3.55, sy: 1.55, minY: -4.0, top: 7.20, seed: sBase + 16, col: rockMid },
+      { x: sgn * 7.55, z: 12.1, r: 1.75, cr: 1.60, y: 0.55, sy: 1.35, minY: -3.5, top: 2.95, seed: sBase + 17, col: rockCap },
+      { x: sgn * 5.95, z: 14.1, r: 1.48, cr: 1.35, y: 0.35, sy: 1.15, minY: -3.5, top: 2.05, seed: sBase + 18, col: rockMid },
     ];
     for (const rk of sideBoulders) {
       P.push(part(new THREE.DodecahedronGeometry(rk.r, 1), rk.col, {

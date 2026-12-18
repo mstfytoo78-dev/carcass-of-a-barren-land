@@ -4677,3 +4677,375 @@ body.editing-hud .ctl-item.hud-ctl.ed-selected {
 .ios-step strong { color: #fde047; }
 
 
+
+/* ============================================================================
+ * v1.7.9.9: Compact Bottom-Right Vehicle Multi-Seat Switcher Squares
+ * ============================================================================ */
+.veh-seats-panel {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  max-width: 118px;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgba(10, 14, 22, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  pointer-events: auto;
+  z-index: 44;
+}
+.veh-seat-sq {
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  background: rgba(20, 28, 40, 0.82);
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 800;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+  user-select: none;
+  position: relative;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.veh-seat-sq:active { transform: scale(0.92); }
+.veh-seat-sq .seat-num {
+  position: absolute;
+  top: 1px;
+  left: 3px;
+  font-size: 8px;
+  opacity: 0.72;
+  font-weight: 800;
+}
+.veh-seat-sq.active {
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.92), rgba(234, 88, 12, 0.92));
+  border-color: #fde047;
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(249, 115, 22, 0.55);
+}
+.veh-seat-sq.turret {
+  border-color: rgba(250, 204, 21, 0.65);
+  background: rgba(48, 36, 12, 0.85);
+}
+.veh-seat-sq.turret.active {
+  background: linear-gradient(135deg, #ca8a04, #ea580c);
+  border-color: #fef08a;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.7);
+}
+.veh-seat-sq.occupied {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #bae6fd;
+  opacity: 0.8;
+}
+
+/* ============================================================================
+ * v1.7.9.9: Full-Screen Interactive World Map + Waypoint Route + Custom Places
+ * ============================================================================ */
+#minimap { cursor: pointer; pointer-events: auto !important; }
+.waypoint-hud {
+  position: fixed;
+  top: 132px;
+  right: 14px;
+  z-index: 26;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(12, 18, 28, 0.84);
+  border: 1.5px solid rgba(250, 204, 21, 0.72);
+  color: #fef08a;
+  font-size: 12px;
+  font-weight: 800;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+}
+.wp-clear-x {
+  background: rgba(255, 255, 255, 0.12);
+  border: none;
+  color: #fca5a5;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.world-map-overlay {
+  background: rgba(4, 8, 14, 0.78) !important;
+  backdrop-filter: blur(6px);
+  padding: 10px;
+  z-index: 90;
+}
+.world-map-card {
+  width: min(1040px, 97vw);
+  height: min(650px, 94vh);
+  max-width: 97vw;
+  max-height: 94vh;
+  padding: 12px 14px !important;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: rgba(10, 16, 26, 0.88) !important;
+  border: 1.5px solid rgba(125, 211, 252, 0.35) !important;
+}
+.wmap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wmap-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.wmap-head h2 { margin: 0; font-size: 16px; }
+.wmap-dist-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.18);
+  border: 1px solid rgba(250, 204, 21, 0.65);
+  color: #fef08a;
+  font-size: 12px;
+  font-weight: 800;
+}
+.wmap-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.wmap-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 250px;
+  gap: 10px;
+}
+.wmap-stage {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  background: #08121a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+#world-map-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+.wmap-hint {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(6, 12, 20, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.wmap-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 12px;
+  padding: 10px;
+}
+.wmap-add-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+}
+.wmap-add-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #fde047;
+}
+.wmap-icons {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.wmap-ico-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 15px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.wmap-ico-btn.active {
+  background: rgba(249, 115, 22, 0.35);
+  border-color: #fbbf24;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.4);
+}
+.wmap-places-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wmap-place-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  cursor: pointer;
+}
+.wmap-place-row:hover { border-color: rgba(250, 204, 21, 0.55); }
+.wmap-place-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.wmap-place-name { font-size: 12.5px; font-weight: 800; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wmap-place-dist { font-size: 11px; color: #93c5fd; font-weight: 700; }
+.wmap-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 10.5px;
+  color: #cbd5e1;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+@media (max-width: 720px) {
+  .wmap-body { grid-template-columns: 1fr; grid-template-rows: minmax(210px, 1fr) 175px; }
+  .wmap-side { padding: 8px; }
+}
+
+/* ============================================================================
+ * v1.7.9.9: 3D Lobby Vault / Locker Side Drawer (Live Hero Camera Zoom!)
+ * ============================================================================ */
+.vault-overlay {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  justify-content: flex-end !important;
+  align-items: center !important;
+  padding: 12px 14px !important;
+  pointer-events: none !important;
+}
+.vault-card {
+  pointer-events: auto;
+  width: min(410px, 52vw);
+  height: min(560px, 90vh);
+  max-height: 90vh;
+  background: rgba(10, 16, 26, 0.78) !important;
+  border: 1.5px solid rgba(251, 191, 36, 0.42) !important;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.vault-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.vault-tab {
+  padding: 8px 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.vault-tab.active {
+  background: linear-gradient(135deg, #d94318, #f59e0b);
+  border-color: #fde047;
+  color: #ffffff;
+}
+.vault-weapons-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-content: start;
+}
+.vault-w-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 6px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  background: rgba(15, 23, 42, 0.72);
+  color: #f1f5f9;
+  cursor: pointer;
+  text-align: center;
+}
+.vault-w-card.active {
+  border-color: #fde047;
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.34), rgba(234, 179, 8, 0.24));
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.38);
+}
+.vault-w-thumb {
+  width: 78px;
+  height: 54px;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.65));
+}
+.vault-w-card strong { font-size: 12px; }
+.vault-emotes-soon {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  padding: 24px 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px dashed rgba(250, 204, 21, 0.45);
+}
+.vault-emotes-soon .soon-ico { font-size: 46px; }
+.vault-emotes-soon .soon-badge {
+  padding: 5px 18px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 900;
+}
+.vault-emotes-soon p { margin: 0; font-size: 12.5px; color: #cbd5e1; }
+@media (max-width: 680px) {
+  .vault-card { width: min(320px, 56vw); }
+}

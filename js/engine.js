@@ -272,18 +272,17 @@ export class GraphicsEngine {
   _applyEffectiveDpr() {
     const G = this.G;
     if (!G.renderer || !G.quality) return;
-    const devDpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
-    let maxDpr = G.quality.dpr;
-    if (this.ramSaver) maxDpr = Math.min(maxDpr, 0.92);
+    let targetDpr = G.quality.dpr || 1.0;
     if (this.isUltraSmooth) {
-      // Ultra-Smooth: aggressive silky 60 FPS DPR ceiling + fast DRS down to 0.52 under horde load!
-      maxDpr = Math.min(maxDpr, 0.94) * this._drsScale;
+      // Ultra-Smooth allows dynamic gentle scaling while respecting user resolution baseline
+      targetDpr = targetDpr * Math.max(0.75, this._drsScale);
     } else {
-      // Standard (قياسي): crisp full quality with gentle adaptive DPR guard (never drops below 0.78!)
-      maxDpr = maxDpr * this._drsScale;
+      // Standard mode preserves full razor-sharp chosen resolution (480p/720p/1080p/1440p/4K) with zero pixelation!
+      targetDpr = targetDpr * Math.max(0.92, this._drsScale);
     }
-    const finalDpr = clamp(Math.min(devDpr, maxDpr), this.isUltraSmooth ? 0.52 : 0.75, 2.0);
-    if (Math.abs(G.renderer.getPixelRatio() - finalDpr) > 0.03) {
+    const maxCap = G.quality.maxSafeDpr || 3.5;
+    const finalDpr = clamp(targetDpr, 0.55, maxCap);
+    if (Math.abs(G.renderer.getPixelRatio() - finalDpr) > 0.025) {
       G.renderer.setPixelRatio(finalDpr);
     }
   }

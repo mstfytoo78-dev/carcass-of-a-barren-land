@@ -54,29 +54,29 @@ export class Terrain {
       const d = Math.sqrt(dx * dx + dz * dz);
       if (d < s.r + 10) h = lerp(s.h, h, smoothstep(s.r, s.r + 10, d));
     }
-    // Raise natural rocky mountain massif burying the rear & sides of each cave entrance while keeping the front plaza smooth & open!
+    // Raise natural rocky mountain massif burying the rear & sides of each cave entrance while keeping the front & left/right approach corners neat & smooth!
     for (const cs of this.caveSites) {
       const rx = x - cs.x, rz = z - cs.z;
       const lx = rx * cs.cos - rz * cs.sin;
       const lz = rx * cs.sin + rz * cs.cos;
-      // Front entrance approach plaza (strictly IN FRONT of the portal, lz > 10.0, flat at cs.h)
-      const dPlaza = Math.hypot(lx * 0.85, lz - 19.5);
-      if (dPlaza < 20 && lz > 10.0) {
-        const flatW = (1 - smoothstep(8.5, 20.0, dPlaza)) * smoothstep(10.0, 13.6, lz);
+      // Wide, clean front & left/right corner approach terrace (flat at cs.h across lz >= 10.5 and |lx| <= 16 -> ZERO harsh drop-off trenches!)
+      const dPlaza = Math.hypot(lx * 0.62, lz - 17.5);
+      if (dPlaza < 24 && lz > 8.5) {
+        const flatW = (1 - smoothstep(10.5, 24.0, dPlaza)) * smoothstep(8.5, 12.2, lz);
         h = lerp(h, cs.h, flatW);
       }
-      // Tall natural mountain ridge right behind the rock portal (lz <= 13.0) burying the entire tunnel & cavern roof!
-      const dRidge = Math.hypot(lx * 0.70, (lz + 10.0) * 0.48);
-      if (dRidge < 34 && lz < 13.2) {
-        const backMask = 1 - smoothstep(7.2, 13.0, lz);
-        const ridgeH = cs.h + 7.6 * (1 - smoothstep(7.0, 30.0, dRidge));
+      // Gradual natural mountain ridge rising cleanly behind the front piers (lz < 11.5) burying the tunnel roof without sudden vertical side cliffs!
+      const dRidge = Math.hypot(lx * 0.58, (lz + 10.0) * 0.46);
+      if (dRidge < 36 && lz < 11.8) {
+        const backMask = 1 - smoothstep(3.0, 11.6, lz);
+        const ridgeH = cs.h + 7.6 * (1 - smoothstep(7.5, 32.0, dRidge));
         const targetH = Math.max(h, lerp(cs.h, ridgeH, backMask));
-        h = lerp(h, targetH, backMask * (1 - smoothstep(22.0, 34.0, dRidge)));
+        h = lerp(h, targetH, backMask * (1 - smoothstep(23.0, 36.0, dRidge)));
       }
       // Deep cavern massif dome further back (lz around -28)
-      const dDome = Math.hypot(lx * 0.82, (lz + 28) * 0.68);
+      const dDome = Math.hypot(lx * 0.78, (lz + 28) * 0.68);
       if (dDome < 36) {
-        const domeH = cs.h + 6.2 * (1 - smoothstep(10, 32, dDome));
+        const domeH = cs.h + 6.4 * (1 - smoothstep(10, 32, dDome));
         h = lerp(Math.max(h, domeH), h, smoothstep(16, 36, dDome));
       }
     }

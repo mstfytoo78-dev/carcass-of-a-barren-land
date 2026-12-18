@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ITEMS, RECIPES, BUILD_MATS, BUILD_PIECES } from './items.js';
 import { clamp } from './utils.js';
 import { formatBytes, APP_VERSION } from './updater.js';
-import { OUTFITS, AVATARS, DEFAULT_PLAYER_NAME } from './lobby.js';
+import { OUTFITS, LOBBY_WEAPONS, AVATARS, DEFAULT_PLAYER_NAME } from './lobby.js';
 import { LANGUAGES, applyLanguage, tr } from './i18n.js';
 import { DEFAULT_AUDIO } from './audio.js';
 import { INPUT_ACTIONS, formatKeyCode, formatPadButton } from './input.js';
@@ -14,6 +14,7 @@ import { TRADER_DEALS } from './worldEvents.js';
 import { buildWeaponMesh } from './weapons.js';
 import { buildLootModel } from './lootModels.js';
 import { preloadAllWeaponGLBs, isWeaponGLBLoaded } from './glb.js';
+import { LIMIT, WATER } from './terrain.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -23,12 +24,11 @@ const SHOP_WEAPON_IDS = new Set([
 ]);
 
 const CURRENT_RELEASE_NOTES = [
-  '• 🌐 رابط لعب مباشر للآيفون (iPhone Safari) والكمبيوتر (PC) + تطبيق شاشة رئيسية (PWA): العب مباشرة من المتصفح وأضف اللعبة للشاشة الرئيسية بضغطة زر، وعند أي تحديث جديد فقط أعد تحميل الصفحة أو أغلقها وافتحها وستتحدث تلقائياً مع شريط تحميل داخل المتصفح!',
-  '• ☁️ حفظ سحابي دائم وشامل لكل شيء (Google / Discord / GitHub): حفظ واستعادة تلقائية لحسابك، مستواك، إنجازاتك، إعداداتك، أصدقائك، وجميع عوالمك ومبانيك وممتلكاتك عبر الآيفون والكمبيوتر والأندرويد بدون أي فقدان!',
-  '• 🪨 تحصين خلف وجوانب مدخل الكهف بصخور حقيقية 100% وجبل طبيعي: إغلاق كامل لخلف وجوانب الكهف بصخور صلبة حقيقية وتضاريس جبلية — مستحيل الدخول من الخلف أو السقوط تحت الأرض وتحت الدرج مع بقاء المدخل الأمامي نظيفاً ومفتوحاً!',
-  '• 🏔️ فيزياء السقوط والتدحرج الواقعي على التلال (+ مزامنة Co-Op): ضرر السقوط يبدأ من مترين (~5%)، ومن مرتفع عالٍ (~70%)، ومن مرتفع جداً (100% قاتل)، وعند السقوط على تلة يتدحرج اللاعب حتى الوصول لمكان مستوٍ (~1% ضرر لكل خطوة تدحرج) و 20% ضرر عند كل ارتطام بشجرة أو صخرة!',
-  '• 🧟 أصوات زومبي أطول وأكثر تنوعاً وطبيعية لكل الأنواع: مدة كلام/صراخ أطول (~1.7–3.5 ثوانٍ) مع صمت طبيعي لمدة ~1 ثانية ثم يعود للحديث بصوت مختلف تماماً عن السابق لكل أنواع الزومبي في الصوت المحيطي 3D!',
-  '• 🩸 دم أرضي فيزيائي يتبع زوايا وتضاريس التلال (+ مزامنة Co-Op): برك الدم تلتصق تماماً بانحدار وزوايا التلال والأرض بدون طفو أو تداخل مع انسياب خفيف نحو الأسفل!',
+  '• 🧰 خزنة اللوبي الجديدة + توسيع اللوبي لـ 6 لاعبين: تغيير «الملابس» إلى «🧰 خزنة» مع انتقال ناعم للكاميرا نحو شخصيتك لتغيير الملابس وتبديل السلاح الحقيقي 3D بنفس مجسم اللعب + خانة «الرقصات (قريباً)»، ورف أسلحة مرتّب على الجدار الخلفي ونافذة خلفية بزومبي يركض ويلوّح بشكل متكرر وتطوير شجرة الكريسماس وعدّاد 2027 المترجم.',
+  '• 🗺️ خريطة العالم التفاعلية: اضغط على الخارطة المصغرة لفتح خريطة كاملة، حدد أي نقطة لرسم مسار مباشر بالأمتار على الخارطة والرادار، واحفظ أماكنك المفضلة بأسماء وأيقونات مثل «🏠 بيت» مع حفظ سحابي دائم.',
+  '• 🚙 مدفع المدرعة المدرّع (250 طلقة — ذخيرة M4) + أزرار تبديل المقاعد: إطلاق نار واقعي من مدفع سقف الهمر المدرعة وتبديل سريع بين المقاعد (2 / 4 / 5 / 6 مقاعد حسب نوع المركبة) عبر مربعات صغيرة مدمجة أسفل اليمين قابلة للتخصيص في إعدادات أزرار القيادة!',
+  '• 🐄 تحسين مجسمات البقر والخروف بشكل واقعي + إضافة الدجاج والطيور: مجسمات ثلاثية الأبعاد مفصّلة وواقعية مع حركة رعي وتنقل طبيعية + أسراب دجاج قابلة للصيد وطيور محلّقة بأجنحة متحركة في السماء.',
+  '• 🖥️ دقة الصورة (480p / 720p / 1080p / 1440p / 4K): تحكم كامل بوضوح الصورة من إعدادات الجرافيك بدون أي بكسلة أو مشاكل عرض، مع إصلاح التدحرج الأمامي (بدون ضرر تحت مترين ودم نادر)، عكس الساطور للأمام، منع بناء السقف في الهواء بدون جدار/عمود، إصلاح أرضية وزوايا مدخل الكهف، ومزامنة الترجمة الشاملة لكل اللغات الـ 8!',
 ].join('\n');
 
 const DEFAULT_FOOT = {
@@ -55,17 +55,18 @@ const DEFAULT_FOOT = {
 };
 
 const DEFAULT_DRIVE = {
-  'td-left':      { x: 11, y: 78, s: 1.0, o: 0.92 },
-  'td-right':     { x: 24, y: 78, s: 1.0, o: 0.92 },
-  'td-gas':       { x: 90, y: 77, s: 1.0, o: 0.92 },
-  'td-rev':       { x: 77, y: 80, s: 1.0, o: 0.92 },
-  'td-brake':     { x: 65, y: 82, s: 1.0, o: 0.9 },
-  'td-lights':    { x: 90, y: 55, s: 1.0, o: 0.9 },
-  'td-exit':      { x: 76, y: 55, s: 1.0, o: 0.92 },
-  'btn-veh-lean': { x: 17, y: 76, s: 1.0, o: 0.95 },
-  'td-fire':      { x: 89, y: 77, s: 1.0, o: 0.94 },
-  'td-reload':    { x: 88, y: 56, s: 1.0, o: 0.92 },
-  'td-scope':     { x: 77, y: 65, s: 1.0, o: 0.92 },
+  'td-left':         { x: 11, y: 78, s: 1.0, o: 0.92 },
+  'td-right':        { x: 24, y: 78, s: 1.0, o: 0.92 },
+  'td-gas':          { x: 90, y: 74, s: 1.0, o: 0.92 },
+  'td-rev':          { x: 77, y: 78, s: 1.0, o: 0.92 },
+  'td-brake':        { x: 65, y: 81, s: 1.0, o: 0.9 },
+  'td-lights':       { x: 90, y: 53, s: 1.0, o: 0.9 },
+  'td-exit':         { x: 76, y: 53, s: 1.0, o: 0.92 },
+  'btn-veh-lean':    { x: 17, y: 76, s: 1.0, o: 0.95 },
+  'td-fire':         { x: 89, y: 74, s: 1.0, o: 0.94 },
+  'td-reload':       { x: 88, y: 54, s: 1.0, o: 0.92 },
+  'td-scope':        { x: 77, y: 63, s: 1.0, o: 0.92 },
+  'veh-seats-panel': { x: 88, y: 92, s: 1.0, o: 0.94 },
 };
 
 export class UI {
@@ -74,6 +75,13 @@ export class UI {
     this.craftOpen = false;
     this.buildMenuOpen = false;
     this.traderOpen = false;
+    this.worldMapOpen = false;
+    this._wmapZoom = 1.0;
+    this._wmapPanX = 0;
+    this._wmapPanZ = 0;
+    this._wmapIcon = '🏠';
+    this._wmapTerrainCache = null;
+    this._wmapCacheSeed = null;
     this._traderTab = 'weapons';
     this._buildThumbCache = new Map();
     this._itemThumbCache = new Map();
@@ -103,6 +111,7 @@ export class UI {
 
     this._bindButtons();
     this._bindLobby();
+    this._bindWorldMap();
     if ($('btn-trader-close')) $('btn-trader-close').onclick = () => this.closeTraderShop();
     if ($('trader-modal')) {
       $('trader-modal').addEventListener('pointerdown', (e) => { e.stopPropagation(); });
@@ -553,7 +562,7 @@ export class UI {
     $('update-modal').classList.add('hidden');
     if ($('profile-modal')) $('profile-modal').classList.add('hidden');
     if ($('friends-modal')) $('friends-modal').classList.add('hidden');
-    if ($('wardrobe-modal')) $('wardrobe-modal').classList.add('hidden');
+    this.closeWardrobeModal();
     if ($('achievements-modal')) $('achievements-modal').classList.add('hidden');
     if ($('rankings-modal')) $('rankings-modal').classList.add('hidden');
     if ($('auth-modal')) $('auth-modal').classList.add('hidden');
@@ -593,8 +602,13 @@ export class UI {
       $('profile-modal').classList.add('hidden');
       this.openAuthModal(false);
     };
-    if ($('btn-wardrobe')) $('btn-wardrobe').onclick = () => this.openWardrobeModal();
-    if ($('btn-wardrobe-close')) $('btn-wardrobe-close').onclick = () => $('wardrobe-modal').classList.add('hidden');
+    if ($('btn-wardrobe')) $('btn-wardrobe').onclick = () => this.openWardrobeModal('outfits');
+    if ($('btn-wardrobe-close')) $('btn-wardrobe-close').onclick = () => this.closeWardrobeModal();
+    if ($('vault-tabs')) {
+      $('vault-tabs').querySelectorAll('button[data-vtab]').forEach(b => {
+        b.onclick = () => this.switchVaultTab(b.dataset.vtab);
+      });
+    }
     if ($('btn-achievements')) $('btn-achievements').onclick = () => this.openAchievementsModal();
     if ($('btn-rankings')) $('btn-rankings').onclick = () => this.openRankingsModal('daily');
     if ($('btn-rank-close')) $('btn-rank-close').onclick = () => $('rankings-modal').classList.add('hidden');
@@ -1946,7 +1960,18 @@ export class UI {
     if (this.G.ach) this.G.ach.inc('outfitsChanged', 1);
     this.renderLobbyWardrobe();
     const o = OUTFITS.find(x => x.id === outfitId);
-    if (o) this.toast(`🧥 تم ارتداء: ${o.icon} ${o.name}`);
+    if (o) this.toast(`🧥 ${tr('equipped_outfit') || 'تم ارتداء'}: ${o.icon} ${o.name}`);
+  }
+
+  selectLobbyWeapon(weaponId) {
+    if (!LOBBY_WEAPONS.includes(weaponId)) return;
+    this.G.profile.lobbyWeapon = weaponId;
+    this.G.saveProfile();
+    if (this.G.lobby && this.G.lobby.applyWeapon) this.G.lobby.applyWeapon(weaponId);
+    this.renderLobbyWeapons();
+    const def = ITEMS[weaponId];
+    const lbl = weaponId === 'hands' ? (tr('unarmed_hands') || '✋ بدون سلاح') : (def ? `${def.icon || '🔫'} ${def.name}` : weaponId);
+    this.toast(`🔫 ${tr('equipped_weapon') || 'تم تجهيز السلاح'}: ${lbl}`);
   }
 
   renderLobbyWardrobe() {
@@ -1965,9 +1990,58 @@ export class UI {
     }
   }
 
-  openWardrobeModal() {
-    this.renderLobbyWardrobe();
+  renderLobbyWeapons() {
+    const cur = (this.G.profile && this.G.profile.lobbyWeapon) || 'm4';
+    const grid = $('vault-weapons-grid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    for (const wid of LOBBY_WEAPONS) {
+      const def = ITEMS[wid];
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'vault-w-card' + (wid === cur ? ' active' : '');
+      const name = wid === 'hands' ? (tr('unarmed_hands') || 'بدون سلاح') : (def ? def.name : wid);
+      const thumb = wid === 'hands' ? '' : (this._renderItem3DThumb ? this._renderItem3DThumb(wid) : '');
+      if (thumb) {
+        card.innerHTML = `<img class="vault-w-thumb" src="${thumb}" alt="" /><strong>${name}</strong>`;
+      } else {
+        card.innerHTML = `<div style="font-size:32px;line-height:54px;">${wid === 'hands' ? '✋' : (def && def.icon) || '🔫'}</div><strong>${name}</strong>`;
+      }
+      card.onclick = () => this.selectLobbyWeapon(wid);
+      grid.appendChild(card);
+    }
+  }
+
+  switchVaultTab(tab = 'outfits') {
+    const t = ['outfits', 'weapons', 'emotes'].includes(tab) ? tab : 'outfits';
+    this._vaultTab = t;
+    if ($('vault-tabs')) {
+      $('vault-tabs').querySelectorAll('button[data-vtab]').forEach(b => b.classList.toggle('active', b.dataset.vtab === t));
+    }
+    if ($('wardrobe-grid')) $('wardrobe-grid').classList.toggle('hidden', t !== 'outfits');
+    if ($('vault-weapons-grid')) $('vault-weapons-grid').classList.toggle('hidden', t !== 'weapons');
+    if ($('vault-emotes-panel')) $('vault-emotes-panel').classList.toggle('hidden', t !== 'emotes');
+    if (t === 'outfits') this.renderLobbyWardrobe();
+    else if (t === 'weapons') this.renderLobbyWeapons();
+  }
+
+  openWardrobeModal(tab = 'outfits') {
+    this.switchVaultTab(tab);
     $('wardrobe-modal').classList.remove('hidden');
+    if (this.G.lobby && this.G.lobby.setCameraMode) this.G.lobby.setCameraMode('vault');
+    const dock = document.querySelector('.lobby-dock');
+    if (dock) dock.classList.add('hidden');
+    const startBtn = $('btn-play');
+    if (startBtn) startBtn.classList.add('hidden');
+  }
+
+  closeWardrobeModal() {
+    if ($('wardrobe-modal')) $('wardrobe-modal').classList.add('hidden');
+    if (this.G.lobby && this.G.lobby.setCameraMode) this.G.lobby.setCameraMode('lobby');
+    const dock = document.querySelector('.lobby-dock');
+    if (dock) dock.classList.remove('hidden');
+    const startBtn = $('btn-play');
+    if (startBtn) startBtn.classList.remove('hidden');
   }
 
   // ----- v1.7.9.5 Construction Hammer Action HUD & 10%-Transparent Full-Screen 3D Model Picker -----
@@ -2509,10 +2583,13 @@ export class UI {
   }
 
   setDriveUI(driving, seat = 'driver') {
-    const isPassenger = driving && (seat === 'passenger' || (this.G.player && this.G.player.vehSeat === 'passenger'));
-    const leaning = isPassenger && !!(this.G.player && this.G.player.vehLeanOut);
+    const p = this.G.player;
+    const role = driving ? (seat || (p && p.vehSeat) || 'driver') : 'driver';
+    const isTurret = driving && role === 'turret';
+    const isPassenger = driving && role === 'passenger';
+    const leaning = isPassenger && !!(p && p.vehLeanOut);
     $('veh-hud').classList.toggle('hidden', !driving);
-    $('crosshair').classList.toggle('hidden', driving && !leaning);
+    $('crosshair').classList.toggle('hidden', driving && !leaning && !isTurret);
     $('scope-overlay').classList.add('hidden');
     $('touch-foot').classList.toggle('hidden', driving);
     $('touch-drive').classList.toggle('hidden', !driving);
@@ -2520,24 +2597,81 @@ export class UI {
     if (driving && this.buildMenuOpen) this.closeBuildMenu();
     this.syncBuildBar();
 
-    // Show steering/gas pedals ONLY for Driver; show Passenger Lean-Out Attack controls ONLY for Front Passenger!
+    // Show steering/gas pedals ONLY for Driver; show Passenger Lean-Out ONLY for Passenger; show Fire+Reload for Turret!
     const driverIds = ['td-left', 'td-right', 'td-gas', 'td-rev', 'td-brake', 'td-lights'];
     for (const id of driverIds) {
       const el = $(id);
-      if (el) el.classList.toggle('hidden', isPassenger);
+      if (el) el.classList.toggle('hidden', isPassenger || isTurret);
     }
     if ($('btn-veh-lean')) $('btn-veh-lean').classList.toggle('hidden', !isPassenger);
-    this.syncPassengerLeanUI(leaning);
+    if (isTurret) {
+      if ($('td-fire')) $('td-fire').classList.remove('hidden');
+      if ($('td-reload')) $('td-reload').classList.remove('hidden');
+      if ($('td-scope')) $('td-scope').classList.add('hidden');
+    } else {
+      this.syncPassengerLeanUI(leaning);
+    }
+    this.syncVehicleSeatsUI();
+    this.updateAmmo();
+  }
+
+  syncVehicleSeatsUI(previewForEditor = false) {
+    const panel = $('veh-seats-panel');
+    if (!panel) return;
+    const p = this.G.player;
+    const v = p && p.vehicle;
+    if (!previewForEditor && !v) {
+      panel.classList.add('hidden');
+      panel.innerHTML = '';
+      return;
+    }
+    const seats = (v && v.seats && v.seats.length)
+      ? v.seats
+      : [
+          { idx: 0, role: 'driver', icon: '🛞' },
+          { idx: 1, role: 'passenger', icon: '👤' },
+          { idx: 2, role: 'passenger', icon: '👤' },
+          { idx: 3, role: 'passenger', icon: '👤' },
+          { idx: 4, role: 'turret', icon: '🔫' },
+        ];
+    const activeIdx = v ? (Number(p.vehSeatIdx) || 0) : 0;
+    const occKey = seats.map((s, i) => {
+      const occ = !previewForEditor && v && p && p._isVehicleSeatOccupiedByRemote ? p._isVehicleSeatOccupiedByRemote(v, i) : false;
+      return `${s.role}:${i === activeIdx ? 1 : 0}:${occ ? 1 : 0}`;
+    }).join('|');
+    if (panel.dataset.sig === occKey && !panel.classList.contains('hidden')) return;
+    panel.dataset.sig = occKey;
+    panel.innerHTML = '';
+    panel.classList.remove('hidden');
+    seats.forEach((s, i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const occ = !previewForEditor && v && p && p._isVehicleSeatOccupiedByRemote ? p._isVehicleSeatOccupiedByRemote(v, i) : false;
+      btn.className = 'veh-seat-sq'
+        + (i === activeIdx ? ' active' : '')
+        + (s.role === 'turret' ? ' turret' : '')
+        + (occ ? ' occupied' : '');
+      btn.innerHTML = `<span class="seat-num">${i + 1}</span><span>${s.icon || (s.role === 'turret' ? '🔫' : i === 0 ? '🛞' : '👤')}</span>`;
+      btn.addEventListener('pointerdown', (e) => {
+        if (this.editorMode) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (p && p.switchVehicleSeat) p.switchVehicleSeat(i);
+      });
+      panel.appendChild(btn);
+    });
   }
 
   syncPassengerLeanUI(leaning) {
     const p = this.G.player;
+    const isTurret = !!(p && p.vehicle && p.vehSeat === 'turret');
+    if (isTurret) return;
     const isPassenger = !!(p && p.vehicle && p.vehSeat === 'passenger');
     const active = isPassenger && !!leaning;
     const btn = $('btn-veh-lean');
     if (btn) {
       btn.classList.toggle('active-lean', active);
-      btn.textContent = active ? '🚗 دخول للسيارة' : '🔫 هجوم من النافذة';
+      btn.textContent = active ? (tr('veh_duck_in') || '🚗 دخول للسيارة') : (tr('veh_lean_out') || '🔫 هجوم من النافذة');
     }
     if ($('td-fire')) $('td-fire').classList.toggle('hidden', !active);
     if ($('td-reload')) $('td-reload').classList.toggle('hidden', !active);
@@ -2696,13 +2830,23 @@ export class UI {
     const heatBox = $('heat-box');
     const w = this.G.weapons;
     const d = w.def;
-    const driving = !!(this.G.player && this.G.player.vehicle);
+    const p = this.G.player;
+    const v = p && p.vehicle;
+    const driving = !!v;
+    const isTurret = !!(v && v.hasTurret && p.vehSeat === 'turret');
+    const isLeaning = !!(v && p.vehSeat === 'passenger' && p.vehLeanOut);
     let txt = '';
-    if (!driving) {
+    if (isTurret) {
+      const res = this.G.inv ? this.G.inv.count('ammo_rifle') : 0;
+      const loaded = v.turretMag || 0;
+      txt = (v.turretReloadT || 0) > 0
+        ? (tr('reloading_short') || '🔄 جاري التلقيم...')
+        : `🔫 ${loaded} / ${res}`;
+    } else if (!driving || isLeaning) {
       if (d.type === 'gun') {
         const loaded = this.G.inv.mag[w.current] || 0;
         const res = this.G.inv.count(d.ammo);
-        txt = w.reloadT > 0 ? 'جاري التلقيم...' : `${d.icon} ${loaded} / ${res}`;
+        txt = w.reloadT > 0 ? (tr('reloading_short') || 'جاري التلقيم...') : `${d.icon} ${loaded} / ${res}`;
       } else if (d.type === 'bow') {
         txt = `${d.icon} ${this.G.inv.count(d.ammo)} سهم`;
       } else if (d.maxDur) {
@@ -2927,6 +3071,15 @@ export class UI {
     }
     $('seg-fps').querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.fps) === Number(s.fpsLimit || 0)));
     $('seg-view').querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.view) === Number(s.viewDist)));
+    if ($('seg-res')) {
+      const curRes = Number(s.resolution) || 1080;
+      $('seg-res').querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.res) === curRes));
+      if ($('val-res-info')) {
+        const q = this.G.quality;
+        const lbl = curRes === 2160 ? '4K' : `${curRes}p`;
+        $('val-res-info').textContent = (q && q.renderW && q.renderH) ? `${lbl} (${q.renderW}×${q.renderH})` : lbl;
+      }
+    }
     $('seg-qual').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.qual === s.quality));
     const shKey = normalizeShadowLevel(s.shadows);
     $('seg-shad').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.shad === shKey));
@@ -2985,7 +3138,8 @@ export class UI {
       });
       if ($('ammo-box') && !$('ammo-box').textContent.trim()) $('ammo-box').textContent = '🎯 10 / 30';
     } else if (group === 'drive') {
-      ['td-left', 'td-right', 'td-gas', 'td-rev', 'td-brake', 'td-lights', 'td-exit', 'btn-veh-lean', 'td-fire', 'td-reload', 'td-scope'].forEach(id => {
+      this.syncVehicleSeatsUI(true);
+      ['td-left', 'td-right', 'td-gas', 'td-rev', 'td-brake', 'td-lights', 'td-exit', 'btn-veh-lean', 'td-fire', 'td-reload', 'td-scope', 'veh-seats-panel'].forEach(id => {
         if ($(id)) $(id).classList.remove('hidden');
       });
     }
@@ -3354,9 +3508,20 @@ export class UI {
         G.settings.viewDist = Number(b.dataset.view);
         G.applySettings();
         this._syncSettingsUI();
-        this.toast(`مسافة الرؤية: ${G.settings.viewDist}`);
+        this.toast(`${tr('view_dist') || 'مسافة الرؤية'}: ${G.settings.viewDist}`);
       };
     });
+    if ($('seg-res')) {
+      $('seg-res').querySelectorAll('button').forEach(b => {
+        b.onclick = () => {
+          G.settings.resolution = Number(b.dataset.res) || 1080;
+          G.applySettings();
+          this._syncSettingsUI();
+          const lbl = G.settings.resolution === 2160 ? '4K' : `${G.settings.resolution}p`;
+          this.toast(`🖥️ ${tr('img_res') || 'دقة الصورة'}: ${lbl}`);
+        };
+      });
+    }
     $('seg-qual').querySelectorAll('button').forEach(b => {
       b.onclick = () => {
         G.settings.quality = b.dataset.qual;
@@ -3582,7 +3747,11 @@ export class UI {
         return;
       }
 
-      if (this.craftOpen || this.pauseOpen || this.settingsOpen || this.editorMode || this.traderOpen) return;
+      if (this.craftOpen || this.pauseOpen || this.settingsOpen || this.editorMode || this.traderOpen || this.worldMapOpen) return;
+      if (e.code === 'KeyM' && G.started && !this.editorMode) {
+        this.openWorldMap();
+        return;
+      }
       if (e.code === 'KeyB' && G.weapons && G.weapons.current === 'hammer' && !G.player.vehicle) {
         this.toggleBuildMenu();
         return;
@@ -3594,8 +3763,14 @@ export class UI {
         if (!G.vehicles.refuel(G.player.interactTarget)) G.vehicles.repair(G.player.interactTarget);
       } else if (e.code.startsWith('Digit')) {
         const idx = parseInt(e.code.slice(5), 10) - 1;
-        const bar = G.inv.hotbar();
-        if (bar[idx]) G.weapons.equip(bar[idx]);
+        if (G.player.vehicle && G.player.vehSeat !== 'passenger' && G.player.vehicle.seats && idx >= 0 && idx < G.player.vehicle.seats.length) {
+          G.player.switchVehicleSeat(idx);
+        } else if (G.player.vehicle && !G.player.vehLeanOut && G.player.vehicle.seats && idx >= 0 && idx < G.player.vehicle.seats.length) {
+          G.player.switchVehicleSeat(idx);
+        } else {
+          const bar = G.inv.hotbar();
+          if (bar[idx]) G.weapons.equip(bar[idx]);
+        }
       }
     });
     window.addEventListener('keyup', (e) => { if (G.player) G.player.keys[e.code] = false; });
@@ -3603,15 +3778,27 @@ export class UI {
     const canvas = G.renderer.domElement;
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('mousedown', (e) => {
-      if (!G.started || !G.weapons || this.craftOpen || this.buildMenuOpen || this.traderOpen || this.pauseOpen || this.settingsOpen || this.editorMode || G.settings.touch) return;
+      if (!G.started || !G.weapons || this.craftOpen || this.buildMenuOpen || this.traderOpen || this.worldMapOpen || this.pauseOpen || this.settingsOpen || this.editorMode || G.settings.touch) return;
       G.audio.init();
       if (document.pointerLockElement !== canvas) { canvas.requestPointerLock?.(); return; }
-      if (e.button === 0) { G.weapons.triggerDown = true; G.weapons.fireOnce(); }
-      else if (e.button === 2) { G.weapons.toggleScope(); }
+      if (e.button === 0) {
+        if (G.player && G.player.vehicle && G.player.vehSeat === 'turret') {
+          G.player.turretTriggerDown = true;
+          G.player.fireHumveeTurret();
+        } else {
+          G.weapons.triggerDown = true;
+          G.weapons.fireOnce();
+        }
+      } else if (e.button === 2) {
+        G.weapons.toggleScope();
+      }
     });
-    window.addEventListener('mouseup', () => { if (G.weapons) G.weapons.triggerDown = false; });
+    window.addEventListener('mouseup', () => {
+      if (G.weapons) G.weapons.triggerDown = false;
+      if (G.player) G.player.turretTriggerDown = false;
+    });
     window.addEventListener('mousemove', (e) => {
-      if (G.player && document.pointerLockElement === canvas && !this.craftOpen && !this.buildMenuOpen && !this.traderOpen && !this.pauseOpen && !this.settingsOpen) {
+      if (G.player && document.pointerLockElement === canvas && !this.craftOpen && !this.buildMenuOpen && !this.traderOpen && !this.worldMapOpen && !this.pauseOpen && !this.settingsOpen) {
         G.player.look(e.movementX, e.movementY);
       }
     });
@@ -3780,8 +3967,22 @@ export class UI {
     hold($('td-lights'), () => { if (G.player.vehicle) G.vehicles.toggleLights(G.player.vehicle); });
     hold($('td-exit'), () => G.player.exitVehicle());
     if ($('btn-veh-lean')) hold($('btn-veh-lean'), () => G.player.toggleVehicleLean());
-    if ($('td-fire')) hold($('td-fire'), () => { G.weapons.triggerDown = true; G.weapons.fireOnce(); }, () => { G.weapons.triggerDown = false; });
-    if ($('td-reload')) hold($('td-reload'), () => G.weapons.startReload());
+    if ($('td-fire')) hold($('td-fire'), () => {
+      if (G.player && G.player.vehicle && G.player.vehSeat === 'turret') {
+        G.player.turretTriggerDown = true;
+        G.player.fireHumveeTurret();
+      } else {
+        G.weapons.triggerDown = true;
+        G.weapons.fireOnce();
+      }
+    }, () => {
+      G.weapons.triggerDown = false;
+      if (G.player) G.player.turretTriggerDown = false;
+    });
+    if ($('td-reload')) hold($('td-reload'), () => {
+      if (G.player && G.player.vehicle && G.player.vehSeat === 'turret') G.player.reloadHumveeTurret();
+      else G.weapons.startReload();
+    });
     if ($('td-scope')) hold($('td-scope'), () => G.weapons.toggleScope());
   }
 
@@ -3975,6 +4176,41 @@ export class UI {
       }
     }
 
+    // Custom Saved Places & Live Waypoint Route Line on HUD Minimap!
+    const md = G.mapData;
+    if (md && Array.isArray(md.places)) {
+      for (const pl of md.places) {
+        if (Math.abs(pl.x - px) > 175 || Math.abs(pl.z - pz) > 175) continue;
+        const [mx, my] = toMap(pl.x, pl.z);
+        ctx.fillStyle = '#34d399';
+        ctx.beginPath(); ctx.arc(mx, my, 4.2, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#06281c'; ctx.lineWidth = 1.2; ctx.stroke();
+      }
+    }
+    if (md && md.waypoint && Number.isFinite(md.waypoint.x)) {
+      let [wx, wy] = toMap(md.waypoint.x, md.waypoint.z);
+      const vx = wx - R, vy = wy - R;
+      const vd = Math.hypot(vx, vy);
+      const clamped = vd > R - 9;
+      if (clamped) {
+        wx = R + (vx / vd) * (R - 9);
+        wy = R + (vy / vd) * (R - 9);
+      }
+      ctx.save();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(R, R);
+      ctx.lineTo(wx, wy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath(); ctx.arc(wx, wy, 5.2, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#111827'; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.restore();
+    }
+
     // Rotating North ("N") compass marker on radar rim (-Z is North -> snow biome)
     const nx = R + s * (R - 9);
     const ny = R - c * (R - 9);
@@ -3994,10 +4230,503 @@ export class UI {
     ctx.restore();
   }
 
+  // ============================================================================
+  // v1.7.9.9: Full-Screen Interactive World Map + Waypoint Route + Saved Places
+  // ============================================================================
+  _bindWorldMap() {
+    const G = this.G;
+    if (this.mapCv) {
+      let downX = 0, downY = 0;
+      this.mapCv.addEventListener('pointerdown', (e) => {
+        if (this.editorMode) return;
+        downX = e.clientX; downY = e.clientY;
+      });
+      this.mapCv.addEventListener('pointerup', (e) => {
+        if (this.editorMode || !G.started || this.pauseOpen || this.settingsOpen) return;
+        if (Math.hypot(e.clientX - downX, e.clientY - downY) > 12) return;
+        e.stopPropagation();
+        this.openWorldMap();
+      });
+    }
+    if ($('btn-waypoint-clear-hud')) {
+      $('btn-waypoint-clear-hud').onclick = (e) => {
+        e.stopPropagation();
+        this._clearWaypoint();
+      };
+    }
+    if ($('btn-wmap-close')) $('btn-wmap-close').onclick = () => this.closeWorldMap();
+    if ($('btn-wmap-clear')) $('btn-wmap-clear').onclick = () => this._clearWaypoint();
+    if ($('btn-wmap-zoom-in')) {
+      $('btn-wmap-zoom-in').onclick = () => {
+        this._wmapZoom = clamp(this._wmapZoom * 1.35, 1.0, 3.8);
+        this._drawWorldMap();
+      };
+    }
+    if ($('btn-wmap-zoom-out')) {
+      $('btn-wmap-zoom-out').onclick = () => {
+        this._wmapZoom = clamp(this._wmapZoom / 1.35, 1.0, 3.8);
+        if (this._wmapZoom <= 1.01) { this._wmapPanX = 0; this._wmapPanZ = 0; }
+        this._drawWorldMap();
+      };
+    }
+    if ($('btn-wmap-center')) {
+      $('btn-wmap-center').onclick = () => {
+        if (G.player) {
+          this._wmapPanX = G.player.pos.x;
+          this._wmapPanZ = G.player.pos.z;
+          this._wmapZoom = Math.max(this._wmapZoom, 1.8);
+          this._drawWorldMap();
+        }
+      };
+    }
+    if ($('wmap-icon-picker')) {
+      $('wmap-icon-picker').querySelectorAll('.wmap-ico-btn').forEach(btn => {
+        btn.onclick = () => {
+          this._wmapIcon = btn.dataset.ico || '🏠';
+          $('wmap-icon-picker').querySelectorAll('.wmap-ico-btn').forEach(b => b.classList.toggle('active', b === btn));
+        };
+      });
+    }
+    if ($('btn-wmap-save-pin')) {
+      $('btn-wmap-save-pin').onclick = () => {
+        const md = this._ensureMapData();
+        const target = md.waypoint || (G.player ? { x: G.player.pos.x, z: G.player.pos.z } : null);
+        if (!target) return;
+        const inp = $('inp-wmap-name');
+        const name = (inp && inp.value.trim()) || (tr('wmap_default_home') || 'بيت');
+        this._addCustomPlace(target.x, target.z, name, this._wmapIcon);
+        if (inp) inp.value = '';
+      };
+    }
+    if ($('btn-wmap-save-here')) {
+      $('btn-wmap-save-here').onclick = () => {
+        if (!G.player) return;
+        const inp = $('inp-wmap-name');
+        const name = (inp && inp.value.trim()) || (tr('wmap_default_home') || 'بيت');
+        this._addCustomPlace(G.player.pos.x, G.player.pos.z, name, this._wmapIcon);
+        if (inp) inp.value = '';
+      };
+    }
+
+    const cv = $('world-map-canvas');
+    if (cv) {
+      let drag = false, moved = false, startX = 0, startY = 0, basePanX = 0, basePanZ = 0;
+      const clientToWorld = (cx, cy) => {
+        const rect = cv.getBoundingClientRect();
+        const nx = ((cx - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+        const ny = ((cy - rect.top) / Math.max(1, rect.height)) * 2 - 1;
+        const span = LIMIT / Math.max(1, this._wmapZoom);
+        return {
+          x: clamp(this._wmapPanX + nx * span, -LIMIT, LIMIT),
+          z: clamp(this._wmapPanZ + ny * span, -LIMIT, LIMIT),
+        };
+      };
+      cv.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        drag = true; moved = false;
+        startX = e.clientX; startY = e.clientY;
+        basePanX = this._wmapPanX; basePanZ = this._wmapPanZ;
+        try { cv.setPointerCapture(e.pointerId); } catch {}
+      });
+      cv.addEventListener('pointermove', (e) => {
+        if (!drag) return;
+        const dx = e.clientX - startX, dy = e.clientY - startY;
+        if (Math.hypot(dx, dy) > 9) moved = true;
+        if (moved && this._wmapZoom > 1.02) {
+          const rect = cv.getBoundingClientRect();
+          const span = (LIMIT * 2) / Math.max(1, this._wmapZoom);
+          const maxPan = LIMIT * (1 - 1 / this._wmapZoom);
+          this._wmapPanX = clamp(basePanX - (dx / Math.max(1, rect.width)) * span, -maxPan, maxPan);
+          this._wmapPanZ = clamp(basePanZ - (dy / Math.max(1, rect.height)) * span, -maxPan, maxPan);
+          this._drawWorldMap();
+        }
+      });
+      cv.addEventListener('pointerup', (e) => {
+        if (!drag) return;
+        drag = false;
+        if (!moved) {
+          const wpos = clientToWorld(e.clientX, e.clientY);
+          this._setWaypoint(wpos.x, wpos.z, tr('wmap_target') || 'الوجهة', '📍');
+        }
+      });
+      cv.addEventListener('pointercancel', () => { drag = false; });
+    }
+  }
+
+  _ensureMapData() {
+    if (!this.G.mapData) this.G.mapData = { waypoint: null, places: [] };
+    if (!Array.isArray(this.G.mapData.places)) this.G.mapData.places = [];
+    return this.G.mapData;
+  }
+
+  openWorldMap() {
+    if (!this.G.started || !this.G.player) return;
+    if (this.buildMenuOpen) this.closeBuildMenu();
+    if (this.craftOpen) this.closeCraft();
+    if (this.traderOpen) this.closeTraderShop();
+    this.worldMapOpen = true;
+    if (document.pointerLockElement) { try { document.exitPointerLock(); } catch {} }
+    if (this.G.weapons) this.G.weapons.triggerDown = false;
+    if (this.G.player) this.G.player.turretTriggerDown = false;
+    $('world-map-modal').classList.remove('hidden');
+    this._buildWorldMapTerrainCache();
+    this._renderWorldMapPlaces();
+    this._drawWorldMap();
+  }
+
+  closeWorldMap() {
+    this.worldMapOpen = false;
+    if ($('world-map-modal')) $('world-map-modal').classList.add('hidden');
+  }
+
+  _setWaypoint(x, z, label = '', icon = '📍') {
+    const md = this._ensureMapData();
+    md.waypoint = {
+      x: Math.round(x * 10) / 10,
+      z: Math.round(z * 10) / 10,
+      label: label || (tr('wmap_target') || 'الوجهة'),
+      icon: icon || '📍',
+    };
+    if (this.G.audio && this.G.audio.pickup) this.G.audio.pickup();
+    if (this.G.save) this.G.save();
+    this._updateWaypointHud(true);
+    if (this.worldMapOpen) this._drawWorldMap();
+  }
+
+  _clearWaypoint(silent = false) {
+    const md = this._ensureMapData();
+    md.waypoint = null;
+    if (this.G.save) this.G.save();
+    this._updateWaypointHud(true);
+    if (this.worldMapOpen) this._drawWorldMap();
+    if (!silent) this.toast(tr('wmap_cleared') || '🗑️ تم مسح المسار');
+  }
+
+  _addCustomPlace(x, z, name, icon = '🏠') {
+    const md = this._ensureMapData();
+    const pl = {
+      id: `pl_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      name: String(name || 'بيت').slice(0, 24),
+      icon: icon || '🏠',
+      x: Math.round(x * 10) / 10,
+      z: Math.round(z * 10) / 10,
+    };
+    md.places.unshift(pl);
+    if (md.places.length > 30) md.places.length = 30;
+    md.waypoint = { x: pl.x, z: pl.z, label: pl.name, icon: pl.icon };
+    if (this.G.audio && this.G.audio.pickup) this.G.audio.pickup();
+    if (this.G.save) this.G.save();
+    this._renderWorldMapPlaces();
+    this._updateWaypointHud(true);
+    if (this.worldMapOpen) this._drawWorldMap();
+    this.toast(`${pl.icon} ${tr('wmap_saved_toast') || 'تم حفظ المكان'}: ${pl.name}`);
+    return pl;
+  }
+
+  _deleteCustomPlace(id) {
+    const md = this._ensureMapData();
+    md.places = md.places.filter(p => p.id !== id);
+    if (this.G.save) this.G.save();
+    this._renderWorldMapPlaces();
+    if (this.worldMapOpen) this._drawWorldMap();
+  }
+
+  _renderWorldMapPlaces() {
+    const list = $('wmap-places-list');
+    if (!list) return;
+    const md = this._ensureMapData();
+    const p = this.G.player;
+    const mUnit = tr('meter_short') || 'م';
+    list.innerHTML = '';
+    if (!md.places.length) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'font-size:11.5px;color:#94a3b8;text-align:center;padding:12px 6px;';
+      empty.textContent = tr('wmap_no_places') || 'لا توجد أماكن محفوظة بعد — اكتب اسماً مثل «بيت» واحفظ موقعك!';
+      list.appendChild(empty);
+      return;
+    }
+    for (const pl of md.places) {
+      const dist = p ? Math.round(Math.hypot(pl.x - p.pos.x, pl.z - p.pos.z)) : 0;
+      const row = document.createElement('div');
+      row.className = 'wmap-place-row';
+      row.innerHTML = `
+        <span style="font-size:17px;">${pl.icon || '🏠'}</span>
+        <div class="wmap-place-main">
+          <span class="wmap-place-name"></span>
+          <span class="wmap-place-dist">${dist}${mUnit}</span>
+        </div>
+        <button type="button" class="btn-sm del-sm" style="padding:3px 7px;font-size:11px;">🗑️</button>
+      `;
+      row.querySelector('.wmap-place-name').textContent = pl.name;
+      row.onclick = () => this._setWaypoint(pl.x, pl.z, pl.name, pl.icon);
+      row.querySelector('button').onclick = (e) => {
+        e.stopPropagation();
+        this._deleteCustomPlace(pl.id);
+      };
+      list.appendChild(row);
+    }
+  }
+
+  _buildWorldMapTerrainCache() {
+    const G = this.G;
+    if (!G.terrain) return;
+    if (this._wmapTerrainCache && this._wmapCacheSeed === G.seed) return;
+    const S = 240;
+    const cv = document.createElement('canvas');
+    cv.width = S; cv.height = S;
+    const ctx = cv.getContext('2d');
+    const img = ctx.createImageData(S, S);
+    const data = img.data;
+    const T = G.terrain;
+    for (let py = 0; py < S; py++) {
+      const wz = ((py / (S - 1)) * 2 - 1) * LIMIT;
+      for (let px = 0; px < S; px++) {
+        const wx = ((px / (S - 1)) * 2 - 1) * LIMIT;
+        const h = T.getHeight(wx, wz);
+        const bi = T.biomeAt(wx, wz);
+        let r, g, b;
+        if (h < WATER) {
+          const depth = clamp((WATER - h) / 6, 0, 1);
+          r = Math.round(24 - depth * 14);
+          g = Math.round(96 - depth * 44);
+          b = Math.round(148 - depth * 45);
+        } else {
+          const elev = clamp((h - WATER) / 28, 0, 1);
+          if (bi === 'snow') {
+            r = Math.round(188 + elev * 58); g = Math.round(202 + elev * 48); b = Math.round(218 + elev * 34);
+          } else if (bi === 'desert') {
+            r = Math.round(186 + elev * 42); g = Math.round(154 + elev * 32); b = Math.round(102 + elev * 20);
+          } else {
+            r = Math.round(48 + elev * 46); g = Math.round(94 + elev * 52); b = Math.round(52 + elev * 32);
+          }
+        }
+        const off = (py * S + px) * 4;
+        data[off] = r; data[off + 1] = g; data[off + 2] = b; data[off + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    // Bake roads directly onto static cache for razor-fast 60 FPS map redraws!
+    if (T.roadPoints && T.roadPoints.length) {
+      ctx.strokeStyle = 'rgba(218, 208, 188, 0.82)';
+      ctx.lineWidth = 2.0;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      let prev = null;
+      for (const rp of T.roadPoints) {
+        const rx = ((rp.x / LIMIT) * 0.5 + 0.5) * S;
+        const ry = ((rp.z / LIMIT) * 0.5 + 0.5) * S;
+        if (prev && Math.hypot(rp.x - prev.x, rp.z - prev.z) < 20) ctx.lineTo(rx, ry);
+        else ctx.moveTo(rx, ry);
+        prev = rp;
+      }
+      ctx.stroke();
+    }
+    this._wmapTerrainCache = cv;
+    this._wmapCacheSeed = G.seed;
+  }
+
+  _drawWorldMap() {
+    const cv = $('world-map-canvas');
+    if (!cv || !this.G.player) return;
+    const ctx = cv.getContext('2d');
+    const G = this.G;
+    const W = cv.width, H = cv.height;
+    const span = LIMIT / Math.max(1, this._wmapZoom);
+    const toScreen = (wx, wz) => [
+      ((wx - this._wmapPanX) / (span * 2) + 0.5) * W,
+      ((wz - this._wmapPanZ) / (span * 2) + 0.5) * H,
+    ];
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#08121a';
+    ctx.fillRect(0, 0, W, H);
+
+    // 1. Draw baked biome terrain + roads
+    if (this._wmapTerrainCache) {
+      const [x0, y0] = toScreen(-LIMIT, -LIMIT);
+      const [x1, y1] = toScreen(LIMIT, LIMIT);
+      ctx.drawImage(this._wmapTerrainCache, x0, y0, x1 - x0, y1 - y0);
+    }
+
+    // Subtle coordinate grid + N/S/E/W compass
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 1;
+    for (let g = -LIMIT; g <= LIMIT; g += 100) {
+      const [gx] = toScreen(g, 0);
+      const [, gy] = toScreen(0, g);
+      ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+    }
+
+    // 2. Sites (Mega, Military Camp, Gas Station, Trader)
+    if (G.terrain && G.terrain.sites) {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const st of G.terrain.sites) {
+        const [sx, sy] = toScreen(st.x, st.z);
+        if (st.type === 'trader') {
+          ctx.fillStyle = '#f59e0b';
+          ctx.beginPath(); ctx.arc(sx, sy, 9, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6; ctx.stroke();
+          ctx.font = '11px sans-serif'; ctx.fillText('💰', sx, sy + 0.5);
+        } else if (st.type === 'station') {
+          ctx.fillStyle = '#f59e0b';
+          ctx.beginPath(); ctx.arc(sx, sy, 7, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#111'; ctx.font = 'bold 9px sans-serif'; ctx.fillText('F', sx, sy + 0.5);
+        } else if (st.type === 'camp' || st.type === 'mega') {
+          ctx.fillStyle = st.type === 'mega' ? '#ef4444' : '#22c55e';
+          ctx.fillRect(sx - 6, sy - 6, 12, 12);
+          ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.strokeRect(sx - 6, sy - 6, 12, 12);
+        } else {
+          ctx.fillStyle = 'rgba(226,232,240,0.85)';
+          ctx.fillRect(sx - 3.5, sy - 3.5, 7, 7);
+        }
+      }
+    }
+
+    // 3. Caves
+    if (G.caves && G.caves.caves) {
+      for (const c of G.caves.caves) {
+        const [cx, cy] = toScreen(c.mouthX ?? c.x, c.mouthZ ?? c.z);
+        ctx.fillStyle = '#a855f7';
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 7); ctx.lineTo(cx + 7, cy); ctx.lineTo(cx, cy + 7); ctx.lineTo(cx - 7, cy); ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#38e8ff'; ctx.lineWidth = 1.4; ctx.stroke();
+      }
+    }
+
+    // 4. Vehicles
+    if (G.vehicles && G.vehicles.list) {
+      for (const v of G.vehicles.list) {
+        const [vx, vy] = toScreen(v.pos.x, v.pos.z);
+        ctx.fillStyle = '#38e8ff';
+        ctx.fillRect(vx - 4, vy - 4, 8, 8);
+        ctx.strokeStyle = '#082f49'; ctx.lineWidth = 1.2; ctx.strokeRect(vx - 4, vy - 4, 8, 8);
+      }
+    }
+
+    // 5. Co-Op Teammates
+    if (G.mp && G.mp.remotePlayers) {
+      for (const rp of G.mp.remotePlayers.values()) {
+        if (!rp || !rp.pos) continue;
+        const [rx, ry] = toScreen(rp.pos.x, rp.pos.z);
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath(); ctx.arc(rx, ry, 7, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+      }
+    }
+
+    // 6. Custom Saved Places (e.g. 🏠 بيت)
+    const md = this._ensureMapData();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const pl of md.places) {
+      const [pxS, pyS] = toScreen(pl.x, pl.z);
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.92)';
+      ctx.beginPath(); ctx.arc(pxS, pyS, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.font = '11px sans-serif';
+      ctx.fillText(pl.icon || '🏠', pxS, pyS + 0.5);
+      ctx.font = 'bold 11px sans-serif';
+      const tw = ctx.measureText(pl.name).width + 10;
+      ctx.fillStyle = 'rgba(8, 15, 24, 0.84)';
+      ctx.fillRect(pxS - tw / 2, pyS + 12, tw, 16);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText(pl.name, pxS, pyS + 20);
+    }
+
+    // 7. Player Position + Live Route Line + Distance Pill to Active Waypoint!
+    const [plx, ply] = toScreen(G.player.pos.x, G.player.pos.z);
+    const mUnit = tr('meter_short') || 'م';
+    if (md.waypoint && Number.isFinite(md.waypoint.x)) {
+      const [wx, wy] = toScreen(md.waypoint.x, md.waypoint.z);
+      const dist = Math.round(Math.hypot(md.waypoint.x - G.player.pos.x, md.waypoint.z - G.player.pos.z));
+      ctx.save();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 3.2;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(plx, ply);
+      ctx.lineTo(wx, wy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Glowing Waypoint Pin
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath(); ctx.arc(wx, wy, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#111827'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.font = '12px sans-serif';
+      ctx.fillText(md.waypoint.icon || '📍', wx, wy + 0.5);
+      // Midpoint distance pill along route line
+      const midX = (plx + wx) * 0.5, midY = (ply + wy) * 0.5;
+      const dTxt = `${dist}${mUnit}`;
+      ctx.font = 'bold 12px sans-serif';
+      const bw = ctx.measureText(dTxt).width + 14;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+      ctx.fillRect(midX - bw / 2, midY - 10, bw, 20);
+      ctx.strokeStyle = '#facc15'; ctx.lineWidth = 1.2;
+      ctx.strokeRect(midX - bw / 2, midY - 10, bw, 20);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText(dTxt, midX, midY + 0.5);
+      ctx.restore();
+
+      const pill = $('wmap-dist-pill');
+      if (pill) {
+        pill.textContent = `${md.waypoint.icon || '📍'} ${md.waypoint.label || ''} • ${dist}${mUnit}`;
+        pill.classList.remove('hidden');
+      }
+    } else if ($('wmap-dist-pill')) {
+      $('wmap-dist-pill').classList.add('hidden');
+    }
+
+    // 8. Player Directional Arrow
+    const yaw = G.player.vehicle ? G.player.vehicle.yaw + Math.PI : G.player.yaw;
+    ctx.save();
+    ctx.translate(plx, ply);
+    ctx.rotate(-yaw);
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -11); ctx.lineTo(-8, 9); ctx.lineTo(0, 4); ctx.lineTo(8, 9); ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  _updateWaypointHud(force = false) {
+    const hud = $('waypoint-hud');
+    const txt = $('waypoint-hud-txt');
+    if (!hud || !txt || !this.G.player) return;
+    const wp = this.G.mapData && this.G.mapData.waypoint;
+    if (!wp || !Number.isFinite(wp.x)) {
+      if (this._cache.wpTxt !== '') {
+        this._cache.wpTxt = '';
+        hud.classList.add('hidden');
+      }
+      return;
+    }
+    const dist = Math.round(Math.hypot(wp.x - this.G.player.pos.x, wp.z - this.G.player.pos.z));
+    if (dist <= 6 && !this.worldMapOpen) {
+      this._clearWaypoint(true);
+      this.toast(`🎯 ${tr('wmap_arrived') || 'وصلت إلى الوجهة'}: ${wp.label || ''}`);
+      return;
+    }
+    const mUnit = tr('meter_short') || 'م';
+    const nextTxt = `${wp.icon || '📍'} ${wp.label ? wp.label + ' • ' : ''}${dist}${mUnit}`;
+    if (force || this._cache.wpTxt !== nextTxt) {
+      this._cache.wpTxt = nextTxt;
+      txt.textContent = nextTxt;
+      hud.classList.remove('hidden');
+    }
+  }
+
   update(dt) {
     const G = this.G;
     const p = G.player;
     const C = this._cache;
+    this._updateWaypointHud(false);
+    if (this.worldMapOpen) this._drawWorldMap();
 
     this._fpsFrames++;
     this._fpsTime += dt;
@@ -4061,11 +4790,17 @@ export class UI {
       const spd = Math.round(Math.abs(v.speed) * 3.6);
       const fl = Math.round(v.fuel);
       const vhp = Math.round((v.hp / v.maxHp) * 100);
-      const vLabel = p.vehSeat === 'passenger' ? `${v.name} (راكب)` : v.name;
+      const roleTag = p.vehSeat === 'turret'
+        ? ` (${tr('seat_turret_short') || 'مدفع 🔫'})`
+        : p.vehSeat === 'passenger'
+          ? ` (${tr('seat_pass_short') || 'راكب'} ${(p.vehSeatIdx || 1) + 1})`
+          : '';
+      const vLabel = `${v.name}${roleTag}`;
       if (C.vname !== vLabel) { C.vname = vLabel; $('veh-name').textContent = vLabel; }
       if (C.vspd !== spd) { C.vspd = spd; $('veh-speed').textContent = `${spd} كم/س`; }
       if (C.vfl !== fl) { C.vfl = fl; $('veh-fuel').style.width = `${fl}%`; }
       if (C.vhp !== vhp) { C.vhp = vhp; $('veh-hp').style.width = `${vhp}%`; }
+      if (!this.editorMode) this.syncVehicleSeatsUI(false);
     }
 
     const t = p.interactTarget;
