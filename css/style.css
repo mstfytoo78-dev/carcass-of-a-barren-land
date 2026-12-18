@@ -1639,60 +1639,257 @@ body.editing-hud .ctl-item.ed-selected {
   font-weight: 700;
 }
 
-/* Construction Hammer Free-Build HUD Bar */
+/* v1.7.9.5 Compact Construction Hammer Action HUD Bar */
 #build-bar {
   position: fixed;
-  bottom: max(66px, calc(env(safe-area-inset-bottom) + 60px));
+  bottom: max(70px, calc(env(safe-area-inset-bottom) + 64px));
   left: 50%;
   transform: translateX(-50%);
-  z-index: 26;
+  z-index: 28;
   pointer-events: auto;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  background: rgba(11, 18, 26, 0.88);
-  backdrop-filter: blur(8px);
-  border: 1.5px solid rgba(255, 170, 75, 0.55);
-  border-radius: 13px;
-  padding: 6px 8px;
-  max-width: min(520px, 68vw);
-  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55);
+  align-items: center;
+  gap: 6px;
 }
-.bb-row {
+.bb-main-row {
   display: flex;
   align-items: center;
-  gap: 5px;
-  overflow-x: auto;
-  touch-action: pan-x;
-}
-.bb-row * { touch-action: pan-x; }
-.bb-top { justify-content: space-between; }
-.bb-group, .bb-tools { display: flex; gap: 4px; align-items: center; flex-shrink: 0; }
-.bb-btn {
-  flex-shrink: 0;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(255, 255, 255, 0.08);
-  color: #e4edf5;
-  font-size: 11px;
-  font-weight: 800;
+  gap: 7px;
+  background: rgba(10, 16, 26, 0.42);
+  border: 1.5px solid rgba(255, 178, 86, 0.55);
+  border-radius: 999px;
   padding: 5px 8px;
-  border-radius: 8px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.42);
+}
+.bb-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 40px;
+  min-width: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(15, 23, 38, 0.65);
+  color: #f1f5f9;
+  font-size: 13px;
+  font-weight: 800;
   cursor: pointer;
   white-space: nowrap;
+  user-select: none;
+  touch-action: manipulation;
 }
-.bb-btn.active {
-  background: linear-gradient(135deg, #d94318, #f0761f);
-  border-color: #ffb266;
+.bb-chip:active { transform: scale(0.94); }
+.bb-menu-btn {
+  background: linear-gradient(135deg, rgba(217, 67, 24, 0.85), rgba(240, 118, 31, 0.88));
+  border-color: rgba(255, 198, 122, 0.88);
+  padding: 0 11px 0 8px;
+}
+.bb-mini-thumb {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.65));
+  pointer-events: none;
+}
+.bb-cur-cost {
+  font-size: 12px;
+  font-weight: 900;
+  color: #fff7ed;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+}
+.bb-rot-btn {
+  background: rgba(37, 99, 235, 0.52);
+  border-color: rgba(147, 197, 253, 0.65);
+  font-size: 16px;
+  padding: 0 11px;
+}
+.bb-mode-btn.active {
+  background: rgba(14, 165, 233, 0.62);
+  border-color: rgba(125, 211, 252, 0.85);
   color: #fff;
 }
-.bb-btn.bb-act {
-  background: rgba(37, 99, 235, 0.35);
-  border-color: rgba(96, 165, 250, 0.65);
+
+/* Contextual Move (تحريك) & Remove (إزالة) Row for Aimed Built Structures */
+.bb-target-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(8, 15, 26, 0.68);
+  border: 1.5px solid rgba(56, 189, 248, 0.72);
+  border-radius: 999px;
+  padding: 4px 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
 }
-.bb-btn.bb-guide {
-  background: rgba(234, 179, 8, 0.28);
-  border-color: rgba(250, 204, 21, 0.7);
-  color: #fef08a;
+.bb-target-lbl {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #e0f2fe;
+  padding: 0 5px;
+  max-width: 155px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bb-act-btn {
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+.bb-act-btn:active { transform: scale(0.94); }
+.bb-move { background: linear-gradient(135deg, #0284c7, #38bdf8); border-color: #bae6fd; }
+.bb-remove { background: linear-gradient(135deg, #b91c1c, #ef4444); border-color: #fecaca; }
+.bb-confirm { background: linear-gradient(135deg, #15803d, #22c55e); border-color: #bbf7d0; }
+.bb-cancel { background: rgba(71, 85, 105, 0.85); border-color: rgba(203, 213, 225, 0.6); }
+
+/* v1.7.9.5 Full-Screen Edge-to-Edge 10%-Transparent 3D Building Model Menu */
+.build-menu-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 64;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  background: rgba(8, 14, 24, 0.10);
+}
+.bm-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.bm-mats {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.bm-mat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  background: rgba(10, 18, 30, 0.24);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+  touch-action: manipulation;
+}
+.bm-mat-btn.active {
+  background: linear-gradient(135deg, rgba(217, 67, 24, 0.78), rgba(240, 118, 31, 0.82));
+  border-color: #ffd08a;
+  box-shadow: 0 0 14px rgba(240, 118, 31, 0.45);
+}
+.bm-top-acts {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.bm-top-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.34);
+  background: rgba(10, 18, 30, 0.28);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 900;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+}
+.bm-close-btn { border-color: rgba(248, 113, 113, 0.7); background: rgba(185, 28, 28, 0.35); }
+.bm-guide-btn { border-color: rgba(250, 204, 21, 0.7); background: rgba(202, 138, 4, 0.28); }
+
+.bm-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (orientation: portrait) {
+  .bm-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(4, minmax(0, 1fr));
+  }
+}
+.bm-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  background: rgba(10, 18, 30, 0.12);
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+  touch-action: manipulation;
+}
+.bm-tile:active { transform: scale(0.95); }
+.bm-tile.active {
+  border-color: #ffae42;
+  background: rgba(240, 118, 31, 0.20);
+  box-shadow: inset 0 0 22px rgba(255, 174, 66, 0.28), 0 0 16px rgba(240, 118, 31, 0.42);
+}
+.bm-tile.no-res {
+  border-color: rgba(248, 113, 113, 0.45);
+}
+.bm-3d-img {
+  width: 92%;
+  height: 92%;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.72));
+}
+.bm-cost-badge {
+  position: absolute;
+  top: 7px;
+  right: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(8, 14, 24, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #f8fafc;
+  font-size: 11.5px;
+  font-weight: 900;
+  pointer-events: none;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+.bm-tile.no-res .bm-cost-badge {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.6);
+}
+.bm-active-dot {
+  position: absolute;
+  top: 8px;
+  left: 9px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ffae42;
+  box-shadow: 0 0 8px #ffae42;
+  pointer-events: none;
 }
 
 .guide-card { width: min(540px, 94vw); max-height: 86vh; display: flex; flex-direction: column; }

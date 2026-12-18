@@ -88,11 +88,14 @@ export class Player {
     this.sprintExhausted = false;
     this.autoWalk = false;
 
-    // v1.7.9.4 Player Physics: fall damage, stumble recovery & visceral death scene (ONLY on death!)
+    // v1.7.9.5 Player Physics: fall damage, slope-aligned ragdoll fall death & zombie-only devouring
     this.stumbleT = 0;
     this.stumbleIntensity = 0;
     this._airPeakY = this.pos.y;
     this._wasAirborne = false;
+    this._lastImpactVy = 0;
+    this._lastMoveVx = 0;
+    this._lastMoveVz = 0;
     this.deathSceneActive = false;
     this.deathSceneT = 0;
     this.deathSource = '';
@@ -100,6 +103,19 @@ export class Player {
     this._deathSeverStage = 0;
     this._deathOrbitYaw = 0;
     this._deathBloodCd = 0;
+    this._deathFeedT = 0;
+    this._deathIsFall = false;
+    this._deathBounced = false;
+    this._deathTumble = 0;
+    this._deathRoll = 0;
+    this._deathSpinX = 0;
+    this._deathSpinZ = 0;
+    this._deathVel = new THREE.Vector3();
+    this._deathNormal = new THREE.Vector3(0, 1, 0);
+    this._dSlopeN = new THREE.Vector3(0, 1, 0);
+    this._dBasisX = new THREE.Vector3(1, 0, 0);
+    this._dBasisZ = new THREE.Vector3(0, 0, 1);
+    this._dBasisMat = new THREE.Matrix4();
 
     // Stance ('stand' | 'crouch' | 'prone'), Swimming & Perspective ('fp' | 'tp')
     this.stance = 'stand';
@@ -571,14 +587,57 @@ export class Player {
 
   startDeathScene(source = '') {
     const G = this.G;
+    if (G.structures && typeof G.structures.cancelMoveStructure === 'function') {
+      G.structures.cancelMoveStructure(true);
+    }
+    if (G.ui && typeof G.ui.closeBuildMenu === 'function') {
+      G.ui.closeBuildMenu();
+    }
     this.deathSceneActive = true;
     this.deathSceneT = 0;
     this.deathSource = source || 'زومبي';
     this._deathShownUI = false;
     this._deathSeverStage = 0;
+    this._deathFeedT = 0;
     this._deathOrbitYaw = this.yaw + 0.65;
-    this._deathBloodCd = 0.2;
+    this._deathBloodCd = 0.25;
+    this._deathBounced = false;
+    this._deathTumble = 0;
+    this._deathRoll = 0;
     this.stumbleT = 0;
+
+    // Preserve fall momentum & sample mountain slope so body falls, bounces & slides realistically!
+    const impactVy = Math.abs(this._lastImpactVy || this.vel.y || 0);
+    const isFall = (source === 'السقوط من مرتفع') || impactVy > 6.5;
+    this._deathIsFall = isFall;
+
+    const terr = G.terrain;
+    const floorY = this._floorHeight(this.pos.x, this.pos.z);
+    const terrH = terr ? terr.getHeight(this.pos.x, this.pos.z) : floorY;
+    const onFlatStruct = floorY > terrH + 0.18;
+    const sg = (!onFlatStruct && terr && terr.slopeGrad)
+      ? terr.slopeGrad(this.pos.x, this.pos.z, 0.7)
+      : { gx: 0, gz: 0, mag: 0, nx: 0, ny: 1, nz: 0 };
+    this._deathNormal.set(sg.nx, sg.ny, sg.nz).normalize();
+
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+    if (isFall || sg.mag > 0.30) {
+      const slideBoost = clamp(impactVy * 0.36 + sg.mag * 3.8, 1.8, 7.8);
+      const downX = sg.mag > 0.05 ? (-sg.gx / sg.mag) : 0;
+      const downZ = sg.mag > 0.05 ? (-sg.gz / sg.mag) : 0;
+      const vx = clamp((this._lastMoveVx || 0) * 0.65 + downX * slideBoost, -11, 11);
+      const vz = clamp((this._lastMoveVz || 0) * 0.65 + downZ * slideBoost, -11, 11);
+      const vy = isFall ? clamp(impactVy * 0.24, 1.4, 3.8) : 0.35;
+      this._deathVel.set(vx, vy, vz);
+      this._deathSpinX = isFall ? (4.8 + Math.min(4.5, impactVy * 0.28)) : 2.6;
+      this._deathSpinZ = (Math.random() < 0.5 ? 1 : -1) * (isFall ? 2.8 : 1.4);
+    } else {
+      // Flat-ground melee/other death: subtle realistic stagger-back collapse
+      this._deathVel.set(-fx * 1.15, 0.15, -fz * 1.15);
+      this._deathSpinX = 0;
+      this._deathSpinZ = 0;
+    }
+
     if (G.weapons) {
       G.weapons.triggerDown = false;
       G.weapons.toggleScope(false);
@@ -591,16 +650,21 @@ export class Player {
     }
     if (this._tpWeaponMesh) this._tpWeaponMesh.visible = false;
     if (G.particles) {
-      if (G.particles.bloodSpray) G.particles.bloodSpray(this.pos.x, this.pos.y + 0.85, this.pos.z, 0, 1.4, 0, 22, 5.2, true);
-      if (G.particles.bloodPool) G.particles.bloodPool(this.pos.x, this.pos.y, this.pos.z, 1.25, true);
+      if (G.particles.bloodSpray) G.particles.bloodSpray(this.pos.x, this.pos.y + 0.55, this.pos.z, this._deathVel.x * 0.35, 1.2, this._deathVel.z * 0.35, isFall ? 16 : 22, 4.8, true);
+      if (G.particles.bloodPool) G.particles.bloodPool(this.pos.x, floorY, this.pos.z, 1.15, true);
+      if (isFall && G.particles.dust) G.particles.dust(this.pos.x, floorY + 0.12, this.pos.z);
     }
-    if (G.audio && G.audio.boneCrunch) G.audio.boneCrunch(0.85);
+    if (G.audio && G.audio.boneCrunch) G.audio.boneCrunch(isFall ? 0.95 : 0.80);
     if (G.mp && typeof G.mp.broadcastPhysEvent === 'function') {
       G.mp.broadcastPhysEvent('p_death', {
         x: Math.round(this.pos.x * 100) / 100,
         y: Math.round(this.pos.y * 100) / 100,
         z: Math.round(this.pos.z * 100) / 100,
         yaw: Math.round(this.yaw * 100) / 100,
+        vx: Math.round(this._deathVel.x * 10) / 10,
+        vy: Math.round(this._deathVel.y * 10) / 10,
+        vz: Math.round(this._deathVel.z * 10) / 10,
+        fall: isFall ? 1 : 0,
       });
     }
     if (G.mp && typeof G.mp._sendMyStateNow === 'function') G.mp._sendMyStateNow(true);
@@ -611,6 +675,16 @@ export class Player {
     this.deathSceneT = 0;
     this._deathShownUI = false;
     this._deathSeverStage = 0;
+    this._deathFeedT = 0;
+    this._deathIsFall = false;
+    this._deathBounced = false;
+    this._deathTumble = 0;
+    this._deathRoll = 0;
+    this._deathVel.set(0, 0, 0);
+    this._deathNormal.set(0, 1, 0);
+    this._lastImpactVy = 0;
+    this._lastMoveVx = 0;
+    this._lastMoveVz = 0;
     this.stumbleT = 0;
     this.stumbleIntensity = 0;
     this._wasAirborne = false;
@@ -625,7 +699,11 @@ export class Player {
       this.rig.torso.rotation.set(0, 0, 0);
       this.rig.head.rotation.set(0, 0, 0);
     }
-    if (this.bodyRoot) this.bodyRoot.visible = this.viewMode !== 'fp';
+    if (this.bodyRoot) {
+      this.bodyRoot.quaternion.identity();
+      this.bodyRoot.rotation.set(0, this.yaw, 0);
+      this.bodyRoot.visible = this.viewMode !== 'fp';
+    }
     if (this._tpWeaponMesh) this._tpWeaponMesh.visible = true;
     if (this.G.mp && typeof this.G.mp._sendMyStateNow === 'function') this.G.mp._sendMyStateNow(true);
   }
@@ -634,50 +712,174 @@ export class Player {
     const G = this.G;
     this.deathSceneT += dt;
     const t = this.deathSceneT;
-    const floorY = this._floorHeight(this.pos.x, this.pos.z);
-    if (this.pos.y > floorY) {
-      this.vel.y -= 18 * dt;
-      this.pos.y = Math.max(floorY, this.pos.y + this.vel.y * dt);
-    } else {
-      this.pos.y = floorY;
-      this.vel.y = 0;
+    const sdt = Math.min(dt, 0.05);
+
+    // 1. Realistic gravity, momentum, wall collision, bounce & downhill slope sliding!
+    this._deathVel.y -= 19.0 * sdt;
+    this.pos.x = clamp(this.pos.x + this._deathVel.x * sdt, -LIMIT + 2, LIMIT - 2);
+    this.pos.z = clamp(this.pos.z + this._deathVel.z * sdt, -LIMIT + 2, LIMIT - 2);
+    if (G.grid) {
+      resolveCollisions(G.grid, this.pos, 0.42, null, null, this.pos.y, 0.65, 0.30);
     }
+    this.pos.y += this._deathVel.y * sdt;
+
+    const floorY = this._floorHeight(this.pos.x, this.pos.z);
+    const terr = G.terrain;
+    const terrH = terr ? terr.getHeight(this.pos.x, this.pos.z) : floorY;
+    const onFlatStruct = floorY > terrH + 0.18;
+    const sg = (!onFlatStruct && terr && terr.slopeGrad)
+      ? terr.slopeGrad(this.pos.x, this.pos.z, 0.7)
+      : { gx: 0, gz: 0, mag: 0, nx: 0, ny: 1, nz: 0 };
+
+    let airborne = true;
+    if (this.pos.y <= floorY) {
+      this.pos.y = floorY;
+      if (!this._deathBounced && this._deathVel.y < -3.0) {
+        this._deathBounced = true;
+        this._deathVel.y = Math.min(3.1, -this._deathVel.y * 0.28);
+        this._deathVel.x = this._deathVel.x * 0.62 - sg.gx * 1.45;
+        this._deathVel.z = this._deathVel.z * 0.62 - sg.gz * 1.45;
+        this._deathSpinX *= 0.5;
+        this._deathSpinZ *= 0.5;
+        if (G.particles) {
+          if (G.particles.dust) G.particles.dust(this.pos.x, floorY + 0.12, this.pos.z);
+          if (G.particles.bloodPool) G.particles.bloodPool(this.pos.x, floorY, this.pos.z, 0.95, true);
+        }
+        if (G.audio && G.audio.boneCrunch) G.audio.boneCrunch(0.65);
+      } else {
+        airborne = false;
+        this._deathVel.y = 0;
+        // Steep mountain/cliff slope: gravity slides the fallen body realistically downhill!
+        if (sg.mag > 0.34) {
+          const inv = 1 / (1 + sg.mag * sg.mag);
+          const slideAcc = 15.8 * (sg.mag - 0.24) * inv;
+          this._deathVel.x += (-sg.gx / sg.mag) * slideAcc * sdt;
+          this._deathVel.z += (-sg.gz / sg.mag) * slideAcc * sdt;
+        }
+        const drag = sg.mag > 0.46 ? 1.85 : 5.8;
+        const damp = Math.max(0, 1 - drag * sdt);
+        this._deathVel.x *= damp;
+        this._deathVel.z *= damp;
+        const hSpdNow = Math.hypot(this._deathVel.x, this._deathVel.z);
+        if (hSpdNow > 11.5) {
+          const sc = 11.5 / hSpdNow;
+          this._deathVel.x *= sc;
+          this._deathVel.z *= sc;
+        }
+      }
+    }
+
+    const hSpd = Math.hypot(this._deathVel.x, this._deathVel.z);
+    // Align yaw smoothly toward downhill slide direction when sliding fast down a cliff
+    if (!airborne && hSpd > 1.35) {
+      const slideYaw = Math.atan2(-this._deathVel.x, -this._deathVel.z);
+      let dYaw = slideYaw - this.yaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      this.yaw += dYaw * Math.min(1, sdt * 3.8);
+      if (Math.random() < sdt * 8 && G.particles) {
+        if (G.particles.dust) G.particles.dust(this.pos.x, this.pos.y + 0.12, this.pos.z);
+        if (G.particles.bloodPool && Math.random() < 0.35) G.particles.bloodPool(this.pos.x, this.pos.y, this.pos.z, 0.45, false);
+      }
+    }
+
+    // 2. Check if ANY alive, non-sleeping zombie is ACTUALLY right beside the dead body feeding!
+    // (Prevents phantom limb tearing when dying alone from fall damage on a mountain!)
+    let hasFeedingZombie = false;
+    if (G.zombies && G.zombies.list) {
+      for (let i = 0; i < G.zombies.list.length; i++) {
+        const z = G.zombies.list[i];
+        if (!z.alive || z.sleeping) continue;
+        if (Math.hypot(z.pos.x - this.pos.x, z.pos.z - this.pos.z) < 2.65 && Math.abs(z.pos.y - this.pos.y) < 2.3) {
+          hasFeedingZombie = true;
+          break;
+        }
+      }
+    }
+    if (hasFeedingZombie) this._deathFeedT += dt;
+
+    // 3. Orient player body FLUSH onto the exact terrain surface normal (ZERO mountain/cliff clipping!)
+    this._dSlopeN.set(sg.nx, sg.ny, sg.nz).normalize();
+    this._deathNormal.lerp(this._dSlopeN, Math.min(1, sdt * (airborne ? 4 : 11))).normalize();
 
     if (this.bodyRoot && this.rig) {
       this.bodyRoot.visible = true;
-      this.bodyRoot.position.copy(this.pos);
-      this.bodyRoot.rotation.set(0, this.yaw, 0);
+      // Lift slightly along the surface normal so torso/limbs always rest cleanly ON TOP of steep terrain!
+      this.bodyRoot.position.set(
+        this.pos.x + this._deathNormal.x * 0.06,
+        this.pos.y + this._deathNormal.y * 0.06,
+        this.pos.z + this._deathNormal.z * 0.06
+      );
+      // Orthonormal basis: local +Y = terrain surface normal, local +Z = player backward projected onto slope!
+      this._dBasisZ.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+      this._dBasisX.crossVectors(this._deathNormal, this._dBasisZ);
+      if (this._dBasisX.lengthSq() < 1e-4) this._dBasisX.set(1, 0, 0);
+      else this._dBasisX.normalize();
+      this._dBasisZ.crossVectors(this._dBasisX, this._deathNormal).normalize();
+      this._dBasisMat.makeBasis(this._dBasisX, this._deathNormal, this._dBasisZ);
+      this.bodyRoot.quaternion.setFromRotationMatrix(this._dBasisMat);
+
       if (this._tpWeaponMesh) this._tpWeaponMesh.visible = false;
       if (this.fpShadowProxy) this.fpShadowProxy.visible = false;
 
-      const fallF = Math.min(1, t / 0.42);
-      // Writhing in agony slows as life fades over 3.2s
-      const agony = t < 3.2 ? Math.max(0.12, 1 - t / 3.4) : 0.04;
+      const fallF = Math.min(1, t / 0.38);
+      const slidingHard = airborne || hSpd > 1.45;
+      const agony = hasFeedingZombie
+        ? (t < 3.2 ? Math.max(0.14, 1 - t / 3.4) : 0.04)
+        : (t < 1.35 ? Math.max(0, 1 - t / 1.35) * 0.32 : 0);
       const R = this.rig;
-      R.pelvis.position.y = lerp(0.90, 0.16, fallF);
-      R.pelvis.rotation.x = fallF * 1.48;
-      R.pelvis.rotation.z = Math.sin(t * 9.5) * 0.14 * agony;
-      R.torso.rotation.x = -0.12 + Math.sin(t * 11.0) * 0.12 * agony;
-      R.torso.rotation.y = Math.sin(t * 7.5) * 0.18 * agony;
-      R.head.rotation.x = -0.25 + Math.sin(t * 14.0) * 0.28 * agony;
-      R.head.rotation.y = Math.sin(t * 10.5) * 0.48 * agony;
-      R.legL.rotation.x = 0.25 + Math.sin(t * 12.0) * 0.45 * agony;
-      R.legR.rotation.x = 0.25 - Math.sin(t * 12.0 + 1.1) * 0.45 * agony;
-      R.shinL.rotation.x = -0.45 - Math.abs(Math.sin(t * 12.0)) * 0.45 * agony;
-      R.shinR.rotation.x = -0.45 - Math.abs(Math.cos(t * 12.0)) * 0.45 * agony;
-      if (R.armR && R.armR.visible) {
-        R.armR.rotation.set(1.25 + Math.sin(t * 13.0) * 0.65 * agony, 0.3, 0.45);
-        R.forearmR.rotation.x = 0.65 + Math.sin(t * 15.0) * 0.4 * agony;
-      }
-      if (R.armL && R.armL.visible) {
-        R.armL.rotation.set(1.25 - Math.sin(t * 13.0) * 0.65 * agony, -0.3, -0.45);
-        R.forearmL.rotation.x = 0.65 - Math.sin(t * 15.0) * 0.4 * agony;
+
+      if (slidingHard) {
+        this._deathTumble += (this._deathSpinX || (hSpd * 1.4)) * sdt;
+        this._deathRoll += (this._deathSpinZ || (hSpd * 0.65)) * sdt;
+        R.pelvis.position.y = airborne ? 0.42 : 0.22;
+        R.pelvis.rotation.x = 1.48 + Math.sin(this._deathTumble) * (airborne ? 0.95 : 0.34);
+        R.pelvis.rotation.z = Math.sin(this._deathRoll) * (airborne ? 0.85 : 0.45);
+        R.torso.rotation.x = -0.18 + Math.sin(this._deathTumble * 1.3) * 0.25;
+        R.torso.rotation.y = Math.cos(this._deathRoll) * 0.28;
+        R.head.rotation.x = -0.3 + Math.sin(this._deathTumble * 1.7) * 0.35;
+        R.head.rotation.y = Math.sin(this._deathRoll * 1.4) * 0.4;
+        R.legL.rotation.x = 0.4 + Math.sin(this._deathTumble * 1.6) * 0.65;
+        R.legR.rotation.x = 0.4 - Math.sin(this._deathTumble * 1.6) * 0.65;
+        R.shinL.rotation.x = -0.55 - Math.abs(Math.sin(this._deathTumble)) * 0.6;
+        R.shinR.rotation.x = -0.55 - Math.abs(Math.cos(this._deathTumble)) * 0.6;
+        if (R.armR && R.armR.visible) {
+          R.armR.rotation.set(1.5 + Math.cos(this._deathTumble) * 0.8, 0.35, 0.65);
+          R.forearmR.rotation.x = 0.55;
+        }
+        if (R.armL && R.armL.visible) {
+          R.armL.rotation.set(1.5 - Math.cos(this._deathTumble) * 0.8, -0.35, -0.65);
+          R.forearmL.rotation.x = 0.55;
+        }
+      } else {
+        // Settled naturally along the terrain/slope tangent plane!
+        R.pelvis.position.y = lerp(R.pelvis.position.y, lerp(0.90, 0.20, fallF), Math.min(1, sdt * 10));
+        R.pelvis.rotation.x = lerp(R.pelvis.rotation.x, fallF * 1.50, Math.min(1, sdt * 10));
+        R.pelvis.rotation.z = lerp(R.pelvis.rotation.z, Math.sin(t * 9.5) * 0.14 * agony, Math.min(1, sdt * 10));
+        R.torso.rotation.x = lerp(R.torso.rotation.x, -0.08 + Math.sin(t * 11.0) * 0.12 * agony, Math.min(1, sdt * 10));
+        R.torso.rotation.y = lerp(R.torso.rotation.y, Math.sin(t * 7.5) * 0.18 * agony, Math.min(1, sdt * 10));
+        R.head.rotation.x = lerp(R.head.rotation.x, -0.20 + Math.sin(t * 14.0) * 0.26 * agony, Math.min(1, sdt * 10));
+        R.head.rotation.y = lerp(R.head.rotation.y, 0.22 + Math.sin(t * 10.5) * 0.45 * agony, Math.min(1, sdt * 10));
+        R.legL.rotation.x = lerp(R.legL.rotation.x, 0.16 + Math.sin(t * 12.0) * 0.42 * agony, Math.min(1, sdt * 10));
+        R.legR.rotation.x = lerp(R.legR.rotation.x, 0.22 - Math.sin(t * 12.0 + 1.1) * 0.42 * agony, Math.min(1, sdt * 10));
+        R.shinL.rotation.x = lerp(R.shinL.rotation.x, -0.32 - Math.abs(Math.sin(t * 12.0)) * 0.40 * agony, Math.min(1, sdt * 10));
+        R.shinR.rotation.x = lerp(R.shinR.rotation.x, -0.44 - Math.abs(Math.cos(t * 12.0)) * 0.40 * agony, Math.min(1, sdt * 10));
+        if (R.armR && R.armR.visible) {
+          R.armR.rotation.x = lerp(R.armR.rotation.x, 1.15 + Math.sin(t * 13.0) * 0.60 * agony, Math.min(1, sdt * 10));
+          R.armR.rotation.y = 0.28; R.armR.rotation.z = 0.42;
+          R.forearmR.rotation.x = lerp(R.forearmR.rotation.x, 0.52 + Math.sin(t * 15.0) * 0.35 * agony, Math.min(1, sdt * 10));
+        }
+        if (R.armL && R.armL.visible) {
+          R.armL.rotation.x = lerp(R.armL.rotation.x, 1.05 - Math.sin(t * 13.0) * 0.60 * agony, Math.min(1, sdt * 10));
+          R.armL.rotation.y = -0.32; R.armL.rotation.z = -0.48;
+          R.forearmL.rotation.x = lerp(R.forearmL.rotation.x, 0.48 - Math.sin(t * 15.0) * 0.35 * agony, Math.min(1, sdt * 10));
+        }
       }
 
+      // 4. Zombie mauling limb dismemberment: STRICTLY requires actual alive zombies feeding beside the body!
       const jacketCol = (this.bodyMats && this.bodyMats.jacket && this.bodyMats.jacket.color)
         ? this.bodyMats.jacket.color.getHex() : 0x3b4d3b;
-      // Stage 1 (0.95s): right arm ripped off during zombie mauling!
-      if (t >= 0.95 && this._deathSeverStage < 1) {
+      if (hasFeedingZombie && this._deathFeedT >= 0.75 && this._deathSeverStage < 1) {
         this._deathSeverStage = 1;
         if (R.armR) R.armR.visible = false;
         if (R.stumpArmR) R.stumpArmR.visible = true;
@@ -694,8 +896,7 @@ export class Player {
           G.mp.broadcastPhysEvent('p_sever', { stage: 1, col: jacketCol });
         }
       }
-      // Stage 2 (2.05s): left arm torn off + arterial pool expands!
-      if (t >= 2.05 && this._deathSeverStage < 2) {
+      if (hasFeedingZombie && this._deathFeedT >= 1.75 && this._deathSeverStage < 2) {
         this._deathSeverStage = 2;
         if (R.armL) R.armL.visible = false;
         if (R.stumpArmL) R.stumpArmL.visible = true;
@@ -711,9 +912,9 @@ export class Player {
       }
     }
 
-    // Periodic visceral blood spurts while writhing
+    // Periodic visceral blood spurts ONLY while zombies are actively feeding on the body
     this._deathBloodCd -= dt;
-    if (this._deathBloodCd <= 0 && t < 3.3 && G.particles && G.particles.bloodSpray) {
+    if (hasFeedingZombie && this._deathBloodCd <= 0 && t < 3.3 && G.particles && G.particles.bloodSpray) {
       this._deathBloodCd = 0.55;
       G.particles.bloodSpray(
         this.pos.x + (Math.random() - 0.5) * 0.35,
@@ -723,16 +924,16 @@ export class Player {
       );
     }
 
-    // Dramatic slow-orbiting death camera looking down at the fallen player!
+    // Dramatic slow-orbiting death camera following the fallen body cleanly above mountain slopes!
     if (G.camera) {
       this._deathOrbitYaw += dt * 0.42;
-      const dist = 3.15;
+      const dist = 3.25;
       const cx = this.pos.x + Math.sin(this._deathOrbitYaw) * dist;
       const cz = this.pos.z + Math.cos(this._deathOrbitYaw) * dist;
       const cg = G.terrain ? G.terrain.getHeight(cx, cz) : this.pos.y;
-      const cy = Math.max(cg + 0.55, this.pos.y + 1.65);
+      const cy = Math.max(cg + 0.72, this.pos.y + 1.65);
       G.camera.position.set(cx, cy, cz);
-      G.camera.lookAt(this.pos.x, this.pos.y + 0.32, this.pos.z);
+      G.camera.lookAt(this.pos.x, this.pos.y + 0.30, this.pos.z);
     }
 
     // After 3.6s of the death scene, reveal the Game Over / Respawn screen!
@@ -848,7 +1049,11 @@ export class Player {
       this.G.weapons.toggleScope(false);
       this.G.weapons.rig.visible = false;
     }
-    if (this.G.structures) this.G.structures.updateGhost(null, this);
+    if (this.G.structures) {
+      if (this.G.structures.cancelMoveStructure) this.G.structures.cancelMoveStructure(true);
+      this.G.structures.updateGhost(null, this);
+    }
+    if (this.G.ui && this.G.ui.closeBuildMenu) this.G.ui.closeBuildMenu();
     this.G.audio.setEngine(true, v.speed || 0);
     this.G.ui.setDriveUI(true, resolvedSeat);
     if (this.G.ui.syncStanceUI) this.G.ui.syncStanceUI();
@@ -1982,6 +2187,9 @@ export class Player {
         if (this.pos.y <= floor) {
           const fallDist = this._airPeakY - floor;
           const landingWaterDepth = cInfoPre ? 0 : (WATER - floor);
+          this._lastImpactVy = this.vel.y;
+          this._lastMoveVx = dt > 0.001 ? (stepX / dt) : 0;
+          this._lastMoveVz = dt > 0.001 ? (stepZ / dt) : 0;
           this.pos.y = floor;
           this.vel.y = 0;
           this.onGround = true;
@@ -1989,7 +2197,7 @@ export class Player {
           this._airPeakY = floor;
           // Realistic fall damage + stumble/trip when dropping from significant height onto solid ground!
           if (fallDist > 3.5 && landingWaterDepth < 1.1) {
-            const fallDmg = Math.round(clamp((fallDist - 3.3) * 11.5, 6, 85));
+            const fallDmg = Math.round(clamp((fallDist - 3.3) * 11.5, 6, 100));
             this.triggerStumble(clamp(0.55 + fallDist * 0.08, 0.65, 1.15), clamp(fallDist / 7.5, 0.45, 1.0));
             if (G.audio && G.audio.boneCrunch) G.audio.boneCrunch(clamp(fallDist / 8, 0.45, 0.95));
             if (G.particles) {

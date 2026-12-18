@@ -567,6 +567,10 @@ export class Weapons {
     if (!ITEMS[id]) return;
     this.cancelInspect();
     if (this.current === 'fishing_rod' && id !== 'fishing_rod') this.cancelFishing(true);
+    if (this.current === 'hammer' && id !== 'hammer') {
+      if (this.G.structures && this.G.structures.cancelMoveStructure) this.G.structures.cancelMoveStructure(true);
+      if (this.G.ui && this.G.ui.closeBuildMenu) this.G.ui.closeBuildMenu();
+    }
     if (this.scoped) this.toggleScope(false);
     if (this.mesh) this.rig.remove(this.mesh);
     if (!this.models[id]) this.models[id] = buildWeaponMesh(id, true);

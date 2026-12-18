@@ -593,6 +593,18 @@ export class Terrain {
     const dz = this.getHeight(x, z + e) - this.getHeight(x, z - e);
     return Math.sqrt(dx * dx + dz * dz) / (2 * e);
   }
+  slopeGrad(x, z, e = 0.7) {
+    const gx = (this.getHeight(x + e, z) - this.getHeight(x - e, z)) / (2 * e);
+    const gz = (this.getHeight(x, z + e) - this.getHeight(x, z - e)) / (2 * e);
+    const mag = Math.hypot(gx, gz);
+    const invLen = 1 / Math.sqrt(gx * gx + 1 + gz * gz);
+    return { gx, gz, mag, nx: -gx * invLen, ny: invLen, nz: -gz * invLen };
+  }
+  normalAt(x, z, out = new THREE.Vector3(), e = 0.7) {
+    const gx = (this.getHeight(x + e, z) - this.getHeight(x - e, z)) / (2 * e);
+    const gz = (this.getHeight(x, z + e) - this.getHeight(x, z - e)) / (2 * e);
+    return out.set(-gx, 1, -gz).normalize();
+  }
   isClear(x, z, margin = 0) {
     for (const c of this.clearZones) {
       const dx = x - c.x, dz = z - c.z, r = c.r + margin;

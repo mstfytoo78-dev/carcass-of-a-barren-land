@@ -1394,19 +1394,57 @@ export class MultiplayerManager {
 
   // ---------- Structure, Combat, Zombie & Full World Co-Op Sync ----------
 
-  broadcastStructurePlace(type, x, y, z, yaw, mat) {
+  broadcastStructurePlace(type, x, y, z, yaw, mat, uid = '') {
     if (!this.roomCode) return;
     const me = this._myProfile();
     this._broadcastRoomPacket({
       type: 'struct',
-      msgId: `st_${me.id}_${Date.now()}`,
+      msgId: `st_${me.id}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       fromId: me.id,
+      uid: uid || '',
       sType: type,
       x: Math.round(x * 100) / 100,
       y: Math.round(y * 100) / 100,
       z: Math.round(z * 100) / 100,
       yaw: Math.round(yaw * 100) / 100,
       mat: mat || 'wood',
+      ts: Date.now(),
+    });
+  }
+
+  broadcastStructureMove(uid, oldX, oldY, oldZ, x, y, z, yaw, sType, mat) {
+    if (!this.roomCode) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({
+      type: 'struct_mv',
+      msgId: `smv_${me.id}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      fromId: me.id,
+      uid: uid || '',
+      ox: Math.round(oldX * 100) / 100,
+      oy: Math.round(oldY * 100) / 100,
+      oz: Math.round(oldZ * 100) / 100,
+      x: Math.round(x * 100) / 100,
+      y: Math.round(y * 100) / 100,
+      z: Math.round(z * 100) / 100,
+      yaw: Math.round(yaw * 100) / 100,
+      sType: sType || '',
+      mat: mat || 'wood',
+      ts: Date.now(),
+    });
+  }
+
+  broadcastStructureRemove(uid, x, y, z, sType) {
+    if (!this.roomCode) return;
+    const me = this._myProfile();
+    this._broadcastRoomPacket({
+      type: 'struct_rm',
+      msgId: `srm_${me.id}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      fromId: me.id,
+      uid: uid || '',
+      x: Math.round(x * 100) / 100,
+      y: Math.round(y * 100) / 100,
+      z: Math.round(z * 100) / 100,
+      sType: sType || '',
       ts: Date.now(),
     });
   }
@@ -2072,7 +2110,19 @@ export class MultiplayerManager {
       }
       case 'struct': {
         if (this.G.started && this.G.structures && typeof this.G.structures.spawnRemotePiece === 'function') {
-          this.G.structures.spawnRemotePiece(pkt.sType, pkt.x, pkt.y, pkt.z, pkt.yaw, pkt.mat);
+          this.G.structures.spawnRemotePiece(pkt.sType, pkt.x, pkt.y, pkt.z, pkt.yaw, pkt.mat, false, pkt.uid);
+        }
+        break;
+      }
+      case 'struct_mv': {
+        if (this.G.started && this.G.structures && typeof this.G.structures.moveRemotePiece === 'function') {
+          this.G.structures.moveRemotePiece(pkt.uid, pkt.ox, pkt.oy, pkt.oz, pkt.x, pkt.y, pkt.z, pkt.yaw, pkt.sType, pkt.mat);
+        }
+        break;
+      }
+      case 'struct_rm': {
+        if (this.G.started && this.G.structures && typeof this.G.structures.removeRemotePiece === 'function') {
+          this.G.structures.removeRemotePiece(pkt.uid, pkt.x, pkt.y, pkt.z, pkt.sType);
         }
         break;
       }
@@ -2563,20 +2613,46 @@ export class MultiplayerManager {
           if (dStage > 0) {
             rp.deathAnimT = (rp.deathAnimT || 0) + dt;
             const dtM = rp.deathAnimT;
-            const agony = dtM < 3.2 ? Math.max(0.12, 1 - dtM / 3.4) : 0.04;
+            const agony = dStage >= 2 ? (dtM < 3.2 ? Math.max(0.14, 1 - dtM / 3.4) : 0.04) : (dtM < 1.3 ? Math.max(0, 1 - dtM / 1.3) * 0.3 : 0);
             if (rp.rig.weaponMesh) rp.rig.weaponMesh.visible = false;
-            bodyY = -0.74;
-            bodyRX = 1.48;
+            // Align dead teammate flush onto mountain/cliff slope normal (ZERO cliff clipping in Co-Op!)
+            if (this.G.terrain && this.G.terrain.normalAt) {
+              if (!this._rpN) {
+                this._rpN = new THREE.Vector3(0, 1, 0);
+                this._rpX = new THREE.Vector3(1, 0, 0);
+                this._rpZ = new THREE.Vector3(0, 0, 1);
+                this._rpMat = new THREE.Matrix4();
+              }
+              const terrH = this.G.terrain.getHeight(rp.pos.x, rp.pos.z);
+              if (rp.pos.y <= terrH + 0.35) this.G.terrain.normalAt(rp.pos.x, rp.pos.z, this._rpN, 0.7);
+              else this._rpN.set(0, 1, 0);
+              if (!rp._deathN) rp._deathN = new THREE.Vector3(0, 1, 0);
+              rp._deathN.lerp(this._rpN, Math.min(1, dt * 10)).normalize();
+              this._rpZ.set(Math.sin(rp.yaw), 0, Math.cos(rp.yaw));
+              this._rpX.crossVectors(rp._deathN, this._rpZ);
+              if (this._rpX.lengthSq() < 1e-4) this._rpX.set(1, 0, 0);
+              else this._rpX.normalize();
+              this._rpZ.crossVectors(this._rpX, rp._deathN).normalize();
+              this._rpMat.makeBasis(this._rpX, rp._deathN, this._rpZ);
+              rp.rig.root.quaternion.setFromRotationMatrix(this._rpMat);
+              rp.rig.root.position.set(
+                rp.pos.x + rp._deathN.x * 0.06,
+                rp.pos.y + rp._deathN.y * 0.06,
+                rp.pos.z + rp._deathN.z * 0.06
+              );
+            }
+            bodyY = -0.70;
+            bodyRX = 1.50;
             bodyRZ = Math.sin(dtM * 9.5) * 0.14 * agony;
-            torsoRX = -0.12 + Math.sin(dtM * 11.0) * 0.12 * agony;
+            torsoRX = -0.10 + Math.sin(dtM * 11.0) * 0.12 * agony;
             torsoRY = Math.sin(dtM * 7.5) * 0.18 * agony;
-            headRX = -0.25 + Math.sin(dtM * 14.0) * 0.28 * agony;
-            legLRX = 0.25 + Math.sin(dtM * 12.0) * 0.45 * agony;
-            legRRX = 0.25 - Math.sin(dtM * 12.0 + 1.1) * 0.45 * agony;
-            shinLRX = -0.45 - Math.abs(Math.sin(dtM * 12.0)) * 0.45 * agony;
-            shinRRX = -0.45 - Math.abs(Math.cos(dtM * 12.0)) * 0.45 * agony;
-            armRRX = 1.25 + Math.sin(dtM * 13.0) * 0.65 * agony; armRRY = 0.3; armRRZ = 0.45; foreRRX = 0.65;
-            armLRX = 1.25 - Math.sin(dtM * 13.0) * 0.65 * agony; armLRY = -0.3; armLRZ = -0.45; foreLRX = 0.65;
+            headRX = -0.22 + Math.sin(dtM * 14.0) * 0.26 * agony;
+            legLRX = 0.20 + Math.sin(dtM * 12.0) * 0.42 * agony;
+            legRRX = 0.22 - Math.sin(dtM * 12.0 + 1.1) * 0.42 * agony;
+            shinLRX = -0.38 - Math.abs(Math.sin(dtM * 12.0)) * 0.40 * agony;
+            shinRRX = -0.44 - Math.abs(Math.cos(dtM * 12.0)) * 0.40 * agony;
+            armRRX = 1.15 + Math.sin(dtM * 13.0) * 0.60 * agony; armRRY = 0.28; armRRZ = 0.42; foreRRX = 0.52;
+            armLRX = 1.05 - Math.sin(dtM * 13.0) * 0.60 * agony; armLRY = -0.32; armLRZ = -0.48; foreLRX = 0.48;
           } else if (rp.swimming) {
             bodyRX = -1.18;
             bodyY = 0.58;

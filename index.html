@@ -137,13 +137,13 @@
 
     <!-- TOP-CENTER: Compact Game Title & Version Crest -->
     <div class="lobby-crest">
-      <div class="badge" id="menu-badge">Zombie Dayjur 3D • v1.7.9.4</div>
+      <div class="badge" id="menu-badge">Zombie Dayjur 3D • v1.7.9.5</div>
     </div>
 
     <!-- TOP-RIGHT: Update Info / Available Update Badge -->
     <button id="btn-corner-update" class="corner-update" title="معلومات التحديث">
       <span class="upd-dot"></span>
-      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.7.9.4</span>
+      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.7.9.5</span>
     </button>
 
     <!-- RIGHT SIDE DOCK: Rankings, Settings, Wardrobe, Achievements, Friends (Online + LAN Live!), Exit -->
@@ -895,15 +895,15 @@
             <div class="about-box">
               <div class="about-row"><span data-i18n="game_label">اسم اللعبة:</span><strong data-i18n="game_title">Zombie Dayjur</strong></div>
               <div class="about-row"><span data-i18n="dev_label">المطور:</span><strong id="about-dev">مصطفى</strong></div>
-              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.7.9.4</strong></div>
+              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.7.9.5</strong></div>
               <div class="about-row"><span data-i18n="updates_label">التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm" data-i18n="check_updates">🔄 التحقق من التحديثات</button></div>
             </div>
-            <h3 id="about-changelog-title" class="changelog-title">⚡ أبرز التحديثات في إصدار v1.7.9.4:</h3>
+            <h3 id="about-changelog-title" class="changelog-title">⚡ أبرز التحديثات في إصدار v1.7.9.5:</h3>
             <ul id="about-changelog-list" class="changelog">
-              <li><strong>💥 فيزياء واقعية للزومبي واللاعب + تزامن كامل مع الأصدقاء:</strong> تطاير الزومبي عند الاصطدام بالسيارة مع الدماء وبرك الدم، إصابة ساق الزومبي تسقطه ليزحف بيديه ويمسك بك ويهجم، تقطيع الأطراف وإطلاق النار على جثث الزومبي لتلطيخها بالدم، ضرر السقوط والتعثر للاعب، ومشهد موت درامي عند الوفاة فقط بتجمع الزومبي وتمزيق الأطراف.</li>
-              <li><strong>🐄 إصلاح اصطدام البقر والخراف بالسيارة:</strong> لم تعد البقر تمر كالأشباح — الاصطدام بالسيارة يُطيرها بفيزياء حقيقية مع تناثر الدماء وبرك الدم وتزامن كامل في الأونلاين.</li>
-              <li><strong>⚡ تحسين إطارات الجرافيك والسلاسة:</strong> رسومات أوضح وإطارات أكثر ثباتاً في المحرك «قياسي»، وأقوى سلاسة وأعلى إطارات في محرك «فائق السلاسة».</li>
-              <li><strong>💧 حل مشكلة العطش السريع:</strong> تقليل سرعة فقدان الماء (العطش) بنسبة 10% إضافية لتجربة بقاء متوازنة.</li>
+              <li><strong>🏔️ فيزياء السقوط والموت الواقعية على المرتفعات (اللاعب والزومبي + تزامن Co-Op):</strong> عند السقوط من الجبال ينزلق الجسم ويتدحرج بفيزياء حقيقية مع محاذاة كاملة لسطح المنحدر بدون اختراق الصخور، وتمزيق الأطراف يحدث فقط عند وجود زومبي فعلي يهاجم الجثة!</li>
+              <li><strong>🚪 إصلاح مشكلة تداخل الأبواب:</strong> منع تركيب بابين (خشبي وحديدي) في نفس المكان أو فوق باب قائم، مع تركيب الأبواب بسلاسة في الفتحات الفارغة والمكسورة.</li>
+              <li><strong>🧱 قائمة مطرقة البناء 3D (شفافة 10% وتملأ زوايا الهاتف) + التحريك الحر:</strong> زر مخصص يفتح قائمة 3D واضحة لجميع مجسمات البناء بدون كتابة مزدحمة + ميزة «التحريك الحر» لتوجيه المجسم معك لأي مكان بدقة (مع خيار التبديل للالتصاق الشبكي).</li>
+              <li><strong>✋ تحريك وإزالة المجسمات المبنية + إرجاع الموارد:</strong> وجّه المطرقة نحو أي مجسم بنيته ليظهر زر «تحريك» لنقله لمكان جديد أو زر «إزالة» لهدمه وإرجاع موارد البناء بالكامل إلى الحقيبة مع مزامنة فورية للأصدقاء.</li>
             </ul>
           </div>
         </div>
@@ -978,16 +978,39 @@
       <div class="vbar"><span>🛡️</span><div class="track"><div id="veh-hp" class="fill vhp"></div></div></div>
     </div>
 
-    <!-- Construction Hammer Free-Build HUD Bar (auto-shows when holding 🔨 مطرقة البناء) -->
+    <!-- v1.7.9.5 Compact Construction Hammer Action Bar (auto-shows when holding 🔨 مطرقة البناء) -->
     <div id="build-bar" class="hidden">
-      <div class="bb-row bb-top">
-        <div id="bb-mats" class="bb-group"></div>
-        <div class="bb-tools">
-          <button id="btn-build-rot" class="bb-btn bb-act" title="تدوير القطعة 90°">🔄 تدوير</button>
-          <button id="btn-build-guide" class="bb-btn bb-guide" title="دليل كيفية البناء">❓ كيف أبني</button>
+      <div id="bb-target-row" class="bb-target-row hidden">
+        <span id="bb-target-lbl" class="bb-target-lbl"></span>
+        <button id="btn-build-move" class="bb-act-btn bb-move" type="button" title="تحريك المجسم المبني">✋ تحريك</button>
+        <button id="btn-build-remove" class="bb-act-btn bb-remove" type="button" title="إزالة المجسم واسترجاع الموارد">🗑️ إزالة</button>
+      </div>
+      <div id="bb-moving-row" class="bb-target-row hidden">
+        <span class="bb-target-lbl">✋ حرّك المجسم للمكان الجديد</span>
+        <button id="btn-build-confirm" class="bb-act-btn bb-confirm" type="button" title="تثبيت في المكان الجديد">✅ تثبيت</button>
+        <button id="btn-build-cancel" class="bb-act-btn bb-cancel" type="button" title="إلغاء التحريك">✖️ إلغاء</button>
+      </div>
+      <div class="bb-main-row">
+        <button id="btn-build-menu" class="bb-chip bb-menu-btn" type="button" title="قائمة مجسمات البناء 3D">
+          <img id="bb-cur-thumb" class="bb-mini-thumb hidden" alt="" />
+          <span id="bb-cur-ico">🧱</span>
+          <span id="bb-cur-cost" class="bb-cur-cost"></span>
+        </button>
+        <button id="btn-build-rot" class="bb-chip bb-rot-btn" type="button" title="تدوير القطعة">🔄</button>
+        <button id="btn-build-mode" class="bb-chip bb-mode-btn active" type="button" title="تحريك حر / التصاق شبكي">🧭 حر</button>
+      </div>
+    </div>
+
+    <!-- v1.7.9.5 Full-Screen Edge-to-Edge 10%-Transparent 3D Building Model Picker -->
+    <div id="build-menu-overlay" class="build-menu-overlay hidden">
+      <div class="bm-topbar">
+        <div id="bm-mats" class="bm-mats"></div>
+        <div class="bm-top-acts">
+          <button id="btn-build-guide" class="bm-top-btn bm-guide-btn" type="button" title="دليل البناء">❓</button>
+          <button id="btn-build-menu-close" class="bm-top-btn bm-close-btn" type="button" title="إغلاق">✕</button>
         </div>
       </div>
-      <div id="bb-pieces" class="bb-row bb-pieces"></div>
+      <div id="bm-grid" class="bm-grid"></div>
     </div>
 
     <!-- Weapon Heat, Ammo/Durability & Hotbar -->
@@ -1047,11 +1070,11 @@
         <button id="btn-guide-close" class="btn-sm" data-i18n="close">✕ إغلاق</button>
       </div>
       <div class="scroll-list guide-list">
-        <div class="guide-step"><strong>1️⃣ اختر نوع المادة:</strong> من الشريط العلوي للمطرقة اختر <b>🪵 خشب</b> (سهل وسريع) أو <b>🪨 حجر</b> (أقوى بضعفين) أو <b>🔩 حديد</b> (فولاذي ضد الزومبي!).</div>
-        <div class="guide-step"><strong>2️⃣ ضع الأرضيات (⬜ أرضية):</strong> ابدأ بوضع أرضية أو أكثر (3×3م) لتأسيس قاعدة مستوية لمنزلك حتى فوق التلال.</div>
-        <div class="guide-step"><strong>3️⃣ شيّد الجدران والزوايا:</strong> اختر <b>🧱 جدار</b> أو <b>📐 زاوية (90°)</b> أو <b>🪟 نافذة</b> أو <b>🚪 جدار بباب</b>، واستخدم زر <b>🔄 تدوير</b> لتوجيهها لأي اتجاه ثم اضغط زر النار 🔥 للبناء!</div>
-        <div class="guide-step"><strong>4️⃣ أغلق منزلك بالسقف والدرج:</strong> اختر <b>🏠 سقف</b> وسيثبت تلقائياً فوق الجدران! يمكنك إضافة <b>🪜 درج</b> للصعود إلى السطح أو بناء طابق ثانٍ بالكامل!</div>
-        <div class="guide-step"><strong>💡 نصيحة:</strong> ضع <b>🧰 طاولة التصنيع</b> داخل منزلك لتصنع الأسلحة والذخيرة بأمان من الزومبي وعفاريت الكهوف!</div>
+        <div class="guide-step"><strong>1️⃣ قائمة البناء 3D الشفافة:</strong> اضغط على زر <b>مجسم البناء</b> فوق شريط الأدوات لفتح قائمة 3D شفافة (10%) تعرض كل المجسمات بوضوح مع تبديل المادة بين <b>🪵 خشب</b> و <b>🪨 حجر</b> و <b>🔩 حديد</b>.</div>
+        <div class="guide-step"><strong>2️⃣ التحريك الحر والتدوير:</strong> في وضع <b>🧭 حر</b> يتحرك المجسم معك بسلاسة لأي مكان بدقة، ويمكنك التبديل لوضع <b>🧲 شبكي</b> لمحاذاة سريعة (3×3م)، واضغط <b>🔄</b> لتدوير المجسم ثم 🔥 للبناء!</div>
+        <div class="guide-step"><strong>3️⃣ تحريك وإزالة المجسمات المبنية:</strong> وجّه المطرقة نحو أي مجسم أو باب بنيته ليظهر لك زر <b>✋ تحريك</b> لنقله لمكان جديد، أو زر <b>🗑️ إزالة</b> لهدمه و<b>استرجاع موارد البناء بالكامل</b>!</div>
+        <div class="guide-step"><strong>4️⃣ تركيب الأبواب بدون تداخل:</strong> اختر مجسم الباب لتركيبه داخل إطارات الأبواب الفارغة أو الأبواب المكسورة (الخشبي بصحة % والحديدي لا يُكسر أبداً!).</div>
+        <div class="guide-step"><strong>🌐 مزامنة فورية:</strong> كل بناء أو تحريك أو إزالة يتزامن تلقائياً مع أصدقائك في اللعب الجماعي!</div>
       </div>
     </div>
   </div>

@@ -268,6 +268,10 @@ export class Zombies {
       recoilZ: 0,
       twitchT: 0,
       knockdownT: 0,
+      vy: 0,
+      airborne: false,
+      airPeakY: y,
+      slopeNormal: new THREE.Vector3(0, 1, 0),
       _carHitCd: 0,
       _crawlBloodCd: 0,
       rig,
@@ -587,15 +591,50 @@ export class Zombies {
     );
   }
 
+  _alignCorpseToSlope(z, gh, dt, airborne = false) {
+    if (!this._sN) {
+      this._sN = new THREE.Vector3(0, 1, 0);
+      this._sX = new THREE.Vector3(1, 0, 0);
+      this._sZ = new THREE.Vector3(0, 0, 1);
+      this._sMat = new THREE.Matrix4();
+    }
+    const terrH = this.terrain ? this.terrain.getHeight(z.pos.x, z.pos.z) : gh;
+    const onFlatStruct = gh > terrH + 0.18;
+    if (!onFlatStruct && this.terrain && this.terrain.normalAt) {
+      this.terrain.normalAt(z.pos.x, z.pos.z, this._sN, 0.7);
+    } else {
+      this._sN.set(0, 1, 0);
+    }
+    if (!z.slopeNormal) z.slopeNormal = new THREE.Vector3(0, 1, 0);
+    z.slopeNormal.lerp(this._sN, Math.min(1, dt * (airborne ? 4 : 11))).normalize();
+
+    this._sZ.set(Math.sin(z.yaw), 0, Math.cos(z.yaw));
+    this._sX.crossVectors(z.slopeNormal, this._sZ);
+    if (this._sX.lengthSq() < 1e-4) this._sX.set(1, 0, 0);
+    else this._sX.normalize();
+    this._sZ.crossVectors(this._sX, z.slopeNormal).normalize();
+    this._sMat.makeBasis(this._sX, z.slopeNormal, this._sZ);
+    z.rig.root.quaternion.setFromRotationMatrix(this._sMat);
+    z.rig.root.position.set(
+      z.pos.x + z.slopeNormal.x * 0.05,
+      z.pos.y + z.slopeNormal.y * 0.05,
+      z.pos.z + z.slopeNormal.z * 0.05
+    );
+  }
+
   _stepRagdoll(z, dt) {
     const G = this.G;
     const sdt = Math.min(dt, 0.05);
-    z.ragVel.y -= 18.5 * sdt;
+    z.ragVel.y -= 19.0 * sdt;
     z.pos.x = clamp(z.pos.x + z.ragVel.x * sdt, -LIMIT + 4, LIMIT - 4);
     z.pos.z = clamp(z.pos.z + z.ragVel.z * sdt, -LIMIT + 4, LIMIT - 4);
+    if (this.grid) {
+      resolveCollisions(this.grid, z.pos, 0.40 * z.spec.scale, null, null, z.pos.y, 0.65, 0.30);
+    }
     z.pos.y += z.ragVel.y * sdt;
 
-    let gh = this.terrain.getHeight(z.pos.x, z.pos.z);
+    const terrH = this.terrain.getHeight(z.pos.x, z.pos.z);
+    let gh = terrH;
     const fCols = this.grid.query(z.pos.x, z.pos.z, 1.0);
     for (let fi = 0; fi < fCols.length; fi++) {
       const fc = fCols[fi];
@@ -603,29 +642,59 @@ export class Zombies {
         if (fc.top > gh) gh = fc.top;
       }
     }
+    const onFlatStruct = gh > terrH + 0.18;
+    const sg = (!onFlatStruct && this.terrain.slopeGrad)
+      ? this.terrain.slopeGrad(z.pos.x, z.pos.z, 0.7)
+      : { gx: 0, gz: 0, mag: 0, nx: 0, ny: 1, nz: 0 };
 
+    let airborne = true;
     if (z.pos.y <= gh) {
       z.pos.y = gh;
       if (!z.ragBounced && Math.abs(z.ragVel.y) > 2.6) {
         z.ragBounced = true;
-        z.ragVel.y = Math.abs(z.ragVel.y) * 0.32;
-        z.ragVel.x *= 0.48;
-        z.ragVel.z *= 0.48;
-        z.ragSpin.multiplyScalar(0.45);
+        z.ragVel.y = Math.min(3.8, Math.abs(z.ragVel.y) * 0.32);
+        z.ragVel.x = z.ragVel.x * 0.52 - sg.gx * 1.4;
+        z.ragVel.z = z.ragVel.z * 0.52 - sg.gz * 1.4;
+        z.ragSpin.multiplyScalar(0.48);
         if (G.particles) {
           G.particles.burst(z.pos.x, gh + 0.18, z.pos.z, 0x990c0c, 10, 3.5, 13, 0.85, 0.48);
           if (G.particles.bloodPool) G.particles.bloodPool(z.pos.x, gh, z.pos.z, 1.05, true);
         }
       } else {
+        airborne = false;
         z.ragVel.y = 0;
-        z.ragVel.x *= Math.max(0, 1 - sdt * 7.8);
-        z.ragVel.z *= Math.max(0, 1 - sdt * 7.8);
-        z.ragSpin.multiplyScalar(Math.max(0, 1 - sdt * 8.5));
+        // Realistic downhill gravity sliding when a zombie dies on a steep mountain or cliff!
+        if (sg.mag > 0.34) {
+          const inv = 1 / (1 + sg.mag * sg.mag);
+          const slideAcc = 15.5 * (sg.mag - 0.24) * inv;
+          z.ragVel.x += (-sg.gx / sg.mag) * slideAcc * sdt;
+          z.ragVel.z += (-sg.gz / sg.mag) * slideAcc * sdt;
+        }
+        const drag = sg.mag > 0.46 ? 1.95 : 7.4;
+        const damp = Math.max(0, 1 - drag * sdt);
+        z.ragVel.x *= damp;
+        z.ragVel.z *= damp;
+        z.ragSpin.multiplyScalar(Math.max(0, 1 - sdt * (sg.mag > 0.46 ? 4.5 : 8.5)));
+
+        const hSpd = Math.hypot(z.ragVel.x, z.ragVel.z);
+        if (hSpd > 11.5) {
+          const sc = 11.5 / hSpd;
+          z.ragVel.x *= sc;
+          z.ragVel.z *= sc;
+        }
         const targetBodyX = z.crawling ? Math.PI / 2 : -Math.PI / 2;
-        z.rig.body.rotation.x = lerp(z.rig.body.rotation.x, targetBodyX, Math.min(1, sdt * 9));
-        z.rig.body.rotation.z = lerp(z.rig.body.rotation.z, 0, Math.min(1, sdt * 9));
+        if (hSpd > 1.5) {
+          z.rig.body.rotation.x = lerp(z.rig.body.rotation.x, targetBodyX + Math.sin(z.deathT * 10) * 0.35, Math.min(1, sdt * 7));
+          z.rig.body.rotation.z = lerp(z.rig.body.rotation.z, Math.cos(z.deathT * 8) * 0.45, Math.min(1, sdt * 7));
+          if (Math.random() < sdt * 7 && G.particles && G.particles.bloodPool) {
+            G.particles.bloodPool(z.pos.x, gh, z.pos.z, 0.42, false);
+          }
+        } else {
+          z.rig.body.rotation.x = lerp(z.rig.body.rotation.x, targetBodyX, Math.min(1, sdt * 9));
+          z.rig.body.rotation.z = lerp(z.rig.body.rotation.z, 0, Math.min(1, sdt * 9));
+        }
         z.rig.body.position.y = lerp(z.rig.body.position.y, 0.24, Math.min(1, sdt * 9));
-        if (Math.hypot(z.ragVel.x, z.ragVel.z) < 0.18 && z.twitchT <= 0) {
+        if (hSpd < 0.20 && sg.mag <= 0.42 && z.twitchT <= 0) {
           z.ragActive = false;
         }
       }
@@ -644,8 +713,7 @@ export class Zombies {
       z.rig.armL.rotation.x = -0.8 + tw * 2.5;
       z.rig.armR.rotation.x = -0.8 - tw * 2.5;
     }
-    z.rig.root.position.copy(z.pos);
-    z.rig.root.rotation.y = z.yaw;
+    this._alignCorpseToSlope(z, gh, sdt, airborne);
   }
 
   applyPhysEvent(kind, data) {
@@ -1155,6 +1223,9 @@ export class Zombies {
             const f = Math.min(1, z.deathT / 0.5);
             z.rig.body.rotation.x = z.crawling ? (f * Math.PI / 2) : (-f * (Math.PI / 2));
             z.rig.body.position.y = f * 0.25;
+            if (z.deathT <= 15.5 && corpseCount <= maxCorpses) {
+              this._alignCorpseToSlope(z, z.pos.y, dt, false);
+            }
           }
           if (z.deathT > 15.5 || corpseCount > maxCorpses) z.rig.root.position.y -= dt * 0.45;
           if (z.deathT > 18.0 || (corpseCount > maxCorpses && z.deathT > 3.5)) {
@@ -1267,6 +1338,9 @@ export class Zombies {
           const f = Math.min(1, z.deathT / 0.5);
           z.rig.body.rotation.x = z.crawling ? (f * Math.PI / 2) : (-f * (Math.PI / 2));
           z.rig.body.position.y = f * 0.25;
+          if (z.deathT <= 15.5 && corpseCount <= maxCorpses) {
+            this._alignCorpseToSlope(z, z.pos.y, dt, false);
+          }
         }
         if (z.deathT > 15.5 || corpseCount > maxCorpses) {
           z.rig.root.position.y -= dt * 0.45;
@@ -1500,6 +1574,7 @@ export class Zombies {
       } else if (inWater) {
         effSpd = moveSpd * 0.62;
       }
+      if (z.airborne) effSpd *= 0.22;
 
       // knockback decay + movement
       z.vel.x *= Math.max(0, 1 - dt * 6);
@@ -1619,7 +1694,52 @@ export class Zombies {
       } else {
         z.swimming = false;
         z.drowning = false;
-        z.pos.y = zh;
+        if (z.airborne || z.pos.y > zh + 0.55) {
+          if (!z.airborne) {
+            z.airborne = true;
+            z.airPeakY = z.pos.y;
+            z.vy = Math.min(z.vy || 0, 0);
+          } else if (z.pos.y > (z.airPeakY || z.pos.y)) {
+            z.airPeakY = z.pos.y;
+          }
+          z.vy -= 19.5 * dt;
+          z.pos.y += z.vy * dt;
+          if (z.pos.y <= zh) {
+            const fallDist = (z.airPeakY || zh) - zh;
+            const impactVy = z.vy || 0;
+            z.pos.y = zh;
+            z.vy = 0;
+            z.airborne = false;
+            z.airPeakY = zh;
+            if (fallDist > 3.6 && waterDepth < 1.0) {
+              const fDmg = Math.round(clamp((fallDist - 3.2) * 18, 15, 220));
+              const sg = this.terrain.slopeGrad ? this.terrain.slopeGrad(z.pos.x, z.pos.z, 0.7) : { gx: 0, gz: 0, mag: 0 };
+              const downX = sg.mag > 0.05 ? (-sg.gx / sg.mag) : 0;
+              const downZ = sg.mag > 0.05 ? (-sg.gz / sg.mag) : 0;
+              const slideBoost = clamp(Math.abs(impactVy) * 0.34 + sg.mag * 3.5, 1.5, 7.5);
+              const rvx = Math.sin(z.yaw) * 1.8 + downX * slideBoost;
+              const rvz = Math.cos(z.yaw) * 1.8 + downZ * slideBoost;
+              const rvy = clamp(Math.abs(impactVy) * 0.24, 1.2, 3.6);
+              if (G.particles && G.particles.dust) G.particles.dust(z.pos.x, zh + 0.14, z.pos.z);
+              if (G.audio && G.audio.boneCrunch && localDist < 36) G.audio.boneCrunch(clamp((1 - localDist / 36) * 0.85, 0.15, 0.85));
+              this.damage(z, fDmg, false, rvx * 0.45, rvz * 0.45, null, {
+                ragdollVel: new THREE.Vector3(rvx, rvy, rvz),
+                fromFall: true,
+              });
+              if (!z.alive) continue;
+              if (fallDist > 4.6 && !z.crawling) {
+                this.crippleZombie(z, Math.random() < 0.5 ? 'legL' : 'legR', null, false);
+              } else {
+                z.knockdownT = Math.max(z.knockdownT || 0, 0.95);
+              }
+            }
+          }
+        } else {
+          z.pos.y = zh;
+          z.vy = 0;
+          z.airborne = false;
+          z.airPeakY = zh;
+        }
       }
 
       // melee attack local Host player (crawlers grab & lunge at player's legs causing brief stumble!)

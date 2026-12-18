@@ -1,4 +1,4 @@
-# 🧟 Zombie Dayjur — 3D Survival (v1.7.9.4)
+# 🧟 Zombie Dayjur — 3D Survival (v1.7.9.5)
 
 A 3D open-world zombie survival game built for Android and Web with Three.js. Play solo, team up with friends online over the internet, or connect over local Wi-Fi / phone hotspot with zero internet required.
 
@@ -9,6 +9,18 @@ Created and maintained by **Mustafa** ([`mstfytoo78-dev/carcass-of-a-barren-land
 <p align="center">
   <img src="assets/zombie-banner.gif" alt="Zombie Dayjur — 3D Zombie" width="320" />
 </p>
+
+## 🔥 What's New in v1.7.9.5
+- **🏔️ Realistic Fall & Slope Death Physics (Player, Zombies & Co-Op Sync):**
+  - Dying from heights or steep mountain cliffs now preserves fall momentum with gravity, bounce, downhill slope sliding, and **exact terrain surface-normal alignment** so fallen players and zombies never clip sideways inside mountains or float above cliffs.
+  - Zombie limb-tearing during the player death scene now occurs **strictly when actual alive zombies are beside the body feeding**, eliminating phantom dismemberment on solo fall deaths.
+  - Live zombies stepping or launched off cliffs/rooftops now experience real gravity, fall damage, and slope-aligned ragdoll tumbles synced across Co-Op friends.
+- **🚪 Overlapping Door Fix:** Blocked placing duplicate wooden/iron doors inside the same doorway (both world building doors and player-built doors) or stacking identical pieces onto the exact same spot, while allowing clean placement into empty or shattered doorways.
+- **🧭 Free-Move Building Placement (`تحريك حر`) + Toggleable Snap Mode:** Replaced forced 3m grid jumps with smooth continuous Free-Move placement directly following player movement and aim (with centered in-place rotation), plus a one-tap toggle between **Free-Move (`🧭 حر`)** and **Grid-Snap (`🧲 شبكي`)**.
+- **🧱 10%-Transparent Full-Screen 3D Building Model Picker:** Replaced the cluttered bottom text hammer bar with a sleek compact Hammer HUD button that opens an edge-to-edge **10% transparent overlay** displaying all 8 building pieces as crisp, real Three.js **3D rendered models** (Wood / Stone / Iron) without text clutter.
+- **✋ Move & 🗑️ Remove Built Structures with Full Resource Refund + Co-Op Sync:** Aiming the Building Hammer at any player-built structure/door highlights it and reveals contextual **Move (`✋ تحريك`)** (relocate with live ghost + colliders + Co-Op `struct_mv` sync) and **Remove (`🗑️ إزالة`)** (demolish + **100% resource refund** + Co-Op `struct_rm` sync) buttons.
+
+---
 
 ## 🔥 What's New in v1.7.9.4
 - **💥 Realistic Zombie & Player Physics, Gore & Full Co-Op Sync:**

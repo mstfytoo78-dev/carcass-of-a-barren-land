@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { part, mergeGeometries } from './utils.js';
+import { part, mergeGeometries, clamp } from './utils.js';
 import { WATER } from './terrain.js';
-import { BUILD_MATS, BUILD_PIECES } from './items.js';
+import { ITEMS, BUILD_MATS, BUILD_PIECES } from './items.js';
 
 const box = (w, h, d, c, o = {}) => part(new THREE.BoxGeometry(w, h, d), c, o);
 
@@ -244,6 +244,7 @@ export class Structures {
     this.scene = G.scene;
     this.grid = G.grid;
     this.list = [];
+    this._uidSeq = 1;
     this.geos = {
       workbench: workbenchGeo(),
       campfire: campfireGeo(),
@@ -271,13 +272,101 @@ export class Structures {
     this.ghostKey = null;
     this.ghostType = null;
     this.ghostValid = false;
+    this.ghostBlockReason = null;
     this.ghostPos = new THREE.Vector3();
     this.ghostRot = 0;
 
-    // Free-Build Hammer active selection
+    // Free-Build Hammer active selection & v1.7.9.5 Free-Move / Move / Dismantle state
     this.buildPiece = 'foundation';
     this.buildMat = 'wood';
-    this.buildRotStep = 0; // 0..3 -> 0°, 90°, 180°, 270°
+    this.buildRotStep = 0; // 0..3 -> 0°, 90°, 180°, 270° (Grid-Snap)
+    this.buildRotDeg = 0;  // 0..359° (Free-Move continuous angle)
+    this.freeMove = true;  // v1.7.9.5: Smooth Free-Move placement by default (toggleable with Grid-Snap!)
+    this.aimedStruct = null;
+    this.movingStruct = null;
+    this._moveOrig = null;
+    this._raycaster = new THREE.Raycaster();
+    this._aimOrig = new THREE.Vector3();
+    this._aimDir = new THREE.Vector3();
+    this._aimTmpBox = new THREE.Box3();
+    this._aimTmpSize = new THREE.Vector3();
+    this._aimTmpCenter = new THREE.Vector3();
+    this._aimBox = null;
+  }
+
+  _makeUid(uid) {
+    if (uid && typeof uid === 'string') return uid;
+    return `s_${Math.random().toString(36).slice(2, 7)}_${this._uidSeq++}`;
+  }
+
+  _tagStructMesh(obj, s) {
+    if (!obj) return;
+    obj.userData = obj.userData || {};
+    obj.userData.structRef = s;
+    if (obj.traverse) {
+      obj.traverse(ch => {
+        ch.userData = ch.userData || {};
+        ch.userData.structRef = s;
+      });
+    }
+  }
+
+  _doorCenterOf(x, z, rot) {
+    const edgeZ = -GRID / 2;
+    return [x + edgeZ * Math.sin(rot || 0), z + edgeZ * Math.cos(rot || 0)];
+  }
+
+  _pieceCenterOf(piece, x, z, rot) {
+    if (piece === 'wall_full' || piece === 'wall_door' || piece === 'wall_win' || piece === 'door') {
+      return this._doorCenterOf(x, z, rot);
+    }
+    return [x, z];
+  }
+
+  // Strict check preventing duplicate/overlapping doors in ANY world doorway OR player-built doorway!
+  _hasDoorAt(wx, y, wz, ignoreStruct = null) {
+    const props = this.G.props;
+    if (props && Array.isArray(props.doors)) {
+      for (let i = 0; i < props.doors.length; i++) {
+        const d = props.doors[i];
+        if (!d || d.broken) continue;
+        if (ignoreStruct && d.structRef === ignoreStruct) continue;
+        if (Math.hypot(d.x - wx, d.z - wz) < 1.15 && Math.abs((d.y || 0) - y) < 1.95) {
+          return true;
+        }
+      }
+    }
+    for (let i = 0; i < this.list.length; i++) {
+      const s = this.list[i];
+      if (!s || s === ignoreStruct || s.type !== 'freebuild' || s.piece !== 'door') continue;
+      const dx = s.door ? s.door.x : this._doorCenterOf(s.x, s.z, s.rot || 0)[0];
+      const dz = s.door ? s.door.z : this._doorCenterOf(s.x, s.z, s.rot || 0)[1];
+      if (Math.hypot(dx - wx, dz - wz) < 1.15 && Math.abs((s.y || 0) - y) < 1.95) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Prevents duplicate overlapping doors or stacking identical pieces onto the exact same spot
+  _checkPieceOverlap(piece, x, y, z, rot, ignoreStruct = null) {
+    if (piece === 'door') {
+      const [dx, dz] = this._doorCenterOf(x, z, rot);
+      return this._hasDoorAt(dx, y, dz, ignoreStruct) ? 'door_exists' : null;
+    }
+    const [cx, cz] = this._pieceCenterOf(piece, x, z, rot);
+    const directional = piece === 'wall_full' || piece === 'wall_door' || piece === 'wall_win' || piece === 'stairs';
+    for (let i = 0; i < this.list.length; i++) {
+      const s = this.list[i];
+      if (!s || s === ignoreStruct || s.type !== 'freebuild' || s.piece !== piece) continue;
+      const [scx, scz] = this._pieceCenterOf(s.piece, s.x, s.z, s.rot || 0);
+      if (Math.hypot(scx - cx, scz - cz) < 0.50 && Math.abs((s.y || 0) - y) < 0.65) {
+        if (!directional || Math.abs(Math.sin((rot || 0) - (s.rot || 0))) < 0.35) {
+          return 'overlap';
+        }
+      }
+    }
+    return null;
   }
 
   hasWorkbenchNear(x, z, radius = 5.5) {
@@ -289,58 +378,65 @@ export class Structures {
   }
 
   selectBuild(piece, mat) {
+    if (this.movingStruct) this.cancelMoveStructure(true);
     if (piece && BUILD_PIECES.some(p => p.id === piece)) this.buildPiece = piece;
     if (mat && BUILD_MATS.some(m => m.id === mat)) this.buildMat = mat;
     if (this.G.ui && this.G.ui.syncBuildBar) this.G.ui.syncBuildBar();
   }
 
-  rotateBuild() {
-    this.buildRotStep = (this.buildRotStep + 1) % 4;
+  toggleFreeMove(force) {
+    this.freeMove = force !== undefined ? !!force : !this.freeMove;
     if (this.G.audio) this.G.audio.empty();
-    if (this.G.ui) this.G.ui.toast(`🔄 تدوير البناء (${this.buildRotStep * 90}°)`);
+    if (this.G.ui) {
+      if (this.G.ui.syncBuildBar) this.G.ui.syncBuildBar();
+      this.G.ui.toast(this.freeMove
+        ? '🧭 وضع التحريك الحر: يتحرك المجسم معك بسلاسة لأي مكان!'
+        : '🧲 وضع الالتصاق الشبكي (3م): محاذاة تلقائية سريعة للجدران!');
+    }
+    return this.freeMove;
+  }
+
+  rotateBuild() {
+    if (this.freeMove) {
+      this.buildRotDeg = (this.buildRotDeg + 30) % 360;
+      this.buildRotStep = Math.round(this.buildRotDeg / 90) % 4;
+      if (this.G.audio) this.G.audio.empty();
+      if (this.G.ui) this.G.ui.toast(`🔄 تدوير البناء (${this.buildRotDeg}°)`);
+    } else {
+      this.buildRotStep = (this.buildRotStep + 1) % 4;
+      this.buildRotDeg = this.buildRotStep * 90;
+      if (this.G.audio) this.G.audio.empty();
+      if (this.G.ui) this.G.ui.toast(`🔄 تدوير البناء (${this.buildRotStep * 90}°)`);
+    }
   }
 
   load(saved) {
     if (!saved) return;
     for (const s of saved) {
       if (s.type === 'freebuild' && s.piece && s.mat) {
-        this.placeFreeBuild(s.piece, s.mat, s.x, s.y !== undefined ? s.y : this.G.terrain.getHeight(s.x, s.z), s.z, s.rot || 0, s.hp);
+        this.placeFreeBuild(s.piece, s.mat, s.x, s.y !== undefined ? s.y : this.G.terrain.getHeight(s.x, s.z), s.z, s.rot || 0, s.hp, s.uid);
       } else {
-        this.place(s.type, s.x, s.z, s.rot || 0, s.hp);
+        this.place(s.type, s.x, s.z, s.rot || 0, s.hp, s.uid);
       }
     }
   }
 
-  place(type, x, z, rot, hp) {
-    const geo = this.geos[type];
-    if (!geo) return null;
-    const y = this.G.terrain.getHeight(x, z);
-    const mesh = new THREE.Mesh(geo, this.mat);
-    mesh.position.set(x, y, z);
-    mesh.rotation.y = rot;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    this.scene.add(mesh);
-
-    const s = {
-      kind: 'structure',
-      type, x, y, z, rot,
-      hp: hp !== undefined ? hp : (HP_MAX[type] || 120),
-      mesh,
-      light: null,
-      lightSpec: null,
-      cols: [],
-      t: Math.random() * 10,
-    };
-
-    if (type === 'campfire' || type === 'torch_post') {
-      const ly = type === 'campfire' ? y + 0.85 : y + 2.7;
-      const base = type === 'campfire' ? 8 : 6;
-      const dist = type === 'campfire' ? 18 : 15;
-      // Fed dynamically into fixed LightPool (ZERO WebGL shader recompiles when placing or destroying!)
-      s.lightSpec = { y: ly, base, intensity: base, dist };
+  _clearStructColliders(s) {
+    if (!s) return;
+    if (s.cols && s.cols.length) {
+      for (const c of s.cols) {
+        if (c) this.grid.remove(c);
+      }
+    } else if (s.col) {
+      this.grid.remove(s.col);
     }
+    s.cols = [];
+    s.col = null;
+  }
 
+  _rebuildPlaceableColliders(s) {
+    this._clearStructColliders(s);
+    const { type, x, y, z, rot } = s;
     if (type === 'workbench') {
       s.col = this.grid.add({ kind: 'obb', x, z, hx: 0.90, hz: 0.50, cos: Math.cos(rot), sin: Math.sin(rot), top: y + 0.96, ref: s });
       s.cols.push(s.col);
@@ -355,84 +451,25 @@ export class Structures {
       s.cols.push(s.col);
     } else if (type === 'turret') {
       s.col = this.grid.add({ kind: 'circle', x, z, r: 0.55, top: y + 1.25, ref: s });
+      s.cols.push(s.col);
     } else if (type === 'bed') {
       s.col = this.grid.add({ kind: 'obb', x, z, hx: 0.56, hz: 1.05, cos: Math.cos(rot), sin: Math.sin(rot), top: y + 0.55, ref: s });
       s.cols.push(s.col);
     } else if (type === 'landmine') {
       s.col = this.grid.add({ kind: 'circle', x, z, r: 0.35, solid: false, ref: s });
+      s.cols.push(s.col);
     } else if (type === 'spikes') {
       s.col = this.grid.add({ kind: 'circle', x, z, r: 0.9, solid: false, ref: s });
       s.cols.push(s.col);
     }
-
-    if (this.G.engine) this.G.engine.applyToObject(mesh);
-    this.list.push(s);
-    return s;
   }
 
-  placeFreeBuild(piece, matId, x, y, z, rot, hp) {
-    const key = `${piece}_${matId}`;
-    const geo = this.buildGeos[key];
-    const matObj = this.buildMats[matId];
-    const pDef = BUILD_PIECES.find(p => p.id === piece);
-    const mDef = BUILD_MATS.find(m => m.id === matId);
-    if (!geo || !matObj || !pDef || !mDef) return null;
-
+  _rebuildFreeBuildColliders(s) {
+    this._clearStructColliders(s);
+    const { piece, x, y, z, rot } = s;
     const cos = Math.cos(rot), sin = Math.sin(rot);
     const toW = (lx, lz) => [x + lx * cos + lz * sin, z - lx * sin + lz * cos];
     const edgeZ = -GRID / 2;
-
-    // Interactive hinged door piece (wood/stone = destructible with HP %; iron = indestructible with knock feedback!)
-    if (piece === 'door' && this.G.props && typeof this.G.props.addDoor === 'function') {
-      const [dx, dz] = toW(0, edgeZ);
-      const doorMat = matId === 'iron' ? 'iron' : 'wood';
-      const maxHp = matId === 'iron' ? Infinity : Math.round(pDef.hp * (matId === 'stone' ? 1.75 : 1.0));
-      const door = this.G.props.addDoor(dx, y, dz, 1.12, 2.12, rot, doorMat, {
-        hp: hp !== undefined ? hp : maxHp,
-        maxHp,
-        fromBuild: true,
-      });
-      const s = {
-        kind: 'structure',
-        type: 'freebuild',
-        piece: 'door',
-        mat: matId,
-        x, y, z, rot,
-        hp: door.hp,
-        maxHp: door.maxHp,
-        mesh: door.root,
-        door,
-        light: null,
-        cols: door.col ? [door.col] : [],
-        t: 0,
-      };
-      door.structRef = s;
-      this.list.push(s);
-      return s;
-    }
-
-    const mesh = new THREE.Mesh(geo, matObj);
-    mesh.position.set(x, y, z);
-    mesh.rotation.y = rot;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    this.scene.add(mesh);
-    if (this.G.engine) this.G.engine.applyToObject(mesh);
-
-    const maxHp = Math.round(pDef.hp * mDef.hpMult);
-    const s = {
-      kind: 'structure',
-      type: 'freebuild',
-      piece,
-      mat: matId,
-      x, y, z, rot,
-      hp: hp !== undefined ? hp : maxHp,
-      maxHp,
-      mesh,
-      light: null,
-      cols: [],
-      t: 0,
-    };
 
     const addOBB = (lx, lz, hx, hz, top, solid = true, rExtra = 0, minY = undefined, isCeiling = false, isStairStep = false) => {
       const [wx, wz] = toW(lx, lz);
@@ -453,22 +490,18 @@ export class Structures {
     } else if (piece === 'wall_full') {
       addOBB(0, edgeZ, GRID / 2, 0.18, y + WALL_H, true, 0, y - 0.15);
     } else if (piece === 'wall_win') {
-      // Real architectural window opening (x in [-0.66..0.66], y in [1.05..2.12]): solid to players, open to Sun rays!
       addOBB(0, edgeZ, GRID / 2, 0.18, y + 1.05, true, 0, y - 0.15);
       addOBB(0, edgeZ, GRID / 2, 0.18, y + WALL_H, true, 0, y + 2.12, true);
       addOBB(-1.08, edgeZ, 0.42, 0.18, y + 2.14, true, 0, y + 1.02);
       addOBB( 1.08, edgeZ, 0.42, 0.18, y + 2.14, true, 0, y + 1.02);
     } else if (piece === 'wall_door') {
-      // Left & right solid wall sections + overhead doorway lintel leaving a real 1.16m open doorway!
       addOBB(-1.04, edgeZ, 0.46, 0.18, y + WALL_H, true, 0, y - 0.15);
       addOBB( 1.04, edgeZ, 0.46, 0.18, y + WALL_H, true, 0, y - 0.15);
       addOBB(0, edgeZ, 0.62, 0.18, y + WALL_H, true, 0, y + 2.16, true);
     } else if (piece === 'corner') {
-      // Solid 90° L-corner (two perpendicular solid wall arms!)
       addOBB(0, edgeZ, GRID / 2, 0.18, y + WALL_H, true, 0, y - 0.15);
       addOBB(edgeZ, 0, 0.18, GRID / 2, y + WALL_H, true, 0, y - 0.15);
     } else if (piece === 'stairs') {
-      // 8 walkable 3D steps with realistic underside clearance for stand / crouch / prone!
       const steps = 8;
       const stepH = WALL_H / steps;
       const stepD = GRID / steps;
@@ -480,8 +513,177 @@ export class Structures {
       }
     }
     s.col = s.cols[0] || null;
+  }
+
+  place(type, x, z, rot, hp, uid = null) {
+    const geo = this.geos[type];
+    if (!geo) return null;
+    const y = this.G.terrain.getHeight(x, z);
+    const mesh = new THREE.Mesh(geo, this.mat);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = rot;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.scene.add(mesh);
+
+    const s = {
+      uid: this._makeUid(uid),
+      kind: 'structure',
+      type, x, y, z, rot,
+      hp: hp !== undefined ? hp : (HP_MAX[type] || 120),
+      mesh,
+      light: null,
+      lightSpec: null,
+      cols: [],
+      t: Math.random() * 10,
+    };
+
+    if (type === 'campfire' || type === 'torch_post') {
+      const ly = type === 'campfire' ? y + 0.85 : y + 2.7;
+      const base = type === 'campfire' ? 8 : 6;
+      const dist = type === 'campfire' ? 18 : 15;
+      // Fed dynamically into fixed LightPool (ZERO WebGL shader recompiles when placing or destroying!)
+      s.lightSpec = { y: ly, base, intensity: base, dist };
+    }
+
+    this._rebuildPlaceableColliders(s);
+    this._tagStructMesh(mesh, s);
+    if (this.G.engine) this.G.engine.applyToObject(mesh);
     this.list.push(s);
     return s;
+  }
+
+  placeFreeBuild(piece, matId, x, y, z, rot, hp, uid = null) {
+    const key = `${piece}_${matId}`;
+    const geo = this.buildGeos[key];
+    const matObj = this.buildMats[matId];
+    const pDef = BUILD_PIECES.find(p => p.id === piece);
+    const mDef = BUILD_MATS.find(m => m.id === matId);
+    if (!geo || !matObj || !pDef || !mDef) return null;
+
+    const [dx, dz] = this._doorCenterOf(x, z, rot);
+
+    // Interactive hinged door piece (wood/stone = destructible with HP %; iron = indestructible with knock feedback!)
+    if (piece === 'door' && this.G.props && typeof this.G.props.addDoor === 'function') {
+      const doorMat = matId === 'iron' ? 'iron' : 'wood';
+      const maxHp = matId === 'iron' ? Infinity : Math.round(pDef.hp * (matId === 'stone' ? 1.75 : 1.0));
+      const door = this.G.props.addDoor(dx, y, dz, 1.12, 2.12, rot, doorMat, {
+        hp: hp !== undefined ? hp : maxHp,
+        maxHp,
+        fromBuild: true,
+      });
+      const s = {
+        uid: this._makeUid(uid),
+        kind: 'structure',
+        type: 'freebuild',
+        piece: 'door',
+        mat: matId,
+        x, y, z, rot,
+        hp: door.hp,
+        maxHp: door.maxHp,
+        mesh: door.root,
+        door,
+        light: null,
+        cols: door.col ? [door.col] : [],
+        col: door.col || null,
+        t: 0,
+      };
+      door.structRef = s;
+      this._tagStructMesh(door.root, s);
+      this.list.push(s);
+      return s;
+    }
+
+    const mesh = new THREE.Mesh(geo, matObj);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = rot;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.scene.add(mesh);
+    if (this.G.engine) this.G.engine.applyToObject(mesh);
+
+    const maxHp = Math.round(pDef.hp * mDef.hpMult);
+    const s = {
+      uid: this._makeUid(uid),
+      kind: 'structure',
+      type: 'freebuild',
+      piece,
+      mat: matId,
+      x, y, z, rot,
+      hp: hp !== undefined ? hp : maxHp,
+      maxHp,
+      mesh,
+      light: null,
+      cols: [],
+      t: 0,
+    };
+
+    this._rebuildFreeBuildColliders(s);
+    this._tagStructMesh(mesh, s);
+    this.list.push(s);
+    return s;
+  }
+
+  _relocateStructure(s, nx, ny, nz, nrot) {
+    if (!s) return false;
+    s.x = nx;
+    s.y = ny;
+    s.z = nz;
+    s.rot = nrot;
+
+    if (s.piece === 'door' && s.door) {
+      const door = s.door;
+      const [dx, dz] = this._doorCenterOf(nx, nz, nrot);
+      if (door.col) {
+        door.col.disabled = true;
+        this.grid.remove(door.col);
+        door.col = null;
+      }
+      door.x = dx;
+      door.y = ny;
+      door.z = dz;
+      door.rot = nrot;
+      door.open = false;
+      door.ang = 0;
+      door.targetAng = 0;
+      if (door.pivot) door.pivot.rotation.y = 0;
+      if (door.root) {
+        door.root.position.set(dx, ny, dz);
+        door.root.rotation.y = nrot;
+        door.root.visible = true;
+      }
+      door.col = this.grid.add({
+        kind: 'obb',
+        x: dx,
+        z: dz,
+        hx: (door.w || 1.12) * 0.5,
+        hz: 0.14,
+        cos: Math.cos(nrot),
+        sin: Math.sin(nrot),
+        solid: true,
+        minY: ny - 0.1,
+        top: ny + (door.h || 2.12),
+        ref: door,
+      });
+      s.cols = [door.col];
+      s.col = door.col;
+      return true;
+    }
+
+    if (s.mesh) {
+      s.mesh.position.set(nx, ny, nz);
+      s.mesh.rotation.y = nrot;
+      s.mesh.visible = true;
+    }
+    if (s.type === 'freebuild') {
+      this._rebuildFreeBuildColliders(s);
+    } else {
+      if (s.lightSpec) {
+        s.lightSpec.y = s.type === 'campfire' ? ny + 0.85 : ny + 2.7;
+      }
+      this._rebuildPlaceableColliders(s);
+    }
+    return true;
   }
 
   damage(s, amt) {
@@ -496,20 +698,266 @@ export class Structures {
   remove(s) {
     const idx = this.list.indexOf(s);
     if (idx < 0) return;
+    if (this.movingStruct === s) {
+      this.movingStruct = null;
+      this._moveOrig = null;
+    }
+    if (this.aimedStruct === s) {
+      this.aimedStruct = null;
+      this._updateAimHighlight(null);
+    }
     this.list.splice(idx, 1);
     if (s.door && this.G.props && this.G.props.removeDoor) {
       this.G.props.removeDoor(s.door);
     } else {
       if (s.mesh) this.scene.remove(s.mesh);
       if (s.light) this.scene.remove(s.light);
-      if (s.cols && s.cols.length) {
-        for (const c of s.cols) this.grid.remove(c);
-      } else if (s.col) {
-        this.grid.remove(s.col);
-      }
+      this._clearStructColliders(s);
     }
     if (s.mat === 'stone' || s.mat === 'iron') this.G.particles.stone(s.x, s.y + 0.6, s.z);
     else this.G.particles.wood(s.x, s.y + 0.6, s.z);
+  }
+
+  // ----- v1.7.9.5 Aimed Built Structure Highlight, Move & Remove with Full Resource Refund -----
+
+  _updateAimHighlight(s) {
+    if (!s || !s.mesh) {
+      if (this._aimBox) this._aimBox.visible = false;
+      return;
+    }
+    if (!this._aimBox) {
+      const boxGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
+      const boxMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.92, depthTest: false });
+      this._aimBox = new THREE.LineSegments(boxGeo, boxMat);
+      this._aimBox.renderOrder = 25;
+      this.scene.add(this._aimBox);
+    }
+    try {
+      s.mesh.updateMatrixWorld(true);
+      this._aimTmpBox.setFromObject(s.mesh);
+      if (!this._aimTmpBox.isEmpty()) {
+        this._aimTmpBox.getSize(this._aimTmpSize);
+        this._aimTmpBox.getCenter(this._aimTmpCenter);
+        this._aimBox.position.copy(this._aimTmpCenter);
+        this._aimBox.scale.set(
+          Math.max(0.35, this._aimTmpSize.x + 0.08),
+          Math.max(0.30, this._aimTmpSize.y + 0.08),
+          Math.max(0.26, this._aimTmpSize.z + 0.08)
+        );
+        this._aimBox.visible = true;
+      } else {
+        this._aimBox.visible = false;
+      }
+    } catch {
+      if (this._aimBox) this._aimBox.visible = false;
+    }
+  }
+
+  findAimedStructure(player) {
+    if (!player || this.list.length === 0) return null;
+    const G = this.G;
+    const cp = Math.cos(player.pitch || 0), sp = Math.sin(player.pitch || 0);
+    const fx = -Math.sin(player.yaw || 0), fz = -Math.cos(player.yaw || 0);
+    if (G.camera && G.camera.getWorldPosition && G.camera.getWorldDirection && player.viewMode !== 'front') {
+      G.camera.getWorldPosition(this._aimOrig);
+      G.camera.getWorldDirection(this._aimDir);
+      if (player.viewMode === 'tp') {
+        const aimPtX = this._aimOrig.x + this._aimDir.x * 12;
+        const aimPtY = this._aimOrig.y + this._aimDir.y * 12;
+        const aimPtZ = this._aimOrig.z + this._aimDir.z * 12;
+        this._aimOrig.set(player.pos.x, player.pos.y + (player.eyeH || 1.65) - 0.1, player.pos.z);
+        this._aimDir.set(aimPtX - this._aimOrig.x, aimPtY - this._aimOrig.y, aimPtZ - this._aimOrig.z).normalize();
+      }
+    } else {
+      this._aimOrig.set(player.pos.x, player.pos.y + (player.eyeH || 1.65) - 0.08, player.pos.z);
+      this._aimDir.set(fx * cp, sp, fz * cp).normalize();
+    }
+
+    // 1. Exact 3D mesh raycast against nearby player-built structures (walls, doors, stairs, roofs, benches, etc.)
+    const maxDist = 7.6;
+    const targets = [];
+    for (let i = 0; i < this.list.length; i++) {
+      const s = this.list[i];
+      if (!s || !s.mesh || !s.mesh.visible || s === this.movingStruct) continue;
+      if (Math.hypot(s.x - player.pos.x, s.z - player.pos.z) > maxDist + 3.0) continue;
+      targets.push(s.mesh);
+    }
+    if (targets.length > 0) {
+      this._raycaster.set(this._aimOrig, this._aimDir);
+      this._raycaster.near = 0.2;
+      this._raycaster.far = maxDist;
+      const hits = this._raycaster.intersectObjects(targets, true);
+      if (hits && hits.length > 0) {
+        for (let hi = 0; hi < hits.length; hi++) {
+          let obj = hits[hi].object;
+          while (obj) {
+            if (obj.userData && obj.userData.structRef) {
+              return obj.userData.structRef;
+            }
+            obj = obj.parent;
+          }
+        }
+      }
+    }
+
+    // 2. Fallback aim-cone check for thin pieces (torches/landmines) or non-rendered test cameras
+    let best = null, bestScore = Infinity;
+    for (let i = 0; i < this.list.length; i++) {
+      const s = this.list[i];
+      if (!s || s === this.movingStruct || (s.mesh && !s.mesh.visible)) continue;
+      const [cx, cz] = s.type === 'freebuild' ? this._pieceCenterOf(s.piece, s.x, s.z, s.rot) : [s.x, s.z];
+      const cy = s.y + (s.type === 'freebuild' ? (s.piece === 'foundation' || s.piece === 'roof' ? 0.2 : 1.25) : 0.6);
+      const dx = cx - this._aimOrig.x, dy = cy - this._aimOrig.y, dz = cz - this._aimOrig.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist > 6.8 || dist < 0.2) continue;
+      const proj = dx * this._aimDir.x + dy * this._aimDir.y + dz * this._aimDir.z;
+      if (proj < 0.2) continue;
+      const perp = Math.sqrt(Math.max(0, dist * dist - proj * proj));
+      if (perp > 1.35) continue;
+      const score = perp * 2.4 + dist * 0.25;
+      if (score < bestScore) { bestScore = score; best = s; }
+    }
+    return best;
+  }
+
+  getStructureLabel(s) {
+    if (!s) return '';
+    if (s.type === 'freebuild') {
+      const pDef = BUILD_PIECES.find(p => p.id === s.piece);
+      const mDef = BUILD_MATS.find(m => m.id === s.mat);
+      return `${pDef ? pDef.icon + ' ' + pDef.name : s.piece}${mDef ? ' (' + mDef.name + ')' : ''}`;
+    }
+    const it = ITEMS[s.type];
+    return it ? `${it.icon} ${it.name}` : s.type;
+  }
+
+  startMoveStructure(target = null) {
+    const s = target || this.aimedStruct;
+    if (!s || this.list.indexOf(s) < 0) return false;
+    if (this.movingStruct && this.movingStruct !== s) this.cancelMoveStructure(true);
+    this.movingStruct = s;
+    this._moveOrig = { x: s.x, y: s.y, z: s.z, rot: s.rot };
+    if (s.mesh) s.mesh.visible = false;
+    if (s.cols) {
+      for (const c of s.cols) { if (c) c.disabled = true; }
+    }
+    if (s.door && s.door.col) s.door.col.disabled = true;
+    if (s.type === 'freebuild') {
+      this.buildPiece = s.piece;
+      this.buildMat = s.mat;
+    }
+    this.aimedStruct = null;
+    this._updateAimHighlight(null);
+    if (this.G.audio) this.G.audio.empty();
+    if (this.G.ui) {
+      if (this.G.ui.closeBuildMenu) this.G.ui.closeBuildMenu();
+      if (this.G.ui.syncBuildBar) this.G.ui.syncBuildBar();
+      this.G.ui.toast(`✋ تحريك ${this.getStructureLabel(s)} — وجّهه للمكان الجديد واضغط ✅ تثبيت`);
+    }
+    return true;
+  }
+
+  cancelMoveStructure(silent = false) {
+    const s = this.movingStruct;
+    if (!s) return false;
+    if (s.mesh) s.mesh.visible = true;
+    if (s.cols) {
+      for (const c of s.cols) { if (c) c.disabled = false; }
+    }
+    if (s.door && s.door.col) s.door.col.disabled = false;
+    this.movingStruct = null;
+    this._moveOrig = null;
+    if (!silent && this.G.ui) {
+      if (this.G.ui.syncBuildBar) this.G.ui.syncBuildBar();
+      this.G.ui.toast('↩️ تم إلغاء التحريك وعاد المجسم لمكانه');
+    } else if (this.G.ui && this.G.ui.syncBuildBar) {
+      this.G.ui.syncBuildBar();
+    }
+    return true;
+  }
+
+  confirmMoveStructure() {
+    const s = this.movingStruct;
+    if (!s) return false;
+    if (!this.ghostValid) {
+      if (this.G.audio) this.G.audio.empty();
+      if (this.G.ui) {
+        if (this.ghostBlockReason === 'door_exists') this.G.ui.toast('⚠️ يوجد باب بالفعل في هذا المكان!');
+        else if (this.ghostBlockReason === 'overlap') this.G.ui.toast('⚠️ يوجد مجسم مماثل بالفعل في هذا المكان!');
+        else if (this.ghostBlockReason === 'water') this.G.ui.toast('⚠️ لا يمكن النقل داخل الماء العميق');
+        else this.G.ui.toast('⚠️ مكان غير صالح لتثبيت المجسم');
+      }
+      return false;
+    }
+    const oldX = this._moveOrig ? this._moveOrig.x : s.x;
+    const oldY = this._moveOrig ? this._moveOrig.y : s.y;
+    const oldZ = this._moveOrig ? this._moveOrig.z : s.z;
+    const nx = this.ghostPos.x, ny = this.ghostPos.y, nz = this.ghostPos.z, nrot = this.ghostRot;
+
+    this._relocateStructure(s, nx, ny, nz, nrot);
+    this.movingStruct = null;
+    this._moveOrig = null;
+
+    if (this.G.mp && typeof this.G.mp.broadcastStructureMove === 'function') {
+      this.G.mp.broadcastStructureMove(
+        s.uid, oldX, oldY, oldZ, nx, ny, nz, nrot,
+        s.type === 'freebuild' ? s.piece : s.type,
+        s.type === 'freebuild' ? s.mat : 'place'
+      );
+    }
+    if (this.G.audio) {
+      if (s.type === 'freebuild' && this.G.audio.hammerBuild) this.G.audio.hammerBuild(s.mat || 'wood');
+      else if (this.G.audio.place) this.G.audio.place();
+    }
+    if (this.G.particles) {
+      if (s.mat === 'stone' || s.mat === 'iron') this.G.particles.stone(nx, ny + 0.6, nz);
+      else this.G.particles.wood(nx, ny + 0.6, nz);
+    }
+    if (this.G.ui) {
+      if (this.G.ui.syncBuildBar) this.G.ui.syncBuildBar();
+      this.G.ui.toast(`✅ تم نقل ${this.getStructureLabel(s)} بنجاح!`);
+    }
+    return true;
+  }
+
+  // Dismantles/removes a player-built structure and refunds 100% of its building resources + syncs Co-Op!
+  dismantleStructure(target = null) {
+    const s = target || this.aimedStruct;
+    if (!s || this.list.indexOf(s) < 0) return false;
+    if (this.movingStruct === s) this.cancelMoveStructure(true);
+
+    let refundText = '';
+    const refund = {};
+    if (s.type === 'freebuild') {
+      const pDef = BUILD_PIECES.find(p => p.id === s.piece);
+      const mDef = BUILD_MATS.find(m => m.id === s.mat);
+      if (pDef && mDef) {
+        const amt = Math.max(1, pDef.cost || 1);
+        this.G.inv.add(mDef.res, amt);
+        refund[mDef.res] = amt;
+        refundText = `+${amt} ${mDef.icon} ${mDef.name}`;
+      }
+    } else if (ITEMS[s.type]) {
+      this.G.inv.add(s.type, 1);
+      refund[s.type] = 1;
+      refundText = `+1 ${ITEMS[s.type].icon} ${ITEMS[s.type].name}`;
+    }
+
+    const label = this.getStructureLabel(s);
+    const uid = s.uid, sx = s.x, sy = s.y, sz = s.z;
+    const sType = s.type === 'freebuild' ? s.piece : s.type;
+
+    this.remove(s);
+    if (this.G.mp && typeof this.G.mp.broadcastStructureRemove === 'function') {
+      this.G.mp.broadcastStructureRemove(uid, sx, sy, sz, sType);
+    }
+    if (this.G.audio) this.G.audio.pickup();
+    if (this.G.ui) {
+      if (this.G.ui.updateHotbar) this.G.ui.updateHotbar();
+      if (this.G.ui.syncBuildBar) this.G.ui.syncBuildBar();
+      this.G.ui.toast(refundText ? `🗑️ تمت إزالة ${label} واسترجاع ${refundText}` : `🗑️ تمت إزالة ${label}`);
+    }
+    return { ok: true, refund };
   }
 
   _setGhostMesh(key, geo) {
@@ -522,9 +970,13 @@ export class Structures {
   }
 
   updateGhost(type, player) {
+    if (this.movingStruct && !type) this.cancelMoveStructure(true);
+    this.aimedStruct = null;
+    this._updateAimHighlight(null);
     if (!type || !this.geos[type]) {
       if (this.ghost) this.ghost.visible = false;
       this.ghostType = null;
+      this.ghostBlockReason = null;
       return;
     }
     this._setGhostMesh(`item_${type}`, this.geos[type]);
@@ -539,16 +991,61 @@ export class Structures {
     this.ghostPos.set(x, y, z);
     this.ghostRot = player.yaw;
     this.ghostValid = valid;
+    this.ghostBlockReason = valid ? null : 'water';
     this.ghost.position.set(x, y + 0.02, z);
     this.ghost.rotation.y = player.yaw;
     this.ghost.visible = true;
     this.ghostMat.color.set(valid ? 0x33ff88 : 0xff3344);
   }
 
-  // Smart 3.0m grid-snapping ghost preview for 🔨 Construction Hammer!
+  // v1.7.9.5 Free-Move & Smart Grid-Snap ghost preview + Aimed Built Structure detector for 🔨 Construction Hammer!
   updateBuildGhost(player) {
-    const piece = this.buildPiece;
-    const matId = this.buildMat;
+    const moving = this.movingStruct;
+    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    const aimDist = this.freeMove
+      ? clamp(4.1 + Math.sin(player.pitch || 0) * 2.2, 2.2, 5.8)
+      : 4.2;
+    const rawX = player.pos.x + fx * aimDist;
+    const rawZ = player.pos.z + fz * aimDist;
+    const t = this.G.terrain;
+
+    // Moving a placeable utility structure (workbench / campfire / bed / turret / wall / spikes / torch)
+    if (moving && moving.type !== 'freebuild') {
+      const geo = this.geos[moving.type];
+      if (!geo) {
+        if (this.ghost) this.ghost.visible = false;
+        return;
+      }
+      this._setGhostMesh(`item_${moving.type}`, geo);
+      this.ghostType = 'freebuild';
+      const baseY = t.getHeight(rawX, rawZ);
+      let y = baseY;
+      for (let i = 0; i < this.list.length; i++) {
+        const s = this.list[i];
+        if (!s || s === moving || s.type !== 'freebuild') continue;
+        if (s.piece !== 'foundation' && s.piece !== 'roof') continue;
+        if (Math.hypot(s.x - rawX, s.z - rawZ) <= 1.75) {
+          const topY = s.piece === 'foundation' ? s.y + FOUND_H : s.y + 0.22;
+          if (Math.abs(topY - player.pos.y) < 3.2 && topY > y) y = topY;
+        }
+      }
+      const rot = player.yaw + (this.buildRotDeg * Math.PI / 180);
+      const valid = baseY > WATER + 0.25 && t.slope(rawX, rawZ) < 0.92;
+      this.ghostPos.set(rawX, y, rawZ);
+      this.ghostRot = rot;
+      this.ghostValid = valid;
+      this.ghostBlockReason = valid ? null : 'water';
+      this.ghost.position.set(rawX, y + 0.02, rawZ);
+      this.ghost.rotation.y = rot;
+      this.ghost.visible = true;
+      this.ghostMat.color.set(valid ? 0x38bdf8 : 0xff3344);
+      this.aimedStruct = null;
+      this._updateAimHighlight(null);
+      return;
+    }
+
+    const piece = moving ? moving.piece : this.buildPiece;
+    const matId = moving ? moving.mat : this.buildMat;
     const key = `${piece}_${matId}`;
     const geo = this.buildGeos[key];
     if (!geo) {
@@ -558,32 +1055,45 @@ export class Structures {
     this._setGhostMesh(`fb_${key}`, geo);
     this.ghostType = 'freebuild';
 
-    const dist = 4.2;
-    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
-    const rawX = player.pos.x + fx * dist;
-    const rawZ = player.pos.z + fz * dist;
+    let gx, gz, rot;
+    if (this.freeMove) {
+      // Smooth continuous Free-Move placement following player movement & camera aim!
+      rot = player.yaw + (this.buildRotDeg * Math.PI / 180);
+      if (piece === 'wall_full' || piece === 'wall_door' || piece === 'wall_win' || piece === 'door') {
+        // Keep visible wall/door centered right on player's crosshair aim point so rotation pivots in place!
+        const edgeZ = -GRID / 2;
+        gx = rawX - edgeZ * Math.sin(rot);
+        gz = rawZ - edgeZ * Math.cos(rot);
+      } else {
+        gx = rawX;
+        gz = rawZ;
+      }
+    } else {
+      // Classic 3.0m architectural Grid-Snap mode
+      gx = Math.round(rawX / GRID) * GRID;
+      gz = Math.round(rawZ / GRID) * GRID;
+      const autoStep = Math.round(player.yaw / (Math.PI / 2));
+      rot = (autoStep + this.buildRotStep) * (Math.PI / 2);
+    }
 
-    // Snap cleanly onto the 3m architectural house grid!
-    let gx = Math.round(rawX / GRID) * GRID;
-    let gz = Math.round(rawZ / GRID) * GRID;
-
-    // Sample all 4 corners of the 3x3 tile so foundation floors NEVER let terrain grass poke through!
-    const t = this.G.terrain;
-    const baseY = t.getHeight(gx, gz);
+    const sampleX = this.freeMove ? rawX : gx;
+    const sampleZ = this.freeMove ? rawZ : gz;
+    const baseY = t.getHeight(sampleX, sampleZ);
     const maxCornerY = Math.max(
       baseY,
-      t.getHeight(gx - 1.45, gz - 1.45),
-      t.getHeight(gx + 1.45, gz - 1.45),
-      t.getHeight(gx - 1.45, gz + 1.45),
-      t.getHeight(gx + 1.45, gz + 1.45)
+      t.getHeight(sampleX - 1.35, sampleZ - 1.35),
+      t.getHeight(sampleX + 1.35, sampleZ - 1.35),
+      t.getHeight(sampleX - 1.35, sampleZ + 1.35),
+      t.getHeight(sampleX + 1.35, sampleZ + 1.35)
     );
+
     let snapFloorY = null;
-    let bestD = 3.6;
+    let bestD = this.freeMove ? 2.35 : 3.6;
     for (let i = 0; i < this.list.length; i++) {
       const s = this.list[i];
-      if (s.type !== 'freebuild') continue;
+      if (!s || s === moving || s.type !== 'freebuild') continue;
       if (s.piece !== 'foundation' && s.piece !== 'roof') continue;
-      const d = Math.hypot(s.x - gx, s.z - gz);
+      const d = Math.hypot(s.x - sampleX, s.z - sampleZ);
       if (d < bestD) {
         const topY = s.piece === 'foundation' ? s.y + FOUND_H : s.y + 0.22;
         if (Math.abs(topY - player.pos.y) < 3.6) {
@@ -597,11 +1107,9 @@ export class Structures {
     if (piece === 'foundation') {
       y = snapFloorY !== null ? Math.max(snapFloorY, maxCornerY - 0.15) : maxCornerY;
     } else if (piece === 'roof') {
-      // Roof always snaps cleanly to ceiling level (+WALL_H) above foundation/floor!
       const floorSurf = snapFloorY !== null ? (snapFloorY + FOUND_H) : Math.max(maxCornerY, player.pos.y);
       y = floorSurf + WALL_H;
     } else {
-      // Walls, doors, windows, corners, stairs sit flush on top of the foundation (or ground)
       if (snapFloorY !== null) {
         const firstFloor = snapFloorY + FOUND_H;
         y = player.pos.y > firstFloor + 2.1 ? firstFloor + WALL_H : firstFloor;
@@ -610,20 +1118,14 @@ export class Structures {
       }
     }
 
-    // Orient facing nearest 90° increment + user manual rotation offset
-    const autoStep = Math.round(player.yaw / (Math.PI / 2));
-    let rot = (autoStep + this.buildRotStep) * (Math.PI / 2);
-
-    // Smart auto-snap: when placing a Door piece, snap flush inside the nearest open wall_door frame!
+    // Smart doorway snap for Doors: snaps flush into nearby wall_door frame OR empty/broken world doorway!
     if (piece === 'door') {
-      let bestFrame = null, bestFD = 3.6;
+      let bestFrame = null, bestFD = this.freeMove ? 2.1 : 3.6;
       for (let i = 0; i < this.list.length; i++) {
         const s = this.list[i];
-        if (s.type !== 'freebuild' || s.piece !== 'wall_door') continue;
+        if (!s || s === moving || s.type !== 'freebuild' || s.piece !== 'wall_door') continue;
         if (Math.abs((s.y || 0) - player.pos.y) > 2.4) continue;
-        const c = Math.cos(s.rot || 0), sn = Math.sin(s.rot || 0);
-        const fxW = s.x + (-GRID / 2) * sn;
-        const fzW = s.z + (-GRID / 2) * c;
+        const [fxW, fzW] = this._doorCenterOf(s.x, s.z, s.rot || 0);
         const fd = Math.hypot(fxW - rawX, fzW - rawZ);
         if (fd < bestFD) { bestFD = fd; bestFrame = s; }
       }
@@ -632,22 +1134,63 @@ export class Structures {
         y = bestFrame.y;
         gz = bestFrame.z;
         rot = bestFrame.rot || 0;
+      } else if (this.G.props && Array.isArray(this.G.props.navBuildings)) {
+        // Snap neatly into open/broken world building doorways as well (overlap check below blocks occupied doors!)
+        let bestWD = null, bestWDist = 2.0;
+        for (let bi = 0; bi < this.G.props.navBuildings.length; bi++) {
+          const b = this.G.props.navBuildings[bi];
+          if (!b || !Array.isArray(b.doors)) continue;
+          for (let di = 0; di < b.doors.length; di++) {
+            const dr = b.doors[di];
+            const dwx = (dr.outX + dr.inX) * 0.5;
+            const dwz = (dr.outZ + dr.inZ) * 0.5;
+            const fd = Math.hypot(dwx - rawX, dwz - rawZ);
+            if (fd < bestWDist && Math.abs((b.baseY || 0) - player.pos.y) < 2.6) {
+              bestWDist = fd;
+              bestWD = { x: dwx, y: b.baseY || baseY, z: dwz, rot: Math.atan2(dr.outX - dr.inX, dr.outZ - dr.inZ) };
+            }
+          }
+        }
+        if (bestWD) {
+          const edgeZ = -GRID / 2;
+          rot = bestWD.rot;
+          gx = bestWD.x - edgeZ * Math.sin(rot);
+          gz = bestWD.z - edgeZ * Math.cos(rot);
+          y = bestWD.y;
+        }
       }
     }
 
     const pDef = BUILD_PIECES.find(p => p.id === piece);
     const mDef = BUILD_MATS.find(m => m.id === matId);
-    const hasRes = !!(pDef && mDef && this.G.inv.has(mDef.res, pDef.cost));
+    const hasRes = moving ? true : !!(pDef && mDef && this.G.inv.has(mDef.res, pDef.cost));
     const groundOk = baseY > WATER + 0.2;
-    const valid = groundOk && hasRes;
+    const overlapReason = this._checkPieceOverlap(piece, gx, y, gz, rot, moving);
+
+    let blockReason = null;
+    if (!groundOk) blockReason = 'water';
+    else if (overlapReason) blockReason = overlapReason;
+    else if (!hasRes) blockReason = 'res';
+    const valid = !blockReason;
 
     this.ghostPos.set(gx, y, gz);
     this.ghostRot = rot;
     this.ghostValid = valid;
+    this.ghostBlockReason = blockReason;
     this.ghost.position.set(gx, y + 0.02, gz);
     this.ghost.rotation.y = rot;
     this.ghost.visible = true;
-    this.ghostMat.color.set(valid ? 0x33ff88 : 0xff3344);
+    this.ghostMat.color.set(valid ? (moving ? 0x38bdf8 : 0x33ff88) : 0xff3344);
+
+    // Update crosshair-aimed built structure for contextual Move (تحريك) & Remove (إزالة) buttons!
+    if (!moving) {
+      const aimed = this.findAimedStructure(player);
+      this.aimedStruct = aimed;
+      this._updateAimHighlight(aimed);
+    } else {
+      this.aimedStruct = null;
+      this._updateAimHighlight(null);
+    }
   }
 
   tryPlaceCurrent() {
@@ -655,8 +1198,8 @@ export class Structures {
     if (!this.G.inv.has(this.ghostType)) return false;
     const placedType = this.ghostType;
     this.G.inv.remove(placedType, 1);
-    this.place(placedType, this.ghostPos.x, this.ghostPos.z, this.ghostRot);
-    if (this.G.mp) this.G.mp.broadcastStructurePlace(placedType, this.ghostPos.x, this.ghostPos.y, this.ghostPos.z, this.ghostRot, 'place');
+    const created = this.place(placedType, this.ghostPos.x, this.ghostPos.z, this.ghostRot);
+    if (this.G.mp) this.G.mp.broadcastStructurePlace(placedType, this.ghostPos.x, this.ghostPos.y, this.ghostPos.z, this.ghostRot, 'place', created ? created.uid : '');
     this.G.audio.place();
     if (this.G.ach) {
       if (placedType === 'workbench') this.G.ach.inc('workbenchPlaced', 1);
@@ -674,9 +1217,26 @@ export class Structures {
   }
 
   tryBuildPiece() {
+    // If actively moving an existing built piece, pressing Build/Fire confirms the relocation!
+    if (this.movingStruct) {
+      return this.confirmMoveStructure();
+    }
     const pDef = BUILD_PIECES.find(p => p.id === this.buildPiece);
     const mDef = BUILD_MATS.find(m => m.id === this.buildMat);
     if (!pDef || !mDef) return false;
+
+    // Strict overlap check (re-evaluated live so rapid taps NEVER stack two doors in the same doorway!)
+    const overlapReason = this._checkPieceOverlap(this.buildPiece, this.ghostPos.x, this.ghostPos.y, this.ghostPos.z, this.ghostRot, null);
+    if (overlapReason === 'door_exists') {
+      if (this.G.audio) this.G.audio.empty();
+      if (this.G.ui) this.G.ui.toast('⚠️ يوجد باب بالفعل في هذا المكان!');
+      return false;
+    }
+    if (overlapReason === 'overlap') {
+      if (this.G.audio) this.G.audio.empty();
+      if (this.G.ui) this.G.ui.toast('⚠️ يوجد مجسم مماثل بالفعل في هذا المكان!');
+      return false;
+    }
     if (!this.G.inv.has(mDef.res, pDef.cost)) {
       this.G.audio.empty();
       this.G.ui.toast(`⚠️ تحتاج ${pDef.cost} ${mDef.icon} ${mDef.name} لبناء ${pDef.name}`);
@@ -688,8 +1248,10 @@ export class Structures {
       return false;
     }
     this.G.inv.remove(mDef.res, pDef.cost);
-    this.placeFreeBuild(this.buildPiece, this.buildMat, this.ghostPos.x, this.ghostPos.y, this.ghostPos.z, this.ghostRot);
-    if (this.G.mp) this.G.mp.broadcastStructurePlace(this.buildPiece, this.ghostPos.x, this.ghostPos.y, this.ghostPos.z, this.ghostRot, this.buildMat);
+    const created = this.placeFreeBuild(this.buildPiece, this.buildMat, this.ghostPos.x, this.ghostPos.y, this.ghostPos.z, this.ghostRot);
+    if (this.G.mp) {
+      this.G.mp.broadcastStructurePlace(this.buildPiece, this.ghostPos.x, this.ghostPos.y, this.ghostPos.z, this.ghostRot, this.buildMat, created ? created.uid : '');
+    }
     if (this.G.ach) this.G.ach.inc('built', 1);
     this.G.audio.hammerBuild(this.buildMat);
     if (this.buildMat === 'wood') this.G.particles.wood(this.ghostPos.x, this.ghostPos.y + 0.8, this.ghostPos.z);
@@ -709,22 +1271,75 @@ export class Structures {
     return false;
   }
 
-  spawnRemotePiece(type, x, y, z, yaw, mat, silent = false) {
+  _findByUidOrPos(uid, x, y, z, sType) {
+    if (uid) {
+      const byId = this.list.find(s => s && s.uid === uid);
+      if (byId) return byId;
+    }
+    const nx = Number(x) || 0, ny = Number(y) || 0, nz = Number(z) || 0;
+    let best = null, bestD = 0.95;
+    for (let i = 0; i < this.list.length; i++) {
+      const s = this.list[i];
+      if (!s) continue;
+      if (sType && s.type !== sType && s.piece !== sType) continue;
+      const d = Math.hypot(s.x - nx, s.z - nz);
+      if (d < bestD && Math.abs((s.y || 0) - ny) < 1.1) {
+        bestD = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  spawnRemotePiece(type, x, y, z, yaw, mat, silent = false, uid = null) {
     try {
       const nx = Number(x) || 0, ny = Number(y) || 0, nz = Number(z) || 0, nrot = Number(yaw) || 0;
+      if (uid && this.list.some(s => s && s.uid === uid)) return null;
       if (mat === 'place') {
         const gy = this.G.terrain ? this.G.terrain.getHeight(nx, nz) : ny;
         if (this._hasStructureAt(type, null, nx, gy, nz)) return null;
-        const created = this.place(type, nx, nz, nrot);
+        const created = this.place(type, nx, nz, nrot, undefined, uid);
         if (!silent && created && this.G.audio) this.G.audio.place();
         return created;
       } else {
-        if (this._hasStructureAt('freebuild', type, nx, ny, nz)) return null;
-        const created = this.placeFreeBuild(type, mat || 'wood', nx, ny, nz, nrot);
+        if (type === 'door') {
+          const [dx, dz] = this._doorCenterOf(nx, nz, nrot);
+          if (this._hasDoorAt(dx, ny, dz, null)) return null;
+        } else if (this._hasStructureAt('freebuild', type, nx, ny, nz)) {
+          return null;
+        }
+        const created = this.placeFreeBuild(type, mat || 'wood', nx, ny, nz, nrot, undefined, uid);
         if (!silent && created && this.G.audio) this.G.audio.hammerBuild(mat || 'wood');
         return created;
       }
     } catch { return null; }
+  }
+
+  moveRemotePiece(uid, ox, oy, oz, x, y, z, yaw, sType, mat) {
+    try {
+      const s = this._findByUidOrPos(uid, ox, oy, oz, sType);
+      if (!s) {
+        // Fallback: if structure didn't exist yet locally, spawn it at its new position!
+        return this.spawnRemotePiece(sType, x, y, z, yaw, mat || 'wood', false, uid);
+      }
+      if (this.movingStruct === s) this.cancelMoveStructure(true);
+      const nx = Number(x) || 0, ny = Number(y) || 0, nz = Number(z) || 0, nrot = Number(yaw) || 0;
+      this._relocateStructure(s, nx, ny, nz, nrot);
+      if (this.G.particles) {
+        if (s.mat === 'stone' || s.mat === 'iron') this.G.particles.stone(nx, ny + 0.6, nz);
+        else this.G.particles.wood(nx, ny + 0.6, nz);
+      }
+      return s;
+    } catch { return null; }
+  }
+
+  removeRemotePiece(uid, x, y, z, sType) {
+    try {
+      const s = this._findByUidOrPos(uid, x, y, z, sType);
+      if (!s) return false;
+      this.remove(s);
+      return true;
+    } catch { return false; }
   }
 
   applyNetSnapshot(arr) {
@@ -732,9 +1347,9 @@ export class Structures {
     for (const s of arr) {
       if (!s) continue;
       if (s.type === 'freebuild' && s.piece && s.mat) {
-        this.spawnRemotePiece(s.piece, s.x, s.y !== undefined ? s.y : this.G.terrain.getHeight(s.x, s.z), s.z, s.rot || 0, s.mat, true);
+        this.spawnRemotePiece(s.piece, s.x, s.y !== undefined ? s.y : this.G.terrain.getHeight(s.x, s.z), s.z, s.rot || 0, s.mat, true, s.uid);
       } else if (s.type) {
-        this.spawnRemotePiece(s.type, s.x, s.y || 0, s.z, s.rot || 0, 'place', true);
+        this.spawnRemotePiece(s.type, s.x, s.y || 0, s.z, s.rot || 0, 'place', true, s.uid);
       }
     }
   }
@@ -768,11 +1383,11 @@ export class Structures {
     return this.list.map(s => {
       const hpVal = s.door ? s.door.hp : s.hp;
       if (s.type === 'freebuild') {
-        const out = { type: 'freebuild', piece: s.piece, mat: s.mat, x: s.x, y: s.y, z: s.z, rot: s.rot };
+        const out = { uid: s.uid, type: 'freebuild', piece: s.piece, mat: s.mat, x: s.x, y: s.y, z: s.z, rot: s.rot };
         if (Number.isFinite(hpVal)) out.hp = Math.round(hpVal);
         return out;
       }
-      return { type: s.type, x: s.x, z: s.z, rot: s.rot, hp: Math.round(hpVal) };
+      return { uid: s.uid, type: s.type, x: s.x, z: s.z, rot: s.rot, hp: Math.round(hpVal) };
     });
   }
 }

@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { ITEMS, RECIPES, BUILD_MATS, BUILD_PIECES } from './items.js';
 import { clamp } from './utils.js';
 import { formatBytes, APP_VERSION } from './updater.js';
@@ -14,9 +15,10 @@ import { TRADER_DEALS } from './worldEvents.js';
 const $ = (id) => document.getElementById(id);
 
 const CURRENT_RELEASE_NOTES = [
-  '• 🎙️ صوت نقي ومستقر بدون صدى أو صرير: تفعيل إلغاء الصدى العتادي (VOICE_COMMUNICATION + AEC) + عزل صوت السماعة التلقائي وموازن صوت ناعم لثبات صوتك وصوت صديقك!',
-  '• 🔫 مجسمات ثلاثية الأبعاد كاملة لكل الأغراض الساقطة (44 مجسماً): الأسلحة والفأس والمعول والمطرقة والساطور وحقيبة الإسعاف والرصاص والخشب والحديد والوقود وغيرها تسقط كمجسمات حقيقية كاملة وليست مربعات، مع إصلاح تناثر غنائم الصناديق داخل المنازل والطوابق!',
-  '• 🎯 التقاط دقيق بالمؤشر في منتصف الشاشة: وجّه المؤشر نحو الغرض الذي تريده من بين الأغراض الساقطة على الأرض والتقطه بدقة مع مزامنة فورية مع صديقك!',
+  '• 🏔️ فيزياء السقوط والموت الواقعية على المرتفعات (اللاعب والزومبي + تزامن Co-Op): السقوط من الجبال ينزلق ويتدحرج واقعياً مع محاذاة الجسم لسطح المنحدر بدون اختراق الصخور، وتمزيق الأطراف يحدث فقط عند وجود زومبي فعلي يهاجم الجثة!',
+  '• 🚪 إصلاح تداخل الأبواب: منع وضع بابين (خشبي وحديدي) في نفس المكان أو فوق باب قائم، مع إمكانية تركيب الأبواب بسلاسة في الفتحات الفارغة والمكسورة.',
+  '• 🧱 قائمة مطرقة البناء ثلاثية الأبعاد (شفافة 10% وتملأ زوايا الشاشة): زر مخصص يفتح قائمة 3D واضحة لجميع مجسمات البناء بدون كتابة مزدحمة + وضع «تحريك حر» لتحريك المجسم معك لأي مكان بدقة!',
+  '• ✋ تحريك وإزالة المجسمات المبنية + إرجاع الموارد + مزامنة الأصدقاء: وجّه المطرقة لأي مجسم بنيته ليظهر زر «تحريك» لنقله لمكان جديد أو زر «إزالة» لهدمه واسترجاع موارد البناء بالكامل!',
 ].join('\n');
 
 const DEFAULT_FOOT = {
@@ -60,6 +62,11 @@ export class UI {
   constructor(G) {
     this.G = G;
     this.craftOpen = false;
+    this.buildMenuOpen = false;
+    this._buildThumbCache = new Map();
+    this._bmRT = null;
+    this._bmScene = null;
+    this._bmCam = null;
     this.pauseOpen = false;
     this.settingsOpen = false;
     this.editorMode = null; // null | 'foot' | 'drive'
@@ -1658,23 +1665,330 @@ export class UI {
     $('wardrobe-modal').classList.remove('hidden');
   }
 
-  // ----- Construction Hammer Free-Build Bar & Guide -----
+  // ----- v1.7.9.5 Construction Hammer Action HUD & 10%-Transparent Full-Screen 3D Model Picker -----
   _bindBuildBar() {
-    if ($('btn-build-rot')) {
-      $('btn-build-rot').addEventListener('pointerdown', (e) => {
+    const bindTap = (id, fn) => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
-        if (this.G.structures) this.G.structures.rotateBuild();
+        e.preventDefault();
+        fn(e);
       });
-    }
-    if ($('btn-build-guide')) {
-      $('btn-build-guide').addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        if (this.G.weapons) this.G.weapons.triggerDown = false;
-        $('build-guide-modal').classList.remove('hidden');
-      });
-    }
+    };
+    bindTap('btn-build-menu', () => this.toggleBuildMenu());
+    bindTap('btn-build-menu-close', () => this.closeBuildMenu());
+    bindTap('btn-build-rot', () => {
+      if (this.G.structures) this.G.structures.rotateBuild();
+    });
+    bindTap('btn-build-mode', () => {
+      if (this.G.structures && this.G.structures.toggleFreeMove) this.G.structures.toggleFreeMove();
+    });
+    bindTap('btn-build-move', () => {
+      if (this.G.structures && this.G.structures.startMoveStructure) this.G.structures.startMoveStructure();
+    });
+    bindTap('btn-build-remove', () => {
+      if (this.G.structures && this.G.structures.dismantleStructure) this.G.structures.dismantleStructure();
+    });
+    bindTap('btn-build-confirm', () => {
+      if (this.G.structures && this.G.structures.confirmMoveStructure) this.G.structures.confirmMoveStructure();
+    });
+    bindTap('btn-build-cancel', () => {
+      if (this.G.structures && this.G.structures.cancelMoveStructure) this.G.structures.cancelMoveStructure(false);
+    });
+    bindTap('btn-build-guide', () => {
+      if (this.G.weapons) this.G.weapons.triggerDown = false;
+      this.closeBuildMenu();
+      if ($('build-guide-modal')) $('build-guide-modal').classList.remove('hidden');
+    });
     if ($('btn-guide-close')) {
       $('btn-guide-close').onclick = () => $('build-guide-modal').classList.add('hidden');
+    }
+    const ov = $('build-menu-overlay');
+    if (ov) {
+      ov.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        if (e.target === ov || e.target === $('bm-grid')) this.closeBuildMenu();
+      });
+    }
+  }
+
+  // Renders crisp, transparent-background 3D model thumbnails directly from Three.js buildPieceGeo
+  // Reuses G.renderer via a single tiny WebGLRenderTarget (ZERO extra WebGL contexts!) with software 3D fallback.
+  _renderBuildPieceThumb(pieceId, matId) {
+    const key = `${pieceId}_${matId}`;
+    if (this._buildThumbCache.has(key)) return this._buildThumbCache.get(key);
+    const st = this.G && this.G.structures;
+    const geo = st && st.buildGeos && st.buildGeos[key];
+    if (!geo) return '';
+
+    const S = 192;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    const bb = geo.boundingBox;
+    const center = new THREE.Vector3();
+    const size = new THREE.Vector3();
+    bb.getCenter(center);
+    bb.getSize(size);
+    const radius = Math.max(0.65, size.length() * 0.5);
+
+    // Iconic per-piece 3/4 camera angle so every piece shape is immediately unmistakable!
+    let az = 0.58, el = 0.34, distMult = 2.45;
+    if (pieceId === 'foundation' || pieceId === 'roof') { az = 0.72; el = 0.58; distMult = 2.30; }
+    else if (pieceId === 'stairs') { az = 0.96; el = 0.42; distMult = 2.38; }
+    else if (pieceId === 'corner') { az = 0.80; el = 0.38; distMult = 2.40; }
+    else if (pieceId === 'door') { az = 0.46; el = 0.22; distMult = 2.20; }
+    else if (pieceId === 'wall_door' || pieceId === 'wall_win' || pieceId === 'wall_full') { az = 0.46; el = 0.24; distMult = 2.35; }
+
+    const dist = radius * distMult;
+    const camPos = new THREE.Vector3(
+      Math.sin(az) * Math.cos(el) * dist,
+      Math.sin(el) * dist,
+      Math.cos(az) * Math.cos(el) * dist
+    );
+
+    let dataUrl = '';
+    const renderer = this.G && this.G.renderer;
+    if (renderer && typeof renderer.readRenderTargetPixels === 'function' && typeof document !== 'undefined') {
+      try {
+        if (!this._bmRT) {
+          this._bmRT = new THREE.WebGLRenderTarget(S, S, {
+            minFilter: THREE.LinearFilter,
+            magFilter: THREE.LinearFilter,
+            format: THREE.RGBAFormat,
+            type: THREE.UnsignedByteType,
+            depthBuffer: true,
+          });
+          this._bmScene = new THREE.Scene();
+          this._bmCam = new THREE.PerspectiveCamera(34, 1, 0.1, 40);
+          const hemi = new THREE.HemisphereLight(0xf8fbff, 0x3b4858, 1.55);
+          const keyL = new THREE.DirectionalLight(0xfff6e5, 2.15);
+          keyL.position.set(5, 8, 7);
+          const rimL = new THREE.DirectionalLight(0x7dd3fc, 0.95);
+          rimL.position.set(-6, 3, -5);
+          this._bmScene.add(hemi, keyL, rimL);
+        }
+
+        const isIron = matId === 'iron';
+        const previewMat = new THREE.MeshPhongMaterial({
+          vertexColors: true,
+          shininess: isIron ? 75 : 14,
+          specular: new THREE.Color(isIron ? 0xaad0ef : 0x262626),
+        });
+        const mesh = new THREE.Mesh(geo, previewMat);
+        mesh.position.set(-center.x, -center.y, -center.z);
+        this._bmScene.add(mesh);
+
+        this._bmCam.position.copy(camPos);
+        this._bmCam.lookAt(0, 0, 0);
+        this._bmCam.updateMatrixWorld(true);
+
+        const prevRT = renderer.getRenderTarget();
+        const prevCol = new THREE.Color();
+        renderer.getClearColor(prevCol);
+        const prevAlpha = renderer.getClearAlpha();
+        const prevAuto = renderer.autoClear;
+        const prevShadows = renderer.shadowMap ? renderer.shadowMap.enabled : false;
+
+        if (renderer.shadowMap) renderer.shadowMap.enabled = false;
+        renderer.autoClear = true;
+        renderer.setRenderTarget(this._bmRT);
+        renderer.setClearColor(0x000000, 0);
+        renderer.clear(true, true, true);
+        renderer.render(this._bmScene, this._bmCam);
+
+        const pixels = new Uint8Array(S * S * 4);
+        renderer.readRenderTargetPixels(this._bmRT, 0, 0, S, S, pixels);
+
+        // Restore renderer state 100% identically
+        renderer.setRenderTarget(prevRT);
+        renderer.setClearColor(prevCol, prevAlpha);
+        renderer.autoClear = prevAuto;
+        if (renderer.shadowMap) renderer.shadowMap.enabled = prevShadows;
+
+        this._bmScene.remove(mesh);
+        previewMat.dispose();
+
+        const cv = document.createElement('canvas');
+        cv.width = S;
+        cv.height = S;
+        const ctx = cv.getContext('2d');
+        const img = ctx.createImageData(S, S);
+        const dst = img.data;
+        for (let y = 0; y < S; y++) {
+          const srcOff = (S - 1 - y) * S * 4;
+          const dstOff = y * S * 4;
+          dst.set(pixels.subarray(srcOff, srcOff + S * 4), dstOff);
+        }
+        ctx.putImageData(img, 0, 0);
+        dataUrl = cv.toDataURL('image/png');
+      } catch {
+        dataUrl = '';
+      }
+    }
+
+    // Pure-JS 3D software triangle projection fallback (works even without WebGL readback!)
+    if (!dataUrl && typeof document !== 'undefined') {
+      try {
+        const cv = document.createElement('canvas');
+        cv.width = S;
+        cv.height = S;
+        const ctx = cv.getContext('2d');
+        if (ctx) {
+          const cam = new THREE.PerspectiveCamera(34, 1, 0.1, 40);
+          cam.position.copy(camPos);
+          cam.lookAt(0, 0, 0);
+          cam.updateMatrixWorld(true);
+          cam.updateProjectionMatrix();
+          const mvp = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+          const pos = geo.attributes.position;
+          const col = geo.attributes.color;
+          const idx = geo.index;
+          const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+          const tris = [];
+          const v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
+          const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), nrm = new THREE.Vector3();
+          const lightDir = new THREE.Vector3(0.48, 0.78, 0.42).normalize();
+          const p0 = new THREE.Vector3(), p1 = new THREE.Vector3(), p2 = new THREE.Vector3();
+
+          for (let i = 0; i < triCount; i++) {
+            const i0 = idx ? idx.getX(i * 3) : i * 3;
+            const i1 = idx ? idx.getX(i * 3 + 1) : i * 3 + 1;
+            const i2 = idx ? idx.getX(i * 3 + 2) : i * 3 + 2;
+            v0.fromBufferAttribute(pos, i0).sub(center);
+            v1.fromBufferAttribute(pos, i1).sub(center);
+            v2.fromBufferAttribute(pos, i2).sub(center);
+            e1.subVectors(v1, v0);
+            e2.subVectors(v2, v0);
+            nrm.crossVectors(e1, e2).normalize();
+
+            p0.copy(v0).applyMatrix4(mvp);
+            p1.copy(v1).applyMatrix4(mvp);
+            p2.copy(v2).applyMatrix4(mvp);
+
+            const sx0 = (p0.x * 0.5 + 0.5) * S, sy0 = (0.5 - p0.y * 0.5) * S;
+            const sx1 = (p1.x * 0.5 + 0.5) * S, sy1 = (0.5 - p1.y * 0.5) * S;
+            const sx2 = (p2.x * 0.5 + 0.5) * S, sy2 = (0.5 - p2.y * 0.5) * S;
+            const cross2D = (sx1 - sx0) * (sy2 - sy0) - (sy1 - sy0) * (sx2 - sx0);
+            if (cross2D >= 0) continue; // backface cull
+
+            const ndl = Math.max(0, nrm.dot(lightDir));
+            const lit = 0.42 + ndl * 0.72;
+            const r = col ? Math.min(255, Math.round(col.getX(i0) * 255 * lit)) : 165;
+            const g = col ? Math.min(255, Math.round(col.getY(i0) * 255 * lit)) : 145;
+            const b = col ? Math.min(255, Math.round(col.getZ(i0) * 255 * lit)) : 120;
+            tris.push({ z: (p0.z + p1.z + p2.z) / 3, sx0, sy0, sx1, sy1, sx2, sy2, fill: `rgb(${r},${g},${b})` });
+          }
+          tris.sort((a, b) => b.z - a.z);
+          for (let i = 0; i < tris.length; i++) {
+            const tr = tris[i];
+            ctx.beginPath();
+            ctx.moveTo(tr.sx0, tr.sy0);
+            ctx.lineTo(tr.sx1, tr.sy1);
+            ctx.lineTo(tr.sx2, tr.sy2);
+            ctx.closePath();
+            ctx.fillStyle = tr.fill;
+            ctx.fill();
+          }
+          dataUrl = cv.toDataURL('image/png');
+        }
+      } catch {
+        dataUrl = '';
+      }
+    }
+
+    if (dataUrl) this._buildThumbCache.set(key, dataUrl);
+    return dataUrl;
+  }
+
+  toggleBuildMenu() {
+    if (this.buildMenuOpen) this.closeBuildMenu();
+    else this.openBuildMenu();
+  }
+
+  openBuildMenu() {
+    const ov = $('build-menu-overlay');
+    if (!ov || !this.G.structures) return;
+    if (this.G.weapons) this.G.weapons.triggerDown = false;
+    this.buildMenuOpen = true;
+    this.renderBuildMenu();
+    ov.classList.remove('hidden');
+  }
+
+  closeBuildMenu() {
+    this.buildMenuOpen = false;
+    const ov = $('build-menu-overlay');
+    if (ov) ov.classList.add('hidden');
+  }
+
+  renderBuildMenu() {
+    const st = this.G && this.G.structures;
+    const inv = this.G && this.G.inv;
+    if (!st || !inv) return;
+
+    const matsBox = $('bm-mats');
+    if (matsBox) {
+      matsBox.innerHTML = '';
+      for (const m of BUILD_MATS) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'bm-mat-btn' + (st.buildMat === m.id ? ' active' : '');
+        b.textContent = `${m.icon} ${inv.count(m.res)}`;
+        b.title = m.name;
+        b.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          st.selectBuild(null, m.id);
+          this.renderBuildMenu();
+        });
+        matsBox.appendChild(b);
+      }
+    }
+
+    const grid = $('bm-grid');
+    if (grid) {
+      const mDef = BUILD_MATS.find(m => m.id === st.buildMat) || BUILD_MATS[0];
+      const have = inv.count(mDef.res);
+      grid.innerHTML = '';
+      for (const p of BUILD_PIECES) {
+        const tile = document.createElement('button');
+        tile.type = 'button';
+        tile.className = 'bm-tile' + (st.buildPiece === p.id ? ' active' : '') + (have < p.cost ? ' no-res' : '');
+        tile.setAttribute('aria-label', p.name);
+        tile.title = `${p.name} (${p.cost} ${mDef.name})`;
+
+        const thumbUrl = this._renderBuildPieceThumb(p.id, st.buildMat);
+        if (thumbUrl) {
+          const img = document.createElement('img');
+          img.className = 'bm-3d-img';
+          img.src = thumbUrl;
+          img.alt = '';
+          tile.appendChild(img);
+        } else {
+          const ico = document.createElement('span');
+          ico.style.fontSize = '42px';
+          ico.textContent = p.icon;
+          tile.appendChild(ico);
+        }
+
+        const badge = document.createElement('span');
+        badge.className = 'bm-cost-badge';
+        badge.textContent = `${mDef.icon} ${p.cost}`;
+        tile.appendChild(badge);
+
+        if (st.buildPiece === p.id) {
+          const dot = document.createElement('span');
+          dot.className = 'bm-active-dot';
+          tile.appendChild(dot);
+        }
+
+        tile.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          st.selectBuild(p.id, null);
+          this.closeBuildMenu();
+        });
+        grid.appendChild(tile);
+      }
     }
   }
 
@@ -1683,35 +1997,53 @@ export class UI {
     if (!bar) return;
     const holdingHammer = !!(this.G.started && this.G.weapons && this.G.weapons.current === 'hammer' && this.G.player && !this.G.player.vehicle);
     bar.classList.toggle('hidden', !holdingHammer);
-    if (!holdingHammer || !this.G.structures) return;
-
+    if (!holdingHammer) {
+      if (this.buildMenuOpen) this.closeBuildMenu();
+      return;
+    }
     const st = this.G.structures;
     const inv = this.G.inv;
-    const matsBox = $('bb-mats');
-    matsBox.innerHTML = '';
-    for (const m of BUILD_MATS) {
-      const b = document.createElement('button');
-      b.className = 'bb-btn' + (st.buildMat === m.id ? ' active' : '');
-      b.textContent = `${m.icon} ${m.name} (${inv.count(m.res)})`;
-      b.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        st.selectBuild(null, m.id);
-      });
-      matsBox.appendChild(b);
+    if (!st || !inv) return;
+
+    const pDef = BUILD_PIECES.find(p => p.id === st.buildPiece) || BUILD_PIECES[0];
+    const mDef = BUILD_MATS.find(m => m.id === st.buildMat) || BUILD_MATS[0];
+    const thumb = $('bb-cur-thumb');
+    const ico = $('bb-cur-ico');
+    const costEl = $('bb-cur-cost');
+    const thumbUrl = this._renderBuildPieceThumb(st.buildPiece, st.buildMat);
+    if (thumb && ico) {
+      if (thumbUrl) {
+        thumb.src = thumbUrl;
+        thumb.classList.remove('hidden');
+        ico.classList.add('hidden');
+      } else {
+        thumb.classList.add('hidden');
+        ico.classList.remove('hidden');
+        ico.textContent = pDef.icon;
+      }
+    }
+    if (costEl) {
+      costEl.textContent = `${mDef.icon}${inv.count(mDef.res)}`;
     }
 
-    const piecesBox = $('bb-pieces');
-    piecesBox.innerHTML = '';
-    for (const p of BUILD_PIECES) {
-      const b = document.createElement('button');
-      b.className = 'bb-btn' + (st.buildPiece === p.id ? ' active' : '');
-      b.textContent = `${p.icon} ${p.name} (${p.cost})`;
-      b.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        st.selectBuild(p.id, null);
-      });
-      piecesBox.appendChild(b);
+    const modeBtn = $('btn-build-mode');
+    if (modeBtn) {
+      modeBtn.classList.toggle('active', !!st.freeMove);
+      modeBtn.textContent = st.freeMove ? '🧭 حر' : '🧲 شبكي';
     }
+
+    const moving = st.movingStruct;
+    const aimed = moving ? null : st.aimedStruct;
+    const moveRow = $('bb-moving-row');
+    const tgtRow = $('bb-target-row');
+    const tgtLbl = $('bb-target-lbl');
+    if (moveRow) moveRow.classList.toggle('hidden', !moving);
+    if (tgtRow) tgtRow.classList.toggle('hidden', !aimed);
+    if (aimed && tgtLbl && st.getStructureLabel) {
+      tgtLbl.textContent = st.getStructureLabel(aimed);
+    }
+
+    if (this.buildMenuOpen) this.renderBuildMenu();
   }
 
   // ----- In-Game GitHub Auto-Updater UI -----
@@ -1880,7 +2212,8 @@ export class UI {
     $('touch-foot').classList.toggle('hidden', driving);
     $('touch-drive').classList.toggle('hidden', !driving);
     $('hotbar').classList.toggle('hidden', driving && !isPassenger);
-    if ($('build-bar')) $('build-bar').classList.toggle('hidden', driving || !this.G.weapons || this.G.weapons.current !== 'hammer');
+    if (driving && this.buildMenuOpen) this.closeBuildMenu();
+    this.syncBuildBar();
 
     // Show steering/gas pedals ONLY for Driver; show Passenger Lean-Out Attack controls ONLY for Front Passenger!
     const driverIds = ['td-left', 'td-right', 'td-gas', 'td-rev', 'td-brake', 'td-lights'];
@@ -2925,6 +3258,11 @@ export class UI {
         return;
       }
       if (!G.started || !G.player) return;
+      if (e.code === 'Escape' && this.buildMenuOpen) {
+        e.preventDefault();
+        this.closeBuildMenu();
+        return;
+      }
       G.player.keys[e.code] = true;
 
       const act = G.input ? G.input.actionForKey(e.code, !!G.player.vehicle) : null;
@@ -2935,6 +3273,11 @@ export class UI {
       }
 
       if (this.craftOpen || this.pauseOpen || this.settingsOpen || this.editorMode) return;
+      if (e.code === 'KeyB' && G.weapons && G.weapons.current === 'hammer' && !G.player.vehicle) {
+        this.toggleBuildMenu();
+        return;
+      }
+      if (this.buildMenuOpen) return;
       if (e.code === 'KeyQ' && G.player.vehicle && G.player.vehSeat === 'passenger') {
         G.player.toggleVehicleLean();
       } else if (e.code === 'KeyG' && G.player.interactTarget && G.player.interactTarget.kind === 'vehicle') {
@@ -2950,7 +3293,7 @@ export class UI {
     const canvas = G.renderer.domElement;
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('mousedown', (e) => {
-      if (!G.started || !G.weapons || this.craftOpen || this.pauseOpen || this.settingsOpen || this.editorMode || G.settings.touch) return;
+      if (!G.started || !G.weapons || this.craftOpen || this.buildMenuOpen || this.pauseOpen || this.settingsOpen || this.editorMode || G.settings.touch) return;
       G.audio.init();
       if (document.pointerLockElement !== canvas) { canvas.requestPointerLock?.(); return; }
       if (e.button === 0) { G.weapons.triggerDown = true; G.weapons.fireOnce(); }
@@ -2958,12 +3301,12 @@ export class UI {
     });
     window.addEventListener('mouseup', () => { if (G.weapons) G.weapons.triggerDown = false; });
     window.addEventListener('mousemove', (e) => {
-      if (G.player && document.pointerLockElement === canvas && !this.craftOpen && !this.pauseOpen && !this.settingsOpen) {
+      if (G.player && document.pointerLockElement === canvas && !this.craftOpen && !this.buildMenuOpen && !this.pauseOpen && !this.settingsOpen) {
         G.player.look(e.movementX, e.movementY);
       }
     });
     window.addEventListener('wheel', (e) => {
-      if (!G.started || !G.player || this.craftOpen || this.pauseOpen || this.settingsOpen || (G.player.vehicle && G.player.vehSeat !== 'passenger')) return;
+      if (!G.started || !G.player || this.craftOpen || this.buildMenuOpen || this.pauseOpen || this.settingsOpen || (G.player.vehicle && G.player.vehSeat !== 'passenger')) return;
       const bar = G.inv.hotbar();
       if (bar.length < 2) return;
       const cur = Math.max(0, bar.indexOf(G.weapons.current));
@@ -3499,6 +3842,22 @@ export class UI {
     }
     if ($('btn-humvee-turret')) {
       $('btn-humvee-turret').classList.toggle('hidden', !(p.vehicle && p.vehicle.hasTurret));
+    }
+    // v1.7.9.5 Live contextual Move (تحريك) & Remove (إزالة) HUD sync when holding Building Hammer
+    const holdingHammer = !!(G.weapons && G.weapons.current === 'hammer' && !p.vehicle && G.structures);
+    const movingS = holdingHammer ? G.structures.movingStruct : null;
+    const aimedS = (holdingHammer && !movingS) ? G.structures.aimedStruct : null;
+    if (C._movingS !== movingS || C._aimedS !== aimedS) {
+      C._movingS = movingS;
+      C._aimedS = aimedS;
+      const moveRow = $('bb-moving-row');
+      const tgtRow = $('bb-target-row');
+      const tgtLbl = $('bb-target-lbl');
+      if (moveRow) moveRow.classList.toggle('hidden', !movingS);
+      if (tgtRow) tgtRow.classList.toggle('hidden', !aimedS);
+      if (aimedS && tgtLbl && G.structures.getStructureLabel) {
+        tgtLbl.textContent = G.structures.getStructureLabel(aimedS);
+      }
     }
     if (this._mapTick >= mapStep) { this._mapTick = 0; this._drawMinimap(); }
   }
