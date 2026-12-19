@@ -37,6 +37,7 @@ var _shake_t: float = 0.0
 var _swing_t: float = 0.0
 var _swing_dur: float = 0.42
 var _sniper_aim_t: float = 0.0
+var _step_cd: float = 0.0
 
 # Fall-damage & landing roll tracking
 var _was_airborne: bool = false
@@ -331,7 +332,8 @@ func _sync_camera_mode() -> void:
 		_fp_rig.visible = is_fp_now and (not scoped) and (not in_vehicle) and (not is_emoting())
 	var w: Dictionary = current_weapon()
 	var sc_fov: float = float(w.get("scope_fov", 52.0))
-	camera.fov = sc_fov if scoped else 72.0
+	var base_fov: float = game.settings.fov if (game != null and game.settings != null) else 72.0
+	camera.fov = sc_fov if scoped else base_fov
 
 func set_in_vehicle(flag: bool) -> void:
 	in_vehicle = flag
@@ -562,6 +564,7 @@ func fire_once() -> void:
 	if any_hit and game != null:
 		if game.sfx != null:
 			game.sfx.play("headshot" if any_head else "hit", -4.0)
+			game.sfx.play_gore(any_head)
 		if game.hud != null:
 			game.hud.show_hitmarker(any_head)
 
@@ -615,6 +618,8 @@ func _place_build_piece() -> void:
 		game.world.add_static_box(_build_pos, Vector3(3.0, 2.8, 0.24), mat, Vector3(0.0, snap_yaw_deg, 0.0))
 	else:
 		game.world.add_static_box(_build_pos, Vector3(2.8, 0.24, 3.8), mat, Vector3(30.0, snap_yaw_deg, 0.0))
+	if game.has_method("record_built_piece"):
+		game.record_built_piece(build_piece_idx, _build_pos, snap_yaw_deg)
 	if game.sfx != null:
 		game.sfx.play("build", -4.0)
 
@@ -743,8 +748,18 @@ func _physics_process(delta: float) -> void:
 			var rb: RigidBody3D = col_obj as RigidBody3D
 			rb.apply_central_impulse(-c.get_normal() * 14.0)
 
-	# 10-Second Idle Weapon Inspection Timer In-Game!
+	# 10-Second Idle Weapon Inspection Timer In-Game + Surface Footsteps!
 	var h_spd: float = Vector2(velocity.x, velocity.z).length()
+	if is_on_floor() and h_spd > 1.0 and not is_rolling():
+		_step_cd -= delta
+		if _step_cd <= 0.0:
+			_step_cd = clampf(0.56 - h_spd * 0.032, 0.25, 0.52)
+			if game != null and game.sfx != null:
+				var r_dist: float = Vector2(global_position.x, global_position.z).length()
+				var step_snd: String = "step_concrete" if (r_dist < 24.0 or global_position.y > 1.2) else "step_grass"
+				game.sfx.play(step_snd, -12.0 if crouching else -8.0, 0.14)
+	else:
+		_step_cd = 0.08
 	var inspect_u: float = 0.0
 	var is_still: bool = is_on_floor() and h_spd < 0.25 and not fire_held and _reload_t <= 0.0 and not scoped and not is_rolling() and not is_emoting() and _swing_t <= 0.0
 	if is_still:

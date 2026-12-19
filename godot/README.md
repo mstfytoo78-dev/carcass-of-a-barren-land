@@ -1,21 +1,21 @@
-# ⚡ Zombie Dayjur 2.1 — Godot 4 + Jolt Physics Edition
+# ⚡ Zombie Dayjur v1.8.2 — Godot 4 + Jolt Physics Edition
 
-Native 3D Android build of **Zombie Dayjur** powered by **Godot 4.4** and **built-in Jolt Physics** (`physics/3d/physics_engine="Jolt Physics"`), packaged under `com.zombiesurvival.godot` so players can install and test it side-by-side with `v1.8.1`.
+Native 3D Android build of **Zombie Dayjur** powered by **Godot 4.4** and **built-in Jolt Physics** (`physics/3d/physics_engine="Jolt Physics"`), migrating the complete `v1.8.1` game into native Godot across Milestones A → E.
 
-## Core Modules
-- `project.godot` — Godot 4.4 config (`2.1.0-jolt`) with native **Jolt Physics** + mobile OpenGL ES 3.0 (`gl_compatibility`) + continuous collision detection.
-- `scripts/game_data.gd` (`GameData`) — Central catalog for 6 tactical outfits, 14 weapons with combat stats, 8 dances/emotes, and profile avatars.
-- `scripts/profile.gd` (`PlayerProfile`) — Persistent `ConfigFile` (`user://profile.cfg`) saving player name, avatar, ID, outfit, lobby weapon, and quick emote.
-- `scripts/weapon_factory.gd` (`WeaponFactory`) — Exact alignment for all 7 real `.glb` weapon models (`m4a1`, `akm`, `sniper`, `pkm`, `colt-handgun`, `camping-hatchet`, `cleaver`) including bind-pose raw mesh extraction for skinned GLBs, plus procedural 3D models (`shotgun`, `flare_gun`, `bat`, `hammer`, `spear`, `bow`) and 2-bone IK grip/muzzle sockets.
-- `scripts/character_rig.gd` (`CharacterRig`) — Unified Spec-Ops operator rig powering the **Lobby Hero**, **In-Game 3rd-Person body**, and **Outfit-Matched 1st-Person arms** (sleeves + fingerless tactical gloves), with analytical 2-bone arm IK, weapon-accurate poses (1-hand extended forward pistol, 1-hand right-shoulder sniper carry ↔ 2-hand aim, forward-edge melee + chop swing, 2-hand rifles), walk knee-bend, crouch, 360° forward landing roll, 10s idle weapon inspection, and 8 full-body dances.
-- `scripts/lobby.gd` (`LobbyManager`) — Isolated 3D PUBG-style Lobby stage (glowing pedestal, campfire + embers, real GLB wall weapon rack, moonlit barred window with animated passing/waving zombies, lobby MP3 music, 360° drag-to-rotate hero) + full-height right-side Vault menu (right-edge Clothes/Weapons/Dances tabs + touch drag-scroll item list, zero focus marks).
-- `scripts/player.gd` (`PlayerController`) — Jolt `CharacterBody3D` Spec-Ops controller with 1P/3P `CharacterRig` sync, data-driven 8+ weapon loadout, multi-pellet shotgun, sniper carry/aim transition, melee swings, fixed fall-damage & landing roll rules (`<2m` none, `2–3.5m` roll/0 dmg, `>3.5m` roll + scaled dmg), 10s idle inspect, emotes, bouncing Jolt `RigidBody3D` grenades, and quick-building.
-- `scripts/world_builder.gd` (`WorldBuilder`) — Procedural rolling terrain trimesh, walkable 2-story concrete compound with stairs & roof, watchtower, stunt ramp, stackable `RigidBody3D` crates, and chain-detonating explosive fuel barrels.
-- `scripts/zombie.gd` & `scripts/ragdoll.gd` — Smart Jolt zombies (Walker, Runner, Brute) with 2.5x headshots and full **6-limb articulated Jolt Ragdolls** (`RigidBody3D` + `ConeTwistJoint3D`).
-- `scripts/vehicle.gd` (`TacticalVehicle`) — True 4-wheel `VehicleBody3D` + `VehicleWheel3D` AWD Tactical SUV with real spring suspension, chase camera, and zombie roadkill physics.
-- `scripts/hud.gd` (`GameHUD`) — True per-finger multi-touch Arabic HUD (zero blue focus marks), dynamic N-weapon hotbar, 8-dance quick emote bar, native Pause → Lobby menu, driving pads, and desktop keyboard/mouse support.
-- `scripts/sfx_gen.gd` (`SfxGen`) — Built-in 16-bit PCM WAV procedural sound effects engine (gunshots, shotgun blast, explosions, swings, landing roll, reload, hits, UI clicks).
-- `scripts/main.gd` (`ZombieGame`) — Coordinates Lobby ↔ Match lifecycle, dynamic lighting, wave spawner, explosion propagation, and automated headless Phase 1 self-test (`-- --selftest`).
+## Stage A Modules (`v1.8.2`)
+- `project.godot` & `export_presets.cfg` — Godot 4.4 (`1.8.2`, `versionCode=54`) with Jolt Physics, continuous CD, mobile GLES3, and dynamic 3D resolution scaling (`480p`–`4K` / Ultra-Smooth 60 FPS).
+- `scripts/icon_gen.gd` (`IconGen`) — Procedural 64×64 crisp RGBA vector-raster icon cache replacing broken Android color emojis across all HUD, Lobby, Vault, Worlds, and Settings controls.
+- `scripts/game_data.gd` (`GameData`) — 6 tactical outfits, 14 weapons with combat stats, 8 dances/emotes, and avatars.
+- `scripts/settings_data.gd` (`GameSettings`) — Persistent settings (`user://settings.cfg`) for Graphics (`480p–4K`, Ultra-Smooth/Low/Med/High/Ultra, Shadows, HDR), Audio sliders, Sensitivity/FOV, 8 languages, and customizable HUD button positions/scales (including Mic, Speaker & Chat).
+- `scripts/profile.gd` (`PlayerProfile`) — Persistent player profile (`user://profile.cfg`) with IconGen avatar emblems, Level/XP progression curve, career stats, achievements, and cloud account linking.
+- `scripts/world_save.gd` (`WorldSaveManager`) — Saved Worlds index (`user://worlds_index.json`) & per-world auto-save (`user://worlds/<id>.json`) storing world name, seed, keep-inventory mode, day, kills, player position, and built structures.
+- `scripts/cloud_services.gd` (`CloudServices`) — Live `HTTPRequest` integration with real global rankings (`leaderboard.json`), Cloudflare Workers Cloud Account Vault (`/vault/`), and 6-player squad room code generator.
+- `scripts/sfx_gen.gd` (`SfxGen`) — Hybrid real-audio + procedural 16-bit PCM sound engine loading CI-converted `.ogg` zombie voices & gore recordings (`assets/sfx/*.m4a` → `.ogg`), surface footsteps, dynamic V8 vehicle engine audio, and real-time Settings volume sliders.
+- `scripts/weapon_factory.gd` (`WeaponFactory`) — Exact alignment for all 7 `.glb` weapons (including bind-pose extraction for skinned M4A1/AKM), procedural weapons, and 2-bone IK sockets.
+- `scripts/character_rig.gd` (`CharacterRig`) — Unified Spec-Ops operator rig for Lobby Hero, 3P body, and outfit-matched 1P sleeves/hands with analytical 2-bone IK, accurate holds, 360° landing roll, 10s idle inspect, and 8 dances.
+- `scripts/lobby.gd` (`LobbyManager`) — 1:1 3D Lobby stage (2027 countdown billboard, 3D Christmas tree with 42 twinkling bulbs/gifts/star/snow, open moonlit barred zombie window, left wall weapon rack, 6-player squad platform, campfire + embers, lobby music, 360° drag-rotate) + full-height right-side Vault.
+- `scripts/lobby_modals.gd` (`LobbyModals`) — Native full-screen screens for Saved Worlds, Create New World, 5-Tab Settings, Interactive Drag-and-Drop Control Layout Customizer, Profile + Cloud Restore, Live Rankings, Achievements, Online Squad, and Update Info.
+- `scripts/player.gd`, `scripts/world_builder.gd`, `scripts/zombie.gd`, `scripts/ragdoll.gd`, `scripts/vehicle.gd`, `scripts/hud.gd`, `scripts/main.gd` — Complete Jolt gameplay loop, crisp icon HUD, customizable layout, world persistence, and automated headless Stage A self-test (`-- --selftest`).
 
 ## Automated Android APK Build & Self-Test
-Built, statically verified, headless self-tested, and signed automatically via [`.github/workflows/build-godot-apk.yml`](../.github/workflows/build-godot-apk.yml) on tags matching `godot-v*` (or `workflow_dispatch`).
+Built, audio-converted (`ffmpeg`), statically checked across all 18 scripts, headless self-tested, and signed automatically via [`.github/workflows/build-godot-apk.yml`](../.github/workflows/build-godot-apk.yml) on `v1.8.2*` tags.

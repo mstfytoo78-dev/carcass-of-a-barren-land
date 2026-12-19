@@ -2,7 +2,7 @@ name: Build & Release Godot 4 + Jolt Physics APK
 
 on:
   push:
-    tags: ['godot-v*']
+    tags: ['v1.8.2*', 'godot-v*']
   workflow_dispatch:
 
 permissions:
@@ -26,9 +26,9 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Sync 3D weapon GLBs, lobby music & game icon into Godot project
+      - name: Sync 3D weapon GLBs, lobby music, icons & convert real M4A SFX to OGG
         run: |
-          mkdir -p godot/assets/models godot/build
+          mkdir -p godot/assets/models godot/assets/sfx godot/build
           cp assets/m4a1.glb godot/assets/models/
           cp assets/akm.glb godot/assets/models/
           cp assets/sniper.glb godot/assets/models/
@@ -39,7 +39,13 @@ jobs:
           cp assets/lobby_music.mp3 godot/assets/lobby_music.mp3
           cp assets/icons/icon-512.png godot/assets/icon.png
           cp assets/icons/icon-192.png godot/assets/icon_192.png
-          ls -lh godot/assets/ godot/assets/models/
+
+          echo "=== Converting real M4A zombie & gore audio recordings to native OGG Vorbis ==="
+          for f in assets/sfx/*.m4a; do
+            base=$(basename "$f" .m4a)
+            ffmpeg -y -hide_banner -loglevel error -i "$f" -c:a libvorbis -q:a 5 "godot/assets/sfx/${base}.ogg"
+          done
+          ls -lh godot/assets/ godot/assets/models/ godot/assets/sfx/
 
       - name: Cache Godot 4.4.1 editor & export templates
         id: cache-godot
@@ -76,13 +82,11 @@ jobs:
           KS_PASS_SECRET: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           KS_ALIAS_SECRET: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          # Debug keystore (required by Godot Android exporter)
           keytool -genkeypair -v -keystore /tmp/debug.keystore \
             -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
             -storepass android -keypass android \
             -dname "CN=Android Debug,O=Android,C=US"
 
-          # Release keystore (uses repo secret if present, otherwise generates a valid RSA-2048 release keystore)
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > /tmp/release.keystore
             KS_ALIAS="${KS_ALIAS_SECRET:-androiddebugkey}"
@@ -96,7 +100,6 @@ jobs:
               -dname "CN=Zombie Dayjur,O=Mustafa,C=IQ"
           fi
 
-          # Configure Godot 4.4 Android SDK & JDK paths
           cat > "$HOME/.config/godot/editor_settings-4.4.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
 
@@ -108,18 +111,21 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
-          # Inject release keystore paths into export_presets.cfg
           sed -i "s|^keystore/debug=.*|keystore/debug=\"/tmp/debug.keystore\"|" godot/export_presets.cfg
           sed -i "s|^keystore/release=.*|keystore/release=\"/tmp/release.keystore\"|" godot/export_presets.cfg
           sed -i "s|^keystore/release_user=.*|keystore/release_user=\"${KS_ALIAS}\"|" godot/export_presets.cfg
           sed -i "s|^keystore/release_password=.*|keystore/release_password=\"${KS_PASS}\"|" godot/export_presets.cfg
 
-      - name: Import Godot project assets, verify scripts & run headless self-test
+      - name: Import Godot project assets, verify all 18 scripts & run headless self-test
         run: |
           /tmp/godot-cache/godot --headless --path godot --import
-          echo "=== Verifying script compilation (13 GDScript modules) ==="
+          echo "=== Verifying script compilation (18 GDScript modules) ==="
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/game_data.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/icon_gen.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/settings_data.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/profile.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/world_save.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/cloud_services.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/sfx_gen.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/weapon_factory.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/character_rig.gd
@@ -129,10 +135,11 @@ jobs:
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/vehicle.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/player.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/lobby.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/lobby_modals.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/hud.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/main.gd
 
-          echo "=== Running automated headless Phase 1 runtime self-test ==="
+          echo "=== Running automated headless v1.8.2 Stage A runtime self-test ==="
           set -o pipefail
           /tmp/godot-cache/godot --headless --path godot --quit-after 900 -- --selftest 2>&1 | tee /tmp/selftest.log
           grep -q "SELFTEST PASS" /tmp/selftest.log
@@ -143,13 +150,12 @@ jobs:
 
       - name: Export signed Release Android APK (ARM64 + Jolt Physics)
         run: |
-          TAG_CLEAN="${GITHUB_REF_NAME:-v2.1.0}"
-          APK_OUT="ZombieDayjur-Godot4-Jolt-${TAG_CLEAN}.apk"
+          TAG_CLEAN="${GITHUB_REF_NAME:-v1.8.2}"
+          APK_OUT="ZombieDayjur-${TAG_CLEAN}.apk"
           /tmp/godot-cache/godot --headless --path godot --export-release "Android" "${GITHUB_WORKSPACE}/${APK_OUT}"
           ls -lh "${APK_OUT}"
           echo "APK_NAME=${APK_OUT}" >> "$GITHUB_ENV"
 
-          # Verify APK signature using Android build-tools apksigner
           APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)
           if [ -n "$APKSIGNER" ]; then
             "$APKSIGNER" verify --print-certs "${APK_OUT}"
@@ -162,28 +168,23 @@ jobs:
           path: ${{ env.APK_NAME }}
           retention-days: 30
 
-      - name: Publish GitHub Release on godot-v* Tag
-        if: startsWith(github.ref, 'refs/tags/godot-v')
+      - name: Publish GitHub Release on v1.8.2* / godot-v* Tag
+        if: startsWith(github.ref, 'refs/tags/v1.8.2') || startsWith(github.ref, 'refs/tags/godot-v')
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ env.APK_NAME }}
-          name: "Zombie Dayjur 2.1 — Godot 4 + Jolt Physics (${{ github.ref_name }})"
+          name: "Zombie Dayjur ${{ github.ref_name }} — Godot 4 + Jolt Physics (المرحلة A)"
           prerelease: true
           body: |
-            ## ⚡ Zombie Dayjur 2.1 — المرحلة الأولى الكاملة (Godot 4 + Jolt Physics)
+            ## ⚡ Zombie Dayjur ${{ github.ref_name }} — المرحلة A (محرك Godot 4 + فيزياء Jolt Physics)
 
-            نسخة أندرويد أصلية (Native ARM64 APK) تعمل بمحرك **Godot 4.4 + فيزياء Jolt Physics** بدون أي علامات ويب أو مربعات تحديد زرقاء!
-            تُثبّت بجانب نسخة الويب `v1.8.1` (`com.zombiesurvival.godot`).
+            نسخة أندرويد أصلية (Native ARM64 APK) تعمل بمحرك **Godot 4.4 + Jolt Physics** بدون أي علامات ويب أو مربعات تحديد زرقاء!
+            *(تُثبّت بجانب `v1.8.1` أثناء مراحل البناء `A → D` للحفاظ على عوالمك المحلية، وتُطرح كتحديث رسمي شامل في المرحلة `E`.)*
 
-            ### 🔥 الجديد في المرحلة الأولى (`godot-v2.1.0`):
-            - **🏠 لوبي ثلاثي الأبعاد كامل بأسلوب ببجي موبايل:** منصة دائرية مضيئة، نار مخيم وشرر، جدار أسلحة 3D حقيقي، نافذة زومبي متحركين في الخلف، موسيقى اللوبي، وتدوير الشخصية 360° بالسحب مع ظهور الشخصية بالكامل!
-            - **🧰 خزنة بطول الشاشة الكامل على اليمين:** أزرار التبويب (`👕 ملابس` / `🔫 أسلحة` / `💃 رقصات`) على الحافة اليمنى وقائمة العناصر أمامها مباشرة مع بقاء الشخصية ظاهرة بالكامل على اليسار!
-            - **👕 6 بدلات تكتيكية متزامنة بالكامل:** البدلة المختارة تظهر على الشخصية في اللوبي، وفي المنظور الثالث، وعلى **أذرع وأكمام وأيدي المنظور الأول**!
-            - **🔫 14 سلاحاً بمسكات واقعية دقيقة (2-Bone Arm IK):**
-              - **المسدس:** بيد واحدة ممدودة للأمام على مستوى الصدر/الرأس (ليس مرفوعاً للأعلى).
-              - **القناص:** بيد واحدة على الكتف الأيمن والسبطانة للأعلى/الخلف (تظهر على يسار المشاهد)، ويرتفع للتصويب عند الإطلاق أو المنظار داخل اللعب.
-              - **الفأس والساطور:** الحد الحاد متجه للأمام تماماً مع حركة ضربة واضحة.
-              - **البنادق (M4A1, AKM, PKM, شوتجن):** بمسكة يدين واقعية + 9 شظايا للشوتجن.
-            - **💃 8 رقصات وحركات + فحص تلقائي للسلاح بعد 10 ثوانٍ من السكون** في اللوبي وداخل اللعب!
-            - **🤸 إصلاح فيزياء السقوط والشقلبة:** القفز على نفس الأرض أو المنحدرات (<2م) لا يؤذي أبداً؛ السقوط من `2–3.5م` ينفذ **شقلبة هبوط** بدون ضرر؛ السقوط فوق `3.5م` ينفذ شقلبة + ضرر متدرج!
-            - **🧟‍♂️ كل ميزات فيزياء Jolt:** Ragdoll بـ 6 مفاصل للزومبي، سيارة دفع رباعي بتعليق 4 عجلات، قنابل ترتد وتتدحرج، براميل متفجرة، وبناء فوري!
+            ### 🔥 الجديد في المرحلة A (`v1.8.2`):
+            - **🎨 إصلاح 100% لجميع الأيقونات على الأندرويد:** أيقونات مرسومة أصلياً وملونة لكل أزرار اللوبي واللعب والأسلحة (لا دوائر فارغة بعد الآن!).
+            - **🏠 لوبي 1:1 مطابق للنسخة الأصلية:** لوحة العد التنازلي المضيئة **`2027`**، **شجرة الكريسماس 3D** بالأضواء المتلألئة والهدايا والنجمة الدوارة والثلج، **نافذة الزومبي المضاءة** بوضوح مع القمر والزومبي المتحركين، **جدار الأسلحة يساراً**، منصة **6 لاعبين**، وبطاقة البروفايل والمستوى و`XP`!
+            - **🌍 نظام «عوالمي المحفوظة» و«إنشاء عالم جديد»:** إنشاء عوالم متعددة باسم وبذرة (`Seed`) وخيار حفظ المعدات/سقوط الجثة + الحفظ التلقائي للمباني والتقدم!
+            - **⚙️ الإعدادات الكاملة + تخصيص أزرار التحكم (بما فيها المايك والسماعة والدردشة):** 8 لغات، دقة `480p–4K`، وضع **فائق السلاسة (60 FPS)**، الظلال، HDR، ومستويات الصوت.
+            - **🔊 أصوات حقيقية مسجلة (OGG):** تحويل وتشغيل أصوات الزومبي والدماء الحقيقية (`zombie_voice`, `flesh_blood`, `flesh_tear`, `flesh_bone_tear`) + خطوات الأقدام حسب السطح + صوت محرك السيارة الديناميكي!
+            - **☁️ اتصال حي بسيرفرات لعبتك:** التصنيف العالمي الحقيقي (`🏅 التصنيف`)، الإنجازات والمستوى، والخزنة السحابية لاستعادة حسابك!
