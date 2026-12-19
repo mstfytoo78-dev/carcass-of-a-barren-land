@@ -82,14 +82,14 @@
     </div>
   </div>
 
-  <!-- Persistent Customizable Comms Dock: Live Text Chat + Microphone + Speaker (Lobby & World) -->
-  <div id="comms-dock" class="comms-dock ctl-item hidden" data-ctl="comms-dock" data-group="foot" data-label="الدردشة والمايك والصوت">
-    <button id="btn-chat-toggle" class="comms-btn" type="button" title="الدردشة النصية">
+  <!-- Persistent Individually Customizable Comms Controls: Live Text Chat + Microphone + Speaker (Lobby & World) -->
+  <div id="comms-dock" class="comms-dock hidden">
+    <button id="btn-chat-toggle" class="comms-btn ctl-item hud-ctl" data-ctl="btn-chat-toggle" data-group="foot" data-label="الدردشة النصية (الشات)" type="button" title="الدردشة النصية">
       <span>💬</span>
       <span id="chat-unread" class="chat-unread hidden">0</span>
     </button>
-    <button id="btn-mic-toggle" class="comms-btn" type="button" title="تشغيل / كتم الميكروفون">🎤</button>
-    <button id="btn-spk-toggle" class="comms-btn spk-on" type="button" title="صوت الأصدقاء">🔊</button>
+    <button id="btn-mic-toggle" class="comms-btn ctl-item hud-ctl" data-ctl="btn-mic-toggle" data-group="foot" data-label="زر الميكروفون (المايك)" type="button" title="تشغيل / كتم الميكروفون">🎤</button>
+    <button id="btn-spk-toggle" class="comms-btn ctl-item hud-ctl spk-on" data-ctl="btn-spk-toggle" data-group="foot" data-label="صوت الأصدقاء (السماعة)" type="button" title="صوت الأصدقاء">🔊</button>
   </div>
 
   <!-- Collapsible Live Chat Drawer (Lobby & World) -->
@@ -157,13 +157,13 @@
 
     <!-- TOP-CENTER: Compact Game Title & Version Crest -->
     <div class="lobby-crest">
-      <div class="badge" id="menu-badge">Zombie Dayjur 3D • v1.8.0</div>
+      <div class="badge" id="menu-badge">Zombie Dayjur 3D • v1.8.0.1</div>
     </div>
 
     <!-- TOP-RIGHT: Update Info / Available Update Badge -->
     <button id="btn-corner-update" class="corner-update" title="معلومات التحديث">
       <span class="upd-dot"></span>
-      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.8.0</span>
+      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.8.0.1</span>
     </button>
 
     <!-- RIGHT SIDE DOCK: Rankings, Settings, Wardrobe, Achievements, Friends (Online + LAN Live!), Exit -->
@@ -947,16 +947,16 @@
             <div class="about-box">
               <div class="about-row"><span data-i18n="game_label">اسم اللعبة:</span><strong data-i18n="game_title">Zombie Dayjur</strong></div>
               <div class="about-row"><span data-i18n="dev_label">المطور:</span><strong id="about-dev">مصطفى</strong></div>
-              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.8.0</strong></div>
+              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.8.0.1</strong></div>
               <div class="about-row"><span data-i18n="updates_label">التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm" data-i18n="check_updates">🔄 التحقق من التحديثات</button></div>
             </div>
-            <h3 id="about-changelog-title" class="changelog-title">⚡ أبرز التحديثات في إصدار v1.8.0:</h3>
+            <h3 id="about-changelog-title" class="changelog-title">⚡ أبرز التحديثات في إصدار v1.8.0.1:</h3>
             <ul id="about-changelog-list" class="changelog">
-              <li><strong>🌐 رابط للآيفون والكمبيوتر + الشاشة الرئيسية (PWA):</strong> العب مباشرة من المتصفح وأضفها للشاشة الرئيسية مع تحديثات تلقائية وشريط تحميل داخل المتصفح عند إعادة التحميل!</li>
-              <li><strong>☁️ حفظ سحابي دائم لكل شيء:</strong> سجل دخولك على Google أو Discord أو GitHub لاستعادة حسابك وعوالمك ومبانيك وممتلكاتك وإعداداتك بالكامل على أي جهاز!</li>
-              <li><strong>🪨 تحصين خلف وجوانب الكهف بصخور حقيقية 100%:</strong> جبل طبيعي وصخور صلبة حقيقية تغلق خلف وجوانب مدخل الكهف تماماً — مستحيل الدخول من الخلف أو السقوط تحت الدرج!</li>
-              <li><strong>🏔️ سقوط متدرّج وتدحرج على التلال (+ Co-Op):</strong> ضرر من مترين (5%)، مرتفع عالٍ (70%)، مرتفع جداً (100%)، تدحرج متواصل على التلال (~1% لكل خطوة) و 20% عند كل ارتطام بشجرة أو صخرة!</li>
-              <li><strong>🧟 أصوات زومبي أطول ومتنوعة + 🩸 دم يتبع التلال:</strong> مدة صوت أطول مع صمت ~1 ثانية وعدم تكرار لنفس الصوت لكل أنواع الزومبي، وبرك دم فيزيائية تتبع زوايا التلال والأرض!</li>
+              <li><strong>🔫 إصلاح شامل للأسلحة والصور البيضاء في الخزنة:</strong> عادت صور الشوتقن والقوس والمضرب والرمح والمطرقة بألوانها الحقيقية، مع تصحيح مسكة السنايبر (فوق الكتف الأيمن بدون اختراق الرأس)، وتعديل اتجاه الرشاشات والقوس بشكل واقعي 100%!</li>
+              <li><strong>✨ إزالة العلامة الزرقاء عند الضغط في الويب:</strong> اختفى المربع الأزرق المزعج عند النقر على الملف الشخصي والإعدادات والقوائم في متصفح الهاتف والآيفون والكمبيوتر!</li>
+              <li><strong>🤝 دخول الأصدقاء التلقائي لعالم المضيف (Co-Op):</strong> أصدقاؤك داخل غرفتك ينتقلون معك تلقائياً فور دخولك العالم بدون أي تعليق أو انتظار!</li>
+              <li><strong>➕ نظام الإنعاش الطبي المتزامن ووضع المصاب:</strong> عند سقوطك مع أصدقائك لا تموت فوراً — تدخل وضع المصاب وتستطيع الزحف ببطء بينما ينقص دمك تدريجياً (سواء تتحرك أو ثابت)، وتظهر علامة ➕ واضحة فوقك ليأتي صديقك ويعالجك باستخدام أدويته (ضمادة أو حقيبة إسعاف)!</li>
+              <li><strong>🎤 تخصيص أزرار المايك والشات والسماعة + تحسين حركة الزحف:</strong> خصّص مكان وحجم وشفافية المايك والشات والسماعة بحرية في محرر الأزرار مع حركة زحف ناعمة وخالية من الأخطاء!</li>
             </ul>
           </div>
         </div>
@@ -991,14 +991,25 @@
       <div id="day-clock">☀️ اليوم 1 • 07:12</div>
       <div class="stat-line"><span id="biome-badge">🌲 الغابة</span><span id="kill-count">☠️ 0</span><span id="fps-badge">60 FPS</span></div>
       <div id="blood-alert" class="hidden">🩸 ليلة القمر الدموي!</div>
-    <div id="boss-bar" class="boss-bar hidden">
-      <div class="boss-head"><span id="boss-name">👹 الزعيم العملاق (Juggernaut)</span><span id="boss-hp-txt">1200 / 1200</span></div>
-      <div class="boss-track"><div id="boss-fill" class="boss-fill"></div></div>
+      <div id="boss-bar" class="boss-bar hidden">
+        <div class="boss-head"><span id="boss-name">👹 الزعيم العملاق (Juggernaut)</span><span id="boss-hp-txt">1200 / 1200</span></div>
+        <div class="boss-track"><div id="boss-fill" class="boss-fill"></div></div>
+      </div>
+      <button id="btn-humvee-turret" class="hidden" type="button" style="background:linear-gradient(135deg,#b91c1c,#f59e0b);border:2px solid #fde047;color:#fff;font-weight:800;padding:9px 16px;border-radius:999px;position:fixed;right:18px;bottom:155px;z-index:45;box-shadow:0 4px 16px rgba(0,0,0,.5);">🔫 رشاش السقف</button>
     </div>
-    <button id="btn-humvee-turret" class="hidden" type="button" style="background:linear-gradient(135deg,#b91c1c,#f59e0b);border:2px solid #fde047;color:#fff;font-weight:800;padding:9px 16px;border-radius:999px;position:fixed;right:18px;bottom:155px;z-index:45;box-shadow:0 4px 16px rgba(0,0,0,.5);">🔫 رشاش السقف</button>
+
+    <!-- Co-Op Downed Bleed-Out Bar & Synced Medical Revive Progress Bar -->
     <div id="downed-bar" class="downed-bar hidden">
-      <span>🩸 أنت مصاب! انتظر صديقك لإنعاشك — </span><strong id="downed-sec">35</strong><span> ث</span>
+      <div class="downed-head">
+        <span id="downed-title">🩸 أنت في وضع المصاب!</span>
+        <strong id="downed-sec">30 ث • 100%</strong>
+      </div>
+      <div class="downed-track"><div id="downed-fill" class="downed-fill"></div></div>
+      <div id="downed-hint" class="downed-hint">يمكنك الزحف ببطء حتى يعالجك صديقك بالدواء ➕</div>
     </div>
+    <div id="revive-bar" class="revive-bar hidden">
+      <div id="revive-label">➕ جاري المعالجة...</div>
+      <div class="revive-track"><div id="revive-fill" class="revive-fill"></div></div>
     </div>
 
     <!-- Independently Customizable Top Quick Buttons (Eye / Flashlight / Craft / Pause) -->

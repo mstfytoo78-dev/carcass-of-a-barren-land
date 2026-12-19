@@ -174,11 +174,61 @@ function makeNameTagSprite(name, avatar) {
   return { sprite, redraw };
 }
 
+function makeReviveCrossSprite() {
+  let tex = null; let ctx = null; let canvas = null;
+  try {
+    if (typeof document !== 'undefined' && document.createElement) {
+      canvas = document.createElement('canvas');
+      canvas.width = 160; canvas.height = 192;
+      ctx = canvas.getContext('2d');
+      tex = new THREE.CanvasTexture(canvas);
+    }
+  } catch {}
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(0.82, 0.98, 1);
+  sprite.position.set(0, 1.48, 0);
+  sprite.renderOrder = 26;
+  sprite.visible = false;
+  const redraw = (downHp = 100) => {
+    if (!ctx || !canvas || !tex) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    // Bright high-contrast crimson/white medical emblem with bold green-outlined + cross!
+    ctx.beginPath();
+    ctx.arc(80, 74, 56, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(220, 38, 38, 0.94)';
+    ctx.fill();
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+
+    // Crisp Medical Plus (+) symbol
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(67, 38, 26, 72);
+    ctx.fillRect(44, 61, 72, 26);
+
+    // Live bleed-out progress bar below the + badge
+    const pct = Math.max(0, Math.min(1, (Number(downHp) || 0) / 100));
+    ctx.fillStyle = 'rgba(10, 15, 22, 0.86)';
+    ctx.fillRect(16, 146, 128, 26);
+    ctx.strokeStyle = 'rgba(252, 165, 165, 0.9)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(16, 146, 128, 26);
+    ctx.fillStyle = pct > 0.45 ? '#22c55e' : pct > 0.22 ? '#f59e0b' : '#ef4444';
+    ctx.fillRect(21, 151, Math.round(118 * pct), 16);
+    tex.needsUpdate = true;
+  };
+  redraw(100);
+  return { sprite, redraw };
+}
+
 function buildRemoteAvatarRig(outfitId, name, avatar) {
   const op = buildSpecOpsOperatorRig(outfitId || 'ranger', true);
   const tag = makeNameTagSprite(name, avatar);
-  op.root.add(tag.sprite);
+  const reviveCross = makeReviveCrossSprite();
+  op.root.add(tag.sprite, reviveCross.sprite);
   op.tag = tag;
+  op.reviveCross = reviveCross;
   return op;
 }
 
@@ -341,10 +391,12 @@ export class MultiplayerManager {
     this._pingAcc = 0;
     this._netInfoAcc = 0;
     this._lobbyPingAcc = 0;
+    this._worldStartRetryAcc = 0;
     this._lanBeaconAcc = 0;
     this._lanNotifyT = null;
     this._joinedAcked = false;
     this._joiningWorld = false;
+    this._hostWorldInfo = null;
     this._pendingWorldSync = null;
 
     // Reusable scratch vectors for remote 2-Bone Arm IK & vehicle seat positioning (zero per-frame GC!)
@@ -1127,13 +1179,14 @@ export class MultiplayerManager {
     }
   }
 
-  // Called by Host in main.js when creating/loading a world while teammates are in the Lobby squad
-  notifySquadWorldStart() {
+  // Called by Host when creating/loading a world OR when a Lobby teammate reconnects/pings!
+  notifySquadWorldStart(targetId = null) {
     if (!this.roomCode || !this.isHost || !this.G.activeWorld) return;
     const me = this._myProfile();
+    const seed = this.G.seed || (this.G.activeWorld && this.G.activeWorld.seed) || 123456;
     const pkt = {
       type: 'world_start',
-      msgId: `${me.id}_ws_${Date.now()}`,
+      msgId: `${me.id}_ws_${Date.now()}_${Math.floor(Math.random() * 999)}`,
       fromId: me.id,
       fromName: me.name,
       fromAvatar: me.avatar,
@@ -1141,17 +1194,41 @@ export class MultiplayerManager {
       roomCode: this.roomCode,
       inWorld: true,
       worldName: this.G.activeWorld.name || `عالم ${me.name}`,
-      worldSeed: this.G.seed || 123456,
-      worldDay: this.G.sky ? this.G.sky.day : 1,
+      worldSeed: seed,
+      worldDay: this.G.sky ? this.G.sky.day : (this.G.activeWorld.day || 1),
       worldTime: this.G.sky ? this.G.sky.time : 0.3,
       hostPos: this.G.player ? { x: Math.round(this.G.player.pos.x * 100) / 100, y: Math.round(this.G.player.pos.y * 100) / 100, z: Math.round(this.G.player.pos.z * 100) / 100 } : null,
-      transport: 'online',
+      transport: this.roomMode === 'lan' ? 'lan' : 'online',
+      ts: Date.now(),
+    };
+    if (targetId) {
+      this._sendInboxPacket(targetId, pkt);
+      this._broadcastRoomPacket(pkt, false);
+    } else {
+      this._broadcastRoomPacket(pkt, false);
+      for (const rp of this.remotePlayers.values()) {
+        this._sendInboxPacket(rp.id, pkt);
+      }
+    }
+  }
+
+  // Called by Guest in Lobby to ask Host whether Host is already inside a world!
+  requestHostWorld() {
+    if (!this.roomCode || this.isHost) return false;
+    const me = this._myProfile();
+    const pkt = {
+      type: 'world_req',
+      msgId: `${me.id}_wrq_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      fromId: me.id,
+      name: me.name,
+      avatar: me.avatar,
+      outfit: me.outfit,
+      roomCode: this.roomCode,
       ts: Date.now(),
     };
     this._broadcastRoomPacket(pkt, false);
-    for (const rp of this.remotePlayers.values()) {
-      this._sendInboxPacket(rp.id, pkt);
-    }
+    if (this.hostId) this._sendInboxPacket(this.hostId, pkt);
+    return true;
   }
 
   _sendMyStateNow(reliable = false) {
@@ -1174,6 +1251,8 @@ export class MultiplayerManager {
       ry: Math.round(p.yaw * 100) / 100,
       pt: Math.round((p.pitch || 0) * 100) / 100,
       hp: Math.round(p.hp),
+      dn: p.downed ? 1 : 0,
+      dhp: Math.round(p.downHp !== undefined ? p.downHp : 100),
       k: (this.G.zombies && this.G.zombies.kills) || 0,
       st: p.stance || 'stand',
       sw: !!p.swimming,
@@ -1192,6 +1271,11 @@ export class MultiplayerManager {
       day: (this.isHost && this.G.sky) ? this.G.sky.day : 0,
       tm: (this.isHost && this.G.sky) ? Number(this.G.sky.time.toFixed(3)) : 0,
     };
+    if (this.isHost && this.G.activeWorld) {
+      stPkt.ih = 1;
+      stPkt.ws = this.G.seed || (this.G.activeWorld && this.G.activeWorld.seed) || 123456;
+      stPkt.wn = this.G.activeWorld.name || '';
+    }
     if (vi >= 0 && vs === 0 && v) {
       stPkt.vx = Math.round(v.pos.x * 100) / 100;
       stPkt.vy = Math.round(v.pos.y * 100) / 100;
@@ -1237,6 +1321,7 @@ export class MultiplayerManager {
       idx++;
     }
     if (this.isHost && this.roomCode && this.remotePlayers.size > 0) {
+      this._worldStartRetryAcc = 0;
       this.notifySquadWorldStart();
       this.broadcastWorldSync();
     }
@@ -1265,8 +1350,23 @@ export class MultiplayerManager {
   }
 
   onLeaveWorld() {
+    this._hostWorldInfo = null;
     for (const rp of this.remotePlayers.values()) {
       rp.rig = null;
+      if (this.isHost) rp.inWorld = false;
+    }
+    if (this.roomCode) {
+      const me = this._myProfile();
+      this._broadcastRoomPacket({
+        type: 'lobby_ping',
+        fromId: me.id,
+        name: me.name,
+        avatar: me.avatar,
+        outfit: me.outfit,
+        isHost: this.isHost,
+        inWorld: false,
+        roomCode: this.roomCode,
+      }, false);
     }
     this._syncLobbySquad();
     this._notifyUI();
@@ -1601,10 +1701,18 @@ export class MultiplayerManager {
       roomCode: this.roomCode, fromId: me.id, dealId, day, remaining,
     }, true);
   }
-  broadcastDowned(isDown) {
+  broadcastDowned(isDown, downHp = 100) {
     if (!this.roomCode) return;
     const me = this._myProfile();
-    this._broadcastRoomPacket({ type: 'downed', msgId: `dn_${me.id}_${Date.now()}`, roomCode: this.roomCode, fromId: me.id, name: me.name, downed: !!isDown }, true);
+    this._broadcastRoomPacket({
+      type: 'downed',
+      msgId: `dn_${me.id}_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      roomCode: this.roomCode,
+      fromId: me.id,
+      name: me.name,
+      downed: !!isDown,
+      downHp: Math.round(Number(downHp) || 0),
+    }, true);
   }
   broadcastAnimalSnapshot() {
     if (!this.roomCode || !this.isHost || !this.G.started || !this.G.animals || this.remotePlayers.size === 0) return;
@@ -1630,10 +1738,33 @@ export class MultiplayerManager {
     const me = this._myProfile();
     this._broadcastRoomPacket({ type: 'sleep', msgId: `sl_${me.id}_${Date.now()}`, roomCode: this.roomCode, fromId: me.id, name: me.name }, true);
   }
-  broadcastRevive(targetId) {
+  broadcastReviveProgress(targetId, prog = 0, medId = 'bandage') {
     if (!this.roomCode || !targetId) return;
     const me = this._myProfile();
-    this._broadcastRoomPacket({ type: 'revive', msgId: `rv_${me.id}_${Date.now()}`, roomCode: this.roomCode, fromId: me.id, name: me.name, targetId }, true);
+    this._broadcastRoomPacket({
+      type: 'revive_prog',
+      fromId: me.id,
+      name: me.name,
+      targetId,
+      prog: Math.round(Number(prog) * 100) / 100,
+      medId: medId || 'bandage',
+    }, true);
+  }
+  broadcastRevive(targetId, medId = 'bandage', healHp = 45) {
+    if (!this.roomCode || !targetId) return;
+    const me = this._myProfile();
+    const pkt = {
+      type: 'revive',
+      msgId: `rv_${me.id}_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      roomCode: this.roomCode,
+      fromId: me.id,
+      name: me.name,
+      targetId,
+      medId: medId || 'bandage',
+      healHp: Number(healHp) || 45,
+    };
+    this._broadcastRoomPacket(pkt, false);
+    this._sendInboxPacket(targetId, pkt);
   }
   broadcastLootTake(dropId, itemId, count) {
     if (!this.roomCode || !dropId) return;
@@ -1889,10 +2020,36 @@ export class MultiplayerManager {
       case 'lobby_ping': {
         if (!this.roomCode || (pkt.roomCode && pkt.roomCode !== this.roomCode)) break;
         this._joinedAcked = true;
-        this._ensureRemotePlayer(senderId, { name: pkt.name, avatar: pkt.avatar, outfit: pkt.outfit, transport: via, isHost: !!pkt.isHost });
+        const rp = this._ensureRemotePlayer(senderId, { name: pkt.name, avatar: pkt.avatar, outfit: pkt.outfit, transport: via, isHost: !!pkt.isHost });
+        if (rp) rp.inWorld = !!pkt.inWorld;
+        // Host already inside a world -> immediately pull any Lobby teammate straight into the world!
+        if (this.isHost && this.G && this.G.started && this.G.activeWorld && !pkt.inWorld) {
+          this.notifySquadWorldStart(senderId);
+        }
+        // Guest receiving Host's ping indicating Host is already in a world -> auto-enter!
+        if (!this.isHost && pkt.isHost && pkt.inWorld && pkt.worldSeed && this.G && !this.G.started && !this._joiningWorld && typeof this.G.joinCoopWorld === 'function') {
+          this._joiningWorld = true;
+          Promise.resolve(this.G.joinCoopWorld({
+            fromId: senderId, fromName: pkt.name, fromAvatar: pkt.avatar, fromOutfit: pkt.outfit,
+            roomCode: this.roomCode, inWorld: true, worldName: pkt.worldName, worldSeed: pkt.worldSeed,
+            worldDay: pkt.worldDay, worldTime: pkt.worldTime, hostPos: pkt.pos || null,
+          })).finally(() => { this._joiningWorld = false; });
+        }
+        break;
+      }
+      case 'world_req': {
+        if (!this.roomCode || (pkt.roomCode && pkt.roomCode !== this.roomCode)) break;
+        const rp = this._ensureRemotePlayer(senderId, { name: pkt.name, avatar: pkt.avatar, outfit: pkt.outfit, transport: via });
+        if (rp) rp.inWorld = false;
+        if (this.isHost && this.G && this.G.started && this.G.activeWorld) {
+          this.notifySquadWorldStart(senderId);
+          this.broadcastWorldSync();
+        }
         break;
       }
       case 'world_ready': {
+        const rp = this.remotePlayers.get(senderId);
+        if (rp) rp.inWorld = true;
         if (this.isHost && this.G.started) {
           this._sendMyStateNow(true);
           this.broadcastWorldSync();
@@ -1923,7 +2080,8 @@ export class MultiplayerManager {
         break;
       }
       case 'world_start': {
-        if (!this.roomCode || pkt.roomCode !== this.roomCode || this.isHost) return;
+        if (!this.roomCode || (pkt.roomCode && pkt.roomCode !== this.roomCode) || this.isHost) return;
+        this._hostWorldInfo = { ...pkt };
         if (this._joiningWorld) return;
         if (this.G && this.G.started && this.G.seed === Number(pkt.worldSeed)) return;
         if (this.G && typeof this.G.joinCoopWorld === 'function') {
@@ -1948,7 +2106,7 @@ export class MultiplayerManager {
         const prevOutfit = prevRp ? prevRp.outfit : '';
         const prevVehIdx = prevRp ? prevRp.vehIdx : -1;
         const prevVehSeat = prevRp ? prevRp.vehSeat : 0;
-        const rp = this._ensureRemotePlayer(senderId, { name: pkt.n, avatar: pkt.av, outfit: pkt.o, transport: via });
+        const rp = this._ensureRemotePlayer(senderId, { name: pkt.n, avatar: pkt.av, outfit: pkt.o, transport: via, isHost: !!pkt.ih });
         if (!rp) return;
         this._joinedAcked = true;
         rp.lastSeen = Date.now();
@@ -1969,6 +2127,8 @@ export class MultiplayerManager {
         rp.targetYaw = Number(pkt.ry) || 0;
         rp.pitch = Number(pkt.pt) || 0;
         rp.hp = Number(pkt.hp ?? 100);
+        if (pkt.dn !== undefined) rp.downed = !!pkt.dn;
+        if (pkt.dhp !== undefined) rp.downHp = Number(pkt.dhp);
         rp.kills = Number(pkt.k || 0);
         rp.stance = pkt.st || 'stand';
         rp.swimming = !!pkt.sw;
@@ -1980,6 +2140,7 @@ export class MultiplayerManager {
           rp.finisherFlags = 0;
           rp.deathAnimT = 0;
         } else {
+          rp.downed = false;
           if (pkt.zf !== undefined) rp.deathZombieFinisher = !!pkt.zf;
           if (pkt.ff !== undefined) rp.finisherFlags = (rp.finisherFlags || 0) | (Number(pkt.ff) || 0);
         }
@@ -1993,6 +2154,30 @@ export class MultiplayerManager {
         rp.vehLean = !!pkt.vl;
         if (prevLean !== rp.vehLean && this.G.vehicles && this.G.vehicles.syncSideWindows) {
           this.G.vehicles.syncSideWindows();
+        }
+
+        // Fail-safe automatic entry: if Guest is still in Lobby and receives Host's live in-world state packet, enter Host's world immediately!
+        if (!this.isHost && !this.G.started && !this._joiningWorld && (senderId === this.hostId || pkt.ih) && typeof this.G.joinCoopWorld === 'function') {
+          if (pkt.ws) {
+            const autoInv = {
+              fromId: senderId,
+              fromName: pkt.n || rp.name || 'صديق',
+              fromAvatar: pkt.av || rp.avatar || '🪖',
+              fromOutfit: pkt.o || rp.outfit || 'ranger',
+              roomCode: this.roomCode,
+              inWorld: true,
+              worldName: pkt.wn || `عالم ${pkt.n || rp.name || 'صديق'}`,
+              worldSeed: Number(pkt.ws),
+              worldDay: Number(pkt.day) || 1,
+              worldTime: Number.isFinite(pkt.tm) ? Number(pkt.tm) : 0.3,
+              hostPos: { x: Number(pkt.x) || 0, y: Number(pkt.y) || 0, z: Number(pkt.z) || 0 },
+            };
+            this._hostWorldInfo = autoInv;
+            this._joiningWorld = true;
+            Promise.resolve(this.G.joinCoopWorld(autoInv)).finally(() => { this._joiningWorld = false; });
+          } else {
+            this.requestHostWorld();
+          }
         }
 
         if (this.G.started && this.G.vehicles) {
@@ -2272,9 +2457,15 @@ export class MultiplayerManager {
       }
       case 'downed': {
         const rp = this.remotePlayers.get(senderId);
-        if (rp) rp.downed = !!pkt.downed;
+        if (rp) {
+          rp.downed = !!pkt.downed;
+          rp.downHp = pkt.downHp !== undefined ? Number(pkt.downHp) : (pkt.downed ? 100 : 100);
+          if (rp.downed) rp.stance = 'prone';
+        }
         if (pkt.downed && this.G.ui && pkt.name) {
-          this.G.ui.toast(`🩸 صديقك ${pkt.name} سقط مصاباً! اذهب لإنعاشه`);
+          const lang = (this.G.settings && this.G.settings.lang) || 'ar';
+          const lbl = tr('peer_downed_toast', lang) || '➕ صديقك سقط مصاباً! اذهب لمعالجته بالدواء:';
+          this.G.ui.toast(`${lbl} ${pkt.name}`);
         }
         break;
       }
@@ -2302,9 +2493,31 @@ export class MultiplayerManager {
         }
         break;
       }
+      case 'revive_prog': {
+        if (pkt.targetId === me.id && this.G.player && this.G.player.downed) {
+          const prog = Number(pkt.prog);
+          if (prog < 0) {
+            this.G.player.beingRevivedProg = 0;
+            this.G.player.beingRevivedBy = '';
+            this.G.player.beingRevivedT = 0;
+          } else {
+            this.G.player.beingRevivedProg = clamp(prog, 0, 1);
+            this.G.player.beingRevivedBy = pkt.name || '';
+            this.G.player.beingRevivedT = 1.25;
+          }
+        }
+        break;
+      }
       case 'revive': {
         if (pkt.targetId === me.id && this.G.player && this.G.player.revive) {
-          this.G.player.revive(pkt.name || '');
+          this.G.player.revive(pkt.name || '', Number(pkt.healHp) || 45, pkt.medId || 'bandage');
+        } else if (pkt.targetId) {
+          const targetRp = this.remotePlayers.get(pkt.targetId);
+          if (targetRp) {
+            targetRp.downed = false;
+            targetRp.downHp = 100;
+            targetRp.hp = Number(pkt.healHp) || 45;
+          }
         }
         break;
       }
@@ -2387,6 +2600,8 @@ export class MultiplayerManager {
         avatar: info.avatar || '🪖',
         outfit: info.outfit || 'ranger',
         hp: 100,
+        downed: false,
+        downHp: 100,
         kills: 0,
         weapon: 'axe',
         stance: 'stand',
@@ -2406,6 +2621,8 @@ export class MultiplayerManager {
         transport: info.transport || 'online',
         lastSeen: Date.now(),
         _lastTagDrawMs: 0,
+        _lastRevCrossDrawMs: 0,
+        _lastDownHp: -1,
         rig: null,
       };
       this.remotePlayers.set(id, rp);
@@ -2513,10 +2730,10 @@ export class MultiplayerManager {
     }
 
     if (this.roomCode) {
-      // Keep Lobby squad presence & outfit alive every 5s while waiting in Lobby
+      // Keep Lobby squad presence & outfit alive every 2.2s while waiting in Lobby (also lets Host detect & pull us into world immediately!)
       if (!this.G.started) {
         this._lobbyPingAcc += dt;
-        if (this._lobbyPingAcc >= 5.0) {
+        if (this._lobbyPingAcc >= 2.2) {
           this._lobbyPingAcc = 0;
           const me = this._myProfile();
           this._broadcastRoomPacket({
@@ -2526,6 +2743,7 @@ export class MultiplayerManager {
             avatar: me.avatar,
             outfit: me.outfit,
             isHost: this.isHost,
+            inWorld: false,
             roomCode: this.roomCode,
           }, true);
         }
@@ -2536,6 +2754,19 @@ export class MultiplayerManager {
       if (this.G.started && this.G.player && this._stateTxAcc >= 0.068) {
         this._stateTxAcc = 0;
         this._sendMyStateNow(false);
+      }
+
+      // Host periodic auto-pull retry for any Lobby teammates who haven't entered our world yet!
+      if (this.isHost && this.G.started && this.G.activeWorld && this.remotePlayers.size > 0) {
+        this._worldStartRetryAcc = (this._worldStartRetryAcc || 0) + dt;
+        if (this._worldStartRetryAcc >= 2.5) {
+          this._worldStartRetryAcc = 0;
+          for (const rp of this.remotePlayers.values()) {
+            if (!rp.inWorld) {
+              this.notifySquadWorldStart(rp.id);
+            }
+          }
+        }
       }
 
       // Host authoritative zombie snapshot sync (~4.5 Hz)
@@ -2609,19 +2840,20 @@ export class MultiplayerManager {
         const isSeatedInside = inVehicle && !isLeaningOut;
 
         if (rp.rig.weaponMesh) {
-          rp.rig.weaponMesh.visible = !isSeatedInside;
+          rp.rig.weaponMesh.visible = !isSeatedInside && !rp.downed && !(rp.deathStage > 0);
         }
 
         const speed = Math.hypot(rp.pos.x - prevX, rp.pos.z - prevZ) / Math.max(dt, 0.008);
-        const moving = !inVehicle && speed > 0.25;
+        const moving = !inVehicle && speed > 0.18;
         if (moving || (!inVehicle && rp.swimming)) {
-          rp.animT += dt * (rp.swimming ? 6.5 : Math.min(11, 4.2 + speed * 1.35));
+          rp.animT += dt * (rp.swimming ? 6.5 : (rp.stance === 'prone' || rp.downed) ? 5.2 : Math.min(11, 4.2 + speed * 1.35));
         }
         const sw = Math.sin(rp.animT);
         const aimP = clamp(rp.pitch || 0, -0.78, 0.78);
+        const breathe = Math.sin(now * 0.003);
 
-        let bodyY = 0, bodyRX = 0, bodyRZ = 0, torsoRX = -0.04, torsoRY = 0, headRX = aimP * 0.5;
-        let legLRX = 0, legRRX = 0, shinLRX = -0.10, shinRRX = -0.10;
+        let bodyY = 0, bodyZ = 0, bodyRX = 0, bodyRZ = 0, torsoRX = -0.04, torsoRY = 0, headRX = aimP * 0.5;
+        let legLRX = 0, legRRX = 0, legLRZ = 0, legRRZ = 0, shinLRX = -0.10, shinRRX = -0.10;
         let armRRX = 0.45, armRRY = 0.14, armRRZ = 0, foreRRX = 0.55;
         let armLRX = 0.45, armLRY = -0.18, armLRZ = 0, foreLRX = 0.55;
         let useLeftIK = false;
@@ -2786,15 +3018,43 @@ export class MultiplayerManager {
             armLRX = moving ? 1.95 - sw * 0.95 : 0.65 - sw * 0.28;
             foreRRX = 0.38;
             foreLRX = 0.38;
-          } else if (rp.stance === 'prone') {
-            bodyRX = -1.46;
-            bodyY = 0.17;
-            headRX = 1.22;
-            legLRX = moving ? Math.max(0, sw) * 0.45 : 0;
-            legRRX = moving ? Math.max(0, -sw) * 0.45 : 0;
-            armRRX = 2.40 + aimP * 0.4 - rec * 0.25; armRRY = 0.22; armRRZ = 0.20; foreRRX = 0.52;
-            armLRX = 2.45 + aimP * 0.4; armLRY = -0.42; armLRZ = -0.18; foreLRX = 0.50;
-            if (!moving && (isTwoHand || wid === 'pistol')) useLeftIK = true;
+          } else if (rp.stance === 'prone' || rp.downed) {
+            // Smooth zero-clipping Prone & Downed Crawling centered directly beneath rp.pos and the 3D + revive badge!
+            const isDown = !!rp.downed;
+            bodyRX = -1.44;
+            bodyY = isDown ? (0.15 + breathe * 0.012) : 0.16;
+            bodyZ = 0.72;
+            torsoRX = isDown ? (0.20 + breathe * 0.03) : 0.22;
+            headRX = isDown ? 1.06 : 1.16;
+            if (moving) {
+              const c = sw;
+              const cPos = Math.max(0, c);
+              const cNeg = Math.max(0, -c);
+              bodyRZ = c * 0.09;
+              torsoRY = -c * 0.14;
+              legLRZ = -0.14 - cNeg * 0.28;
+              legRRZ =  0.14 + cPos * 0.28;
+              legLRX = cNeg * 0.46;
+              legRRX = cPos * 0.46;
+              shinLRX = -0.14 - cNeg * 0.62;
+              shinRRX = -0.14 - cPos * 0.62;
+              armLRX = 2.38 + c * 0.42; armLRY = -0.16; armLRZ = -0.34 - cPos * 0.14; foreLRX = 0.92 - c * 0.34;
+              armRRX = 2.38 - c * 0.42; armRRY =  0.16; armRRZ =  0.34 + cNeg * 0.14; foreRRX = 0.92 + c * 0.34;
+            } else if (isDown) {
+              bodyRZ = 0.06 + breathe * 0.025;
+              torsoRY = -0.06;
+              legLRZ = -0.12; legRRZ = 0.12;
+              legLRX = 0.10; legRRX = 0.14;
+              shinLRX = -0.26; shinRRX = -0.32;
+              armLRX = 2.28; armLRY = -0.22; armLRZ = -0.38; foreLRX = 1.05;
+              armRRX = 1.92; armRRY =  0.44; armRRZ =  0.22; foreRRX = 1.28;
+            } else {
+              legLRZ = -0.12; legRRZ = 0.12;
+              shinLRX = -0.14; shinRRX = -0.14;
+              armRRX = 2.38 + aimP * 0.40 - rec * 0.25; armRRY = 0.22; armRRZ = 0.22; foreRRX = 0.62;
+              armLRX = 2.46 + aimP * 0.40; armLRY = -0.46; armLRZ = -0.18; foreLRX = 0.58;
+              if (isTwoHand || wid === 'pistol') useLeftIK = true;
+            }
           } else if (rp.stance === 'crouch') {
             bodyY = -0.30;
             torsoRX = -0.32;
@@ -2835,7 +3095,7 @@ export class MultiplayerManager {
           }
 
           let sockRX = -Math.PI / 2, sockRY = 0, sockRZ = 0;
-          if (dStage === 0 && !rp.swimming && !rp.rolling && rp.stance !== 'prone') {
+          if (dStage === 0 && !rp.downed && !rp.swimming && !rp.rolling && rp.stance !== 'prone') {
             const crouchComp = rp.stance === 'crouch' ? 0.32 : 0;
             const remoteSniperAiming = wid === 'sniper' && (!!rp.scoped || rec > 0.05 || rp.stance === 'crouch');
             const remoteSniperShoulder = wid === 'sniper' && !remoteSniperAiming;
@@ -2846,9 +3106,9 @@ export class MultiplayerManager {
               armLRX = (moving ? -sw * 0.36 : 0) + 0.18 + crouchComp * 0.3; armLRY = -0.14; armLRZ = -0.08; foreLRX = 0.36;
               useLeftIK = false;
             } else if (remoteSniperShoulder) {
-              // 1-Handed Sniper Right-Shoulder Carry Pointing LEFT!
-              armRRX = 1.54 + crouchComp * 0.35; armRRY = -0.16; armRRZ = 0.14; foreRRX = 1.18;
-              sockRX = -1.20; sockRY = 1.24; sockRZ = -0.22;
+              // 1-Handed Sniper Right-Shoulder Carry Pointing LEFT with wide helmet clearance!
+              armRRX = 1.46 + crouchComp * 0.35; armRRY = -0.18; armRRZ = 0.16; foreRRX = 1.18;
+              sockRX = -1.12; sockRY = 1.16; sockRZ = -0.22;
               armLRX = (moving ? -sw * 0.42 : 0) + 0.12; armLRY = -0.10; armLRZ = -0.06; foreLRX = 0.28;
               useLeftIK = false;
             } else if (isTwoHand) {
@@ -2914,6 +3174,7 @@ export class MultiplayerManager {
         }
 
         rp.rig.body.position.y = lerp(rp.rig.body.position.y, bodyY, k);
+        rp.rig.body.position.z = lerp(rp.rig.body.position.z, bodyZ, k);
         rp.rig.body.rotation.x = lerp(rp.rig.body.rotation.x, bodyRX, k);
         rp.rig.body.rotation.z = lerp(rp.rig.body.rotation.z, bodyRZ, k);
         if (rp.rig.torso) {
@@ -2926,6 +3187,8 @@ export class MultiplayerManager {
         }
         rp.rig.legL.rotation.x = lerp(rp.rig.legL.rotation.x, legLRX, k);
         rp.rig.legR.rotation.x = lerp(rp.rig.legR.rotation.x, legRRX, k);
+        rp.rig.legL.rotation.z = lerp(rp.rig.legL.rotation.z, legLRZ, k);
+        rp.rig.legR.rotation.z = lerp(rp.rig.legR.rotation.z, legRRZ, k);
         if (rp.rig.shinL) rp.rig.shinL.rotation.x = lerp(rp.rig.shinL.rotation.x, shinLRX, k);
         if (rp.rig.shinR) rp.rig.shinR.rotation.x = lerp(rp.rig.shinR.rotation.x, shinRRX, k);
         rp.rig.armR.rotation.x = lerp(rp.rig.armR.rotation.x, armRRX, k);
@@ -2935,7 +3198,7 @@ export class MultiplayerManager {
 
         // Exact 2-Bone Arm IK for Left Support Hand locked directly onto weapon handguard / pistol grip!
         const supSock = rp.rig.weaponMesh && rp.rig.weaponMesh.userData && rp.rig.weaponMesh.userData.supportSocket;
-        if (useLeftIK && supSock && rp.rig.torso && rp.rig.foreL && rp.rig.weaponMesh.visible) {
+        if (useLeftIK && !rp.downed && supSock && rp.rig.torso && rp.rig.foreL && rp.rig.weaponMesh.visible) {
           rp.rig.root.updateMatrixWorld(true);
           supSock.getWorldPosition(this._ikTargetL);
           rp.rig.torso.worldToLocal(this._ikTargetL);
@@ -2948,6 +3211,26 @@ export class MultiplayerManager {
           rp.rig.armL.rotation.y = lerp(rp.rig.armL.rotation.y, armLRY, k);
           rp.rig.armL.rotation.z = lerp(rp.rig.armL.rotation.z, armLRZ, k);
           if (rp.rig.foreL) rp.rig.foreL.rotation.set(lerp(rp.rig.foreL.rotation.x, foreLRX, k), 0, 0);
+        }
+
+        // Floating 3D Medical Cross (+) & Live Bleed-Out Bar above downed teammates!
+        if (rp.rig.reviveCross && rp.rig.reviveCross.sprite) {
+          const showCross = !!rp.downed && !(rp.deathStage > 0);
+          rp.rig.reviveCross.sprite.visible = showCross;
+          if (showCross) {
+            const pulse = 1 + Math.sin(now * 0.0065) * 0.09;
+            rp.rig.reviveCross.sprite.position.set(0, 1.38 + Math.sin(now * 0.0045) * 0.08, 0);
+            rp.rig.reviveCross.sprite.scale.set(0.82 * pulse, 0.98 * pulse, 1);
+            const curDhp = Math.round(rp.downHp !== undefined ? rp.downHp : 100);
+            if (rp._lastDownHp !== curDhp && now - (rp._lastRevCrossDrawMs || 0) >= 320) {
+              rp._lastDownHp = curDhp;
+              rp._lastRevCrossDrawMs = now;
+              rp.rig.reviveCross.redraw(curDhp);
+            }
+          }
+          if (rp.rig.tag && rp.rig.tag.sprite) {
+            rp.rig.tag.sprite.position.y = showCross ? 2.15 : 2.15;
+          }
         }
 
         // Refresh floating nametag HP & speaking ring (throttled to max once per 350ms to prevent texture-upload stutter!)

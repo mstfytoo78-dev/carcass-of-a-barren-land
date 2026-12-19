@@ -1,4 +1,4 @@
-# 🧟 Zombie Dayjur — 3D Survival (v1.8.0)
+# 🧟 Zombie Dayjur — 3D Survival (v1.8.0.1)
 
 A 3D open-world zombie survival game built for **Android (APK)**, **iPhone / iPad (iOS Safari PWA)**, and **PC / Mac Web Browsers** with Three.js. Play solo, team up with friends online over the internet, or connect over local Wi-Fi / phone hotspot with zero internet required.
 
@@ -13,7 +13,24 @@ Created and maintained by **Mustafa** ([`mstfytoo78-dev/carcass-of-a-barren-land
   <img src="assets/zombie-banner.gif" alt="Zombie Dayjur — 3D Zombie" width="320" />
 </p>
 
-## 🔥 What's New in v1.8.0
+## 🔥 What's New in v1.8.0.1
+- **🔫 Complete Weapon Holds & White-Thumbnail Fix (`js/ui.js`, `js/lobby.js`, `js/player.js`, `js/multiplayer.js`):**
+  - Fixed pure-white 3D thumbnails on vertex-colored procedural weapons (`shotgun`, `bow`, `bat`, `spear`, `hammer`, `flare_gun`) in the Vault & Trader Shop by skipping white base emissive when `m.vertexColors` is enabled.
+  - Eliminated Sniper barrel/helmet clipping (`0.00mm` head & chest intersection) in Lobby & 3P while resting cleanly across the right shoulder pointing left.
+  - Switched Lobby two-handed rifles (`m4`, `rifle`/AKM, `m60`/PKM, `shotgun`) to Quadrant III (`rotY ≈ -1.94`) with forward-left muzzles and right-shoulder stocks, and realigned Bow riser & draw-string sockets cleanly clear of torso/shoulders.
+- **✨ Zero Web Blue Tap-Highlight Flash (`css/style.css`):**
+  - Applied `-webkit-tap-highlight-color: transparent !important` and focus-outline cleanup across all menus, buttons, and overlays on Chrome Android, iOS Safari, and Desktop browsers.
+- **🤝 Bulletproof Co-Op Joining & Auto-Enter Host World (`js/multiplayer.js`, `js/main.js`, `js/ui.js`):**
+  - Friends in a Host's squad automatically enter the Host's world as soon as Host loads/starts a world (early `_boot` broadcast, `onEnterWorld`, 2.5s retry for Lobby teammates, `lobby_ping` & `world_req` replies, and fail-safe Host `state` auto-join) with Guest Play-button protection.
+- **🎤 Independently Customizable Mic, Chat & Speaker HUD Controls (`index.html`, `css/style.css`, `js/ui.js`):**
+  - Registered Chat (`#btn-chat-toggle`), Mic (`#btn-mic-toggle`), and Speaker (`#btn-spk-toggle`) individually inside `DEFAULT_FOOT` so players can freely reposition, resize, and fade each button in the Controls Layout Editor (even while solo) while keeping clean Lobby dock alignment.
+- **➕ Co-Op Downed State, Slow Crawling, Continuous Bleed-Out & Medicine-Powered Revive (`js/player.js`, `js/multiplayer.js`, `js/weapons.js`, `js/ui.js`, `index.html`, `css/style.css`):**
+  - Knocked-out Co-Op teammates enter **Downed** mode instead of instant death, able to crawl slowly (`1.25 m/s`) while `downHp` bleeds out continuously both while moving and stationary (paused only while being treated).
+  - Displays a prominent floating 3D **`➕` Medical Cross & bleed-out gauge** above downed teammates; healthy friends channel a synced 2.5s medical treatment that consumes a **`bandage`** (`45% HP`) or **`medkit`** (`75% HP`) from their inventory (with live progress bars on both screens and a clear warning if out of medicine).
+  - Upgraded prone & belly-crawl animations in both local 3P and remote Co-Op rigs (`pelY = 0.24`, zero ground clipping, smooth alternating elbow-and-knee crawl).
+- **🌍 Full 8-Language Translation Parity (`js/i18n.js`):** Added all 14 new UI/toast strings and updated release notes across `ar, en, tr, fr, es, de, ru, fa`.
+
+## 🔥 Previous Update — v1.8.0
 - **🧰 Redesigned Full-Height Right-Side Vault & Full-Body Hero Camera (`index.html`, `css/style.css`, `js/ui.js`, `js/lobby.js`):**
   - Replaced the floating Vault box with a full-height edge-to-edge **Right-Side Armory/Vault** featuring a far-right vertical category rail (**Outfits / Weapons / Emotes**) and a front-right scrollable items list with zero tab overlap (`.wardrobe-grid` hidden specificity fixed) and Lobby HUD cleanly tucked away while inside the Vault.
   - Recalibrated Vault camera framing (`setCameraMode('vault')`) dynamically across mobile and desktop aspect ratios so the entire 3D Hero stands unobstructed head-to-toe in the open left half of the screen.

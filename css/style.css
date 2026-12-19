@@ -1,11 +1,23 @@
-* {
+*, *::before, *::after {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent !important;
   touch-action: none;
+}
+
+button, a, [role="button"], input, select, textarea,
+.dock-btn, .lobby-profile, .corner-update, .lobby-play-btn,
+.btn, .btn-sm, .ctl-item, .comms-btn, .vault-tab-btn, .wardrobe-card {
+  -webkit-tap-highlight-color: transparent !important;
+  outline: none;
+}
+button:focus, button:focus-visible, a:focus, a:focus-visible,
+[role="button"]:focus, [role="button"]:focus-visible {
+  outline: none !important;
 }
 
 html, body {
@@ -16,6 +28,7 @@ html, body {
   background: #0b1015;
   color: #eef3f7;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Arabic', sans-serif;
+  -webkit-tap-highlight-color: transparent !important;
 }
 
 canvas {
@@ -3371,47 +3384,63 @@ body.editing-hud #vitals-box {
   font-weight: 800;
 }
 
-/* Persistent Customizable Comms Dock (Chat + Mic + Speaker — Near Minimap in World, Customizable in Layout Editor!) */
+/* Persistent Customizable Comms Controls (Chat + Mic + Speaker — Individually Customizable in Layout Editor & In-World!) */
 .comms-dock {
   position: fixed;
-  z-index: 22;
+  inset: 0;
+  z-index: 24;
+  pointer-events: none;
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+body:not(.editing-hud) .comms-dock:not(.in-world) {
+  inset: auto;
+  left: max(14px, env(safe-area-inset-left)) !important;
+  top: 76px !important;
   display: flex;
   align-items: center;
   gap: 5px;
-  pointer-events: auto;
   padding: 4px;
   border-radius: 13px;
   background: rgba(10, 17, 26, 0.42);
   border: 1px solid rgba(255, 255, 255, 0.14);
+  pointer-events: auto;
+  z-index: 48;
 }
-body:not(.editing-hud) .comms-dock:not(.in-world) {
-  left: max(14px, env(safe-area-inset-left)) !important;
-  top: 76px !important;
+body:not(.editing-hud) .comms-dock:not(.in-world) .comms-btn {
+  position: relative !important;
+  left: auto !important;
+  top: auto !important;
   transform: none !important;
   opacity: 1 !important;
-  z-index: 48;
 }
 body.editing-hud #comms-dock {
   z-index: 82 !important;
+  pointer-events: none !important;
+}
+body.editing-hud #comms-dock .comms-btn {
+  z-index: 84 !important;
   pointer-events: auto !important;
 }
 .comms-btn {
-  position: relative;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(11, 18, 27, 0.80);
+  position: fixed;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(11, 18, 27, 0.84);
   color: #f1f5f9;
-  font-size: 16px;
+  font-size: 17px;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
-  transition: transform 0.12s, background 0.15s, border-color 0.15s;
+  pointer-events: auto;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.38);
+  transition: background 0.15s, border-color 0.15s;
 }
-.comms-btn:active { transform: scale(0.93); }
+.comms-btn:active { filter: brightness(1.18); }
 .comms-btn.mic-live {
   background: rgba(22, 163, 74, 0.90);
   border-color: #86efac;
@@ -4225,11 +4254,83 @@ body.editing-hud .ctl-item.hud-ctl.ed-selected {
 .boss-track { width: 100%; height: 8px; background: rgba(255,255,255,0.12); border-radius: 999px; overflow: hidden; }
 .boss-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #dc2626, #f97316); transition: width 0.15s ease; }
 .downed-bar {
-  position: fixed; bottom: 112px; left: 50%; transform: translateX(-50%);
-  background: rgba(153, 27, 27, 0.92); border: 1.5px solid #fca5a5;
-  color: #fff; font-weight: 800; font-size: 13px; padding: 8px 18px;
-  border-radius: 999px; z-index: 46; pointer-events: none;
-  box-shadow: 0 4px 18px rgba(0,0,0,0.5);
+  position: fixed;
+  bottom: 112px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: min(320px, 86vw);
+  background: rgba(127, 29, 29, 0.94);
+  border: 1.5px solid #fca5a5;
+  color: #fff;
+  font-weight: 800;
+  font-size: 12.5px;
+  padding: 9px 16px;
+  border-radius: 16px;
+  z-index: 46;
+  pointer-events: none;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.58);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  text-align: center;
+}
+.downed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.downed-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+.downed-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #ef4444, #f97316);
+  transition: width 0.14s linear;
+}
+.downed-hint {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fecaca;
+}
+.revive-bar {
+  position: fixed;
+  bottom: 186px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: min(290px, 82vw);
+  background: rgba(6, 78, 59, 0.94);
+  border: 1.5px solid #6ee7b7;
+  color: #ecfdf5;
+  font-weight: 800;
+  font-size: 12.5px;
+  padding: 9px 16px;
+  border-radius: 16px;
+  z-index: 47;
+  pointer-events: none;
+  box-shadow: 0 6px 24px rgba(16, 185, 129, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  text-align: center;
+}
+.revive-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+.revive-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #22c55e, #86efac);
+  transition: width 0.1s linear;
 }
 
 /* v1.7.5 One-Time Red Alert Notice Modal & Solo Centered Pause Screen */

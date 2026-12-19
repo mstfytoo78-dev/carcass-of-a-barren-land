@@ -24,34 +24,37 @@ const SHOP_WEAPON_IDS = new Set([
 ]);
 
 const CURRENT_RELEASE_NOTES = [
-  '• 🧰 إعادة تصميم قائمة «الخزنة» بالكامل على اليمين: شريط تبويبات عمودي أقصى اليمين (ملابس / أسلحة / رقصات) وقائمة كاملة أمامه بدون أي تداخل مع كاميرا تُظهر شخصيتك بالكامل على اليسار!',
-  '• 🔫 تحسين مسكة الأسلحة (اللوبي + داخل اللعب + الأصدقاء): المسدس بيد واحدة مرفوعة بمستوى الصدر/الرأس، السنايبر بيد واحدة على الكتف الأيمن باتجاه اليسار، وتصحيح اتجاه الفأس والساطور ليكون النصل الحاد للأمام تماماً.',
-  '• 🚗 تطوير «وضع الهجوم من نافذة المركبة»: يعمل الآن بكل المناظير (الشخص الأول / الشخص الثالث / الأمامي) مع جلوس شخصيتك على باب السيارة حاملةً سلاحها واختفاء النافذة وعودتها تلقائياً عند إطفاء الهجوم!',
-  '• 🤸 إصلاح ضرر القفز والشقلبة: صفر ضرر عند القفز على نفس الأرض أو المنحدرات البسيطة — الضرر يبدأ فقط من سقوط حقيقي بمترين فأكثر.',
-  '• 🧤 تطابق يد وأكمام المنظور الأول مع البدلة المختارة + حركات استعراض الأسلحة كل 10 ثوانٍ متزامنة مع الأصدقاء + ترجمة شاملة للغات الـ 8!',
+  '• 🔫 إصلاح شامل للأسلحة وصورها البيضاء في الخزنة والمتجر: عادت ألوان الشوتقن والقوس والمضرب والرمح والمطرقة الحقيقية، مع تصحيح مسكة السنايبر (فوق الكتف الأيمن بدون اختراق الرأس)، وتوجيه الرشاشات والقوس بشكل واقعي!',
+  '• ✨ إزالة العلامة الزرقاء عند النقر على القوائم في الويب (الملف الشخصي، الإعدادات، الخزنة وغيرها).',
+  '• 🤝 حل مشكلة دخول الأصدقاء التلقائي (Co-Op): بمجرد بدء المضيف للعالم يدخل أصدقاؤه معه تلقائياً بدون تعليق!',
+  '• ➕ نظام وضع المصاب والإنعاش الطبي المتزامن: عند سقوطك مع أصدقائك لا تموت فوراً — يمكنك الزحف ببطء والدم ينقص تدريجياً (سواء تزحف أو ثابت)، وتظهر علامة ➕ فوقك ليعالجك صديقك باستخدام أدويته (ضمادة أو حقيبة إسعاف)!',
+  '• 🎤 تخصيص أزرار المايك والشات والسماعة بحرية في محرر التحكم + تحسين حركة الزحف لتكون ناعمة بدون أي أخطاء + ترجمة شاملة للغات الـ 8!',
 ].join('\n');
 
 const DEFAULT_FOOT = {
-  'btn-cam-view':   { x: 5.5,  y: 7.5, s: 1.0,  o: 0.94 },
-  'btn-flash':      { x: 11.5, y: 7.5, s: 1.0,  o: 0.94 },
-  'btn-open-craft': { x: 19.5, y: 7.5, s: 1.0,  o: 0.94 },
-  'btn-open-pause': { x: 27.5, y: 7.5, s: 1.0,  o: 0.94 },
-  'vitals-box':     { x: 11,   y: 23,  s: 1.0,  o: 0.94 },
-  'squad-kill-bar': { x: 11,   y: 39,  s: 1.0,  o: 0.94 },
-  'hud-top-info':   { x: 77.5, y: 9.5, s: 0.96, o: 0.94 },
-  'minimap':        { x: 93,   y: 14,  s: 1.0,  o: 0.94 },
-  'ammo-box':       { x: 50,   y: 80,  s: 1.0,  o: 0.94 },
-  'hotbar':         { x: 50,   y: 91,  s: 1.0,  o: 0.96 },
-  'joy-zone':       { x: 14,   y: 74,  s: 1.0,  o: 0.9 },
-  't-sprint':       { x: 92,   y: 36,  s: 0.96, o: 0.92 },
-  't-fire':         { x: 89,   y: 77,  s: 1.0,  o: 0.92 },
-  't-jump':         { x: 77,   y: 82,  s: 1.0,  o: 0.9 },
-  't-crouch':       { x: 68,   y: 84,  s: 0.92, o: 0.9 },
-  't-prone':        { x: 59,   y: 84,  s: 0.92, o: 0.9 },
-  't-reload':       { x: 88,   y: 56,  s: 1.0,  o: 0.9 },
-  't-scope':        { x: 77,   y: 65,  s: 1.0,  o: 0.9 },
-  't-interact':     { x: 64,   y: 70,  s: 1.0,  o: 0.95 },
-  't-service':      { x: 52,   y: 70,  s: 1.0,  o: 0.95 },
+  'btn-cam-view':    { x: 5.5,  y: 7.5,  s: 1.0,  o: 0.94 },
+  'btn-flash':       { x: 11.5, y: 7.5,  s: 1.0,  o: 0.94 },
+  'btn-open-craft':  { x: 19.5, y: 7.5,  s: 1.0,  o: 0.94 },
+  'btn-open-pause':  { x: 27.5, y: 7.5,  s: 1.0,  o: 0.94 },
+  'btn-chat-toggle': { x: 74.5, y: 21.5, s: 1.0,  o: 0.94 },
+  'btn-mic-toggle':  { x: 80.0, y: 21.5, s: 1.0,  o: 0.94 },
+  'btn-spk-toggle':  { x: 85.5, y: 21.5, s: 1.0,  o: 0.94 },
+  'vitals-box':      { x: 11,   y: 23,   s: 1.0,  o: 0.94 },
+  'squad-kill-bar':  { x: 11,   y: 39,   s: 1.0,  o: 0.94 },
+  'hud-top-info':    { x: 77.5, y: 9.5,  s: 0.96, o: 0.94 },
+  'minimap':         { x: 93,   y: 14,   s: 1.0,  o: 0.94 },
+  'ammo-box':        { x: 50,   y: 80,   s: 1.0,  o: 0.94 },
+  'hotbar':          { x: 50,   y: 91,   s: 1.0,  o: 0.96 },
+  'joy-zone':        { x: 14,   y: 74,   s: 1.0,  o: 0.9 },
+  't-sprint':        { x: 92,   y: 36,   s: 0.96, o: 0.92 },
+  't-fire':          { x: 89,   y: 77,   s: 1.0,  o: 0.92 },
+  't-jump':          { x: 77,   y: 82,   s: 1.0,  o: 0.9 },
+  't-crouch':        { x: 68,   y: 84,   s: 0.92, o: 0.9 },
+  't-prone':         { x: 59,   y: 84,   s: 0.92, o: 0.9 },
+  't-reload':        { x: 88,   y: 56,   s: 1.0,  o: 0.9 },
+  't-scope':         { x: 77,   y: 65,   s: 1.0,  o: 0.9 },
+  't-interact':      { x: 64,   y: 70,   s: 1.0,  o: 0.95 },
+  't-service':       { x: 52,   y: 70,   s: 1.0,  o: 0.95 },
 };
 
 const DEFAULT_DRIVE = {
@@ -192,6 +195,8 @@ export class UI {
   showMenu() {
     $('menu').classList.remove('hidden');
     $('hud').classList.add('hidden');
+    if ($('comms-dock')) $('comms-dock').classList.remove('in-world');
+    this._syncCommsDockVisibility();
   }
 
   // Renders crisp transparent-background 3D thumbnails for Trader goods directly from the EXACT
@@ -229,7 +234,8 @@ export class UI {
           const m = n.material.clone();
           if (m.metalness !== undefined && m.metalness > 0.45) m.metalness = 0.45;
           if (m.roughness !== undefined && m.roughness < 0.25) m.roughness = 0.28;
-          if (m.color && !m.map) {
+          // NEVER apply white base-color emissive to vertexColors procedural meshes (shotgun, bow, bat, spear, hammer, flare_gun)!
+          if (m.color && !m.map && !m.vertexColors) {
             m.emissive = m.color.clone();
             m.emissiveIntensity = Math.max(m.emissiveIntensity || 0, 0.22);
           }
@@ -1604,13 +1610,16 @@ export class UI {
   _syncCommsDockVisibility() {
     const dock = $('comms-dock');
     if (!dock) return;
-    const edOpen = !!($('hud-editor') && !$('hud-editor').classList.contains('hidden'));
+    const edFoot = this.editorMode === 'foot';
     const mp = this.G && this.G.mp;
-    const hasFriend = !!(mp && mp.remotePlayers && mp.remotePlayers.size > 0);
-    const shouldShow = hasFriend || edOpen;
+    const hasCoopRoom = !!(mp && (mp.roomCode || (mp.remotePlayers && mp.remotePlayers.size > 0)));
+    const shouldShow = (hasCoopRoom && this.editorMode !== 'drive') || edFoot;
     dock.classList.toggle('hidden', !shouldShow);
-    if (!shouldShow && $('chat-drawer')) {
-      $('chat-drawer').classList.add('hidden');
+    ['btn-chat-toggle', 'btn-mic-toggle', 'btn-spk-toggle'].forEach((id) => {
+      if ($(id)) $(id).classList.toggle('hidden', !shouldShow);
+    });
+    if (!shouldShow && $('chat-panel')) {
+      $('chat-panel').classList.add('hidden');
     }
   }
 
@@ -1619,6 +1628,17 @@ export class UI {
     const mp = this.G.mp;
     if (!mp) return;
     const st = mp.getStatusSummary();
+    const lang = (this.G.settings && this.G.settings.lang) || 'ar';
+
+    // Sync Lobby Play Button for Co-Op Guest (waits for Host to enter world automatically!)
+    const playBtn = $('btn-play');
+    if (playBtn) {
+      const isLobbyGuest = !this.G.started && !!mp.roomCode && !mp.isHost;
+      playBtn.classList.toggle('waiting-host', isLobbyGuest);
+      playBtn.textContent = isLobbyGuest
+        ? (tr('waiting_host_play', lang) || '⏳ بانتظار المضيف...')
+        : (tr('play_now', lang) || '▶ العب الآن');
+    }
 
     // Sync Comms Dock Mic, Speaker & Unread Badge
     const micBtn = $('btn-mic-toggle');
@@ -3135,7 +3155,7 @@ export class UI {
     $('touch-foot').classList.toggle('hidden', group !== 'foot');
     $('touch-drive').classList.toggle('hidden', group !== 'drive');
     if (group === 'foot') {
-      ['t-scope', 't-interact', 't-service', 'ammo-box', 'hotbar', 'minimap', 'hud-top-info', 'squad-kill-bar', 'btn-cam-view', 'btn-flash', 'btn-open-craft', 'btn-open-pause'].forEach(id => {
+      ['t-scope', 't-interact', 't-service', 'ammo-box', 'hotbar', 'minimap', 'hud-top-info', 'squad-kill-bar', 'btn-cam-view', 'btn-flash', 'btn-open-craft', 'btn-open-pause', 'btn-chat-toggle', 'btn-mic-toggle', 'btn-spk-toggle'].forEach(id => {
         if ($(id)) $(id).classList.remove('hidden');
       });
       if ($('ammo-box') && !$('ammo-box').textContent.trim()) $('ammo-box').textContent = '🎯 10 / 30';
@@ -3342,8 +3362,22 @@ export class UI {
   }
 
   _bindButtons() {
-    // Lobby primary buttons: Play (Worlds) -> Settings -> Exit
-    $('btn-play').onclick = () => this.openWorlds();
+    // Lobby primary buttons: Play (Worlds / Co-Op Host Auto-Join) -> Settings -> Exit
+    $('btn-play').onclick = () => {
+      const mp = this.G && this.G.mp;
+      if (mp && mp.roomCode && !mp.isHost) {
+        if (mp._hostWorldInfo && mp._hostWorldInfo.worldSeed && !mp._joiningWorld && typeof this.G.joinCoopWorld === 'function') {
+          mp._joiningWorld = true;
+          Promise.resolve(this.G.joinCoopWorld(mp._hostWorldInfo)).finally(() => { mp._joiningWorld = false; });
+          return;
+        }
+        if (typeof mp.requestHostWorld === 'function') mp.requestHostWorld();
+        const lang = (this.G.settings && this.G.settings.lang) || 'ar';
+        this.toast(tr('waiting_host_toast', lang) || '⏳ أنت مع مضيفك — ستدخل عالمه تلقائياً بمجرد أن يبدأ اللعب!');
+        return;
+      }
+      this.openWorlds();
+    };
     $('btn-menu-settings').onclick = () => this.openSettings('basic');
     $('btn-exit').onclick = () => this.G.exitGame();
 
@@ -4826,7 +4860,18 @@ export class UI {
         const ddef = ITEMS[t.itemId];
         pText = `${tr('pickup_drop', this.G.settings.lang)} ${ddef ? ddef.icon + ' ' + ddef.name : t.itemId} ×${t.count}`;
       }
-      else if (t.kind === 'revive') pText = `💚 إنعاش صديقك ${t.peer && t.peer.name ? t.peer.name : ''}`;
+      else if (t.kind === 'revive') {
+        const lang = (this.G.settings && this.G.settings.lang) || 'ar';
+        const med = p.getReviveMedicine ? p.getReviveMedicine() : null;
+        const pName = (t.peer && t.peer.name) || '';
+        if (med) {
+          const lbl = tr('revive_prompt_med', lang) || '➕ معالجة صديقك';
+          pText = `${lbl} ${pName} (${med.icon} ${med.name})`;
+        } else {
+          const lbl = tr('revive_prompt_nomed', lang) || '⚠️ تحتاج ضمادة 🩹 أو حقيبة إسعاف 💊 لمعالجة';
+          pText = `${lbl} ${pName}`;
+        }
+      }
       else if (t.kind === 'airdrop') pText = '📦 فتح صندوق الإنزال الجوي الأسطوري';
       else if (t.kind === 'trader') pText = (G.events && G.events.isTraderClosed && G.events.isTraderClosed()) ? '🌙 التاجر مغلق ليلاً (يفتح صباحاً)' : '🏪 التحدث مع التاجر (نقطة الأمان)';
       else if (t.kind === 'bag') pText = t.label || '🎒 جمع الغنائم';
@@ -4873,7 +4918,7 @@ export class UI {
     this.updateAmmo();
     const mapStep = (G.engine && (G.engine.isUltraSmooth || G.engine.ramSaver)) ? 0.12 : 0.075;
     this._mapTick = (this._mapTick || 0) + dt;
-    // v1.7.0 Boss HP Bar, Downed Timer & Humvee Roof Turret button
+    // v1.7.0 Boss HP Bar, Downed Bleed-Out Bar, Synced Medical Revive Bar & Humvee Roof Turret button
     if ($('boss-bar')) {
       const b = G.events && G.events.boss;
       const showBoss = !!(b && b.alive && Math.hypot(b.x - p.pos.x, b.z - p.pos.z) < 55);
@@ -4884,8 +4929,36 @@ export class UI {
       }
     }
     if ($('downed-bar')) {
-      $('downed-bar').classList.toggle('hidden', !p.downed);
-      if (p.downed && $('downed-sec')) $('downed-sec').textContent = String(Math.max(0, Math.ceil(p.downTimer || 0)));
+      const showDown = !!p.downed;
+      $('downed-bar').classList.toggle('hidden', !showDown);
+      if (showDown) {
+        const lang = (this.G.settings && this.G.settings.lang) || 'ar';
+        const dPct = Math.max(0, Math.min(100, Math.round(p.downHp !== undefined ? p.downHp : 100)));
+        const dSec = Math.max(0, Math.ceil(p.downTimer || 0));
+        if ($('downed-title')) $('downed-title').textContent = tr('downed_title', lang) || '🩸 أنت في وضع المصاب!';
+        if ($('downed-sec')) $('downed-sec').textContent = `${dSec}s • ${dPct}%`;
+        if ($('downed-fill')) $('downed-fill').style.width = `${dPct}%`;
+        if ($('downed-hint')) $('downed-hint').textContent = tr('downed_crawl_hint', lang) || 'يمكنك الزحف ببطء حتى يعالجك صديقك بالدواء ➕';
+      }
+    }
+    if ($('revive-bar')) {
+      const revSelf = !!(p.downed && p.beingRevivedT > 0);
+      const revPeer = !!p.reviveState;
+      const showRev = revSelf || revPeer;
+      $('revive-bar').classList.toggle('hidden', !showRev);
+      if (showRev) {
+        const lang = (this.G.settings && this.G.settings.lang) || 'ar';
+        let pct = 0, label = '';
+        if (revPeer) {
+          pct = Math.max(0, Math.min(100, Math.round((p.reviveState.elapsed / p.reviveState.duration) * 100)));
+          label = `${tr('revive_treating', lang) || '➕ جاري معالجة'} ${p.reviveState.peerName || ''} (${p.reviveState.medIcon || '🩹'}) ${pct}%`;
+        } else {
+          pct = Math.max(0, Math.min(100, Math.round((p.beingRevivedProg || 0) * 100)));
+          label = `${tr('revive_being_treated', lang) || '💚 يقوم صديقك بمعالجتك...'} ${p.beingRevivedBy || ''} (${pct}%)`;
+        }
+        if ($('revive-label')) $('revive-label').textContent = label;
+        if ($('revive-fill')) $('revive-fill').style.width = `${pct}%`;
+      }
     }
     if ($('btn-humvee-turret')) {
       $('btn-humvee-turret').classList.toggle('hidden', !(p.vehicle && p.vehicle.hasTurret));

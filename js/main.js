@@ -524,6 +524,10 @@ class Game {
       await nextFrame();
 
       this.seed = (save && save.seed) || forcedSeed || Math.floor(Math.random() * 900000 + 100000);
+      // Immediately pull joined Co-Op teammates from Lobby into Host's world as soon as Host starts loading!
+      if (!coopOpts && this.mp && this.mp.isHost && this.mp.roomCode && this.mp.remotePlayers && this.mp.remotePlayers.size > 0) {
+        this.mp.notifySquadWorldStart();
+      }
       this.terrain = new Terrain(this.seed);
       this.terrain.build(this.scene);
 

@@ -1,6 +1,6 @@
 // Zombie Dayjur — Web / iPhone / PC Service Worker (Auto-Update on Reload/Reopen + Fast Asset Caching)
 // NEVER modifies localStorage/IndexedDB — player worlds, account, settings & friends are always 100% preserved!
-const CACHE_VERSION = 'zombie-dayjur-v1.8.0';
+const CACHE_VERSION = 'zombie-dayjur-v1.8.0.1';
 const CORE_ASSETS = [
   './',
   './index.html',

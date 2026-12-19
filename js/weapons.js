@@ -558,7 +558,7 @@ export class Weapons {
   }
 
   toggleScope(force) {
-    if (this.G.player && this.G.player.vehicle && !this.G.player.vehLeanOut && force !== false) return;
+    if (this.G.player && ((this.G.player.vehicle && !this.G.player.vehLeanOut) || this.G.player.downed) && force !== false) return;
     const d = this.def;
     const canZoom = d.type === 'gun' && (d.scope || d.zoomFov);
     const next = force !== undefined ? (force && canZoom) : (!this.scoped && canZoom);
@@ -638,6 +638,7 @@ export class Weapons {
   }
 
   startReload() {
+    if (this.G.player && (this.G.player.downed || this.G.player.hp <= 0)) return;
     const d = this.def;
     if (d.type === 'hammer') {
       if (this.G.structures) this.G.structures.rotateBuild();
@@ -674,7 +675,7 @@ export class Weapons {
 
   fireOnce() {
     const G = this.G;
-    if ((G.player.vehicle && !G.player.vehLeanOut) || G.player.hp <= 0) return;
+    if ((G.player.vehicle && !G.player.vehLeanOut) || G.player.hp <= 0 || G.player.downed) return;
     this.cancelInspect();
     const d = this.def;
     if (G.player.vehicle && (d.type === 'place' || d.type === 'hammer' || d.type === 'fishing')) return;
@@ -1065,8 +1066,13 @@ export class Weapons {
   update(dt, moving, sprinting) {
     const G = this.G;
     const leaning = !!(G.player.vehicle && G.player.vehLeanOut);
-    const isExtCam = (G.player.viewMode === 'tp' || G.player.viewMode === 'front') && !leaning && !(this.scoped && this.def.scope);
-    this.rig.visible = (!G.player.vehicle || leaning) && G.player.hp > 0 && !isExtCam && !(this.scoped && this.def.scope);
+    const isExtCam = (G.player.viewMode === 'tp' || G.player.viewMode === 'front') && !(this.scoped && this.def.scope);
+    const downed = !!G.player.downed;
+    this.rig.visible = (!G.player.vehicle || leaning) && G.player.hp > 0 && !downed && !isExtCam && !(this.scoped && this.def.scope);
+    if (downed) {
+      this.triggerDown = false;
+      if (this.scoped) this.toggleScope(false);
+    }
     if (this.cd > 0) this.cd -= dt;
     if (this.muzzleT > 0) {
       this.muzzleT -= dt;
@@ -1106,7 +1112,7 @@ export class Weapons {
       }
     }
 
-    if (this.triggerDown && this.def.auto && this.cd <= 0 && this.reloadT <= 0 && !this.overheated[this.current]) {
+    if (!downed && this.triggerDown && this.def.auto && this.cd <= 0 && this.reloadT <= 0 && !this.overheated[this.current]) {
       this.fireOnce();
     }
 
@@ -1139,9 +1145,9 @@ export class Weapons {
     }
 
     // placeable / construction hammer ghost update
-    if (!G.player.vehicle && this.def.type === 'hammer') {
+    if (!G.player.vehicle && !downed && this.def.type === 'hammer') {
       G.structures.updateBuildGhost(G.player);
-    } else if (!G.player.vehicle && this.def.type === 'place') {
+    } else if (!G.player.vehicle && !downed && this.def.type === 'place') {
       G.structures.updateGhost(this.current, G.player);
     } else {
       G.structures.updateGhost(null, G.player);
@@ -1155,7 +1161,7 @@ export class Weapons {
     if (moving) this.bobT += dt * bobRate;
 
     // Warzone-style Idle Weapon Inspection: triggers automatically every 10s of standing still on the same screen!
-    const busy = moving || this.triggerDown || this.swingT > 0 || this.reloadT > 0 || this.scoped || !!G.player.vehicle || G.player.hp <= 0;
+    const busy = moving || downed || this.triggerDown || this.swingT > 0 || this.reloadT > 0 || this.scoped || !!G.player.vehicle || G.player.hp <= 0;
     if (busy) {
       const wasInsp = this.inspectT > 0;
       this.idleT = 0;

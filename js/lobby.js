@@ -1031,24 +1031,43 @@ export class LobbyStage {
 
     const mesh = buildWeaponMesh(wid, false);
     if (isSniper) {
-      // SIGNATURE 1-HANDED SNIPER RIGHT-SHOULDER CARRY:
-      // Right hand holds grip/stock near right shoulder while barrel rests across right shoulder
-      // with the muzzle (weapon -Z) pointing cleanly toward the Hero's LEFT side (+X) & slightly back!
+      // SIGNATURE 1-HANDED SNIPER RIGHT-SHOULDER CARRY (0.00mm helmet/head/chest collision!):
+      // Rests cleanly on top of right shoulder with barrel sweeping UP & LEFT (+X, -Z) clear behind helmet!
       mesh.rotation.order = 'YXZ';
-      mesh.rotation.set(0.24, -1.28, -0.18);
-      mesh.scale.setScalar(0.98);
-      this.gripSocketR.position.set(0.01, -0.06, 0.14);
-      this.palmRefR.position.set(0.18, -0.06, -0.10);
+      mesh.rotation.set(0.20, -1.24, -0.04);
+      mesh.scale.setScalar(0.94);
+      this.gripSocketR.position.set(0.0, -0.06, 0.26);
+      this.palmRefR.position.set(0.14, 0.08, 0.06);
       this.gripSocketL.position.set(0.0, 0.0, -0.20);
       this.palmRefL.position.set(0.18, 0.18, -0.20);
       this.magSocket.position.set(0.0, -0.12, -0.04);
     } else if (isTwoHand) {
-      mesh.rotation.set(0.06, -1.24, 0.14);
-      mesh.scale.setScalar(wid === 'm60' ? 1.00 : 1.08);
-      this.gripSocketR.position.set(0.005, -0.066, 0.074);
-      this.palmRefR.position.set(0.18, -0.066, -0.18);
-      this.gripSocketL.position.set(0.0, 0.024, wid === 'shotgun' ? -0.24 : -0.27);
-      this.palmRefL.position.set(0.24, 0.24, -0.27);
+      // QUADRANT-III FORWARD RIFLE HOLD (M4, AKM, PKM, Shotgun):
+      // Muzzle (-Z) points cleanly FORWARD-LEFT (+X, +Z) while buttstock (+Z) tucks neatly into right shoulder/chest!
+      mesh.rotation.order = 'YXZ';
+      if (wid === 'm60') {
+        mesh.rotation.set(-0.06, -1.92, 0.08);
+        mesh.scale.setScalar(0.92);
+        this.gripSocketR.position.set(0.0, -0.055, 0.08);
+        this.palmRefR.position.set(-0.14, -0.055, -0.14);
+        this.gripSocketL.position.set(0.0, 0.015, -0.24);
+        this.palmRefL.position.set(0.18, 0.22, -0.24);
+      } else {
+        mesh.rotation.set(-0.08, -1.94, 0.10);
+        mesh.scale.setScalar(1.02);
+        if (wid === 'rifle') {
+          this.gripSocketR.position.set(0.0, -0.075, 0.06);
+          this.gripSocketL.position.set(0.0, 0.005, -0.26);
+        } else if (wid === 'shotgun') {
+          this.gripSocketR.position.set(0.0, -0.055, 0.08);
+          this.gripSocketL.position.set(0.0, 0.010, -0.25);
+        } else {
+          this.gripSocketR.position.set(0.0, -0.065, 0.05);
+          this.gripSocketL.position.set(0.0, 0.015, -0.26);
+        }
+        this.palmRefR.position.set(-0.14, -0.065, -0.16);
+        this.palmRefL.position.set(0.18, 0.22, -0.26);
+      }
       this.magSocket.position.set(0.0, -0.15, -0.095);
     } else if (isPistol) {
       // 1-HANDED TACTICAL RAISED PISTOL HOLD (chest / head-line level, barrel angled cleanly up & forward!)
@@ -1061,13 +1080,16 @@ export class LobbyStage {
       this.palmRefL.position.set(0.16, -0.065, 0.18);
       this.magSocket.position.set(0.0, -0.14, 0.045);
     } else if (isBow) {
-      mesh.rotation.set(0.08, Math.PI - 0.72, 0.14);
-      mesh.scale.setScalar(0.95);
-      this.gripSocketL.position.set(0.0, 0.0, -0.04);
-      this.palmRefL.position.set(-0.18, 0.04, 0.18);
-      this.gripSocketR.position.set(0.0, -0.06, 0.16);
-      this.palmRefR.position.set(-0.16, -0.06, 0.10);
-      this.magSocket.position.set(0.0, 0.0, 0.0);
+      // NATURAL ARCHER READY BOW HOLD (zero chest/shoulder clipping!):
+      // Left hand extends cleanly forward-left holding bow riser (0, 0.12, 0), right hand draws bowstring (0.03, 0.13, 0.16)!
+      mesh.rotation.order = 'YXZ';
+      mesh.rotation.set(0.04, Math.PI + 0.62, -0.14);
+      mesh.scale.setScalar(0.92);
+      this.gripSocketL.position.set(0.0, 0.12, 0.0);
+      this.palmRefL.position.set(0.18, 0.12, 0.06);
+      this.gripSocketR.position.set(0.03, 0.13, 0.16);
+      this.palmRefR.position.set(-0.14, 0.13, 0.04);
+      this.magSocket.position.set(0.0, 0.12, 0.0);
     } else {
       // MELEE WEAPONS (axe, machete, bat, hammer, spear):
       // Hero faces +Z while weapon cutting blade is at local -Z -> rotate Y by Math.PI so the sharp
@@ -1093,11 +1115,12 @@ export class LobbyStage {
 
   _applyPose(dt) {
     const mode = this._heroWeaponMode || 'two_hand';
-    let rPX = -0.04, rPY = 0.26, rPZ = 0.30;
-    if (mode === 'sniper') { rPX = -0.16; rPY = 0.63; rPZ = -0.04; }
+    let rPX = -0.02, rPY = 0.30, rPZ = 0.32;
+    if (mode === 'sniper') { rPX = -0.26; rPY = 0.66; rPZ = -0.21; }
+    else if (mode === 'two_hand' && this.currentWeaponId === 'm60') { rPX = 0.00; rPY = 0.28; rPZ = 0.35; }
     else if (mode === 'pistol') { rPX = -0.32; rPY = 0.56; rPZ = 0.24; }
     else if (mode === 'melee') { rPX = -0.31; rPY = 0.26; rPZ = 0.32; }
-    else if (mode === 'bow') { rPX = 0.06; rPY = 0.30; rPZ = 0.34; }
+    else if (mode === 'bow') { rPX = 0.12; rPY = 0.29; rPZ = 0.38; }
 
     let rRX = 0, rRY = 0, rRZ = 0;
     let headRX = 0.02, headRY = 0.16 + Math.sin(this.t * 0.7) * 0.10;

@@ -143,6 +143,14 @@ export class Player {
     this._swimSplashCd = 0;
     this._drownWarnCd = 0;
     this.animT = 0;
+    this.downed = false;
+    this.downHp = 100;
+    this.downTimer = 0;
+    this._downBloodCd = 0;
+    this.reviveState = null;
+    this.beingRevivedProg = 0;
+    this.beingRevivedBy = '';
+    this.beingRevivedT = 0;
     this.driverLookYaw = 0;
     this.driverLookPitch = 0;
     this._fpVehPitch = 0;
@@ -494,6 +502,7 @@ export class Player {
 
   setStance(next) {
     if (this.vehicle || this.hp <= 0) return;
+    if (this.downed && next !== 'prone') return;
     if (!EYE_H[next]) return;
     // Prevent standing or crouching up through low staircases, ceilings, or overhangs!
     const needH = BODY_H[next] || BODY_H.stand;
@@ -523,7 +532,7 @@ export class Player {
   }
 
   toggleSprint(force) {
-    if (this.vehicle || this.hp <= 0) return;
+    if (this.vehicle || this.hp <= 0 || this.downed) return;
     const next = force !== undefined ? !!force : !this.sprintToggle;
     if (next && (this.sprintExhausted || this.stamina < 30)) {
       this.sprintExhausted = true;
@@ -598,7 +607,7 @@ export class Player {
   }
 
   jump() {
-    if (this.vehicle || this.hp <= 0) return;
+    if (this.vehicle || this.hp <= 0 || this.downed) return;
     if (this.swimming) {
       // Smooth upward breaststroke kick toward water surface!
       this.vel.y = 3.8;
@@ -1142,6 +1151,14 @@ export class Player {
     this.stumbleT = 0;
     this.stumbleIntensity = 0;
     this.rolling = false;
+    this.downed = false;
+    this.downHp = 100;
+    this.downTimer = 0;
+    this._downBloodCd = 0;
+    this.reviveState = null;
+    this.beingRevivedProg = 0;
+    this.beingRevivedBy = '';
+    this.beingRevivedT = 0;
     this._rollVel.set(0, 0, 0);
     this._rollTumble = 0;
     this._rollDistAcc = 0;
@@ -1407,37 +1424,181 @@ export class Player {
 
   damage(amt, source = '') {
     if (this.hp <= 0) return;
+    const lang = (this.G.settings && this.G.settings.lang) || 'ar';
+    if (this.downed) {
+      // Further zombie/fall damage while already downed accelerates bleed-out!
+      this.downHp = Math.max(0, (this.downHp || 0) - amt * 0.72);
+      this.downTimer = this.downHp / 3.35;
+      this.hurtFlash = 0.45;
+      if (this.G.audio) this.G.audio.hurt();
+      if (this.downHp <= 0) {
+        this.downed = false;
+        this.downTimer = 0;
+        this.hp = 0;
+        if (this.G.mp && this.G.mp.broadcastDowned) this.G.mp.broadcastDowned(false, 0);
+        this.startDeathScene(source || 'نزيف');
+      }
+      return;
+    }
+
     this.hp = Math.max(0, this.hp - amt);
     this.hurtFlash = 0.55;
     this.G.audio.hurt();
+    if (this.reviveState && amt >= 8) {
+      this.cancelRevive(false);
+    }
     if (this.hp <= 0) {
       const hasCoopFriend = !!(this.G.mp && this.G.mp.remotePlayers && this.G.mp.remotePlayers.size > 0);
       if (hasCoopFriend && !this.downed) {
         if (this.vehicle) this.exitVehicle();
+        this.cancelRevive(true);
         this.downed = true;
-        this.downTimer = 35;
+        this.downHp = 100;
+        this.downTimer = 30;
+        this._downBloodCd = 1.6;
+        this.beingRevivedProg = 0;
+        this.beingRevivedBy = '';
+        this.beingRevivedT = 0;
         this.hp = 1;
         this.stance = 'prone';
-        if (this.G.ui) this.G.ui.toast('🩸 سقطت مصاباً! انتظر صديقك لإنعاشك خلال 35 ثانية');
-        if (this.G.mp && this.G.mp.broadcastDowned) this.G.mp.broadcastDowned(true);
+        this.sprinting = false;
+        this.sprintToggle = false;
+        this.autoWalk = false;
+        this.rolling = false;
+        if (this.G.weapons) {
+          this.G.weapons.triggerDown = false;
+          this.G.weapons.toggleScope(false);
+        }
+        if (this.G.ui) {
+          if (this.G.ui.syncStanceUI) this.G.ui.syncStanceUI();
+          if (this.G.ui.syncSprintUI) this.G.ui.syncSprintUI();
+          if (this.G.ui.syncAutoWalkUI) this.G.ui.syncAutoWalkUI();
+          this.G.ui.toast(tr('downed_toast', lang) || '🩸 سقطت في وضع المصاب! يمكنك الزحف ببطء حتى يعالجك صديقك بالدواء');
+        }
+        if (this.G.mp && this.G.mp.broadcastDowned) this.G.mp.broadcastDowned(true, this.downHp);
+        if (this.G.mp && this.G.mp._sendMyStateNow) this.G.mp._sendMyStateNow(true);
         return;
       }
       this.downed = false;
       this.downTimer = 0;
+      this.downHp = 0;
       if (this.vehicle) this.exitVehicle();
       this.startDeathScene(source);
     }
   }
 
-  revive(byName = '') {
+  getReviveMedicine() {
+    const inv = this.G && this.G.inv;
+    if (!inv || !inv.has) return null;
+    if (inv.has('bandage', 1)) return { id: 'bandage', healHp: 45, name: ITEMS.bandage.name, icon: ITEMS.bandage.icon };
+    if (inv.has('medkit', 1)) return { id: 'medkit', healHp: 75, name: ITEMS.medkit.name, icon: ITEMS.medkit.icon };
+    return null;
+  }
+
+  startRevive(peer) {
+    if (!peer || !peer.downed || this.downed || this.vehicle || this.hp <= 0) return false;
+    const lang = (this.G.settings && this.G.settings.lang) || 'ar';
+    if (this.reviveState && this.reviveState.peerId === peer.id) return true;
+    const med = this.getReviveMedicine();
+    if (!med) {
+      if (this.G.audio && this.G.audio.empty) this.G.audio.empty();
+      if (this.G.ui) this.G.ui.toast(tr('revive_need_med', lang) || '⚠️ تحتاج ضمادة 🩹 أو حقيبة إسعاف 💊 لمعالجة صديقك!');
+      return false;
+    }
+    this.reviveState = {
+      peerId: peer.id,
+      peerName: peer.name || '',
+      medId: med.id,
+      medIcon: med.icon,
+      medName: med.name,
+      healHp: med.healHp,
+      elapsed: 0,
+      duration: 2.5,
+      _txAcc: 0,
+    };
+    this.sprintToggle = false;
+    this.sprinting = false;
+    if (this.stance === 'stand') this.setStance('crouch');
+    if (this.G.audio && this.G.audio.pickup) this.G.audio.pickup();
+    if (this.G.mp && this.G.mp.broadcastReviveProgress) {
+      this.G.mp.broadcastReviveProgress(peer.id, 0.02, med.id);
+    }
+    return true;
+  }
+
+  cancelRevive(silent = false) {
+    const st = this.reviveState;
+    if (!st) return;
+    this.reviveState = null;
+    if (this.G.mp && this.G.mp.broadcastReviveProgress) {
+      this.G.mp.broadcastReviveProgress(st.peerId, -1, st.medId);
+    }
+    if (!silent && this.G.ui) {
+      const lang = (this.G.settings && this.G.settings.lang) || 'ar';
+      this.G.ui.toast(tr('revive_cancelled', lang) || '⚠️ تم إلغاء المعالجة — ابقَ قريباً من صديقك');
+    }
+  }
+
+  _updateReviveChannel(dt) {
+    const st = this.reviveState;
+    if (!st) return;
+    const G = this.G;
+    const mp = G.mp;
+    const rp = mp && mp.remotePlayers ? mp.remotePlayers.get(st.peerId) : null;
+    if (!rp || !rp.downed || this.downed || this.vehicle || this.hp <= 0) {
+      this.cancelRevive(true);
+      return;
+    }
+    const dist = Math.hypot(rp.pos.x - this.pos.x, rp.pos.z - this.pos.z);
+    if (dist > 4.2 || !G.inv || !G.inv.has(st.medId, 1)) {
+      this.cancelRevive(false);
+      return;
+    }
+    st.elapsed += dt;
+    st._txAcc += dt;
+    const prog = clamp(st.elapsed / st.duration, 0, 1);
+    if (st._txAcc >= 0.24 && mp && mp.broadcastReviveProgress) {
+      st._txAcc = 0;
+      mp.broadcastReviveProgress(st.peerId, prog, st.medId);
+    }
+    if (st.elapsed >= st.duration) {
+      this.reviveState = null;
+      G.inv.remove(st.medId, 1);
+      if (G.ui && G.ui.updateHotbar) G.ui.updateHotbar();
+      rp.downed = false;
+      rp.downHp = 100;
+      rp.hp = st.healHp;
+      if (mp && mp.broadcastRevive) mp.broadcastRevive(st.peerId, st.medId, st.healHp);
+      if (G.audio && G.audio.pickup) G.audio.pickup();
+      if (G.ui) {
+        const lang = (G.settings && G.settings.lang) || 'ar';
+        const lbl = tr('revive_done_rescuer', lang) || '💚 عالجت صديقك';
+        G.ui.toast(`${lbl} ${st.peerName} (${st.medIcon} ${st.medName})!`);
+      }
+    }
+  }
+
+  revive(byName = '', healHp = 45, medId = 'bandage') {
     if (!this.downed) return false;
+    const lang = (this.G.settings && this.G.settings.lang) || 'ar';
     this.downed = false;
+    this.downHp = 100;
     this.downTimer = 0;
-    this.hp = 45;
+    this.beingRevivedProg = 0;
+    this.beingRevivedBy = '';
+    this.beingRevivedT = 0;
+    this.hp = clamp(Number(healHp) || 45, 25, 100);
     this.stance = 'stand';
     if (this.G.audio) this.G.audio.pickup();
-    if (this.G.ui) this.G.ui.toast(byName ? `💚 أنعشك ${byName}! عد للقتال` : '💚 تم إنعاشك!');
-    if (this.G.mp && this.G.mp.broadcastDowned) this.G.mp.broadcastDowned(false);
+    if (this.G.ui) {
+      if (this.G.ui.syncStanceUI) this.G.ui.syncStanceUI();
+      const medDef = ITEMS[medId];
+      const medTag = medDef ? ` (${medDef.icon})` : '';
+      const base = tr('revive_done_self', lang) || '💚 تم علاجك وإنعاشك بواسطة';
+      this.G.ui.toast(byName ? `${base} ${byName}${medTag}!` : '💚 تم إنعاشك!');
+    }
+    if (this.G.mp && this.G.mp.broadcastDowned) this.G.mp.broadcastDowned(false, 100);
+    if (this.G.mp && this.G.mp._sendMyStateNow) this.G.mp._sendMyStateNow(true);
     return true;
   }
 
@@ -1642,7 +1803,7 @@ export class Player {
   }
 
   enterVehicle(v, seat = 'auto') {
-    if (this.vehicle || !v) return;
+    if (this.vehicle || !v || this.downed || this.hp <= 0) return;
     const seats = v.seats && v.seats.length ? v.seats : [{ idx: 0, role: 'driver' }, { idx: 1, role: 'passenger' }];
     let seatIdx = 0;
     if (seat === 'passenger') {
@@ -1833,16 +1994,13 @@ export class Player {
   }
 
   interact() {
-    if (this.hp <= 0) return;
+    if (this.hp <= 0 || this.downed) return;
     if (this.vehicle) { this.exitVehicle(); return; }
     const t = this.interactTarget;
     if (!t) return;
     const G = this.G;
     if (t.kind === 'revive' && t.peer) {
-      if (G.mp && G.mp.broadcastRevive) G.mp.broadcastRevive(t.peer.id);
-      t.peer.downed = false;
-      if (G.audio) G.audio.pickup();
-      if (G.ui) G.ui.toast(`💚 أنعشت صديقك ${t.peer.name || ''}!`);
+      this.startRevive(t.peer);
       return;
     }
     if (t.kind === 'airdrop') {
@@ -2044,9 +2202,25 @@ export class Player {
   }
 
   _findInteractable() {
-    if (this.vehicle) return null;
+    if (this.vehicle || this.downed) return null;
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
     const eyeY = this.pos.y + this.eyeH;
+
+    // Co-Op Medical Revive has top priority whenever standing near a downed teammate (within 3.6m)!
+    if (this.G.mp && this.G.mp.remotePlayers) {
+      let bestPeer = null, bestPeerD = 3.6;
+      for (const rp of this.G.mp.remotePlayers.values()) {
+        if (!rp.downed || (rp.deathStage || 0) > 0) continue;
+        const d = Math.hypot(rp.pos.x - this.pos.x, rp.pos.z - this.pos.z);
+        if (d < bestPeerD && Math.abs(rp.pos.y - this.pos.y) < 2.6) {
+          bestPeerD = d;
+          bestPeer = rp;
+        }
+      }
+      if (bestPeer) {
+        return { kind: 'revive', peer: bestPeer, x: bestPeer.pos.x, y: bestPeer.pos.y, z: bestPeer.pos.z };
+      }
+    }
 
     // When holding a Gas Station fuel hose nozzle, prioritize a nearby vehicle's dedicated fuel filler cap!
     if (this.G.props && this.G.props.heldFuelPump && this.G.vehicles && this.G.vehicles.list) {
@@ -2096,14 +2270,6 @@ export class Player {
     if (this.G.animals && !best) {
       const sh = this.G.animals.findShearable(this.pos.x, this.pos.z, fx, fz);
       if (sh) return { kind: 'animal', animal: sh, x: sh.pos.x, y: sh.pos.y, z: sh.pos.z };
-    }
-    // Co-op Revive detection for downed friends within 3.4m
-    if (this.G.mp && this.G.mp.remotePlayers) {
-      for (const rp of this.G.mp.remotePlayers.values()) {
-        if (!rp.downed) continue;
-        const d = Math.hypot(rp.pos.x - this.pos.x, rp.pos.z - this.pos.z);
-        if (d < 3.4) return { kind: 'revive', peer: rp, x: rp.pos.x, y: rp.pos.y, z: rp.pos.z };
-      }
     }
     // Underwater close fish catching via interact button too!
     if ((this.swimming || this.underwater) && this.G.props && this.G.props.fish) {
@@ -2261,23 +2427,35 @@ export class Player {
         shinLRX = -1.35; shinRRX = -1.25;
       }
     } else {
-      // PRONE (انبطاح): body flat on belly facing forward (-Z), elbows braced, realistic army low-crawl!
-      pelY = 0.17;
-      pelRX = -1.46; // head forward (-Z), legs trailing backward (+Z)
-      torsoRX = 0.16; // slight upper-chest lift off the ground
-      headRX = 1.24 + clamp(this.pitch * 0.4, -0.35, 0.35);
+      // PRONE & DOWNED CRAWLING: body cleanly ABOVE ground (pelY = 0.24, zero floor-sinking!),
+      // smooth alternating elbow-and-knee military crawl when moving, labored wounded pose when downed & still!
+      const isDown = !!this.downed;
+      pelY = isDown ? (0.23 + breathe * 0.012) : 0.24;
+      pelRX = -1.44;
+      torsoRX = isDown ? (0.20 + breathe * 0.03) : 0.22;
+      headRX = (isDown ? 1.06 : 1.16) + clamp(this.pitch * 0.35, -0.32, 0.32);
       if (moving) {
-        pelRZ = sw * 0.15;
-        torsoRY = -sw * 0.18;
-        legLRZ = -0.18 - Math.max(0, sw) * 0.38;
-        legRRZ = 0.18 + Math.max(0, -sw) * 0.38;
-        legLRX = Math.max(0, sw) * 0.52;
-        legRRX = Math.max(0, -sw) * 0.52;
-        shinLRX = -Math.max(0, sw) * 0.78 - 0.1;
-        shinRRX = -Math.max(0, -sw) * 0.78 - 0.1;
+        const c = sw;
+        const cPos = Math.max(0, c);
+        const cNeg = Math.max(0, -c);
+        pelRZ = c * 0.10;
+        torsoRY = -c * 0.14;
+        headRY = c * 0.10;
+        // Contralateral knee-drive crawl (cleanly above ground, smooth hip flare)
+        legLRZ = -0.14 - cNeg * 0.28;
+        legRRZ =  0.14 + cPos * 0.28;
+        legLRX = cNeg * 0.46;
+        legRRX = cPos * 0.46;
+        shinLRX = -0.14 - cNeg * 0.62;
+        shinRRX = -0.14 - cPos * 0.62;
       } else {
-        legLRZ = -0.1; legRRZ = 0.1;
-        shinLRX = -0.12; shinRRX = -0.12;
+        pelRZ = isDown ? (0.06 + breathe * 0.025) : 0;
+        torsoRY = isDown ? -0.06 : 0;
+        legLRZ = -0.12; legRRZ = 0.12;
+        legLRX = isDown ? 0.10 : 0.04;
+        legRRX = isDown ? 0.14 : 0.04;
+        shinLRX = isDown ? -0.26 : -0.14;
+        shinRRX = isDown ? -0.32 : -0.14;
       }
     }
 
@@ -2300,21 +2478,35 @@ export class Player {
         armLRX = 0.55 - sw * 0.32; armLRZ = -0.48 - cw * 0.22; foreLRX = 0.55;
       }
     } else if (isProne) {
-      const crawlL = moving ? sw * 0.42 : 0;
-      const crawlR = moving ? -sw * 0.32 : 0;
-      if (wid === 'hands') {
-        armLRX = 2.45 + crawlL; armLRZ = -0.38; foreLRX = 0.75 - crawlL * 0.5;
-        armRRX = 2.45 + crawlR; armRRZ = 0.38; foreRRX = 0.75 - crawlR * 0.5;
+      const isDown = !!this.downed;
+      const c = moving ? sw : 0;
+      if (isDown) {
+        if (moving) {
+          // Smooth alternating wounded belly-crawl: forearms plant cleanly above floor & pull forward!
+          armLRX = 2.38 + c * 0.42; armLRY = -0.16; armLRZ = -0.34 - Math.max(0, c) * 0.14; foreLRX = 0.92 - c * 0.34;
+          armRRX = 2.38 - c * 0.42; armRRY =  0.16; armRRZ =  0.34 + Math.max(0, -c) * 0.14; foreRRX = 0.92 + c * 0.34;
+        } else {
+          // Downed wounded idle: braced weakly on left elbow, right hand clutching chest/ground!
+          armLRX = 2.28; armLRY = -0.22; armLRZ = -0.38; foreLRX = 1.05;
+          armRRX = 1.92; armRRY =  0.44; armRRZ =  0.22; foreRRX = 1.28;
+        }
+      } else if (moving) {
+        // Smooth tactical army low-crawl with natural alternating forearm pull (zero arm-clipping!)
+        armLRX = 2.38 + c * 0.42; armLRY = -0.18; armLRZ = -0.34 - Math.max(0, c) * 0.14; foreLRX = 0.90 - c * 0.32;
+        armRRX = 2.38 - c * 0.36; armRRY =  0.18; armRRZ =  0.32 + Math.max(0, -c) * 0.12; foreRRX = 0.88 + c * 0.28;
+      } else if (wid === 'hands') {
+        armLRX = 2.36; armLRZ = -0.36; foreLRX = 0.88;
+        armRRX = 2.36; armRRZ =  0.36; foreRRX = 0.88;
         if (swing > 0) { armRRX += swing * 0.45; foreRRX -= swing * 0.4; }
       } else if (isTwoHandGun || wid === 'pistol' || wid === 'bow') {
-        armRRX = 2.45 + aimP * 0.45 - rec * 0.25 + crawlR * 0.35;
-        armRRY = 0.22; armRRZ = 0.22; foreRRX = 0.54 + rec * 0.2;
-        armLRX = 2.52 + aimP * 0.45 - rec * 0.2 + crawlL * 0.85;
-        armLRY = -0.48; armLRZ = -0.18; foreLRX = 0.50;
+        armRRX = 2.38 + aimP * 0.40 - rec * 0.25;
+        armRRY = 0.22; armRRZ = 0.22; foreRRX = 0.62 + rec * 0.2;
+        armLRX = 2.46 + aimP * 0.40 - rec * 0.2;
+        armLRY = -0.46; armLRZ = -0.18; foreLRX = 0.58;
       } else {
-        armRRX = 2.38 + crawlR * 0.4 - swing * 0.9;
-        armRRZ = 0.32; foreRRX = 0.55 + swing * 0.5;
-        armLRX = 2.48 + crawlL; armLRZ = -0.38; foreLRX = 0.72;
+        armRRX = 2.34 - swing * 0.9;
+        armRRZ = 0.32; foreRRX = 0.68 + swing * 0.5;
+        armLRX = 2.38; armLRZ = -0.36; foreLRX = 0.86;
       }
     } else {
       const crouchComp = st === 'crouch' ? 0.32 : 0;
@@ -2340,11 +2532,11 @@ export class Player {
         armLRX = (-sw * (moving ? 0.38 : 0)) + 0.18 + crouchComp * 0.3;
         armLRY = -0.14; armLRZ = -0.08; foreLRX = 0.36;
       } else if (sniperOnShoulder) {
-        // SIGNATURE 1-HANDED SNIPER RIGHT-SHOULDER CARRY (right hand holds grip on right shoulder, barrel/muzzle points LEFT!)
-        armRRX = 1.54 + crouchComp * 0.35;
-        armRRY = -0.16; armRRZ = 0.14; foreRRX = 1.18;
-        mountRX = -1.20;
-        mountRY = 1.24; // sweeps barrel (-Z) cleanly across toward player's LEFT (-X)!
+        // SIGNATURE 1-HANDED SNIPER RIGHT-SHOULDER CARRY (right hand holds grip on right shoulder, barrel/muzzle points LEFT with wide helmet clearance!)
+        armRRX = 1.46 + crouchComp * 0.35;
+        armRRY = -0.18; armRRZ = 0.16; foreRRX = 1.18;
+        mountRX = -1.12;
+        mountRY = 1.16; // sweeps barrel (-Z) cleanly across toward player's LEFT (-X)!
         mountRZ = -0.22;
         armLRX = (-sw * (moving ? 0.44 : 0)) + 0.12;
         armLRY = -0.10; armLRZ = -0.06; foreLRX = 0.28;
@@ -2475,13 +2667,13 @@ export class Player {
       R.weaponMount.rotation.z = lerp(R.weaponMount.rotation.z, mountRZ, rate);
     }
 
-    if (this._tpWeaponMesh) this._tpWeaponMesh.visible = !this.rolling;
+    if (this._tpWeaponMesh) this._tpWeaponMesh.visible = !this.rolling && !this.downed;
     this.bodyRoot.position.copy(this.pos);
     this.bodyRoot.rotation.set(0, this.rolling && Number.isFinite(this._rollYaw) ? this._rollYaw : this.yaw, 0);
 
-    // Exact 2-Bone Arm IK for Left Support Hand on two-handed weapons (skip during 1-hand Sniper Shoulder Carry!)
+    // Exact 2-Bone Arm IK for Left Support Hand on two-handed weapons (skip during 1-hand Sniper Shoulder Carry & downed crawl!)
     const supSock = this._tpWeaponMesh && this._tpWeaponMesh.userData && this._tpWeaponMesh.userData.supportSocket;
-    if (supSock && !this._sniperOnShoulder && !(isProne && moving) && !isSwim && !this.rolling) {
+    if (supSock && !this._sniperOnShoulder && !this.downed && !(isProne && moving) && !isSwim && !this.rolling) {
       this.bodyRoot.updateMatrixWorld(true);
       supSock.getWorldPosition(this._ikTargetL);
       R.torso.worldToLocal(this._ikTargetL);
@@ -2787,18 +2979,43 @@ export class Player {
         if (this.vehicle.turretReloadT <= 0) this._finishTurretReload(this.vehicle);
       }
     }
-    if (this.downed) {
-      this.downTimer -= dt;
-      if (this.downTimer <= 0) {
-        this.downed = false;
-        this.hp = 0;
-        if (this.G.mp && this.G.mp.broadcastDowned) this.G.mp.broadcastDowned(false);
-        this.startDeathScene('نزيف');
-        return;
+    if (this.beingRevivedT > 0) {
+      this.beingRevivedT = Math.max(0, this.beingRevivedT - dt);
+      if (this.beingRevivedT <= 0) {
+        this.beingRevivedProg = 0;
+        this.beingRevivedBy = '';
       }
     }
-    if (this.food <= 0) this.damage(dt * 2.2, 'الجوع');
-    if (this.water <= 0) this.damage(dt * 3.0, 'العطش');
+    if (this.reviveState) {
+      this._updateReviveChannel(dt);
+    }
+    if (this.downed) {
+      this.stance = 'prone';
+      this.sprinting = false;
+      this.sprintToggle = false;
+      // Continuous bleed-out HP drain BOTH when crawling AND when stationary (paused ONLY while teammate actively treats you!)
+      if (this.beingRevivedT <= 0) {
+        const isCrawling = Math.hypot(this.joy.x, this.joy.y) > 0.1 || !!(this.keys && (this.keys['KeyW'] || this.keys['KeyS'] || this.keys['KeyA'] || this.keys['KeyD']));
+        const bleedRate = isCrawling ? 3.55 : 3.35; // ~28–30s total bleed-out
+        this.downHp = Math.max(0, (this.downHp !== undefined ? this.downHp : 100) - dt * bleedRate);
+        this.downTimer = this.downHp / 3.35;
+        this._downBloodCd -= dt;
+        if (this._downBloodCd <= 0 && G.particles && G.particles.bloodPool) {
+          this._downBloodCd = isCrawling ? 2.4 : 3.2;
+          G.particles.bloodPool(this.pos.x, this.pos.y, this.pos.z, 0.34, false);
+        }
+        if (this.downHp <= 0) {
+          this.downed = false;
+          this.downTimer = 0;
+          this.hp = 0;
+          if (this.G.mp && this.G.mp.broadcastDowned) this.G.mp.broadcastDowned(false, 0);
+          this.startDeathScene('نزيف');
+          return;
+        }
+      }
+    }
+    if (this.food <= 0 && !this.downed) this.damage(dt * 2.2, 'الجوع');
+    if (this.water <= 0 && !this.downed) this.damage(dt * 3.0, 'العطش');
     if (this.hp < 100 && !this.downed) {
       // v1.7.9.3: +70% health regeneration speed from food (>70), plus +10% health regeneration speed from drink (>70)
       let regenRate = 0;
@@ -2913,8 +3130,8 @@ export class Player {
     }
 
     const inWater = !cInfoPre && (this.swimming || (WATER - this.pos.y) > 0.12);
-    // Auto-stand if wading into water while prone
-    if (inWater && this.stance === 'prone') this.setStance('stand');
+    // Auto-stand if wading into water while prone (unless downed!)
+    if (inWater && this.stance === 'prone' && !this.downed) this.setStance('stand');
 
     // Dedicated Sprint Control ONLY (NO auto-sprint when walking with joystick!):
     // Activates via dedicated customizable Sprint button (#t-sprint), Keyboard Sprint key, or Gamepad L3!
@@ -2933,11 +3150,11 @@ export class Player {
     const keySprint = inp ? inp.isKeyDown('sprint') : (!!k['ShiftLeft'] || !!k['ShiftRight']);
     const padSprint = !!(inp && inp.padSprintHeld);
     const explicitSprint = keySprint || padSprint || this.touchSprint || this.sprintToggle;
-    const wantSprint = explicitSprint && mz > 0.15 && !this.sprintExhausted;
+    const wantSprint = !this.downed && explicitSprint && mz > 0.15 && !this.sprintExhausted;
     if (wantSprint && (keySprint || this.touchSprint) && this.stance !== 'stand') {
       this.setStance('stand');
     }
-    const sprinting = !this.sprintExhausted && this.stance === 'stand' && moving && wantSprint && this.stamina > 0.5 && (!inWater || this.swimming);
+    const sprinting = !this.downed && !this.sprintExhausted && this.stance === 'stand' && moving && wantSprint && this.stamina > 0.5 && (!inWater || this.swimming);
     this.sprinting = sprinting;
 
     // v1.2.1: Stamina improved by 40% — sprint drains 40% slower and recovers 40% faster
@@ -3040,7 +3257,7 @@ export class Player {
     } else {
       if (this.stumbleT > 0) this.stumbleT = Math.max(0, this.stumbleT - dt);
       const stumbleSlow = this.stumbleT > 0 ? 0.36 : 1.0;
-      const baseSpd = this.stance === 'prone' ? 1.45 : this.stance === 'crouch' ? 2.75 : (sprinting ? 8.0 : 4.7);
+      const baseSpd = this.downed ? 1.25 : this.stance === 'prone' ? 1.55 : this.stance === 'crouch' ? 2.75 : (sprinting ? 8.0 : 4.7);
       speed = baseSpd * (inWater ? 0.68 : 1) * stumbleSlow;
       stepX = (fx * mz + rx * mx) * speed * dt;
       stepZ = (fz * mz + rz * mx) * speed * dt;
