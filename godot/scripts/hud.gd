@@ -1,8 +1,13 @@
 extends CanvasLayer
 class_name GameHUD
 
-# Native Arabic Multi-Touch Gameplay HUD (v1.8.2 — Crisp IconGen Icons + Custom Layout + Mic/Speaker/Chat!)
-# ZERO invisible Android emojis, ZERO blue focus squares, full custom drag-layout support!
+# Native Arabic Multi-Touch Survival HUD (v1.8.2.B — Exact Screenshots 3, 4, 14, 15!)
+# - 4 Survival Vitals (HP, Hunger, Thirst, Stamina) + Squad Kills Pill
+# - Top-Right Day/Clock/Biome/Kills/FPS + Circular Minimap/Radar (tap to open World Map!)
+# - Top-Center Golden Achievement Unlock Popup Toast Banner
+# - Craft, Flashlight, Auto-Sprint, Crouch, Sleep/Bed, Context Interact, Durability/Ammo Pill
+# - Full Vehicle HUD (Steer L/R, Window Attack, Brake, Reverse, Gas, Exit, Lights, 5-Seat Selector!)
+# - Respects ALL custom Foot & Vehicle layouts (position, size, opacity) + Touch Controls toggle!
 
 var game = null
 
@@ -18,17 +23,36 @@ var _scope_overlay: Control
 var _hotbar_container: Control
 var _emote_bar: Panel
 
-var _lbl_engine: Label
-var _lbl_stats: Label
-var _lbl_ammo: Label
-var _lbl_toast: Label
+# Vitals & Top-Right Info
 var _hp_fill: ColorRect
+var _hunger_fill: ColorRect
+var _thirst_fill: ColorRect
+var _stamina_fill: ColorRect
+var _lbl_squad: Label
+var _tex_squad_av: TextureRect
+var _lbl_day_time: Label
+var _lbl_biome_fps: Label
+var _tex_time_ic: TextureRect
+var _tex_biome_ic: TextureRect
+var _minimap_panel: Panel
+var _minimap_ctrl: Control
+
+# Durability / Ammo Pill + Toast + Golden Achievement Banner
+var _pill_dur: Panel
+var _lbl_dur: Label
+var _tex_dur_ic: TextureRect
+var _lbl_toast: Label
+var _ach_banner: Panel
+var _lbl_ach_sub: Label
+var _lbl_ach_xp: Label
+var _ach_t: float = 0.0
+
 var _crosshair: Control
 var _hitmarker: Label
 var _hit_t: float = 0.0
 var _toast_t: float = 0.0
 
-# Virtual Joystick state
+# Virtual Joystick
 var _joy_ring: Panel
 var _joy_knob: Panel
 var _joy_finger: int = -1
@@ -37,17 +61,22 @@ var _joy_radius: float = 78.0
 var _look_finger: int = -1
 var _mouse_captured: bool = false
 
-# Voice/Chat toggle states (fully customizable in Settings; live Co-Op voice activates in Stage D)
+# Voice/Chat states
 var _mic_on: bool = false
 var _spk_on: bool = true
 
-# Multi-touch button registry
+# Multi-touch button registries
 var _touch_btns: Array[Dictionary] = []
-var _customizable_btns: Dictionary = {} # key -> {entry, base_sz}
+var _customizable_foot: Dictionary = {}
+var _customizable_veh: Dictionary = {}
 var _finger_to_btn: Dictionary = {}
-var _btn_car_enter: Dictionary = {}
+var _btn_interact: Dictionary = {}
 var _btn_build_ref: Dictionary = {}
+var _btn_win_atk: Dictionary = {}
+var _seat_btns: Array[Dictionary] = []
 var _hotbar_btns: Array[Dictionary] = []
+var _active_interact: Dictionary = {}
+var _minimap_redraw_t: float = 0.0
 
 func setup(g) -> void:
 	game = g
@@ -74,7 +103,7 @@ func _build_theme() -> void:
 	sf.font_names = PackedStringArray(["Noto Sans Arabic", "Noto Naskh Arabic", "Droid Sans Arabic", "Roboto", "sans-serif"])
 	sf.multichannel_signed_distance_field = false
 	_theme.default_font = sf
-	_theme.default_font_size = 20
+	_theme.default_font_size = 19
 
 func _mk_style(bg: Color, border_col: Color, radius: int = 16, border_w: int = 2) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -113,7 +142,7 @@ func _add_touch_btn(parent: Control, id: String, text: String, icon_name: String
 		else:
 			ic_node.anchor_left = 1.0; ic_node.anchor_right = 1.0
 			ic_node.anchor_top = 0.5; ic_node.anchor_bottom = 0.5
-			ic_node.offset_left = -34; ic_node.offset_right = -8; ic_node.offset_top = -13; ic_node.offset_bottom = 13
+			ic_node.offset_left = -32; ic_node.offset_right = -8; ic_node.offset_top = -12; ic_node.offset_bottom = 12
 		ic_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pnl.add_child(ic_node)
 
@@ -125,8 +154,7 @@ func _add_touch_btn(parent: Control, id: String, text: String, icon_name: String
 		if icon_top:
 			lbl.offset_top = 28
 		elif not icon_name.is_empty():
-			lbl.offset_right = -36
-			lbl.offset_left = 6
+			lbl.offset_right = -36; lbl.offset_left = 6
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.add_theme_font_size_override("font_size", font_sz)
@@ -135,46 +163,53 @@ func _add_touch_btn(parent: Control, id: String, text: String, icon_name: String
 		pnl.add_child(lbl)
 
 	var entry: Dictionary = {
-		"id": id,
-		"node": pnl,
-		"label": lbl,
-		"icon": ic_node,
-		"sb_idle": sb_idle,
-		"sb_press": sb_press,
-		"on_down": on_down,
-		"on_up": on_up,
-		"pressed": false,
-		"base_bg": bg,
-		"base_border": border,
+		"id": id, "node": pnl, "label": lbl, "icon": ic_node,
+		"sb_idle": sb_idle, "sb_press": sb_press,
+		"on_down": on_down, "on_up": on_up, "pressed": false,
+		"base_bg": bg, "base_border": border,
 	}
 	_touch_btns.append(entry)
 	return entry
 
-func _register_customizable(key: String, entry: Dictionary, base_sz: float) -> void:
-	_customizable_btns[key] = {"entry": entry, "base_sz": base_sz}
+func _reg_foot(key: String, entry: Dictionary, bw: float, bh: float, pill: bool = false) -> void:
+	_customizable_foot[key] = {"entry": entry, "bw": bw, "bh": bh, "pill": pill}
+
+func _reg_veh(key: String, entry: Dictionary, bw: float, bh: float, pill: bool = false) -> void:
+	_customizable_veh[key] = {"entry": entry, "bw": bw, "bh": bh, "pill": pill}
 
 func apply_custom_layout() -> void:
 	if game == null or game.settings == null:
 		return
-	var lay_map: Dictionary = game.settings.btn_layout
-	for key in _customizable_btns.keys():
+	var touch_on: bool = game.settings.touch_controls
+	if _joy_ring != null:
+		_joy_ring.visible = touch_on
+	_apply_map(_customizable_foot, game.settings.btn_layout, touch_on)
+	_apply_map(_customizable_veh, game.settings.veh_layout, touch_on)
+
+func _apply_map(reg: Dictionary, lay_map: Dictionary, show_touch: bool) -> void:
+	for key in reg.keys():
 		if not lay_map.has(key):
 			continue
 		var lay: Dictionary = lay_map[key]
-		var info: Dictionary = _customizable_btns[key]
+		var info: Dictionary = reg[key]
 		var entry: Dictionary = info["entry"]
 		var pnl: Panel = entry["node"]
 		if not is_instance_valid(pnl):
 			continue
-		var ax: float = clampf(float(lay["x"]), 0.05, 0.96)
-		var ay: float = clampf(float(lay["y"]), 0.06, 0.94)
-		var sc: float = clampf(float(lay["s"]), 0.65, 1.55)
-		var half: float = float(info["base_sz"]) * sc * 0.5
+		var ax: float = clampf(float(lay["x"]), 0.04, 0.96)
+		var ay: float = clampf(float(lay["y"]), 0.05, 0.95)
+		var sc: float = clampf(float(lay["s"]), 0.55, 1.65)
+		var al: float = clampf(float(lay.get("a", 0.90)), 0.25, 1.0)
+		var hw: float = float(info["bw"]) * sc * 0.5
+		var hh: float = float(info["bh"]) * sc * 0.5
 		pnl.anchor_left = ax; pnl.anchor_right = ax
 		pnl.anchor_top = ay; pnl.anchor_bottom = ay
-		pnl.offset_left = -half; pnl.offset_right = half
-		pnl.offset_top = -half; pnl.offset_bottom = half
-		var rad: int = int(half) if key != "build" else 16
+		pnl.offset_left = -hw; pnl.offset_right = hw
+		pnl.offset_top = -hh; pnl.offset_bottom = hh
+		pnl.modulate = Color(1.0, 1.0, 1.0, al)
+		if key != "interact":
+			pnl.visible = show_touch or key in ["pause", "view", "craft"]
+		var rad: int = 16 if bool(info["pill"]) else int(minf(hw, hh))
 		var sb_i: StyleBoxFlat = _mk_style(entry["base_bg"] as Color, entry["base_border"] as Color, rad, 2)
 		var sb_p: StyleBoxFlat = _mk_style((entry["base_bg"] as Color).lightened(0.25), Color(1.0, 0.85, 0.35), rad, 3)
 		entry["sb_idle"] = sb_i
@@ -190,27 +225,42 @@ func _build_scope_overlay() -> void:
 
 	var h_line := ColorRect.new()
 	h_line.color = Color(0.05, 0.05, 0.05, 0.9)
-	h_line.anchor_left = 0.0; h_line.anchor_right = 1.0
-	h_line.anchor_top = 0.5; h_line.anchor_bottom = 0.5
-	h_line.offset_top = -1.5; h_line.offset_bottom = 1.5
-	h_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h_line.anchor_left = 0.0; h_line.anchor_right = 1.0; h_line.anchor_top = 0.5; h_line.anchor_bottom = 0.5
+	h_line.offset_top = -1.5; h_line.offset_bottom = 1.5; h_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scope_overlay.add_child(h_line)
 
 	var v_line := ColorRect.new()
 	v_line.color = Color(0.05, 0.05, 0.05, 0.9)
-	v_line.anchor_left = 0.5; v_line.anchor_right = 0.5
-	v_line.anchor_top = 0.0; v_line.anchor_bottom = 1.0
-	v_line.offset_left = -1.5; v_line.offset_right = 1.5
-	v_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v_line.anchor_left = 0.5; v_line.anchor_right = 0.5; v_line.anchor_top = 0.0; v_line.anchor_bottom = 1.0
+	v_line.offset_left = -1.5; v_line.offset_right = 1.5; v_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scope_overlay.add_child(v_line)
 
 	var dot := ColorRect.new()
 	dot.color = Color(1.0, 0.15, 0.12, 0.95)
-	dot.anchor_left = 0.5; dot.anchor_right = 0.5
-	dot.anchor_top = 0.5; dot.anchor_bottom = 0.5
-	dot.offset_left = -4; dot.offset_right = 4; dot.offset_top = -4; dot.offset_bottom = 4
-	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dot.anchor_left = 0.5; dot.anchor_right = 0.5; dot.anchor_top = 0.5; dot.anchor_bottom = 0.5
+	dot.offset_left = -4; dot.offset_right = 4; dot.offset_top = -4; dot.offset_bottom = 4; dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scope_overlay.add_child(dot)
+
+func _add_vital_row(parent: Control, y: float, col: Color, icon_name: String) -> ColorRect:
+	var bg := ColorRect.new()
+	bg.color = Color(0.10, 0.12, 0.16, 0.90)
+	bg.position = Vector2(10, y + 3); bg.size = Vector2(146, 10)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(bg)
+
+	var fill := ColorRect.new()
+	fill.color = col
+	fill.position = Vector2(10, y + 3); fill.size = Vector2(146, 10)
+	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(fill)
+
+	var ic := TextureRect.new()
+	ic.texture = IconGen.get_icon(icon_name)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.position = Vector2(162, y - 1); ic.size = Vector2(18, 18)
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(ic)
+	return fill
 
 func _build_gameplay_hud() -> void:
 	_hud_group = Control.new()
@@ -218,252 +268,395 @@ func _build_gameplay_hud() -> void:
 	_hud_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_hud_group)
 
-	# Top-Left Status Panel (World/Day + Kills/Wave + FPS + Heart Icon & HP Bar)
-	var top_l := Panel.new()
-	top_l.anchor_left = 0.0; top_l.anchor_top = 0.0
-	top_l.offset_left = 20; top_l.offset_top = 14; top_l.offset_right = 330; top_l.offset_bottom = 112
-	top_l.add_theme_stylebox_override("panel", _mk_style(Color(0.06, 0.09, 0.14, 0.80), Color(0.95, 0.52, 0.12, 0.62), 14, 2))
-	top_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_group.add_child(top_l)
+	# 1. TOP-LEFT 4 SURVIVAL VITALS BOX (Exact Screenshots 14 & 15!)
+	var vit_box := Panel.new()
+	vit_box.anchor_left = 0.0; vit_box.anchor_top = 0.0
+	vit_box.offset_left = 12; vit_box.offset_top = 10; vit_box.offset_right = 202; vit_box.offset_bottom = 112
+	vit_box.add_theme_stylebox_override("panel", _mk_style(Color(0.06, 0.09, 0.14, 0.78), Color(0.32, 0.42, 0.56, 0.45), 12, 1))
+	vit_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_group.add_child(vit_box)
 
-	_lbl_engine = Label.new()
-	_lbl_engine.text = "Jolt Physics • 60 FPS"
-	_lbl_engine.position = Vector2(12, 8); _lbl_engine.size = Vector2(286, 22)
-	_lbl_engine.add_theme_font_size_override("font_size", 14)
-	_lbl_engine.add_theme_color_override("font_color", Color(0.98, 0.78, 0.25))
-	top_l.add_child(_lbl_engine)
+	_hp_fill = _add_vital_row(vit_box, 10, Color(0.92, 0.22, 0.24), "heart")
+	_hunger_fill = _add_vital_row(vit_box, 34, Color(0.95, 0.62, 0.14), "food")
+	_thirst_fill = _add_vital_row(vit_box, 58, Color(0.18, 0.68, 0.96), "water")
+	_stamina_fill = _add_vital_row(vit_box, 82, Color(0.22, 0.86, 0.44), "bolt")
 
-	_lbl_stats = Label.new()
-	_lbl_stats.text = "القتل: 0  •  الموجة: 1  •  قنابل: 6"
-	_lbl_stats.position = Vector2(12, 33); _lbl_stats.size = Vector2(286, 24)
-	_lbl_stats.add_theme_font_size_override("font_size", 15)
-	top_l.add_child(_lbl_stats)
+	# Squad Kill Strip under Vitals (Mustafa • 0)
+	var sq_pnl := Panel.new()
+	sq_pnl.anchor_left = 0.0; sq_pnl.anchor_top = 0.0
+	sq_pnl.offset_left = 12; sq_pnl.offset_top = 122; sq_pnl.offset_right = 202; sq_pnl.offset_bottom = 156
+	sq_pnl.add_theme_stylebox_override("panel", _mk_style(Color(0.06, 0.09, 0.14, 0.80), Color(0.95, 0.52, 0.14, 0.68), 16, 2))
+	sq_pnl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_group.add_child(sq_pnl)
 
-	var heart_ic := TextureRect.new()
-	heart_ic.texture = IconGen.get_icon("heart")
-	heart_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	heart_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	heart_ic.position = Vector2(12, 62); heart_ic.size = Vector2(24, 24)
-	heart_ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_l.add_child(heart_ic)
+	_tex_squad_av = TextureRect.new()
+	_tex_squad_av.texture = IconGen.get_icon("avatar_flame")
+	_tex_squad_av.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; _tex_squad_av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_tex_squad_av.position = Vector2(162, 6); _tex_squad_av.size = Vector2(22, 22)
+	_tex_squad_av.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sq_pnl.add_child(_tex_squad_av)
 
-	var hp_bg := ColorRect.new()
-	hp_bg.color = Color(0.15, 0.16, 0.18, 0.92)
-	hp_bg.position = Vector2(42, 65); hp_bg.size = Vector2(252, 18)
-	hp_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_l.add_child(hp_bg)
+	_lbl_squad = Label.new()
+	_lbl_squad.text = "0  •  Mustafa"
+	_lbl_squad.position = Vector2(10, 4); _lbl_squad.size = Vector2(148, 26)
+	_lbl_squad.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_lbl_squad.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_lbl_squad.add_theme_font_size_override("font_size", 14)
+	sq_pnl.add_child(_lbl_squad)
 
-	_hp_fill = ColorRect.new()
-	_hp_fill.color = Color(0.90, 0.18, 0.18, 1.0)
-	_hp_fill.position = Vector2(42, 65); _hp_fill.size = Vector2(252, 18)
-	_hp_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_l.add_child(_hp_fill)
+	# 2. TOP-RIGHT CIRCULAR MINIMAP + DAY/CLOCK/BIOME/FPS WIDGET (Exact Screenshots 14 & 15!)
+	_minimap_panel = Panel.new()
+	_minimap_panel.anchor_left = 1.0; _minimap_panel.anchor_right = 1.0; _minimap_panel.anchor_top = 0.0
+	_minimap_panel.offset_left = -126; _minimap_panel.offset_right = -12; _minimap_panel.offset_top = 10; _minimap_panel.offset_bottom = 124
+	_minimap_panel.add_theme_stylebox_override("panel", _mk_style(Color(0.04, 0.07, 0.12, 0.85), Color(0.65, 0.78, 0.92, 0.65), 57, 2))
+	_minimap_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_group.add_child(_minimap_panel)
 
-	# Top-Center Ammo / Speed & Toast Banner
-	_lbl_ammo = Label.new()
-	_lbl_ammo.anchor_left = 0.5; _lbl_ammo.anchor_right = 0.5; _lbl_ammo.anchor_top = 0.0
-	_lbl_ammo.offset_left = -210; _lbl_ammo.offset_right = 210; _lbl_ammo.offset_top = 14; _lbl_ammo.offset_bottom = 48
-	_lbl_ammo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_lbl_ammo.add_theme_font_size_override("font_size", 20)
-	_lbl_ammo.add_theme_color_override("font_color", Color(1.0, 0.96, 0.85))
-	_hud_group.add_child(_lbl_ammo)
+	if game != null and game.world_map != null:
+		_minimap_ctrl = game.world_map.create_minimap_widget()
+		_minimap_ctrl.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_minimap_panel.add_child(_minimap_ctrl)
+
+	# Register minimap as tappable to open full World Map!
+	var mm_entry: Dictionary = {
+		"id": "minimap_open", "node": _minimap_panel,
+		"sb_idle": _minimap_panel.get_theme_stylebox("panel"),
+		"sb_press": _mk_style(Color(0.10, 0.16, 0.24, 0.92), Color(1.0, 0.84, 0.30, 1.0), 57, 3),
+		"on_down": func(): game.open_world_map(), "on_up": Callable(), "pressed": false,
+	}
+	_touch_btns.append(mm_entry)
+
+	var info_box := Panel.new()
+	info_box.anchor_left = 1.0; info_box.anchor_right = 1.0; info_box.anchor_top = 0.0
+	info_box.offset_left = -336; info_box.offset_right = -134; info_box.offset_top = 10; info_box.offset_bottom = 82
+	info_box.add_theme_stylebox_override("panel", _mk_style(Color(0.06, 0.09, 0.14, 0.80), Color(0.32, 0.44, 0.58, 0.50), 12, 1))
+	info_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_group.add_child(info_box)
+
+	_tex_time_ic = TextureRect.new()
+	_tex_time_ic.texture = IconGen.get_icon("sun")
+	_tex_time_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; _tex_time_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_tex_time_ic.position = Vector2(174, 9); _tex_time_ic.size = Vector2(18, 18)
+	_tex_time_ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info_box.add_child(_tex_time_ic)
+
+	_lbl_day_time = Label.new()
+	_lbl_day_time.text = "اليوم 1 • 08:00"
+	_lbl_day_time.position = Vector2(10, 6); _lbl_day_time.size = Vector2(158, 24)
+	_lbl_day_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_lbl_day_time.add_theme_font_size_override("font_size", 14)
+	info_box.add_child(_lbl_day_time)
+
+	_tex_biome_ic = TextureRect.new()
+	_tex_biome_ic.texture = IconGen.get_icon("tree")
+	_tex_biome_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; _tex_biome_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_tex_biome_ic.position = Vector2(174, 41); _tex_biome_ic.size = Vector2(18, 18)
+	_tex_biome_ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info_box.add_child(_tex_biome_ic)
+
+	_lbl_biome_fps = Label.new()
+	_lbl_biome_fps.text = "FPS 60  •  0  •  الغابة"
+	_lbl_biome_fps.position = Vector2(8, 38); _lbl_biome_fps.size = Vector2(160, 24)
+	_lbl_biome_fps.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_lbl_biome_fps.add_theme_font_size_override("font_size", 13)
+	_lbl_biome_fps.add_theme_color_override("font_color", Color(0.45, 0.90, 1.0))
+	info_box.add_child(_lbl_biome_fps)
+
+	# 3. TOP-CENTER GOLDEN ACHIEVEMENT POPUP TOAST (EXACT SCREENSHOT 15!)
+	_ach_banner = Panel.new()
+	_ach_banner.anchor_left = 0.5; _ach_banner.anchor_right = 0.5; _ach_banner.anchor_top = 0.0
+	_ach_banner.offset_left = -215; _ach_banner.offset_right = 215; _ach_banner.offset_top = 12; _ach_banner.offset_bottom = 86
+	_ach_banner.add_theme_stylebox_override("panel", _mk_style(Color(0.08, 0.12, 0.20, 0.96), Color(1.0, 0.80, 0.18, 1.0), 16, 2))
+	_ach_banner.visible = false
+	_ach_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_group.add_child(_ach_banner)
+
+	var ach_ic := TextureRect.new()
+	ach_ic.texture = IconGen.get_icon("trophy")
+	ach_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; ach_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ach_ic.position = Vector2(372, 16); ach_ic.size = Vector2(40, 40)
+	ach_ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ach_banner.add_child(ach_ic)
+
+	var ach_t1 := Label.new()
+	ach_t1.text = "تم إتمام إنجاز!"
+	ach_t1.position = Vector2(110, 8); ach_t1.size = Vector2(252, 26)
+	ach_t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ach_t1.add_theme_font_size_override("font_size", 15)
+	ach_t1.add_theme_color_override("font_color", Color(1.0, 0.80, 0.24))
+	_ach_banner.add_child(ach_t1)
+
+	_lbl_ach_sub = Label.new()
+	_lbl_ach_sub.text = "خفيف الحركة — الرتبة 1"
+	_lbl_ach_sub.position = Vector2(110, 36); _lbl_ach_sub.size = Vector2(252, 30)
+	_lbl_ach_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_lbl_ach_sub.add_theme_font_size_override("font_size", 17)
+	_ach_banner.add_child(_lbl_ach_sub)
+
+	var xp_pill := Panel.new()
+	xp_pill.position = Vector2(14, 20); xp_pill.size = Vector2(88, 34)
+	xp_pill.add_theme_stylebox_override("panel", _mk_style(Color(0.24, 0.20, 0.08, 0.95), Color(1.0, 0.80, 0.22, 0.90), 14, 1))
+	_ach_banner.add_child(xp_pill)
+
+	_lbl_ach_xp = Label.new()
+	_lbl_ach_xp.text = "+25 XP"
+	_lbl_ach_xp.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_lbl_ach_xp.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lbl_ach_xp.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_lbl_ach_xp.add_theme_font_size_override("font_size", 15)
+	_lbl_ach_xp.add_theme_color_override("font_color", Color(1.0, 0.86, 0.28))
+	xp_pill.add_child(_lbl_ach_xp)
 
 	_lbl_toast = Label.new()
 	_lbl_toast.anchor_left = 0.5; _lbl_toast.anchor_right = 0.5; _lbl_toast.anchor_top = 0.0
-	_lbl_toast.offset_left = -280; _lbl_toast.offset_right = 280; _lbl_toast.offset_top = 52; _lbl_toast.offset_bottom = 88
+	_lbl_toast.offset_left = -280; _lbl_toast.offset_right = 280; _lbl_toast.offset_top = 92; _lbl_toast.offset_bottom = 124
 	_lbl_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_lbl_toast.add_theme_font_size_override("font_size", 17)
+	_lbl_toast.add_theme_font_size_override("font_size", 16)
 	_lbl_toast.add_theme_color_override("font_color", Color(0.45, 0.98, 0.62))
 	_lbl_toast.visible = false
 	_hud_group.add_child(_lbl_toast)
 
-	# Top-Right Physics Sandbox & Pause Buttons (Crisp IconGen Icons!)
-	_add_touch_btn(_hud_group, "pause", "", "pause", [1.0, 0.0, 1.0, 0.0], [-70, 14, -14, 68], Color(0.10, 0.14, 0.20, 0.86), Color(0.95, 0.72, 0.22, 0.72), 20, func(): game.toggle_pause(), Callable(), 14)
-	_add_touch_btn(_hud_group, "barrels", "براميل", "barrel", [1.0, 0.0, 1.0, 0.0], [-192, 14, -78, 68], Color(0.62, 0.14, 0.12, 0.86), Color(1.0, 0.55, 0.2, 0.78), 15, func(): game.action_spawn_barrels(), Callable(), 14)
-	_add_touch_btn(_hud_group, "wave", "موجة", "wave", [1.0, 0.0, 1.0, 0.0], [-308, 14, -200, 68], Color(0.16, 0.44, 0.20, 0.86), Color(0.4, 0.95, 0.45, 0.72), 15, func(): game.action_spawn_wave(), Callable(), 14)
+	# 4. TOP ACTION BUTTONS (View Eye, Pause, Emotes)
+	var b_view := _add_touch_btn(_hud_group, "view", "", "eye", [0.62, 0.08, 0.62, 0.08], [-25, -25, 25, 25],
+		Color(0.10, 0.14, 0.22, 0.88), Color(0.65, 0.78, 0.95, 0.65), 14, func(): game.player.toggle_view(), Callable(), 12)
+	_reg_foot("view", b_view, 50.0, 50.0, true)
 
-	# Center Crosshair & Hitmarker
-	_crosshair = Control.new()
-	_crosshair.anchor_left = 0.5; _crosshair.anchor_right = 0.5
-	_crosshair.anchor_top = 0.5; _crosshair.anchor_bottom = 0.5
-	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_group.add_child(_crosshair)
-	for rect_spec in [[-14, -1.5, 9, 3], [5, -1.5, 9, 3], [-1.5, -14, 3, 9], [-1.5, 5, 3, 9]]:
-		var cr := ColorRect.new()
-		cr.color = Color(1.0, 1.0, 1.0, 0.92)
-		cr.position = Vector2(rect_spec[0], rect_spec[1])
-		cr.size = Vector2(rect_spec[2], rect_spec[3])
-		cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_crosshair.add_child(cr)
+	var b_pause := _add_touch_btn(_hud_group, "pause", "", "pause", [0.67, 0.08, 0.67, 0.08], [-25, -25, 25, 25],
+		Color(0.10, 0.14, 0.22, 0.88), Color(0.96, 0.72, 0.22, 0.72), 14, func(): game.toggle_pause(), Callable(), 12)
+	_reg_foot("pause", b_pause, 50.0, 50.0, true)
 
-	_hitmarker = Label.new()
-	_hitmarker.text = "✕"
-	_hitmarker.anchor_left = 0.5; _hitmarker.anchor_right = 0.5
-	_hitmarker.anchor_top = 0.5; _hitmarker.anchor_bottom = 0.5
-	_hitmarker.offset_left = -22; _hitmarker.offset_right = 22; _hitmarker.offset_top = -22; _hitmarker.offset_bottom = 22
-	_hitmarker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hitmarker.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_hitmarker.add_theme_font_size_override("font_size", 32)
-	_hitmarker.visible = false
-	_hud_group.add_child(_hitmarker)
+	var b_em := _add_touch_btn(_hud_group, "emote_toggle", "", "dance", [0.57, 0.08, 0.57, 0.08], [-24, -24, 24, 24],
+		Color(0.28, 0.12, 0.42, 0.88), Color(0.86, 0.56, 1.0, 0.75), 14, func(): toggle_emote_bar(), Callable(), 12)
+	_reg_foot("emote_toggle", b_em, 48.0, 48.0, true)
 
-	# === ON-FOOT CONTROLS ===
+	# 5. FOOT COMBAT & SURVIVAL GROUP
 	_foot_group = Control.new()
 	_foot_group.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_foot_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_group.add_child(_foot_group)
 
-	# Bottom-Left Virtual Joystick
+	# Crosshair + Hitmarker
+	_crosshair = Control.new()
+	_crosshair.anchor_left = 0.5; _crosshair.anchor_right = 0.5; _crosshair.anchor_top = 0.5; _crosshair.anchor_bottom = 0.5
+	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_foot_group.add_child(_crosshair)
+	for r_off in [Rect2(-12, -1, 8, 2), Rect2(4, -1, 8, 2), Rect2(-1, -12, 2, 8), Rect2(-1, 4, 2, 8)]:
+		var bar := ColorRect.new()
+		bar.color = Color(1.0, 1.0, 1.0, 0.90)
+		bar.position = r_off.position; bar.size = r_off.size
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_crosshair.add_child(bar)
+
+	_hitmarker = Label.new()
+	_hitmarker.text = "X"
+	_hitmarker.anchor_left = 0.5; _hitmarker.anchor_right = 0.5; _hitmarker.anchor_top = 0.5; _hitmarker.anchor_bottom = 0.5
+	_hitmarker.offset_left = -16; _hitmarker.offset_right = 16; _hitmarker.offset_top = -18; _hitmarker.offset_bottom = 18
+	_hitmarker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; _hitmarker.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_hitmarker.add_theme_font_size_override("font_size", 24)
+	_hitmarker.visible = false
+	_foot_group.add_child(_hitmarker)
+
+	# Virtual Joystick (bottom-left)
 	_joy_ring = Panel.new()
-	_joy_ring.anchor_left = 0.0; _joy_ring.anchor_top = 1.0; _joy_ring.anchor_right = 0.0; _joy_ring.anchor_bottom = 1.0
-	_joy_ring.offset_left = 40; _joy_ring.offset_top = -202; _joy_ring.offset_right = 196; _joy_ring.offset_bottom = -46
-	_joy_ring.add_theme_stylebox_override("panel", _mk_style(Color(0.08, 0.12, 0.18, 0.44), Color(1.0, 1.0, 1.0, 0.38), 78, 2))
+	_joy_ring.anchor_left = 0.0; _joy_ring.anchor_top = 1.0; _joy_ring.anchor_bottom = 1.0
+	_joy_ring.offset_left = 44; _joy_ring.offset_right = 194; _joy_ring.offset_top = -194; _joy_ring.offset_bottom = -44
+	_joy_ring.add_theme_stylebox_override("panel", _mk_style(Color(0.08, 0.11, 0.16, 0.35), Color(0.85, 0.92, 1.0, 0.45), 75, 2))
 	_joy_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_foot_group.add_child(_joy_ring)
 
 	_joy_knob = Panel.new()
-	_joy_knob.size = Vector2(62, 62)
-	_joy_knob.position = Vector2(47, 47)
-	_joy_knob.add_theme_stylebox_override("panel", _mk_style(Color(0.96, 0.55, 0.14, 0.88), Color(1.0, 0.9, 0.6, 0.92), 31, 2))
+	_joy_knob.size = Vector2(56, 56); _joy_knob.position = Vector2(47, 47)
+	_joy_knob.add_theme_stylebox_override("panel", _mk_style(Color(0.85, 0.92, 1.0, 0.62), Color(1.0, 1.0, 1.0, 0.90), 28, 2))
 	_joy_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_joy_ring.add_child(_joy_knob)
 
-	# Customizable Action Buttons (ALL with Crisp IconGen Icons!)
-	var b_fire := _add_touch_btn(_foot_group, "fire", "", "fire", [0.91, 0.80, 0.91, 0.80], [-52, -52, 52, 52],
-		Color(0.84, 0.22, 0.10, 0.88), Color(1.0, 0.72, 0.25, 0.96), 20,
-		func():
-			if game.player != null:
-				game.player.fire_held = true
-				game.player.fire_once(),
-		func():
-			if game.player != null:
-				game.player.fire_held = false, 52)
-	_register_customizable("fire", b_fire, 104.0)
+	# Customizable Foot HUD Buttons (exact Screenshot 3, 14, 15!)
+	var b_fire := _add_touch_btn(_foot_group, "fire", "", "fire", [0.23, 0.18, 0.23, 0.18], [-55, -55, 55, 55],
+		Color(0.86, 0.24, 0.12, 0.78), Color(1.0, 0.72, 0.45, 0.92), 20,
+		func(): game.player.fire_held = true; game.player.fire_once(),
+		func(): game.player.fire_held = false, 55)
+	_reg_foot("fire", b_fire, 110.0, 110.0)
 
-	var b_scope := _add_touch_btn(_foot_group, "scope", "", "scope", [0.81, 0.69, 0.81, 0.69], [-35, -35, 35, 35],
-		Color(0.10, 0.16, 0.24, 0.84), Color(0.45, 0.85, 1.0, 0.78), 18, func(): game.player.toggle_scope(), Callable(), 35)
-	_register_customizable("scope", b_scope, 70.0)
+	var b_scope := _add_touch_btn(_foot_group, "scope", "", "scope", [0.68, 0.27, 0.68, 0.27], [-34, -34, 34, 34],
+		Color(0.10, 0.14, 0.22, 0.68), Color(0.65, 0.85, 1.0, 0.65), 14, func(): game.player.toggle_scope(), Callable(), 34)
+	_reg_foot("scope", b_scope, 68.0, 68.0)
 
-	var b_jump := _add_touch_btn(_foot_group, "jump", "", "jump", [0.81, 0.85, 0.81, 0.85], [-35, -35, 35, 35],
-		Color(0.10, 0.16, 0.24, 0.84), Color(0.90, 0.95, 1.0, 0.55), 18, func(): game.player.jump(), Callable(), 35)
-	_register_customizable("jump", b_jump, 70.0)
+	var b_jump := _add_touch_btn(_foot_group, "jump", "", "jump", [0.78, 0.84, 0.78, 0.84], [-34, -34, 34, 34],
+		Color(0.10, 0.14, 0.22, 0.72), Color(0.75, 0.88, 1.0, 0.65), 14, func(): game.player.jump(), Callable(), 34)
+	_reg_foot("jump", b_jump, 68.0, 68.0)
 
-	var b_crouch := _add_touch_btn(_foot_group, "crouch", "", "crouch", [0.74, 0.87, 0.74, 0.87], [-33, -33, 33, 33],
-		Color(0.10, 0.16, 0.24, 0.84), Color(0.98, 0.78, 0.25, 0.65), 18, func(): game.player.toggle_crouch(), Callable(), 33)
-	_register_customizable("crouch", b_crouch, 66.0)
+	var b_crouch := _add_touch_btn(_foot_group, "crouch", "", "crouch", [0.66, 0.56, 0.66, 0.56], [-30, -30, 30, 30],
+		Color(0.10, 0.14, 0.22, 0.72), Color(0.95, 0.76, 0.28, 0.65), 14, func(): game.player.toggle_crouch(), Callable(), 30)
+	_reg_foot("crouch", b_crouch, 60.0, 60.0)
 
-	var b_reload := _add_touch_btn(_foot_group, "reload", "", "reload", [0.93, 0.63, 0.93, 0.63], [-34, -34, 34, 34],
-		Color(0.10, 0.16, 0.24, 0.84), Color(0.45, 0.88, 1.0, 0.70), 18, func(): game.player.start_reload(), Callable(), 34)
-	_register_customizable("reload", b_reload, 68.0)
+	var b_sleep := _add_touch_btn(_foot_group, "sleep", "", "bed", [0.67, 0.72, 0.67, 0.72], [-28, -28, 28, 28],
+		Color(0.10, 0.14, 0.22, 0.72), Color(0.55, 0.78, 1.0, 0.65), 14, func(): game.action_sleep(), Callable(), 28)
+	_reg_foot("sleep", b_sleep, 56.0, 56.0)
 
-	var b_gren := _add_touch_btn(_foot_group, "grenade", "", "grenade", [0.86, 0.54, 0.86, 0.54], [-33, -33, 33, 33],
-		Color(0.48, 0.20, 0.08, 0.86), Color(1.0, 0.65, 0.2, 0.85), 18, func(): game.player.throw_grenade(), Callable(), 33)
-	_register_customizable("grenade", b_gren, 66.0)
+	var b_reload := _add_touch_btn(_foot_group, "reload", "", "reload", [0.86, 0.54, 0.86, 0.54], [-32, -32, 32, 32],
+		Color(0.10, 0.14, 0.22, 0.72), Color(0.55, 0.88, 1.0, 0.65), 14, func(): game.player.start_reload(), Callable(), 32)
+	_reg_foot("reload", b_reload, 64.0, 64.0)
 
-	var b_view := _add_touch_btn(_foot_group, "view", "", "eye", [0.96, 0.16, 0.96, 0.16], [-28, -28, 28, 28],
-		Color(0.10, 0.16, 0.24, 0.84), Color(0.60, 0.85, 1.0, 0.72), 16, func(): game.player.toggle_view(), Callable(), 28)
-	_register_customizable("view", b_view, 56.0)
+	var b_gren := _add_touch_btn(_foot_group, "grenade", "", "grenade", [0.88, 0.72, 0.88, 0.72], [-28, -28, 28, 28],
+		Color(0.45, 0.18, 0.08, 0.78), Color(1.0, 0.62, 0.25, 0.75), 14, func(): game.player.throw_grenade(), Callable(), 28)
+	_reg_foot("grenade", b_gren, 56.0, 56.0)
 
-	var b_em := _add_touch_btn(_foot_group, "emote_toggle", "", "dance", [0.96, 0.27, 0.96, 0.27], [-28, -28, 28, 28],
-		Color(0.28, 0.12, 0.40, 0.88), Color(0.84, 0.52, 1.0, 0.88), 16, func(): toggle_emote_bar(), Callable(), 28)
-	_register_customizable("emote_toggle", b_em, 56.0)
+	_btn_build_ref = _add_touch_btn(_foot_group, "build", "بناء", "build", [0.88, 0.87, 0.88, 0.87], [-46, -24, 46, 24],
+		Color(0.32, 0.22, 0.10, 0.82), Color(0.95, 0.70, 0.28, 0.75), 14, func(): game.action_toggle_build(), Callable(), 14)
+	_reg_foot("build", _btn_build_ref, 92.0, 48.0, true)
 
-	_btn_build_ref = _add_touch_btn(_foot_group, "build", "بناء", "build", [0.88, 0.16, 0.88, 0.16], [-36, -28, 36, 28],
-		Color(0.30, 0.20, 0.10, 0.86), Color(0.95, 0.65, 0.25, 0.78), 14, func(): game.action_toggle_build(), Callable(), 16, true)
-	_register_customizable("build", _btn_build_ref, 64.0)
+	var b_craft := _add_touch_btn(_foot_group, "craft", "صناعة", "backpack", [0.85, 0.24, 0.85, 0.24], [-54, -22, 54, 22],
+		Color(0.10, 0.14, 0.22, 0.86), Color(0.95, 0.54, 0.22, 0.72), 15, func(): game.open_crafting("craft"), Callable(), 14)
+	_reg_foot("craft", b_craft, 108.0, 44.0, true)
 
-	# Customizable Mic, Speaker & Chat Buttons (Ready & Movable in Control Settings!)
-	var b_mic := _add_touch_btn(_foot_group, "mic", "", "mic", [0.78, 0.22, 0.78, 0.22], [-25, -25, 25, 25],
-		Color(0.08, 0.24, 0.34, 0.84), Color(0.40, 0.85, 1.0, 0.72), 16,
-		func():
-			_mic_on = not _mic_on
-			show_toast("المايك: %s (يعمل بالكامل في طور الأونلاين - المرحلة D)" % ("مفتوح" if _mic_on else "مكتوم"), 2.0), Callable(), 25)
-	_register_customizable("mic", b_mic, 50.0)
+	var b_fl := _add_touch_btn(_foot_group, "flashlight", "", "flashlight", [0.87, 0.35, 0.87, 0.35], [-24, -24, 24, 24],
+		Color(0.10, 0.14, 0.22, 0.78), Color(1.0, 0.88, 0.42, 0.65), 14, func(): game.player.toggle_flashlight(), Callable(), 14)
+	_reg_foot("flashlight", b_fl, 48.0, 48.0, true)
 
-	var b_spk := _add_touch_btn(_foot_group, "speaker", "", "speaker", [0.72, 0.22, 0.72, 0.22], [-25, -25, 25, 25],
-		Color(0.08, 0.24, 0.34, 0.84), Color(0.40, 0.85, 1.0, 0.72), 16,
-		func():
-			_spk_on = not _spk_on
-			show_toast("السماعة: %s" % ("مفعّلة" if _spk_on else "مكتومة"), 1.6), Callable(), 25)
-	_register_customizable("speaker", b_spk, 50.0)
+	var b_sp := _add_touch_btn(_foot_group, "sprint", "", "sprint", [0.94, 0.37, 0.94, 0.37], [-28, -28, 28, 28],
+		Color(0.10, 0.14, 0.22, 0.76), Color(0.45, 0.90, 0.55, 0.68), 14, func(): game.player.toggle_auto_run(), Callable(), 28)
+	_reg_foot("sprint", b_sp, 56.0, 56.0)
 
-	var b_chat := _add_touch_btn(_foot_group, "chat", "", "chat", [0.66, 0.22, 0.66, 0.22], [-25, -25, 25, 25],
-		Color(0.08, 0.24, 0.34, 0.84), Color(0.40, 0.85, 1.0, 0.72), 16,
-		func():
-			show_toast("الدردشة الجماعية ستتصل بالأصدقاء في المرحلة D!", 2.0), Callable(), 25)
-	_register_customizable("chat", b_chat, 50.0)
+	# Context-Sensitive Green Interact Button (Vehicle, Loot Crates, Doors, Gas Pumps, Ores, Trader!)
+	_btn_interact = _add_touch_btn(_foot_group, "interact", "تفاعل", "hand", [0.75, 0.44, 0.75, 0.44], [-78, -26, 78, 26],
+		Color(0.12, 0.58, 0.28, 0.92), Color(0.50, 1.0, 0.66, 0.95), 15, func(): game.action_interact(), Callable(), 22)
+	(_btn_interact["node"] as Control).visible = false
+	_reg_foot("interact", _btn_interact, 156.0, 52.0, true)
 
-	# Contextual Enter Car button
-	_btn_car_enter = _add_touch_btn(_foot_group, "enter_car", "ركوب السيارة", "car", [0.5, 1.0, 0.5, 1.0], [-108, -182, 108, -128],
-		Color(0.10, 0.56, 0.26, 0.94), Color(0.45, 1.0, 0.62, 0.95), 19, func(): game.toggle_vehicle(), Callable(), 18)
-	_btn_car_enter["node"].visible = false
+	# Mic, Speaker & Chat buttons (customizable!)
+	var b_mic := _add_touch_btn(_foot_group, "mic", "", "mic", [0.80, 0.24, 0.80, 0.24], [-22, -22, 22, 22],
+		Color(0.10, 0.24, 0.36, 0.84), Color(0.42, 0.85, 1.0, 0.72), 14,
+		func(): _mic_on = not _mic_on; show_toast("المايك: تشغيل (جاهز للأونلاين D)" if _mic_on else "المايك: كتم", 1.8), Callable(), 12)
+	_reg_foot("mic", b_mic, 44.0, 44.0, true)
 
-	_build_emote_bar()
+	var b_spk := _add_touch_btn(_foot_group, "speaker", "", "speaker", [0.85, 0.24, 0.85, 0.24], [-22, -22, 22, 22],
+		Color(0.10, 0.24, 0.36, 0.84), Color(0.42, 0.85, 1.0, 0.72), 14,
+		func(): _spk_on = not _spk_on; show_toast("صوت الفريق: تشغيل" if _spk_on else "صوت الفريق: كتم", 1.8), Callable(), 12)
+	_reg_foot("speaker", b_spk, 44.0, 44.0, true)
 
+	var b_chat := _add_touch_btn(_foot_group, "chat", "", "chat", [0.75, 0.24, 0.75, 0.24], [-22, -22, 22, 22],
+		Color(0.10, 0.24, 0.36, 0.84), Color(0.42, 0.85, 1.0, 0.72), 14,
+		func(): show_toast("الدردشة المباشرة تتفعّل بالكامل مع الأصدقاء في المرحلة D", 2.0), Callable(), 12)
+	_reg_foot("chat", b_chat, 44.0, 44.0, true)
+
+	# 6. DURABILITY / AMMO PILL ABOVE HOTBAR (Exact Screenshots 14 & 15: "45 / 45 🪓"!)
+	_pill_dur = Panel.new()
+	_pill_dur.anchor_left = 0.5; _pill_dur.anchor_right = 0.5; _pill_dur.anchor_top = 1.0; _pill_dur.anchor_bottom = 1.0
+	_pill_dur.offset_left = -74; _pill_dur.offset_right = 74; _pill_dur.offset_top = -114; _pill_dur.offset_bottom = -82
+	_pill_dur.add_theme_stylebox_override("panel", _mk_style(Color(0.06, 0.08, 0.13, 0.86), Color(0.40, 0.50, 0.64, 0.50), 16, 1))
+	_pill_dur.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_foot_group.add_child(_pill_dur)
+
+	_tex_dur_ic = TextureRect.new()
+	_tex_dur_ic.texture = IconGen.get_icon("axe")
+	_tex_dur_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; _tex_dur_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_tex_dur_ic.position = Vector2(114, 5); _tex_dur_ic.size = Vector2(22, 22)
+	_tex_dur_ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pill_dur.add_child(_tex_dur_ic)
+
+	_lbl_dur = Label.new()
+	_lbl_dur.text = "45 / 45"
+	_lbl_dur.position = Vector2(10, 2); _lbl_dur.size = Vector2(100, 28)
+	_lbl_dur.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; _lbl_dur.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_lbl_dur.add_theme_font_size_override("font_size", 15)
+	_pill_dur.add_child(_lbl_dur)
+
+	# Hotbar container (bottom-center)
 	_hotbar_container = Control.new()
-	_hotbar_container.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hotbar_container.anchor_left = 0.5; _hotbar_container.anchor_right = 0.5; _hotbar_container.anchor_top = 1.0; _hotbar_container.anchor_bottom = 1.0
+	_hotbar_container.offset_left = -310; _hotbar_container.offset_right = 310; _hotbar_container.offset_top = -78; _hotbar_container.offset_bottom = -10
 	_hotbar_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_foot_group.add_child(_hotbar_container)
 	rebuild_hotbar()
 
-	# === DRIVING CONTROLS (4-Wheel Jolt SUV!) ===
+	# Emote popup bar
+	_build_emote_bar()
+
+	# 7. VEHICLE DRIVING HUD (EXACT SCREENSHOT 4!)
 	_drive_group = Control.new()
 	_drive_group.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_drive_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_drive_group.visible = false
+	_drive_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_group.add_child(_drive_group)
 
-	_add_touch_btn(_drive_group, "steer_l", "◀", "", [0.0, 1.0, 0.0, 1.0], [36, -158, 136, -54], Color(0.10, 0.16, 0.24, 0.86), Color(0.7, 0.85, 1.0, 0.65), 34,
-		func(): game.vehicle.input_steer = 1.0,
-		func(): if game.vehicle.input_steer > 0.0: game.vehicle.input_steer = 0.0, 24)
-	_add_touch_btn(_drive_group, "steer_r", "▶", "", [0.0, 1.0, 0.0, 1.0], [156, -158, 256, -54], Color(0.10, 0.16, 0.24, 0.86), Color(0.7, 0.85, 1.0, 0.65), 34,
-		func(): game.vehicle.input_steer = -1.0,
-		func(): if game.vehicle.input_steer < 0.0: game.vehicle.input_steer = 0.0, 24)
+	var v_sl := _add_touch_btn(_drive_group, "steer_l", "", "arrow_left", [0.11, 0.81, 0.11, 0.81], [-40, -40, 40, 40],
+		Color(0.10, 0.14, 0.22, 0.82), Color(0.75, 0.85, 0.96, 0.65), 18,
+		func(): game.vehicle.input_steer = 1.0, func(): game.vehicle.input_steer = 0.0, 40)
+	_reg_veh("steer_l", v_sl, 80.0, 80.0)
 
-	_add_touch_btn(_drive_group, "gas", "انطلق", "jump", [1.0, 1.0, 1.0, 1.0], [-146, -186, -32, -54], Color(0.12, 0.58, 0.26, 0.90), Color(0.45, 1.0, 0.6, 0.95), 20,
-		func(): game.vehicle.input_throttle = 1.0,
-		func(): if game.vehicle.input_throttle > 0.0: game.vehicle.input_throttle = 0.0, 24, true)
-	_add_touch_btn(_drive_group, "reverse", "رجوع", "", [1.0, 1.0, 1.0, 1.0], [-266, -148, -162, -54], Color(0.64, 0.18, 0.14, 0.88), Color(1.0, 0.55, 0.4, 0.88), 19,
-		func(): game.vehicle.input_throttle = -0.85,
-		func(): if game.vehicle.input_throttle < 0.0: game.vehicle.input_throttle = 0.0, 20)
-	_add_touch_btn(_drive_group, "drift", "فرامل", "", [1.0, 1.0, 1.0, 1.0], [-266, -228, -162, -162], Color(0.50, 0.32, 0.08, 0.88), Color(1.0, 0.78, 0.3, 0.85), 17,
-		func(): game.vehicle.input_brake = 1.0,
-		func(): game.vehicle.input_brake = 0.0, 18)
-	_add_touch_btn(_drive_group, "exit_car", "نزول", "exit", [1.0, 0.0, 1.0, 0.0], [-174, 82, -16, 138], Color(0.72, 0.20, 0.14, 0.92), Color(1.0, 0.65, 0.45, 0.92), 19, func(): game.toggle_vehicle(), Callable(), 16)
+	var v_sr := _add_touch_btn(_drive_group, "steer_r", "", "arrow_right", [0.24, 0.81, 0.24, 0.81], [-40, -40, 40, 40],
+		Color(0.10, 0.14, 0.22, 0.82), Color(0.75, 0.85, 0.96, 0.65), 18,
+		func(): game.vehicle.input_steer = -1.0, func(): game.vehicle.input_steer = 0.0, 40)
+	_reg_veh("steer_r", v_sr, 80.0, 80.0)
+
+	_btn_win_atk = _add_touch_btn(_drive_group, "window_atk", "هجوم من النافذة", "window_shoot", [0.17, 0.72, 0.17, 0.72], [-88, -24, 88, 24],
+		Color(0.42, 0.24, 0.10, 0.88), Color(1.0, 0.72, 0.28, 0.85), 14,
+		func(): game.vehicle.toggle_window_attack(), Callable(), 22)
+	_reg_veh("window_atk", _btn_win_atk, 176.0, 48.0, true)
+
+	var v_brk := _add_touch_btn(_drive_group, "brake", "", "brake", [0.66, 0.83, 0.66, 0.83], [-32, -32, 32, 32],
+		Color(0.16, 0.14, 0.18, 0.84), Color(0.95, 0.34, 0.28, 0.82), 16,
+		func(): game.vehicle.input_brake = 1.0, func(): game.vehicle.input_brake = 0.0, 32)
+	_reg_veh("brake", v_brk, 64.0, 64.0)
+
+	var v_rev := _add_touch_btn(_drive_group, "reverse", "", "arrow_down", [0.77, 0.80, 0.77, 0.80], [-36, -36, 36, 36],
+		Color(0.10, 0.14, 0.22, 0.84), Color(0.75, 0.85, 0.96, 0.65), 16,
+		func(): game.vehicle.input_throttle = -0.85, func(): game.vehicle.input_throttle = 0.0, 36)
+	_reg_veh("reverse", v_rev, 72.0, 72.0)
+
+	var v_gas := _add_touch_btn(_drive_group, "gas", "", "fire", [0.90, 0.76, 0.90, 0.76], [-44, -44, 44, 44],
+		Color(0.74, 0.20, 0.12, 0.86), Color(1.0, 0.66, 0.32, 0.92), 18,
+		func(): game.vehicle.input_throttle = 1.0, func(): game.vehicle.input_throttle = 0.0, 44)
+	_reg_veh("gas", v_gas, 88.0, 88.0)
+
+	var v_ex := _add_touch_btn(_drive_group, "veh_exit", "نزول", "exit", [0.76, 0.55, 0.76, 0.55], [-52, -24, 52, 24],
+		Color(0.56, 0.14, 0.14, 0.90), Color(1.0, 0.48, 0.42, 0.88), 16,
+		func(): game.toggle_vehicle(), Callable(), 20)
+	_reg_veh("veh_exit", v_ex, 104.0, 48.0, true)
+
+	var v_lt := _add_touch_btn(_drive_group, "veh_lights", "", "flashlight", [0.89, 0.56, 0.89, 0.56], [-28, -28, 28, 28],
+		Color(0.10, 0.16, 0.24, 0.84), Color(1.0, 0.86, 0.36, 0.75), 14,
+		func(): game.vehicle.toggle_headlights(), Callable(), 28)
+	_reg_veh("veh_lights", v_lt, 56.0, 56.0)
+
+	# 5-Seat Selector in bottom right (Exact Screenshot 4!)
+	_seat_btns.clear()
+	for s_i in range(5):
+		var seat_no: int = s_i + 1
+		var col_x: float = -46.0 if (s_i % 2 == 0) else -94.0
+		var row_y: float = -132.0 + float(s_i / 2) * 44.0
+		var sb := _add_touch_btn(_drive_group, "seat_" + str(seat_no), str(seat_no), "", [1.0, 1.0, 1.0, 1.0], [col_x - 36, row_y, col_x, row_y + 38],
+			Color(0.12, 0.18, 0.28, 0.86), Color(0.50, 0.74, 0.96, 0.65), 15,
+			func(): game.vehicle.select_seat(seat_no), Callable(), 10)
+		_seat_btns.append(sb)
 
 func _build_emote_bar() -> void:
-	var emotes: Array[Dictionary] = GameData.get_emotes()
-	var n: int = emotes.size()
-	var btn_w: float = 76.0
-	var gap: float = 5.0
-	var total_w: float = float(n) * btn_w + float(n - 1) * gap + 16.0
-
 	_emote_bar = Panel.new()
-	_emote_bar.anchor_left = 0.5; _emote_bar.anchor_right = 0.5; _emote_bar.anchor_top = 1.0; _emote_bar.anchor_bottom = 1.0
-	_emote_bar.offset_left = -total_w * 0.5; _emote_bar.offset_right = total_w * 0.5
-	_emote_bar.offset_top = -140; _emote_bar.offset_bottom = -78
-	_emote_bar.add_theme_stylebox_override("panel", _mk_style(Color(0.06, 0.09, 0.16, 0.94), Color(0.84, 0.52, 1.0, 0.82), 16, 2))
+	_emote_bar.anchor_left = 0.5; _emote_bar.anchor_right = 0.5; _emote_bar.anchor_top = 0.5; _emote_bar.anchor_bottom = 0.5
+	_emote_bar.offset_left = -260; _emote_bar.offset_right = 260; _emote_bar.offset_top = -125; _emote_bar.offset_bottom = 125
+	_emote_bar.add_theme_stylebox_override("panel", _mk_style(Color(0.06, 0.08, 0.14, 0.94), Color(0.84, 0.48, 1.0, 0.85), 18, 2))
 	_emote_bar.visible = false
 	_emote_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_foot_group.add_child(_emote_bar)
 
-	for i in range(n):
-		var em: Dictionary = emotes[i]
+	var ems: Array[Dictionary] = GameData.get_emotes()
+	for i in range(ems.size()):
+		var em: Dictionary = ems[i]
 		var eid: String = str(em["id"])
-		var x0: float = 8.0 + float(i) * (btn_w + gap)
-		_add_touch_btn(_emote_bar, "em_" + eid, str(em["name"]), "", [0.0, 0.0, 0.0, 1.0], [x0, 7, x0 + btn_w, -7],
-			Color(0.18, 0.14, 0.30, 0.94), Color(0.78, 0.54, 1.0, 0.68), 14,
-			func():
-				_emote_bar.visible = false
-				if game != null and game.player != null:
-					game.player.play_emote(eid), Callable(), 10)
+		var col_i: int = i % 4
+		var row_i: int = i / 4
+		var x0: float = 14.0 + float(col_i) * 124.0
+		var y0: float = 18.0 + float(row_i) * 108.0
+		_add_touch_btn(_emote_bar, "em_" + eid, str(em["name"]), "dance", [0.0, 0.0, 0.0, 0.0], [x0, y0, x0 + 114, y0 + 92],
+			Color(0.14, 0.12, 0.24, 0.94), Color(0.75, 0.50, 1.0, 0.72), 13,
+			func(): _emote_bar.visible = false; game.player.play_emote(eid), Callable(), 12, true)
 
 func toggle_emote_bar() -> void:
 	if _emote_bar != null:
 		_emote_bar.visible = not _emote_bar.visible
 
 func rebuild_hotbar() -> void:
-	if _hotbar_container == null:
+	if _hotbar_container == null or game == null or game.player == null:
 		return
 	for hb in _hotbar_btns:
 		_touch_btns.erase(hb)
@@ -472,28 +665,24 @@ func rebuild_hotbar() -> void:
 			nd.queue_free()
 	_hotbar_btns.clear()
 
-	if game == null or game.player == null:
-		return
 	var weps: Array[Dictionary] = game.player.weapons
-	var n: int = weps.size()
+	var n: int = mini(weps.size(), 9)
 	if n <= 0:
 		return
-
-	var slot_w: float = 64.0 if n <= 8 else 58.0
-	var gap: float = 5.0
+	var slot_w: float = 64.0
+	var gap: float = 6.0
 	var total_w: float = float(n) * slot_w + float(n - 1) * gap
-	var start_x: float = -total_w * 0.5
-
+	var start_x: float = 310.0 - total_w * 0.5
 	for i in range(n):
-		var idx: int = i
 		var w: Dictionary = weps[i]
+		var wid: String = str(w["id"])
 		var x0: float = start_x + float(i) * (slot_w + gap)
-		var ic_nm: String = IconGen.weapon_icon_name(str(w["id"]))
-		var hb := _add_touch_btn(_hotbar_container, "wep_" + str(i), str(w["short"]), ic_nm,
-			[0.5, 1.0, 0.5, 1.0], [x0, -70, x0 + slot_w, -10],
-			Color(0.08, 0.12, 0.18, 0.86), Color(0.6, 0.7, 0.8, 0.48), 13,
+		var idx: int = i
+		var e: Dictionary = _add_touch_btn(_hotbar_container, "wep_" + str(i), str(w["short"]), IconGen.weapon_icon_name(wid),
+			[0.0, 0.0, 0.0, 0.0], [x0, 4, x0 + slot_w, 64],
+			Color(0.08, 0.11, 0.17, 0.84), Color(0.45, 0.55, 0.68, 0.58), 11,
 			func(): game.player.select_weapon(idx), Callable(), 10, true)
-		_hotbar_btns.append(hb)
+		_hotbar_btns.append(e)
 
 func _build_pause_menu() -> void:
 	_pause_overlay = Control.new()
@@ -504,37 +693,33 @@ func _build_pause_menu() -> void:
 
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.03, 0.05, 0.09, 0.76)
+	dim.color = Color(0.02, 0.04, 0.08, 0.78)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pause_overlay.add_child(dim)
 
 	var card := Panel.new()
 	card.anchor_left = 0.5; card.anchor_right = 0.5; card.anchor_top = 0.5; card.anchor_bottom = 0.5
-	card.offset_left = -235; card.offset_right = 235; card.offset_top = -180; card.offset_bottom = 180
-	card.add_theme_stylebox_override("panel", _mk_style(Color(0.07, 0.10, 0.16, 0.96), Color(0.96, 0.54, 0.14, 0.85), 22, 3))
+	card.offset_left = -220; card.offset_right = 220; card.offset_top = -195; card.offset_bottom = 195
+	card.add_theme_stylebox_override("panel", _mk_style(Color(0.07, 0.10, 0.16, 0.96), Color(0.95, 0.52, 0.14, 0.85), 20, 2))
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pause_overlay.add_child(card)
 
 	var title := Label.new()
-	title.text = "إيقاف مؤقت"
-	title.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	title.offset_top = 20; title.offset_bottom = 66
+	title.text = "إيقاف مؤقت — تم حفظ العالم"
+	title.set_anchors_preset(Control.PRESET_TOP_WIDE); title.offset_top = 18; title.offset_bottom = 58
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 28)
-	title.add_theme_color_override("font_color", Color(1.0, 0.96, 0.88))
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", Color(1.0, 0.82, 0.30))
 	card.add_child(title)
 
-	_add_touch_btn(card, "resume_game", "متابعة اللعب", "play", [0.5, 0.0, 0.5, 0.0], [-170, 86, 170, 146],
-		Color(0.14, 0.62, 0.28, 0.96), Color(0.55, 1.0, 0.65, 0.95), 21, func(): game.resume_game(), Callable(), 16)
-
-	_add_touch_btn(card, "pause_settings", "الإعدادات وتخصيص الأزرار", "settings", [0.5, 0.0, 0.5, 0.0], [-170, 162, 170, 222],
-		Color(0.14, 0.22, 0.34, 0.96), Color(0.52, 0.80, 1.0, 0.88), 19,
-		func():
-			if game != null and game.modals != null:
-				game.modals.open_modal("settings"), Callable(), 16)
-
-	_add_touch_btn(card, "back_lobby", "حفظ والعودة للوبي", "exit", [0.5, 0.0, 0.5, 0.0], [-170, 238, 170, 298],
-		Color(0.86, 0.42, 0.08, 0.96), Color(1.0, 0.85, 0.35, 0.95), 21, func(): game.return_to_lobby(), Callable(), 16)
+	_add_touch_btn(card, "p_resume", "استئناف اللعب", "play", [0.5, 0.0, 0.5, 0.0], [-165, 68, 165, 120],
+		Color(0.14, 0.62, 0.28, 0.95), Color(0.55, 1.0, 0.65, 0.95), 19, func(): game.resume_game(), Callable(), 14)
+	_add_touch_btn(card, "p_map", "خريطة العالم", "map", [0.5, 0.0, 0.5, 0.0], [-165, 130, 165, 182],
+		Color(0.12, 0.44, 0.68, 0.95), Color(0.45, 0.85, 1.0, 0.90), 18, func(): game.resume_game(); game.open_world_map(), Callable(), 14)
+	_add_touch_btn(card, "p_set", "الإعدادات", "settings", [0.5, 0.0, 0.5, 0.0], [-165, 192, 165, 244],
+		Color(0.16, 0.22, 0.32, 0.95), Color(0.65, 0.78, 0.96, 0.75), 18, func(): game.modals.open_modal("settings"), Callable(), 14)
+	_add_touch_btn(card, "p_lobby", "حفظ والعودة للوبي", "exit", [0.5, 0.0, 0.5, 0.0], [-165, 254, 165, 306],
+		Color(0.60, 0.16, 0.14, 0.95), Color(1.0, 0.48, 0.42, 0.90), 18, func(): game.return_to_lobby(), Callable(), 14)
 
 func _build_death_menu() -> void:
 	_death_overlay = Control.new()
@@ -551,69 +736,68 @@ func _build_death_menu() -> void:
 
 	var card := Panel.new()
 	card.anchor_left = 0.5; card.anchor_right = 0.5; card.anchor_top = 0.5; card.anchor_bottom = 0.5
-	card.offset_left = -230; card.offset_right = 230; card.offset_top = -145; card.offset_bottom = 145
-	card.add_theme_stylebox_override("panel", _mk_style(Color(0.10, 0.05, 0.07, 0.96), Color(0.95, 0.25, 0.20, 0.88), 22, 3))
+	card.offset_left = -220; card.offset_right = 220; card.offset_top = -135; card.offset_bottom = 135
+	card.add_theme_stylebox_override("panel", _mk_style(Color(0.10, 0.05, 0.07, 0.96), Color(0.95, 0.25, 0.20, 0.88), 20, 3))
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_death_overlay.add_child(card)
 
 	var title := Label.new()
 	title.text = "لقد سقطت في المعركة!"
-	title.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	title.offset_top = 28; title.offset_bottom = 78
+	title.set_anchors_preset(Control.PRESET_TOP_WIDE); title.offset_top = 24; title.offset_bottom = 72
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 28)
+	title.add_theme_font_size_override("font_size", 26)
 	title.add_theme_color_override("font_color", Color(1.0, 0.35, 0.30))
 	card.add_child(title)
 
-	_add_touch_btn(card, "respawn", "عودة للقتال", "reload", [0.5, 0.0, 0.5, 0.0], [-160, 100, 160, 162],
-		Color(0.14, 0.62, 0.28, 0.95), Color(0.55, 1.0, 0.65, 0.95), 22, func(): game.respawn_player(), Callable(), 16)
-
-	_add_touch_btn(card, "death_lobby", "العودة للوبي", "exit", [0.5, 0.0, 0.5, 0.0], [-160, 182, 160, 242],
-		Color(0.22, 0.26, 0.36, 0.94), Color(0.75, 0.84, 0.96, 0.85), 20, func(): game.return_to_lobby(), Callable(), 16)
+	_add_touch_btn(card, "respawn", "عودة للقتال", "reload", [0.5, 0.0, 0.5, 0.0], [-155, 92, 155, 152],
+		Color(0.14, 0.62, 0.28, 0.95), Color(0.55, 1.0, 0.65, 0.95), 20, func(): game.respawn_player(), Callable(), 14)
+	_add_touch_btn(card, "death_lobby", "العودة للوبي", "exit", [0.5, 0.0, 0.5, 0.0], [-155, 170, 155, 228],
+		Color(0.22, 0.26, 0.36, 0.94), Color(0.75, 0.84, 0.96, 0.85), 18, func(): game.return_to_lobby(), Callable(), 14)
 
 func set_hud_visible(flag: bool) -> void:
 	visible = flag
 	if _hud_group != null:
 		_hud_group.visible = flag
 	if not flag:
-		if _pause_overlay != null:
-			_pause_overlay.visible = false
-		if _death_overlay != null:
-			_death_overlay.visible = false
-		if _scope_overlay != null:
-			_scope_overlay.visible = false
-		if _emote_bar != null:
-			_emote_bar.visible = false
+		if _pause_overlay != null: _pause_overlay.visible = false
+		if _death_overlay != null: _death_overlay.visible = false
+		if _scope_overlay != null: _scope_overlay.visible = false
+		if _emote_bar != null: _emote_bar.visible = false
 		_release_all_touches()
 	else:
 		apply_custom_layout()
 
 func show_pause(flag: bool) -> void:
-	if _pause_overlay != null:
-		_pause_overlay.visible = flag
-	if _hud_group != null:
-		_hud_group.visible = not flag
+	if _pause_overlay != null: _pause_overlay.visible = flag
+	if _hud_group != null: _hud_group.visible = not flag
 	if flag:
-		if _emote_bar != null:
-			_emote_bar.visible = false
+		if _emote_bar != null: _emote_bar.visible = false
 		_scope_overlay.visible = false
 		_release_all_touches()
 
 func show_death(flag: bool) -> void:
-	if _death_overlay != null:
-		_death_overlay.visible = flag
+	if _death_overlay != null: _death_overlay.visible = flag
 	if flag:
-		if _emote_bar != null:
-			_emote_bar.visible = false
+		if _emote_bar != null: _emote_bar.visible = false
 		_scope_overlay.visible = false
 		_release_all_touches()
 
-func show_toast(msg: String, dur: float = 2.6) -> void:
+func show_toast(msg: String, dur: float = 2.4) -> void:
 	if _lbl_toast == null:
 		return
 	_lbl_toast.text = msg
 	_lbl_toast.visible = true
 	_toast_t = dur
+
+func show_achievement_toast(subtitle: String, xp_reward: int) -> void:
+	if _ach_banner == null:
+		return
+	_lbl_ach_sub.text = subtitle
+	_lbl_ach_xp.text = "+%d XP" % xp_reward
+	_ach_banner.visible = true
+	_ach_t = 4.2
+	if game != null and game.sfx != null:
+		game.sfx.play("achievement", -3.0, 0.0)
 
 func show_hitmarker(is_headshot: bool) -> void:
 	_hit_t = 0.16
@@ -648,7 +832,7 @@ func _hit_test_btn(pos: Vector2) -> Dictionary:
 func _input(event: InputEvent) -> void:
 	if not visible or game == null or game.in_lobby:
 		return
-	if game.modals != null and game.modals.is_open():
+	if (game.modals != null and game.modals.is_open()) or (game.world_map != null and game.world_map.is_map_open) or (game.crafting_ui != null and game.crafting_ui.is_open_flag):
 		return
 
 	var sens_mult: float = game.settings.look_sens if game.settings != null else 1.0
@@ -662,8 +846,7 @@ func _input(event: InputEvent) -> void:
 				btn["pressed"] = true
 				(btn["node"] as Panel).add_theme_stylebox_override("panel", btn["sb_press"])
 				var cb: Callable = btn["on_down"]
-				if cb.is_valid():
-					cb.call()
+				if cb.is_valid(): cb.call()
 				return
 			if not game.is_playing:
 				return
@@ -680,11 +863,9 @@ func _input(event: InputEvent) -> void:
 				_finger_to_btn.erase(ev.index)
 				btn["pressed"] = false
 				var nd: Panel = btn["node"]
-				if is_instance_valid(nd):
-					nd.add_theme_stylebox_override("panel", btn["sb_idle"])
+				if is_instance_valid(nd): nd.add_theme_stylebox_override("panel", btn["sb_idle"])
 				var cb_up: Callable = btn["on_up"]
-				if cb_up.is_valid():
-					cb_up.call()
+				if cb_up.is_valid(): cb_up.call()
 				return
 			if ev.index == _joy_finger:
 				_joy_finger = -1
@@ -712,8 +893,7 @@ func _input(event: InputEvent) -> void:
 					btn["pressed"] = true
 					(btn["node"] as Panel).add_theme_stylebox_override("panel", btn["sb_press"])
 					var cb: Callable = btn["on_down"]
-					if cb.is_valid():
-						cb.call()
+					if cb.is_valid(): cb.call()
 					return
 				if game.is_playing and not game.in_vehicle:
 					game.player.fire_held = true
@@ -724,24 +904,14 @@ func _input(event: InputEvent) -> void:
 					_finger_to_btn.erase(-99)
 					btn["pressed"] = false
 					var nd: Panel = btn["node"]
-					if is_instance_valid(nd):
-						nd.add_theme_stylebox_override("panel", btn["sb_idle"])
+					if is_instance_valid(nd): nd.add_theme_stylebox_override("panel", btn["sb_idle"])
 					var cb_up: Callable = btn["on_up"]
-					if cb_up.is_valid():
-						cb_up.call()
+					if cb_up.is_valid(): cb_up.call()
 				elif game.player != null:
 					game.player.fire_held = false
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 			if game.is_playing and not game.in_vehicle:
 				game.player.toggle_scope()
-
-	elif event is InputEventMouseMotion:
-		if _mouse_captured and game.is_playing:
-			var mm := event as InputEventMouseMotion
-			if game.in_vehicle and game.vehicle != null:
-				game.vehicle.look_delta(mm.relative.x * 0.003 * sens_mult, mm.relative.y * 0.003 * sens_mult)
-			elif game.player != null:
-				game.player.look_delta(mm.relative.x * 0.003 * sens_mult, mm.relative.y * 0.003 * sens_mult)
 
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var ke := event as InputEventKey
@@ -749,25 +919,21 @@ func _input(event: InputEvent) -> void:
 			if ke.keycode == KEY_ESCAPE and _pause_overlay.visible:
 				game.resume_game()
 			return
-		match ke.keycode:
-			KEY_SPACE: game.player.jump()
-			KEY_C: game.player.toggle_crouch()
-			KEY_R: game.player.start_reload()
-			KEY_G: game.player.throw_grenade()
-			KEY_V: game.player.toggle_view()
-			KEY_E: game.toggle_vehicle()
-			KEY_B: game.action_toggle_build()
-			KEY_H: toggle_emote_bar()
-			KEY_1: game.player.select_weapon(0)
-			KEY_2: game.player.select_weapon(1)
-			KEY_3: game.player.select_weapon(2)
-			KEY_4: game.player.select_weapon(3)
-			KEY_5: game.player.select_weapon(4)
-			KEY_6: game.player.select_weapon(5)
-			KEY_7: game.player.select_weapon(6)
-			KEY_8: game.player.select_weapon(7)
-			KEY_9: game.player.select_weapon(8)
-			KEY_ESCAPE: game.toggle_pause()
+		var kb: Dictionary = game.settings.keybinds if game.settings != null else GameSettings.default_keybinds()
+		if ke.keycode == int(kb.get("jump", KEY_SPACE)): game.player.jump()
+		elif ke.keycode == int(kb.get("crouch", KEY_C)): game.player.toggle_crouch()
+		elif ke.keycode == int(kb.get("reload", KEY_R)): game.player.start_reload()
+		elif ke.keycode == int(kb.get("grenade", KEY_G)): game.player.throw_grenade()
+		elif ke.keycode == int(kb.get("view", KEY_V)): game.player.toggle_view()
+		elif ke.keycode == int(kb.get("interact", KEY_E)): game.action_interact()
+		elif ke.keycode == int(kb.get("craft", KEY_TAB)): game.open_crafting("craft")
+		elif ke.keycode == int(kb.get("map", KEY_M)): game.open_world_map()
+		elif ke.keycode == int(kb.get("flashlight", KEY_F)): game.player.toggle_flashlight()
+		elif ke.keycode == int(kb.get("build", KEY_B)): game.action_toggle_build()
+		elif ke.keycode == int(kb.get("emote", KEY_H)): toggle_emote_bar()
+		elif ke.keycode == KEY_ESCAPE: game.toggle_pause()
+		elif ke.keycode >= KEY_1 and ke.keycode <= KEY_9:
+			game.player.select_weapon(ke.keycode - KEY_1)
 
 func _update_joystick(touch_pos: Vector2) -> void:
 	var diff: Vector2 = touch_pos - _joy_center
@@ -789,66 +955,105 @@ func _reset_joystick() -> void:
 func _process(delta: float) -> void:
 	if _hit_t > 0.0:
 		_hit_t -= delta
-		if _hit_t <= 0.0:
-			_hitmarker.visible = false
+		if _hit_t <= 0.0: _hitmarker.visible = false
 	if _toast_t > 0.0:
 		_toast_t -= delta
-		if _toast_t <= 0.0:
-			_lbl_toast.visible = false
+		if _toast_t <= 0.0: _lbl_toast.visible = false
+	if _ach_t > 0.0:
+		_ach_t -= delta
+		if _ach_t <= 0.0: _ach_banner.visible = false
 
 	if not visible or game == null or not game.is_playing:
 		return
 
+	# Desktop WASD fallback when touch joystick inactive
 	if _joy_finger == -1 and game.player != null:
+		var kb: Dictionary = game.settings.keybinds if game.settings != null else GameSettings.default_keybinds()
 		if not game.in_vehicle:
-			var kx: float = (1.0 if Input.is_key_pressed(KEY_D) else 0.0) - (1.0 if Input.is_key_pressed(KEY_A) else 0.0)
-			var ky: float = (1.0 if Input.is_key_pressed(KEY_S) else 0.0) - (1.0 if Input.is_key_pressed(KEY_W) else 0.0)
-			game.player.move_input = Vector2(kx, ky)
-			game.player.sprint_pressed = Input.is_key_pressed(KEY_SHIFT)
-		elif game.vehicle != null and not _finger_to_btn.values().any(func(b): return b["id"] in ["steer_l", "steer_r", "gas", "reverse", "drift"]):
+			var kx: float = (1.0 if Input.is_key_pressed(int(kb.get("move_right", KEY_D))) else 0.0) - (1.0 if Input.is_key_pressed(int(kb.get("move_left", KEY_A))) else 0.0)
+			var ky: float = (1.0 if Input.is_key_pressed(int(kb.get("move_back", KEY_S))) else 0.0) - (1.0 if Input.is_key_pressed(int(kb.get("move_fwd", KEY_W))) else 0.0)
+			if absf(kx) + absf(ky) > 0.01 or Input.get_connected_joypads().is_empty():
+				game.player.move_input = Vector2(kx, ky)
+				game.player.sprint_pressed = Input.is_key_pressed(int(kb.get("sprint", KEY_SHIFT)))
+		elif game.vehicle != null and not _finger_to_btn.values().any(func(b): return b["id"] in ["steer_l", "steer_r", "gas", "reverse", "brake"]):
 			var ks: float = (1.0 if Input.is_key_pressed(KEY_A) else 0.0) - (1.0 if Input.is_key_pressed(KEY_D) else 0.0)
 			var kt: float = (1.0 if Input.is_key_pressed(KEY_W) else 0.0) - (1.0 if Input.is_key_pressed(KEY_S) else 0.0)
 			game.vehicle.input_steer = ks
 			game.vehicle.input_throttle = kt
 			game.vehicle.input_brake = 1.0 if Input.is_key_pressed(KEY_SPACE) else 0.0
 
-	var fps: int = int(Engine.get_frames_per_second())
-	var w_name: String = str(game.active_world.get("name", "عالم البقاء")) if not game.active_world.is_empty() else "عالم البقاء"
-	_lbl_engine.text = "%s • اليوم %d • %d FPS" % [w_name, game.day_num, fps]
-	_lbl_stats.text = "القتل: %d  •  الموجة: %d  •  قنابل: %d" % [game.kills, game.wave, game.player._grenades]
-	_hp_fill.size.x = 252.0 * clampf(game.player.hp / game.player.max_hp, 0.0, 1.0)
+	# 1. Update 4 Survival Vitals + Squad Strip
+	_hp_fill.size.x = 146.0 * clampf(game.player.hp / game.player.max_hp, 0.0, 1.0)
+	_hunger_fill.size.x = 146.0 * clampf(game.player.hunger / 100.0, 0.0, 1.0)
+	_thirst_fill.size.x = 146.0 * clampf(game.player.thirst / 100.0, 0.0, 1.0)
+	_stamina_fill.size.x = 146.0 * clampf(game.player.stamina / 100.0, 0.0, 1.0)
+	if game.profile != null:
+		_lbl_squad.text = "%d  •  %s" % [game.kills, game.profile.player_name]
+		_tex_squad_av.texture = IconGen.get_icon(game.profile.avatar_icon)
+
+	# 2. Update Day/Clock/Biome/FPS + Circular Minimap redraw (15 Hz smooth)
+	var hr_f: float = fmod(game._time_of_day * 24.0 + 4.0, 24.0)
+	var hr: int = int(floor(hr_f))
+	var mn: int = int(floor((hr_f - float(hr)) * 60.0))
+	var ppos: Vector3 = game.get_target_position()
+	var bio_id: String = game.world.get_biome_at(ppos.x, ppos.z) if game.world != null else "forest"
+	var bio_ar: String = game.world.get_biome_name_ar(ppos.x, ppos.z) if game.world != null else "الغابة"
+	_lbl_day_time.text = "اليوم %d • %02d:%02d" % [game.day_num, hr, mn]
+	_lbl_biome_fps.text = "FPS %d • %d • %s" % [int(Engine.get_frames_per_second()), game.kills, bio_ar]
+	_tex_time_ic.texture = IconGen.get_icon("sun" if (hr >= 6 and hr < 19) else "moon")
+	_tex_biome_ic.texture = IconGen.get_icon("snow" if bio_id == "snow" else ("cactus" if bio_id == "desert" else "tree"))
+
+	_minimap_redraw_t += delta
+	if _minimap_redraw_t >= 0.08 and _minimap_ctrl != null:
+		_minimap_redraw_t = 0.0
+		_minimap_ctrl.queue_redraw()
 
 	_foot_group.visible = not game.in_vehicle
 	_drive_group.visible = game.in_vehicle
 
 	if game.in_vehicle and game.vehicle != null:
-		_lbl_ammo.text = "السرعة: %d كم/س  •  Jolt 4x4" % game.vehicle.get_speed_kmh()
 		_scope_overlay.visible = false
 		_crosshair.visible = false
+		for si in range(_seat_btns.size()):
+			var sb_e: Dictionary = _seat_btns[si]
+			var pnl: Panel = sb_e["node"]
+			var active: bool = (si + 1 == game.vehicle.seat_idx)
+			pnl.add_theme_stylebox_override("panel", _sb_hotbar_active if active else sb_e["sb_idle"])
 	else:
+		# Durability / Ammo Pill above Hotbar (Exact Screenshots 14 & 15!)
 		var w: Dictionary = game.player.current_weapon()
 		var wid: String = str(w["id"])
+		_tex_dur_ic.texture = IconGen.get_icon(IconGen.weapon_icon_name(wid))
 		if game.player.build_mode:
 			var pnames: Array[String] = ["أرضية/سقف", "جدار", "درج"]
-			_lbl_ammo.text = "وضع البناء: %s (اضغط إطلاق للتثبيت)" % pnames[game.player.build_piece_idx]
-			if _btn_build_ref["label"] != null:
-				(_btn_build_ref["label"] as Label).text = pnames[game.player.build_piece_idx]
+			_lbl_dur.text = pnames[game.player.build_piece_idx]
+			if _btn_build_ref["label"] != null: (_btn_build_ref["label"] as Label).text = pnames[game.player.build_piece_idx]
 		else:
-			if _btn_build_ref["label"] != null:
-				(_btn_build_ref["label"] as Label).text = "بناء"
+			if _btn_build_ref["label"] != null: (_btn_build_ref["label"] as Label).text = "بناء"
 			if game.player._reload_t > 0.0:
-				_lbl_ammo.text = "جاري التلقيم..."
+				_lbl_dur.text = "تلقيم..."
 			elif GameData.is_melee_weapon(wid):
-				_lbl_ammo.text = "%s (قتال قريب)" % str(w["name"])
+				var cur_d: int = game.inventory.get_durability(wid) if game.inventory != null else -1
+				var max_d: int = game.inventory.get_max_durability(wid) if game.inventory != null else -1
+				_lbl_dur.text = ("%d / %d" % [cur_d, max_d]) if max_d > 0 else str(w["short"])
 			else:
-				_lbl_ammo.text = "%s  •  %d / %d" % [str(w["name"]), int(w["cur"]), int(w["res"])]
+				_lbl_dur.text = "%d / %d" % [int(w["cur"]), int(w["res"])]
 
 		var show_scope: bool = game.player.scoped and wid == "sniper"
 		_scope_overlay.visible = show_scope
 		_crosshair.visible = not show_scope
 
-		var near_car: bool = game.vehicle != null and game.player.global_position.distance_to(game.vehicle.global_position) < 4.8
-		(_btn_car_enter["node"] as Control).visible = near_car
+		# Context Interact button (Vehicle OR nearest Loot Crate / Door / Gas Pump / Ore / Trader!)
+		var near_car: bool = game.vehicle != null and game.player.global_position.distance_to(game.vehicle.global_position) < 5.0
+		var near_it: Dictionary = game.world.find_nearest_interactable(game.player.global_position, 4.2) if game.world != null else {}
+		if near_car:
+			(_btn_interact["node"] as Control).visible = true
+			if _btn_interact["label"] != null: (_btn_interact["label"] as Label).text = "ركوب السيارة"
+		elif not near_it.is_empty():
+			(_btn_interact["node"] as Control).visible = true
+			if _btn_interact["label"] != null: (_btn_interact["label"] as Label).text = str(near_it.get("label", "تفاعل"))
+		else:
+			(_btn_interact["node"] as Control).visible = false
 
 		for i in range(_hotbar_btns.size()):
 			var hb: Dictionary = _hotbar_btns[i]

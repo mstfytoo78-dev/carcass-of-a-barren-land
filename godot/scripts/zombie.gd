@@ -216,20 +216,26 @@ func _physics_process(delta: float) -> void:
 			else:
 				rb.apply_central_impulse(-c.get_normal() * 6.0)
 
+	# Despawn zombies left very far behind while exploring the 1000x1000m open world
+	if dist_xz > 135.0:
+		game._zombies.erase(self)
+		queue_free()
+		return
+
 	# Melee attack player (only when on foot & same floor level)
 	if dist_xz < 1.85 * scale_mult and dist_y < 1.9 and _atk_cd <= 0.0:
 		_atk_cd = 0.85 if z_type == "runner" else 1.15
 		if game.has_method("damage_player"):
 			game.damage_player(damage_amt)
 		if game.sfx != null:
-			game.sfx.play("zombie", -6.0, 0.14)
+			game.sfx.play_at("zombie", global_position + Vector3(0.0, 1.4, 0.0), -4.0, 0.14)
 
-	# Occasional ambient zombie growl when close
+	# Occasional ambient zombie growl in 3D directional audio!
 	_groan_cd -= delta
-	if _groan_cd <= 0.0 and dist_xz < 22.0:
+	if _groan_cd <= 0.0 and dist_xz < 34.0:
 		_groan_cd = randf_range(3.5, 8.5)
 		if game.sfx != null:
-			game.sfx.play("zombie", -12.0, 0.16)
+			game.sfx.play_at("zombie", global_position + Vector3(0.0, 1.4, 0.0), -8.0, 0.16)
 
 	# Crisp procedural walk/run limb animation
 	var h_spd: float = Vector2(velocity.x, velocity.z).length()

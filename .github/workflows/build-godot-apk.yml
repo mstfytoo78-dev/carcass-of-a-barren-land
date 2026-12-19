@@ -119,21 +119,25 @@ jobs:
           sed -i "s|^keystore/release_user=.*|keystore/release_user=\"${KS_ALIAS}\"|" godot/export_presets.cfg
           sed -i "s|^keystore/release_password=.*|keystore/release_password=\"${KS_PASS}\"|" godot/export_presets.cfg
 
-      - name: Import Godot project assets, verify all 18 scripts & run headless self-test
+      - name: Import Godot project assets, verify all 22 scripts & run headless self-test
         run: |
           /tmp/godot-cache/godot --headless --path godot --import
-          echo "=== Verifying script compilation (18 GDScript modules) ==="
+          echo "=== Verifying script compilation (22 GDScript modules) ==="
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/game_data.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/icon_gen.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/settings_data.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/profile.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/world_save.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/survival_data.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/cloud_services.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/sfx_gen.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/weapon_factory.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/character_rig.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/ragdoll.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/world_builder.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/world_animals.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/world_map.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/crafting_ui.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/zombie.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/vehicle.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/player.gd
@@ -142,7 +146,7 @@ jobs:
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/hud.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/main.gd
 
-          echo "=== Running automated headless v1.8.2 Stage A runtime self-test ==="
+          echo "=== Running automated headless v1.8.2.B Stage B runtime self-test ==="
           set -o pipefail
           /tmp/godot-cache/godot --headless --path godot --quit-after 900 -- --selftest 2>&1 | tee /tmp/selftest.log
           grep -q "SELFTEST PASS" /tmp/selftest.log
@@ -153,7 +157,7 @@ jobs:
 
       - name: Export signed Release Android APK (ARM64 + Jolt Physics)
         run: |
-          TAG_CLEAN="${GITHUB_REF_NAME:-v1.8.2}"
+          TAG_CLEAN="${GITHUB_REF_NAME:-v1.8.2.B}"
           APK_OUT="ZombieDayjur-${TAG_CLEAN}.apk"
           /tmp/godot-cache/godot --headless --path godot --export-release "Android" "${GITHUB_WORKSPACE}/${APK_OUT}"
           ls -lh "${APK_OUT}"
@@ -176,18 +180,17 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ env.APK_NAME }}
-          name: "Zombie Dayjur ${{ github.ref_name }} — Godot 4 + Jolt Physics (المرحلة A)"
+          name: "Zombie Dayjur ${{ github.ref_name }} — Godot 4 + Jolt Physics (المرحلة B — العالم المفتوح الضخم)"
           prerelease: true
           body: |
-            ## ⚡ Zombie Dayjur ${{ github.ref_name }} — المرحلة A (محرك Godot 4 + فيزياء Jolt Physics)
+            ## 🌍 Zombie Dayjur ${{ github.ref_name }} — المرحلة B (العالم المفتوح الضخم والإعدادات الكاملة)
 
-            نسخة أندرويد أصلية (Native ARM64 APK) تعمل بمحرك **Godot 4.4 + Jolt Physics** بدون أي علامات ويب أو مربعات تحديد زرقاء!
-            *(تُثبّت بجانب `v1.8.1` أثناء مراحل البناء `A → D` للحفاظ على عوالمك المحلية، وتُطرح كتحديث رسمي شامل في المرحلة `E`.)*
+            نسخة أندرويد أصلية (Native ARM64 APK) بمحرك **Godot 4.4 + Jolt Physics**!
+            *(تُثبّت بجانب `v1.8.1` أثناء مراحل النقل `A → D` للحفاظ على عوالمك المحلية.)*
 
-            ### 🔥 الجديد في المرحلة A (`v1.8.2`):
-            - **🎨 إصلاح 100% لجميع الأيقونات على الأندرويد:** أيقونات مرسومة أصلياً وملونة لكل أزرار اللوبي واللعب والأسلحة (لا دوائر فارغة بعد الآن!).
-            - **🏠 لوبي 1:1 مطابق للنسخة الأصلية:** لوحة العد التنازلي المضيئة **`2027`**، **شجرة الكريسماس 3D** بالأضواء المتلألئة والهدايا والنجمة الدوارة والثلج، **نافذة الزومبي المضاءة** بوضوح مع القمر والزومبي المتحركين، **جدار الأسلحة يساراً**، منصة **6 لاعبين**، وبطاقة البروفايل والمستوى و`XP`!
-            - **🌍 نظام «عوالمي المحفوظة» و«إنشاء عالم جديد»:** إنشاء عوالم متعددة باسم وبذرة (`Seed`) وخيار حفظ المعدات/سقوط الجثة + الحفظ التلقائي للمباني والتقدم!
-            - **⚙️ الإعدادات الكاملة + تخصيص أزرار التحكم (بما فيها المايك والسماعة والدردشة):** 8 لغات، دقة `480p–4K`، وضع **فائق السلاسة (60 FPS)**، الظلال، HDR، ومستويات الصوت.
-            - **🔊 أصوات حقيقية مسجلة (OGG):** تحويل وتشغيل أصوات الزومبي والدماء الحقيقية (`zombie_voice`, `flesh_blood`, `flesh_tear`, `flesh_bone_tear`) + خطوات الأقدام حسب السطح + صوت محرك السيارة الديناميكي!
-            - **☁️ اتصال حي بسيرفرات لعبتك:** التصنيف العالمي الحقيقي (`🏅 التصنيف`)، الإنجازات والمستوى، والخزنة السحابية لاستعادة حسابك!
+            ### 🔥 الجديد في `v1.8.2.B` (المرحلة B):
+            - **🏔️ عالم مفتوح ضخم `1000×1000م` متعدد البيئات:** جبال شاهقة، تلال متموجة، **غابة خضراء** بأشجار وعشب متمايل، **صحراء** بصبار ورمال، **منطقة ثلجية** بالشمال، **بحيرات زرقاء متحركة**، و**طرق إسفلتية متعرجة بخطوط صفراء متقطعة**!
+            - **⛽ معالم حية قابلة للدخول والتفاعل:** **محطة وقود كاملة** (مظلة، مضخات بنزين، متجر بزجاج وباب يُفتح ويُغلق)، **التاجر**، منازل وأطلال، **أبراج متعددة الطوابق** بصناديق نادرة حمراء، **معسكر عسكري**، **5 كهوف** بخامات حديد وذهب، و**حيوانات برية** للصيد!
+            - **🗺️ خريطة العالم التفاعلية + الخريطة الدائرية المصغّرة:** تكبير/تصغير، رسم المسار بالأمتار، حفظ الأماكن بـ **6 أيقونات مخصصة**!
+            - **🍖 نظام البقاء الكامل:** 4 أشرطة (صحة، جوع، عطش، طاقة)، متانة الأدوات (`45/45`)، قائمة **الصناعة والحقيبة والتاجر**، المصباح اليدوي `3D`، النوم، و**إشعارات الإنجازات الذهبية الحية**!
+            - **⚙️ الإعدادات الكاملة (6 تبويبات) + محرّرا التحكم:** تبويب **الكيبورد والكنترولر**، **تخفيف RAM وتنظيف الذاكرة**، **5 مستويات للظلال**، **الصوت المحيطي 3D وصوت المركبات**، محرّر المشاة + محرّر المركبة (بالشبكة والشفافية والحجم و`هجوم من النافذة` والمقاعد 1–5)، **التصنيف بـ 3 تبويبات**، ونافذة **Google / Discord / GitHub / JSON**!

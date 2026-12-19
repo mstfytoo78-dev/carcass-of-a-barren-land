@@ -6,6 +6,10 @@ class_name TacticalVehicle
 
 var game = null
 var occupied: bool = false
+var fuel: float = 100.0
+var seat_idx: int = 1 # 1=Driver, 2..5=Passengers
+var window_attack: bool = false
+var headlights_on: bool = false
 
 var input_steer: float = 0.0
 var input_throttle: float = 0.0
@@ -14,6 +18,7 @@ var input_brake: float = 0.0
 var cam_pivot: Node3D
 var cam_arm: SpringArm3D
 var cam: Camera3D
+var _headlight_spot: SpotLight3D = null
 var _cam_yaw: float = 0.0
 var _cam_pitch: float = -0.22
 var _brake_mats: Array[StandardMaterial3D] = []
@@ -157,14 +162,52 @@ func _build_camera() -> void:
 
 	cam_arm = SpringArm3D.new()
 	cam_arm.collision_mask = 1
-	cam_arm.spring_length = 7.2
+	cam_arm.spring_length = 7.8
 	cam_arm.margin = 0.25
 	cam_pivot.add_child(cam_arm)
 
 	cam = Camera3D.new()
 	cam.fov = 72.0
-	cam.far = 360.0
+	cam.far = 420.0
 	cam_arm.add_child(cam)
+
+	_headlight_spot = SpotLight3D.new()
+	_headlight_spot.light_color = Color(1.0, 0.96, 0.84)
+	_headlight_spot.light_energy = 0.0
+	_headlight_spot.spot_range = 48.0
+	_headlight_spot.spot_angle = 44.0
+	_headlight_spot.position = Vector3(0.0, 0.85, 2.25)
+	_headlight_spot.rotation_degrees = Vector3(-6.0, 180.0, 0.0)
+	add_child(_headlight_spot)
+
+func apply_camera_settings() -> void:
+	if game == null or game.settings == null:
+		return
+	if cam_arm != null:
+		cam_arm.spring_length = clampf(game.settings.vehicle_cam_dist, 4.5, 12.0)
+	if cam != null:
+		cam.fov = game.settings.fov
+		cam.far = 260.0 if game.settings.render_dist <= 50 else (380.0 if game.settings.render_dist <= 75 else 540.0)
+
+func toggle_headlights() -> void:
+	headlights_on = not headlights_on
+	if _headlight_spot != null:
+		_headlight_spot.light_energy = 6.5 if headlights_on else 0.0
+	if game != null and game.hud != null:
+		game.hud.show_toast("أضواء المركبة: تشغيل" if headlights_on else "أضواء المركبة: إيقاف", 1.4)
+
+func toggle_window_attack() -> void:
+	window_attack = not window_attack
+	if game != null and game.hud != null:
+		game.hud.show_toast("وضع هجوم من النافذة: مفعّل" if window_attack else "العودة لداخل المركبة", 1.6)
+
+func select_seat(idx: int) -> void:
+	seat_idx = clampi(idx, 1, 5)
+	if game != null and game.hud != null:
+		game.hud.show_toast("المقعد %d (%s)" % [seat_idx, "السائق" if seat_idx == 1 else "راكب"], 1.4)
+
+func refuel(amount: float = 50.0) -> void:
+	fuel = clampf(fuel + amount, 0.0, 100.0)
 
 func _build_bumper_sensor() -> void:
 	var area := Area3D.new()
@@ -198,7 +241,10 @@ func set_occupied(flag: bool) -> void:
 	occupied = flag
 	if cam != null:
 		cam.current = flag
-	if not flag:
+	if flag:
+		apply_camera_settings()
+	else:
+		window_attack = false
 		input_steer = 0.0
 		input_throttle = 0.0
 		input_brake = 0.0
@@ -211,13 +257,12 @@ func get_exit_position() -> Vector3:
 	return global_position + side + Vector3(0.0, 0.65, 0.0)
 
 func _physics_process(delta: float) -> void:
-	# Smooth chase camera behind vehicle (+Z is car front, so camera sits behind at -Z -> yaw = PI)
 	if occupied and is_instance_valid(cam_pivot):
 		_cam_yaw = lerp_angle(_cam_yaw, 0.0, minf(1.0, delta * 2.2))
 		cam_pivot.rotation = Vector3(_cam_pitch, PI + _cam_yaw, 0.0)
 
 	var spd: float = linear_velocity.length()
-	if occupied:
+	if occupied and seat_idx == 1 and fuel > 0.0:
 		steering = move_toward(steering, input_steer * MAX_STEER, delta * 3.2)
 		if input_brake > 0.5:
 			engine_force = 0.0
@@ -226,15 +271,21 @@ func _physics_process(delta: float) -> void:
 			brake = 0.0
 			if spd < MAX_SPEED or input_throttle < 0.0:
 				engine_force = input_throttle * MAX_ENGINE_FORCE
+				if absf(input_throttle) > 0.1:
+					fuel = maxf(0.0, fuel - delta * 0.28)
 			else:
 				engine_force = 0.0
-		# Auto-recover gently if vehicle flipped upside down
 		if global_transform.basis.y.y < 0.2 and spd < 1.5 and absf(input_throttle) > 0.1:
 			apply_torque_impulse(global_transform.basis.z * 2600.0)
 	else:
 		steering = move_toward(steering, 0.0, delta * 3.0)
 		engine_force = 0.0
 		brake = 18.0
+
+	# Keep vehicle cleanly inside playable world limits
+	if absf(global_position.x) > WorldBuilder.PLAYABLE_LIMIT or absf(global_position.z) > WorldBuilder.PLAYABLE_LIMIT:
+		global_position.x = clampf(global_position.x, -WorldBuilder.PLAYABLE_LIMIT, WorldBuilder.PLAYABLE_LIMIT)
+		global_position.z = clampf(global_position.z, -WorldBuilder.PLAYABLE_LIMIT, WorldBuilder.PLAYABLE_LIMIT)
 
 	var braking_now: bool = occupied and (input_brake > 0.5 or input_throttle < -0.1)
 	for bm in _brake_mats:

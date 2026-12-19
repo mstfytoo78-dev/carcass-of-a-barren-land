@@ -1,10 +1,10 @@
 extends Node
 class_name SfxGen
 
-# Hybrid Real-Audio + Procedural 16-bit PCM Sound Engine for Zombie Dayjur v1.8.2 (Godot 4 + Jolt)
-# - Loads real converted .ogg recordings from assets/sfx/ (zombie_voice, flesh_blood, flesh_tear, flesh_bone_tear)
-# - Generates crisp firearms, shotgun blast, explosions, multi-surface footsteps & dynamic vehicle engine loop
-# - Respects GameSettings Master/SFX volume sliders in real time!
+# Hybrid Real-Audio + Procedural 16-bit PCM Sound Engine with 3D Spatial Audio (v1.8.2.B)
+# - Real converted .ogg recordings from assets/sfx/ (zombie_voice, flesh_blood, flesh_tear, flesh_bone_tear)
+# - Separate Vehicle & Engine volume slider + 3D Directional Spatial Audio Pool (AudioStreamPlayer3D)
+# - Survival SFX: chop wood, mine stone, craft, pickup, eat/drink, door open, achievement fanfare!
 
 const MIX_RATE: int = 22050
 var settings: GameSettings = null
@@ -13,6 +13,11 @@ var _streams: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []
 var _stop_timers: Array[float] = []
 var _next_player: int = 0
+
+var _players_3d: Array[AudioStreamPlayer3D] = []
+var _stop_timers_3d: Array[float] = []
+var _next_player_3d: int = 0
+
 var _engine_player: AudioStreamPlayer
 var _rng := RandomNumberGenerator.new()
 
@@ -23,6 +28,15 @@ func _ready() -> void:
 		add_child(p)
 		_players.append(p)
 		_stop_timers.append(0.0)
+
+	for j in range(10):
+		var p3 := AudioStreamPlayer3D.new()
+		p3.max_distance = 75.0
+		p3.unit_size = 6.5
+		p3.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		add_child(p3)
+		_players_3d.append(p3)
+		_stop_timers_3d.append(0.0)
 
 	_engine_player = AudioStreamPlayer.new()
 	_engine_player.volume_db = -80.0
@@ -37,12 +51,16 @@ func _process(delta: float) -> void:
 			_stop_timers[i] -= delta
 			if _stop_timers[i] <= 0.0 and _players[i].playing:
 				_players[i].stop()
+	for j in range(_stop_timers_3d.size()):
+		if _stop_timers_3d[j] > 0.0:
+			_stop_timers_3d[j] -= delta
+			if _stop_timers_3d[j] <= 0.0 and _players_3d[j].playing:
+				_players_3d[j].stop()
 
 func set_settings(s: GameSettings) -> void:
 	settings = s
 
 func _load_real_ogg_recordings() -> void:
-	# Real recorded zombie voices & gore audio converted automatically to .ogg during CI build!
 	var ogg_map: Dictionary = {
 		"zombie": "res://assets/sfx/zombie_voice.ogg",
 		"flesh_blood": "res://assets/sfx/flesh_blood.ogg",
@@ -97,8 +115,33 @@ func _build_all_sounds() -> void:
 	_streams["grenade_bounce"] = _gen_tone(0.07, 460.0, 290.0, 0.40)
 	_streams["step_concrete"] = _gen_step(0.08, 0.26, 0.42)
 	_streams["step_grass"] = _gen_step(0.09, 0.16, 0.36)
+	_streams["step_snow"] = _gen_step(0.10, 0.34, 0.38)
+	_streams["step_sand"] = _gen_step(0.10, 0.20, 0.34)
 	_streams["step_wood"] = _gen_tone(0.075, 190.0, 85.0, 0.42)
+	_streams["chop"] = _gen_shot(0.10, 165.0, 75.0, 0.55)
+	_streams["mine"] = _gen_tone(0.11, 1180.0, 620.0, 0.48)
+	_streams["pickup"] = _gen_tone(0.10, 580.0, 960.0, 0.42)
+	_streams["craft"] = _gen_tone(0.15, 440.0, 880.0, 0.45)
+	_streams["eat"] = _gen_step(0.12, 0.38, 0.45)
+	_streams["drink"] = _gen_tone(0.14, 340.0, 620.0, 0.36)
+	_streams["door"] = _gen_tone(0.18, 160.0, 115.0, 0.48)
+	_streams["achievement"] = _gen_fanfare(0.45)
 	_engine_player.stream = _gen_engine_loop(0.55)
+
+func _gen_fanfare(dur: float) -> AudioStreamWAV:
+	var n: int = int(dur * MIX_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var ph1: float = 0.0
+	var ph2: float = 0.0
+	for i in range(n):
+		var u: float = float(i) / float(n)
+		var f: float = 523.25 if u < 0.30 else (659.25 if u < 0.60 else 783.99)
+		ph1 += TAU * f / float(MIX_RATE)
+		ph2 += TAU * (f * 1.5) / float(MIX_RATE)
+		var env: float = sin(minf(1.0, u * 12.0) * PI * 0.5) * exp(-maxf(0.0, u - 0.55) * 4.5)
+		buf[i] = clampf((sin(ph1) * 0.65 + sin(ph2) * 0.28) * env * 0.55, -1.0, 1.0)
+	return _make_wav(buf)
 
 func _gen_shot(dur: float, f0: float, f1: float, gain: float) -> AudioStreamWAV:
 	var n: int = int(dur * MIX_RATE)
@@ -170,7 +213,6 @@ func _gen_engine_loop(dur: float) -> AudioStreamWAV:
 	var n: int = int(dur * MIX_RATE)
 	var buf := PackedFloat32Array()
 	buf.resize(n)
-	# Seamless integer-cycle warm V8 engine hum
 	var cycles: float = 28.0
 	for i in range(n):
 		var ph: float = TAU * cycles * float(i) / float(n)
@@ -224,8 +266,8 @@ func update_engine(active: bool, speed_kmh: float) -> void:
 		if _engine_player.playing:
 			_engine_player.stop()
 		return
-	var base_db: float = lerpf(-16.0, -7.0, clampf(speed_kmh / 75.0, 0.0, 1.0))
-	_engine_player.volume_db = settings.get_sfx_db(base_db) if settings != null else base_db
+	var base_db: float = lerpf(-15.0, -5.0, clampf(speed_kmh / 75.0, 0.0, 1.0))
+	_engine_player.volume_db = settings.get_vehicle_db(base_db) if settings != null else base_db
 	_engine_player.pitch_scale = lerpf(0.78, 1.95, clampf(speed_kmh / 85.0, 0.0, 1.0))
 	if not _engine_player.playing:
 		_engine_player.play()
@@ -247,6 +289,30 @@ func play(sound_name: String, vol_db: float = -4.0, pitch_jitter: float = 0.06) 
 	else:
 		_stop_timers[idx] = 0.0
 		p.play()
+
+# True 3D Directional Spatial Audio (AudioStreamPlayer3D when settings.audio_3d is ON!)
+func play_at(sound_name: String, world_pos: Vector3, vol_db: float = -2.0, pitch_jitter: float = 0.08) -> void:
+	if settings != null and not settings.audio_3d:
+		play(sound_name, vol_db - 2.0, pitch_jitter)
+		return
+	if not _streams.has(sound_name) or _players_3d.is_empty():
+		return
+	var idx: int = _next_player_3d
+	var p3: AudioStreamPlayer3D = _players_3d[idx]
+	_next_player_3d = (_next_player_3d + 1) % _players_3d.size()
+	p3.global_position = world_pos
+	p3.stream = _streams[sound_name]
+	var db_val: float = settings.get_ambient_db(vol_db) if (settings != null and sound_name == "zombie") else (settings.get_sfx_db(vol_db) if settings != null else vol_db)
+	p3.volume_db = db_val
+	p3.pitch_scale = 1.0 + _rng.randf_range(-pitch_jitter, pitch_jitter)
+	if sound_name == "zombie" and p3.stream is AudioStreamOggVorbis:
+		var clip_len: float = p3.stream.get_length()
+		var start_sec: float = _rng.randf_range(0.0, maxf(0.0, clip_len - 1.8)) if clip_len > 2.2 else 0.0
+		_stop_timers_3d[idx] = 1.55
+		p3.play(start_sec)
+	else:
+		_stop_timers_3d[idx] = 0.0
+		p3.play()
 
 func play_gore(is_headshot: bool = false) -> void:
 	if is_headshot:
