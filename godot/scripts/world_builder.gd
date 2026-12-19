@@ -931,15 +931,11 @@ func _build_mega_tower(origin: Vector3, rot: float) -> void:
 	add_static_box(Vector3(0.0, -2.1, 0.0), Vector3(17.5, 4.2, 17.5), _mat_concrete, Vector3.ZERO, root)
 
 	var w: float = 12.0; var d: float = 10.0; var fh: float = 3.2; var t: float = 0.32
-	# Deep stone/concrete foundation plinth + framed glass windows & interior lantern like v1.8.1
-	add_static_box(Vector3(0.0, -1.65, 0.0), Vector3(w + 0.5, 3.3, d + 0.5), _mat_concrete, Vector3.ZERO, root)
 	add_static_box(Vector3(0.0, 0.14, 0.0), Vector3(w, 0.28, d), _mat_floor, Vector3.ZERO, root)
-	if not is_ruin:
-		# Side & back framed windows with glass panes
-		add_static_box(Vector3(-w * 0.5 - 0.04, 1.75, 0.0), Vector3(0.18, 1.1, 1.8), _mat_glass, Vector3.ZERO, root)
-		add_static_box(Vector3(w * 0.5 + 0.04, 1.75, 0.0), Vector3(0.18, 1.1, 1.8), _mat_glass, Vector3.ZERO, root)
-		add_static_box(Vector3(0.0, 1.75, -d * 0.5 - 0.04), Vector3(2.0, 1.1, 0.18), _mat_glass, Vector3.ZERO, root)
-		add_static_box(Vector3(0.0, 0.12, d * 0.5 + 0.55), Vector3(2.4, 0.24, 1.1), _mat_concrete, Vector3.ZERO, root)
+	# Framed glass windows on ground floor of MegaTower
+	add_static_box(Vector3(-w * 0.5 - 0.04, 1.75, 0.0), Vector3(0.18, 1.2, 2.4), _mat_glass, Vector3.ZERO, root)
+	add_static_box(Vector3(w * 0.5 + 0.04, 1.75, 0.0), Vector3(0.18, 1.2, 2.4), _mat_glass, Vector3.ZERO, root)
+	add_static_box(Vector3(0.0, 1.75, -d * 0.5 - 0.04), Vector3(2.8, 1.2, 0.18), _mat_glass, Vector3.ZERO, root)
 	add_static_box(Vector3(0.0, fh * 0.5, -d * 0.5), Vector3(w, fh, t), _mat_concrete, Vector3.ZERO, root)
 	add_static_box(Vector3(-w * 0.5, fh * 0.5, 0.0), Vector3(t, fh, d), _mat_concrete, Vector3.ZERO, root)
 	add_static_box(Vector3(w * 0.5, fh * 0.5, 0.0), Vector3(t, fh, d), _mat_concrete, Vector3.ZERO, root)
