@@ -14,8 +14,8 @@ const WORLD_SIZE: float = 1000.0
 const WORLD_HALF: float = 500.0
 const PLAYABLE_LIMIT: float = 472.0
 const WATER_Y: float = -3.0
-const GRID_N: int = 160
-const CELL_SIZE: float = WORLD_SIZE / float(GRID_N) # 6.25m
+const GRID_N: int = 240
+const CELL_SIZE: float = WORLD_SIZE / float(GRID_N) # 4.16m (v1.8.2.C high-res terrain)
 
 var game = null
 var world_seed: int = 2026182
@@ -211,14 +211,15 @@ func _raw_components(x: float, z: float) -> Vector2:
 func _analytic_height(x: float, z: float) -> float:
 	var comp: Vector2 = _raw_components(x, z)
 	var rd: float = road_dist(x, z)
-	var h: float = lerpf(maxf(comp.y, WATER_Y + 1.5), comp.x, _smoothstep(5.5, 16.0, rd))
+	var road_flat: float = clampf(maxf(comp.y * 0.72, WATER_Y + 1.8), WATER_Y + 1.8, 22.0)
+	var h: float = lerpf(road_flat, comp.x, _smoothstep(7.5, 20.0, rd))
 	for s in sites:
 		var dx: float = x - float(s["x"])
 		var dz: float = z - float(s["z"])
 		var d: float = sqrt(dx * dx + dz * dz)
-		var sr: float = float(s["r"])
-		if d < sr + 10.0:
-			h = lerpf(float(s["h"]), h, _smoothstep(sr, sr + 10.0, d))
+		var sr: float = float(s["r"]) + 3.5
+		if d < sr + 12.0:
+			h = lerpf(float(s["h"]), h, _smoothstep(sr, sr + 12.0, d))
 	for cs in cave_sites:
 		var dx: float = x - float(cs["x"])
 		var dz: float = z - float(cs["z"])
@@ -308,8 +309,9 @@ func _pick_all_sites() -> void:
 			return false
 		var comp: Vector2 = _raw_components(px, pz)
 		var rd: float = road_dist(px, pz)
-		var h: float = lerpf(maxf(comp.y, WATER_Y + 1.5), comp.x, _smoothstep(5.5, 16.0, rd))
-		if h < WATER_Y + 2.4 or h > 44.0:
+		var road_flat_s: float = clampf(maxf(comp.y * 0.72, WATER_Y + 1.8), WATER_Y + 1.8, 22.0)
+		var h: float = lerpf(road_flat_s, comp.x, _smoothstep(7.5, 20.0, rd))
+		if h < WATER_Y + 2.4 or h > 34.0:
 			return false
 		sites.append({"x": px, "z": pz, "rot": rot, "type": kind, "r": rad, "h": h + 0.12})
 		clear_zones.append({"x": px, "z": pz, "r": rad + 3.5})
@@ -606,9 +608,11 @@ func _build_asphalt_highways() -> void:
 func _build_road_ribbon(is_road_a: bool, half_w: float, y_lift: float) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var segs: int = 210
+	var segs: int = 320
 	var prev_l := Vector3.ZERO
 	var prev_r := Vector3.ZERO
+	var prev_sl := Vector3.ZERO
+	var prev_sr := Vector3.ZERO
 	var v_acc: float = 0.0
 	var prev_c := Vector3.ZERO
 
@@ -641,9 +645,12 @@ func _build_road_ribbon(is_road_a: bool, half_w: float, y_lift: float) -> void:
 		var ly: float = get_terrain_height(lx, lz) + y_lift
 		var ry: float = get_terrain_height(rx, rz) + y_lift
 		var cy: float = get_terrain_height(cx, cz) + y_lift
-		var pl := Vector3(lx, maxf(ly, cy - 0.12), lz)
-		var pr := Vector3(rx, maxf(ry, cy - 0.12), rz)
-		var pc := Vector3(cx, cy, cz)
+		# Hug terrain cleanly without lifting downhill edges into mid-air!
+		var pl := Vector3(lx, lerpf(ly, cy, 0.25) + 0.06, lz)
+		var pr := Vector3(rx, lerpf(ry, cy, 0.25) + 0.06, rz)
+		var pc := Vector3(cx, maxf(cy, (pl.y + pr.y) * 0.5) + 0.04, cz)
+		var psl := Vector3(lx - nx * 0.75, minf(ly, pl.y) - 1.85, lz - nz * 0.75)
+		var psr := Vector3(rx + nx * 0.75, minf(ry, pr.y) - 1.85, rz + nz * 0.75)
 
 		if i > 0:
 			var step_d: float = pc.distance_to(prev_c)
@@ -651,16 +658,41 @@ func _build_road_ribbon(is_road_a: bool, half_w: float, y_lift: float) -> void:
 			v_acc += step_d
 			var v1: float = v_acc * 0.11
 
+			# Left half of road (prev_l -> prev_c -> pc -> pl)
 			st.set_uv(Vector2(0.0, v0)); st.add_vertex(prev_l)
+			st.set_uv(Vector2(0.5, v0)); st.add_vertex(prev_c)
+			st.set_uv(Vector2(0.5, v1)); st.add_vertex(pc)
+			st.set_uv(Vector2(0.0, v0)); st.add_vertex(prev_l)
+			st.set_uv(Vector2(0.5, v1)); st.add_vertex(pc)
+			st.set_uv(Vector2(0.0, v1)); st.add_vertex(pl)
+
+			# Right half of road (prev_c -> prev_r -> pr -> pc)
+			st.set_uv(Vector2(0.5, v0)); st.add_vertex(prev_c)
 			st.set_uv(Vector2(1.0, v0)); st.add_vertex(prev_r)
 			st.set_uv(Vector2(1.0, v1)); st.add_vertex(pr)
-
-			st.set_uv(Vector2(0.0, v0)); st.add_vertex(prev_l)
+			st.set_uv(Vector2(0.5, v0)); st.add_vertex(prev_c)
 			st.set_uv(Vector2(1.0, v1)); st.add_vertex(pr)
-			st.set_uv(Vector2(0.0, v1)); st.add_vertex(pl)
+			st.set_uv(Vector2(0.5, v1)); st.add_vertex(pc)
+
+			# Left & right road embankment skirts (zero floating edges!)
+			st.set_uv(Vector2(0.0, v0)); st.add_vertex(prev_sl)
+			st.set_uv(Vector2(0.04, v0)); st.add_vertex(prev_l)
+			st.set_uv(Vector2(0.04, v1)); st.add_vertex(pl)
+			st.set_uv(Vector2(0.0, v0)); st.add_vertex(prev_sl)
+			st.set_uv(Vector2(0.04, v1)); st.add_vertex(pl)
+			st.set_uv(Vector2(0.0, v1)); st.add_vertex(psl)
+
+			st.set_uv(Vector2(0.96, v0)); st.add_vertex(prev_r)
+			st.set_uv(Vector2(1.0, v0)); st.add_vertex(prev_sr)
+			st.set_uv(Vector2(1.0, v1)); st.add_vertex(psr)
+			st.set_uv(Vector2(0.96, v0)); st.add_vertex(prev_r)
+			st.set_uv(Vector2(1.0, v1)); st.add_vertex(psr)
+			st.set_uv(Vector2(0.96, v1)); st.add_vertex(pr)
 
 		prev_l = pl
 		prev_r = pr
+		prev_sl = psl
+		prev_sr = psr
 		prev_c = pc
 
 	st.generate_normals()
@@ -825,7 +857,12 @@ func _build_trader_shop(origin: Vector3, rot: float) -> void:
 	root.rotation.y = rot
 	_world_root.add_child(root)
 
-	add_static_box(Vector3(0.0, 0.14, 0.0), Vector3(8.0, 0.28, 6.8), _mat_wood, Vector3.ZERO, root)
+	# Deep concrete foundation plinth so Trader Outpost never floats on slopes!
+	add_static_box(Vector3(0.0, -1.65, 0.0), Vector3(8.4, 3.3, 7.2), _mat_concrete, Vector3.ZERO, root)
+	add_static_box(Vector3(0.0, 0.14, 0.0), Vector3(8.2, 0.28, 7.0), _mat_wood, Vector3.ZERO, root)
+	# Front awning pillars & trim like v1.8.1
+	add_static_box(Vector3(-3.8, 1.7, 3.2), Vector3(0.24, 3.2, 0.24), _mat_trim, Vector3.ZERO, root)
+	add_static_box(Vector3(3.8, 1.7, 3.2), Vector3(0.24, 3.2, 0.24), _mat_trim, Vector3.ZERO, root)
 	add_static_box(Vector3(0.0, 1.7, -3.2), Vector3(7.6, 3.2, 0.28), _mat_wood, Vector3.ZERO, root)
 	add_static_box(Vector3(-3.8, 1.7, 0.0), Vector3(0.28, 3.2, 6.4), _mat_wood, Vector3.ZERO, root)
 	add_static_box(Vector3(3.8, 1.7, 0.0), Vector3(0.28, 3.2, 6.4), _mat_wood, Vector3.ZERO, root)
@@ -864,7 +901,15 @@ func _build_enterable_house(origin: Vector3, rot: float, is_ruin: bool) -> void:
 	var h: float = 2.6 if is_ruin else 3.2
 	var wall_m: StandardMaterial3D = _mat_concrete if is_ruin else _mat_wood
 
+	# Deep stone/concrete foundation plinth + framed glass windows & interior lantern like v1.8.1
+	add_static_box(Vector3(0.0, -1.65, 0.0), Vector3(w + 0.5, 3.3, d + 0.5), _mat_concrete, Vector3.ZERO, root)
 	add_static_box(Vector3(0.0, 0.14, 0.0), Vector3(w, 0.28, d), _mat_floor, Vector3.ZERO, root)
+	if not is_ruin:
+		# Side & back framed windows with glass panes
+		add_static_box(Vector3(-w * 0.5 - 0.04, 1.75, 0.0), Vector3(0.18, 1.1, 1.8), _mat_glass, Vector3.ZERO, root)
+		add_static_box(Vector3(w * 0.5 + 0.04, 1.75, 0.0), Vector3(0.18, 1.1, 1.8), _mat_glass, Vector3.ZERO, root)
+		add_static_box(Vector3(0.0, 1.75, -d * 0.5 - 0.04), Vector3(2.0, 1.1, 0.18), _mat_glass, Vector3.ZERO, root)
+		add_static_box(Vector3(0.0, 0.12, d * 0.5 + 0.55), Vector3(2.4, 0.24, 1.1), _mat_concrete, Vector3.ZERO, root)
 	add_static_box(Vector3(0.0, h * 0.5, -d * 0.5), Vector3(w, h, 0.26), wall_m, Vector3.ZERO, root)
 	add_static_box(Vector3(-w * 0.5, h * 0.5, 0.0), Vector3(0.26, h, d), wall_m, Vector3.ZERO, root)
 	add_static_box(Vector3(w * 0.5, h * 0.5, 0.0), Vector3(0.26, h, d), wall_m, Vector3.ZERO, root)
@@ -883,9 +928,18 @@ func _build_mega_tower(origin: Vector3, rot: float) -> void:
 	root.position = origin
 	root.rotation.y = rot
 	_world_root.add_child(root)
+	add_static_box(Vector3(0.0, -2.1, 0.0), Vector3(17.5, 4.2, 17.5), _mat_concrete, Vector3.ZERO, root)
 
 	var w: float = 12.0; var d: float = 10.0; var fh: float = 3.2; var t: float = 0.32
+	# Deep stone/concrete foundation plinth + framed glass windows & interior lantern like v1.8.1
+	add_static_box(Vector3(0.0, -1.65, 0.0), Vector3(w + 0.5, 3.3, d + 0.5), _mat_concrete, Vector3.ZERO, root)
 	add_static_box(Vector3(0.0, 0.14, 0.0), Vector3(w, 0.28, d), _mat_floor, Vector3.ZERO, root)
+	if not is_ruin:
+		# Side & back framed windows with glass panes
+		add_static_box(Vector3(-w * 0.5 - 0.04, 1.75, 0.0), Vector3(0.18, 1.1, 1.8), _mat_glass, Vector3.ZERO, root)
+		add_static_box(Vector3(w * 0.5 + 0.04, 1.75, 0.0), Vector3(0.18, 1.1, 1.8), _mat_glass, Vector3.ZERO, root)
+		add_static_box(Vector3(0.0, 1.75, -d * 0.5 - 0.04), Vector3(2.0, 1.1, 0.18), _mat_glass, Vector3.ZERO, root)
+		add_static_box(Vector3(0.0, 0.12, d * 0.5 + 0.55), Vector3(2.4, 0.24, 1.1), _mat_concrete, Vector3.ZERO, root)
 	add_static_box(Vector3(0.0, fh * 0.5, -d * 0.5), Vector3(w, fh, t), _mat_concrete, Vector3.ZERO, root)
 	add_static_box(Vector3(-w * 0.5, fh * 0.5, 0.0), Vector3(t, fh, d), _mat_concrete, Vector3.ZERO, root)
 	add_static_box(Vector3(w * 0.5, fh * 0.5, 0.0), Vector3(t, fh, d), _mat_concrete, Vector3.ZERO, root)

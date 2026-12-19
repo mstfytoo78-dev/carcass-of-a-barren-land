@@ -7,6 +7,9 @@ class_name TacticalVehicle
 var game = null
 var occupied: bool = false
 var fuel: float = 100.0
+var hp: float = 100.0
+var max_hp: float = 100.0
+var variant: String = "suv" # "suv" | "pickup" | "buggy"
 var seat_idx: int = 1 # 1=Driver, 2..5=Passengers
 var window_attack: bool = false
 var headlights_on: bool = false
@@ -290,3 +293,14 @@ func _physics_process(delta: float) -> void:
 	var braking_now: bool = occupied and (input_brake > 0.5 or input_throttle < -0.1)
 	for bm in _brake_mats:
 		bm.emission_energy_multiplier = 4.2 if braking_now else 0.9
+
+
+func take_vehicle_damage(amt: float) -> void:
+	hp = maxf(0.0, hp - amt)
+	if hp <= 0.0 and occupied and game != null and game.has_method("toggle_vehicle"):
+		game.toggle_vehicle()
+		if game.hud != null:
+			game.hud.show_toast("تضررت المركبة بالكامل — أصلحها بالخردة!", 2.6)
+
+func repair(amt: float = 45.0) -> void:
+	hp = minf(max_hp, hp + amt)

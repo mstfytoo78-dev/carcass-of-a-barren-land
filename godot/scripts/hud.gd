@@ -1,7 +1,7 @@
 extends CanvasLayer
 class_name GameHUD
 
-# Native Arabic Multi-Touch Survival HUD (v1.8.2.B — Exact Screenshots 3, 4, 14, 15!)
+# Native Arabic Multi-Touch Survival HUD (v1.8.2.C — Exact Screenshots 3, 4, 14, 15!)
 # - 4 Survival Vitals (HP, Hunger, Thirst, Stamina) + Squad Kills Pill
 # - Top-Right Day/Clock/Biome/Kills/FPS + Circular Minimap/Radar (tap to open World Map!)
 # - Top-Center Golden Achievement Unlock Popup Toast Banner

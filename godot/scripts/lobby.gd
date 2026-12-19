@@ -797,7 +797,7 @@ func _build_ui() -> void:
 	_tex_prof_avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	av_ring.add_child(_tex_prof_avatar)
 
-	# 2. Top-Center Version Pill (Zombie Dayjur 3D • v1.8.2.B)
+	# 2. Top-Center Version Pill (Zombie Dayjur 3D • v1.8.2.C)
 	var ver_bar := Panel.new()
 	ver_bar.anchor_left = 0.5; ver_bar.anchor_right = 0.5; ver_bar.anchor_top = 0.0; ver_bar.anchor_bottom = 0.0
 	ver_bar.offset_left = -142; ver_bar.offset_right = 142; ver_bar.offset_top = 14; ver_bar.offset_bottom = 48
@@ -805,7 +805,7 @@ func _build_ui() -> void:
 	ver_bar.add_theme_stylebox_override("panel", _mk_style(Color(0.14, 0.10, 0.08, 0.82), Color(0.86, 0.46, 0.16, 0.72), 16, 2))
 	_main_ui.add_child(ver_bar)
 	var ver_lbl := Label.new()
-	ver_lbl.text = "Zombie Dayjur 3D • v1.8.2.B"
+	ver_lbl.text = "Zombie Dayjur 3D • v1.8.2.C"
 	ver_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
 	ver_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ver_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -813,8 +813,8 @@ func _build_ui() -> void:
 	ver_lbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.80))
 	ver_bar.add_child(ver_lbl)
 
-	# 3. Top-Right Update Info Pill (معلومات التحديث • v1.8.2.B)
-	_add_btn(_main_ui, "update_info", "معلومات التحديث • v1.8.2.B", "info", [1.0, 0.0, 1.0, 0.0], [-280, 16, -18, 66],
+	# 3. Top-Right Update Info Pill (معلومات التحديث • v1.8.2.C)
+	_add_btn(_main_ui, "update_info", "معلومات التحديث • v1.8.2.C", "info", [1.0, 0.0, 1.0, 0.0], [-280, 16, -18, 66],
 		Color(0.06, 0.11, 0.18, 0.88), Color(0.32, 0.52, 0.74, 0.72), 15,
 		func():
 			_play_click()
@@ -1163,6 +1163,10 @@ func _update_scroll_bounds() -> void:
 	_scroll_y = clampf(_scroll_y, 0.0, _scroll_max)
 	_list_content.offset_top = -_scroll_y
 	_list_content.offset_bottom = content_h - _scroll_y
+
+func set_ui_visible(flag: bool) -> void:
+	if _ui_layer != null:
+		_ui_layer.visible = flag
 
 func set_active(flag: bool) -> void:
 	active = flag

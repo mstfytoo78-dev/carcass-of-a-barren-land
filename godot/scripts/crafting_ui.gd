@@ -40,16 +40,26 @@ func setup(g) -> void:
 	add_child(_root)
 
 func open_tab(tab_id: String = "craft") -> void:
+	if _root == null or not is_instance_valid(_root):
+		return
 	active_tab = tab_id
 	is_open_flag = true
 	visible = true
+	_ptr_finger = -1
+	_ptr_mode = ""
+	_pressed_btn = {}
 	_rebuild()
 
 func close_ui() -> void:
 	is_open_flag = false
 	visible = false
-	for ch in _root.get_children():
-		ch.queue_free()
+	_ptr_finger = -1
+	_ptr_mode = ""
+	_pressed_btn = {}
+	if _root != null and is_instance_valid(_root):
+		for ch in _root.get_children():
+			if is_instance_valid(ch):
+				ch.queue_free()
 	_btns.clear()
 	_scroll_clip = null
 	_scroll_content = null
@@ -184,7 +194,8 @@ func _rebuild() -> void:
 			_scroll_content.add_child(row)
 
 			var ic := TextureRect.new()
-			ic.texture = IconGen.get_icon(str(def["icon"]))
+			var ic_tex := IconGen.get_icon(str(def.get("icon", "crate")))
+			if ic_tex != null: ic.texture = ic_tex
 			ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			ic.anchor_left = 1.0; ic.anchor_right = 1.0; ic.offset_left = -58; ic.offset_right = -14; ic.offset_top = 11; ic.offset_bottom = 55
 			ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -234,7 +245,8 @@ func _rebuild() -> void:
 			_scroll_content.add_child(row)
 
 			var ic := TextureRect.new()
-			ic.texture = IconGen.get_icon(str(def["icon"]))
+			var ic_tex := IconGen.get_icon(str(def.get("icon", "crate")))
+			if ic_tex != null: ic.texture = ic_tex
 			ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			ic.anchor_left = 1.0; ic.anchor_right = 1.0; ic.offset_left = -54; ic.offset_right = -14; ic.offset_top = 10; ic.offset_bottom = 50
 			ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -284,7 +296,8 @@ func _rebuild() -> void:
 			_scroll_content.add_child(row)
 
 			var ic := TextureRect.new()
-			ic.texture = IconGen.get_icon(str(def["icon"]))
+			var ic_tex := IconGen.get_icon(str(def.get("icon", "crate")))
+			if ic_tex != null: ic.texture = ic_tex
 			ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			ic.anchor_left = 1.0; ic.anchor_right = 1.0; ic.offset_left = -54; ic.offset_right = -14; ic.offset_top = 11; ic.offset_bottom = 51
 			ic.mouse_filter = Control.MOUSE_FILTER_IGNORE

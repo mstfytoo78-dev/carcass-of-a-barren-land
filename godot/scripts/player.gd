@@ -221,8 +221,12 @@ func setup_loadout(preferred_wep_id: String = "m4") -> void:
 		weapons.insert(0, _make_loadout_entry(GameData.get_weapon(pref_id)))
 
 	var target_idx: int = 0
+	var want_id: String = pref_id
+	# Don't drop player into zombie combat holding only flare/hands/grenade by default
+	if want_id in ["flare", "hands", "grenade"]:
+		want_id = "m4"
 	for i in range(weapons.size()):
-		if str(weapons[i]["id"]) == pref_id:
+		if str(weapons[i]["id"]) == want_id:
 			target_idx = i
 			break
 	select_weapon(target_idx)
@@ -645,11 +649,24 @@ func _update_build_preview() -> void:
 	if not hit.is_empty():
 		var hp_pos: Vector3 = hit["position"]
 		var hn: Vector3 = hit["normal"]
-		p = hp_pos + hn * (0.12 if build_piece_idx != 1 else 0.14)
-		if build_piece_idx == 1:
-			p.y = hp_pos.y + 1.4
-		elif build_piece_idx == 2:
-			p.y = hp_pos.y + 1.0
+		# v1.8.1 parity: roofs/floors & 2nd/3rd stories snap cleanly ON TOP of existing buildings & walls!
+		if hn.y > 0.55:
+			p = Vector3(hp_pos.x, hp_pos.y, hp_pos.z)
+			if build_piece_idx == 0:
+				p.y = hp_pos.y + 0.14
+			elif build_piece_idx == 1:
+				p.y = hp_pos.y + 1.40
+			else:
+				p.y = hp_pos.y + 1.05
+		else:
+			# Aiming at side of a wall -> roof/floor snaps to TOP edge of wall for easy 2nd/3rd floors!
+			p = hp_pos + hn * 1.5
+			if build_piece_idx == 0:
+				p.y = hp_pos.y + 1.35
+			elif build_piece_idx == 1:
+				p.y = hp_pos.y + 1.40
+			else:
+				p.y = hp_pos.y + 1.05
 		_build_valid = true
 	else:
 		p = global_position + Vector3(-sin(_yaw), 0.0, -cos(_yaw)) * 4.2

@@ -1,7 +1,7 @@
 extends CanvasLayer
 class_name LobbyModals
 
-# Full-Screen Native Modals for Zombie Dayjur v1.8.2.B (100% Parity with Screenshots 1–13!)
+# Full-Screen Native Modals for Zombie Dayjur v1.8.2.C (100% Parity with Screenshots 1–13!)
 # - Saved Worlds & Create New World (Name, Seed, Keep Inventory / Drop Corpse)
 # - Full 6-Tab Settings (Basic, Keyboard & Gamepad, Graphics + RAM Cleaner, Audio + 3D + Vehicle, Languages, About + Updater)
 # - Interactive Grid Foot & Vehicle Control Layout Editors w/ Draggable Toolbar + Size & Opacity Sliders!
@@ -106,6 +106,8 @@ func close_modal() -> void:
 	if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
 		DisplayServer.virtual_keyboard_hide()
 	if game != null and game.lobby != null:
+		if game.in_lobby:
+			game.lobby.set_ui_visible(true)
 		game.lobby.refresh_all_ui()
 
 func open_modal(modal_id: String) -> void:
@@ -113,6 +115,8 @@ func open_modal(modal_id: String) -> void:
 	_rebinding_action = ""
 	visible = true
 	_clear_modal()
+	if game != null and game.lobby != null and game.in_lobby:
+		game.lobby.set_ui_visible(modal_id != "controls_edit" and modal_id != "vehicle_controls_edit")
 	match modal_id:
 		"worlds": _build_worlds_modal()
 		"create_world": _build_create_world_modal()
@@ -774,7 +778,7 @@ func _build_settings_modal() -> void:
 			var pairs: Array[Array] = [
 				["اسم اللعبة:", "Zombie Dayjur"],
 				["المطور:", "مصطفى"],
-				["الإصدار:", "1.8.2.B (Godot 4 + Jolt Physics)"],
+				["الإصدار:", "1.8.2.C (Godot 4 + Jolt Physics)"],
 			]
 			var py: float = 12.0
 			for pr in pairs:
@@ -804,7 +808,7 @@ func _build_settings_modal() -> void:
 			y += 204.0
 
 			var log_l := Label.new()
-			log_l.text = "أبرز التحديثات في إصدار v1.8.2.B:\n• عالم مفتوح ضخم (1000×1000م): جبال شاهقة، تلال، غابة، صحراء، ثلوج، بحيرات، طرق إسفلتية بخطوط صفراء، محطة وقود، منازل، كهوف، وتاجر!\n• خريطة العالم التفاعلية + الخريطة الدائرية المصغّرة + رسم المسار بالأمتار وحفظ الأماكن.\n• نظام البقاء الكامل (4 أشرطة + المتانة + الصناعة + الحقيبة + التاجر + الصيد + إشعارات الإنجازات).\n• إعدادات 6 تبويبات كاملة + محرر تحكم المشاة والمركبات بالشبكة والشفافية والحجم + التصنيف بـ 3 تبويبات!"
+			log_l.text = "أبرز التحديثات في إصدار v1.8.2.C:\n• عالم مفتوح ضخم (1000×1000م): جبال شاهقة، تلال، غابة، صحراء، ثلوج، بحيرات، طرق إسفلتية بخطوط صفراء، محطة وقود، منازل، كهوف، وتاجر!\n• خريطة العالم التفاعلية + الخريطة الدائرية المصغّرة + رسم المسار بالأمتار وحفظ الأماكن.\n• نظام البقاء الكامل (4 أشرطة + المتانة + الصناعة + الحقيبة + التاجر + الصيد + إشعارات الإنجازات).\n• إعدادات 6 تبويبات كاملة + محرر تحكم المشاة والمركبات بالشبكة والشفافية والحجم + التصنيف بـ 3 تبويبات!"
 			log_l.anchor_left = 0.0; log_l.anchor_right = 1.0; log_l.offset_left = 10; log_l.offset_right = -10; log_l.offset_top = y; log_l.offset_bottom = y + 220
 			log_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; log_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			log_l.add_theme_font_size_override("font_size", 15)
@@ -1339,8 +1343,10 @@ func _build_online_modal() -> void:
 	card.add_theme_stylebox_override("panel", _mk_style(Color(0.08, 0.12, 0.19, 0.95), Color(0.28, 0.72, 0.98, 0.65), 18, 2))
 	box.add_child(card)
 	var code_txt: String = game.cloud.squad_room_code if (game != null and game.cloud != null and not game.cloud.squad_room_code.is_empty()) else "لم يتم إنشاء غرفة بعد"
+	var st_txt: String = game.cloud.squad_status if (game != null and game.cloud != null) else "غير متصل"
+	var mem_txt: String = "، ".join(game.cloud.squad_members) if (game != null and game.cloud != null and not game.cloud.squad_members.is_empty()) else "لا يوجد أعضاء بعد"
 	var body := Label.new()
-	body.text = "معرّفك الخاص (Player ID):  %s\nرمز غرفة الفريق الحالية (حتى 6 لاعبين):  %s\nسيرفر الأونلاين:  carcass-of-a-barren-land.mstfytoo78.workers.dev\n\n• أزرار المايك والسماعة والدردشة جاهزة ومخصصة في محرر الشاشة.\n• التزامن الحي الكامل (دخول الأصدقاء تلقائياً عند دخولك العالم + الزحف وعلامة + والإنعاش بالأدوية) سيُفعّل في المرحلة D!" % [prof.player_id, code_txt]
+	body.text = "معرّفك الخاص (Player ID):  %s\nرمز غرفة الفريق الحالية (حتى 6 لاعبين):  %s\nحالة الاتصال:  %s\nالأعضاء بالغرفة:  %s\nسيرفر الأونلاين:  carcass-of-a-barren-land.mstfytoo78.workers.dev" % [prof.player_id, code_txt, st_txt, mem_txt]
 	body.anchor_left = 0.0; body.anchor_right = 1.0; body.offset_left = 24; body.offset_right = -24; body.offset_top = 22; body.offset_bottom = 260
 	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_theme_font_size_override("font_size", 18)
@@ -1358,7 +1364,7 @@ func _build_update_info_modal() -> void:
 	_add_btn(box, "up_close", "إغلاق", "close", [0.0, 0.0, 0.0, 0.0], [24, 16, 140, 66],
 		Color(0.14, 0.18, 0.24, 0.95), Color(0.45, 0.55, 0.68, 0.55), 17, func(): _play_click(); close_modal(), 12)
 	var ttl := Label.new()
-	ttl.text = "معلومات التحديث • Zombie Dayjur v1.8.2.B"
+	ttl.text = "معلومات التحديث • Zombie Dayjur v1.8.2.C"
 	ttl.anchor_left = 1.0; ttl.anchor_right = 1.0; ttl.offset_left = -540; ttl.offset_right = -24; ttl.offset_top = 18; ttl.offset_bottom = 64
 	ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; ttl.add_theme_font_size_override("font_size", 23)
 	ttl.add_theme_color_override("font_color", Color(1.0, 0.84, 0.30))
@@ -1366,7 +1372,7 @@ func _build_update_info_modal() -> void:
 
 	var sc: Control = _make_scroll_area(box, 88.0)
 	var notes := Label.new()
-	notes.text = "المرحلة B — العالم المفتوح الضخم والإعدادات الكاملة (Godot 4 + Jolt Physics):\n\n• إعادة تصميم كاملة لعالم مفتوح ضخم (1000×1000م): جبال شاهقة وتلال متموجة، غابة خضراء، صحراء بصبار، ثلوج بالشمال، بحيرات زرقاء، وطرق إسفلتية متعرجة بخطوط صفراء!\n• معالم كاملة: محطة وقود (مظلة، مضخات بنزين، متجر بباب وزجاج)، التاجر، منازل قابلة للدخول، أبراج متعددة الطوابق، معسكر عسكري، 5 كهوف بخامات حديد وذهب، وحيوانات برية للصيد.\n• خريطة العالم التفاعلية (تكبير/تصغير، رسم المسار بالأمتار، حفظ الأماكن بـ 6 أيقونات) + الخريطة الدائرية المصغّرة باللعب!\n• 4 أشرطة بقاء (صحة، جوع، عطش، طاقة) + المتانة (45/45) + نظام الصناعة والحقيبة والتاجر + المصباح 3D + إشعارات الإنجازات الذهبية!\n• جميع الإعدادات (6 تبويبات تشمل الكيبورد والكنترولر وتخفيف RAM وتنظيف الذاكرة و5 مستويات للظلال والصوت 3D) + محرّرا التحكم للمشاة والمركبات بالشبكة والشفافية والحجم + التصنيف بـ 3 تبويبات + نافذة Google/Discord/GitHub/JSON!"
+	notes.text = "المرحلة C (v1.8.2.C) — إصلاح مشاكل المرحلة B وتكافؤ المحرك القديم v1.8.1 (Godot 4 + Jolt Physics):\n\n• إصلاح التضاريس والطرق والمباني: رفع دقة التضاريس (240×240)، تسوية أوسع تحت الطرق والبيوت والتاجر، إزالة حواف الطرق الطائرة، وإضافة أساسات ونوافذ زجاجية للمباني.\n• إصلاح كراش متجر التاجر والصناعة بتأمين فتح الواجهة ومنع أي تعارض لمس على الأندرويد.\n• إخفاء واجهة اللوبي تماماً داخل محرر تخصيص التحكم والمركبة + تحسين ترتيب شريط الأدوات.\n• تصحيح مسكة المسدس ومسدس الإشارة + السباون على أرض آمنة مع اختيار السلاح الناري افتراضياً.\n• منع الزومبي من اختراق الدرج والجدران وموازنة الضرر + فترة حماية قصيرة بين الضربات.\n• نظام البناء الكامل من v1.8.1 (أسقف وطابق ثاني وثالث وفوق أسطح المباني الموجودة + حفظ البناء).\n• المركبات (أنواع، أضرار وإصلاح، مصابيح أمامية) + أحداث العالم (قمر الدم، طائرة الإمدادات ومسدس الإشارة، المطر والضباب) + ربط غرفة الأونلاين الحي بسيرفر Cloudflare!\n\n--- ملخص المرحلة B ---\nالمرحلة B — العالم المفتوح الضخم والإعدادات الكاملة (Godot 4 + Jolt Physics):\n\n• إعادة تصميم كاملة لعالم مفتوح ضخم (1000×1000م): جبال شاهقة وتلال متموجة، غابة خضراء، صحراء بصبار، ثلوج بالشمال، بحيرات زرقاء، وطرق إسفلتية متعرجة بخطوط صفراء!\n• معالم كاملة: محطة وقود (مظلة، مضخات بنزين، متجر بباب وزجاج)، التاجر، منازل قابلة للدخول، أبراج متعددة الطوابق، معسكر عسكري، 5 كهوف بخامات حديد وذهب، وحيوانات برية للصيد.\n• خريطة العالم التفاعلية (تكبير/تصغير، رسم المسار بالأمتار، حفظ الأماكن بـ 6 أيقونات) + الخريطة الدائرية المصغّرة باللعب!\n• 4 أشرطة بقاء (صحة، جوع، عطش، طاقة) + المتانة (45/45) + نظام الصناعة والحقيبة والتاجر + المصباح 3D + إشعارات الإنجازات الذهبية!\n• جميع الإعدادات (6 تبويبات تشمل الكيبورد والكنترولر وتخفيف RAM وتنظيف الذاكرة و5 مستويات للظلال والصوت 3D) + محرّرا التحكم للمشاة والمركبات بالشبكة والشفافية والحجم + التصنيف بـ 3 تبويبات + نافذة Google/Discord/GitHub/JSON!"
 	notes.anchor_left = 0.0; notes.anchor_right = 1.0; notes.offset_left = 16; notes.offset_right = -16; notes.offset_top = 10; notes.offset_bottom = 440
 	notes.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; notes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	notes.add_theme_font_size_override("font_size", 17)

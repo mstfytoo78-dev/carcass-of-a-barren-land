@@ -166,7 +166,7 @@ func save_profile() -> void:
 
 func export_json_backup() -> String:
 	var d: Dictionary = {
-		"version": "1.8.2.B",
+		"version": "1.8.2.C",
 		"profile": {
 			"name": player_name,
 			"avatar": avatar_icon,

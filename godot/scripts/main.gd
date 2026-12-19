@@ -1,7 +1,7 @@
 extends Node3D
 class_name ZombieGame
 
-# Zombie Dayjur v1.8.2.B (Stage B) — Main Coordinator (Godot 4.4 + Native Jolt Physics)
+# Zombie Dayjur v1.8.2.C (Stage B) — Main Coordinator (Godot 4.4 + Native Jolt Physics)
 # Orchestrates:
 # - Huge 1000x1000m Multi-Biome Open World (Mountains, Hills, Forest, Snow, Desert, Lakes, Highways,
 #   Gas Station, Trader, Enterable Houses, Mega Towers, Military Camp, 5 Underground Caves, Wildlife)
@@ -17,6 +17,8 @@ var inventory: SurvivalInventory
 var cloud: CloudServices
 var sfx: SfxGen
 var world: WorldBuilder
+var world_events: WorldEvents = null
+var _dmg_invuln_t: float = 0.0
 var player: PlayerController
 var vehicle: TacticalVehicle
 var world_map: WorldMapUI
@@ -350,7 +352,8 @@ func open_crafting(tab_id: String = "craft") -> void:
 		return
 	if world_map != null and world_map.is_map_open:
 		world_map.close_map()
-	crafting_ui.open_tab(tab_id)
+	# Defer UI rebuild out of touch input event to prevent Android crash when opening Trader/Crafting
+	crafting_ui.call_deferred("open_tab", tab_id)
 
 func action_sleep() -> void:
 	if not is_playing or in_vehicle or player == null:
@@ -551,8 +554,9 @@ func get_target_position() -> Vector3:
 	return player.global_position
 
 func damage_player(amt: float) -> void:
-	if not is_playing or in_vehicle or player.hp <= 0.0:
+	if not is_playing or in_vehicle or player.hp <= 0.0 or _dmg_invuln_t > 0.0:
 		return
+	_dmg_invuln_t = 0.38
 	player.hp = maxf(0.0, player.hp - amt)
 	_regen_delay = 5.0
 	player.add_shake(0.35)
@@ -645,7 +649,19 @@ func _spawn_wave_batch(count: int) -> void:
 		z.global_position = Vector3(sx, sy + 0.35, sz)
 		_zombies.append(z)
 
+func trigger_flare_supply_drop(pos: Vector3) -> void:
+	if world_events != null:
+		world_events.call_supply_drop(pos + Vector3(12.0, 0.0, 12.0))
+
 func _process(delta: float) -> void:
+	if _dmg_invuln_t > 0.0:
+		_dmg_invuln_t = maxf(0.0, _dmg_invuln_t - delta)
+	if world_events == null and world != null:
+		world_events = WorldEvents.new()
+		add_child(world_events)
+		world_events.setup(self)
+	if world_events != null and is_playing and player != null:
+		world_events.step(delta, day_num, _time_of_day, player.global_position)
 	if profile != null:
 		profile.tick_playtime(delta)
 	if in_lobby:
@@ -692,7 +708,7 @@ func _assert_test(cond: bool, msg: String) -> bool:
 	return true
 
 func _run_selftest() -> void:
-	print("=== SELFTEST START (v1.8.2.B Stage B — 1000m Multi-Biome Open World, World Map, Survival, 6-Tab Settings & Jolt HeightMap) ===")
+	print("=== SELFTEST START (v1.8.2.C Stage B — 1000m Multi-Biome Open World, World Map, Survival, 6-Tab Settings & Jolt HeightMap) ===")
 	await get_tree().process_frame
 	await get_tree().process_frame
 

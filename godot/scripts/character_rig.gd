@@ -569,9 +569,13 @@ func _apply_weapon_pose_3p(
 		use_left_ik = (b > 0.38)
 		use_carry_grip = (b <= 0.38)
 	elif hold == "pistol":
-		# 1-Handed Pistol extended forward at upper-chest / head line (NOT raised upward!)
-		wpos = Vector3(0.24, 0.46, -0.47)
-		wrot = Vector3(0.0, 0.05, 0.0)
+		# 1-Handed Pistol / Flare Gun seated cleanly at chest/hand height (v1.8.2.C fix)
+		if lobby_mode:
+			wpos = Vector3(0.20, 0.33, -0.34)
+			wrot = Vector3(-0.06, 0.18, 0.0)
+		else:
+			wpos = Vector3(0.22, 0.37, -0.42)
+			wrot = Vector3(0.0, 0.04, 0.0)
 		use_left_ik = false
 	elif hold == "melee":
 		# Sharp cutting edge (local -Z) faces strictly FORWARD (-Z), blade leans slightly forward away from face!

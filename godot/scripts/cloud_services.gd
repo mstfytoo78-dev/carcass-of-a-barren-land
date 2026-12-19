@@ -21,6 +21,10 @@ var rankings_loading: bool = false
 var rankings_connected: bool = false
 var rankings_status: String = "جاهز للتحديث"
 var squad_room_code: String = ""
+var squad_connected: bool = false
+var squad_status: String = "غير متصل بغرفة"
+var squad_members: Array[String] = []
+var _ws: WebSocketPeer = null
 var update_status: String = ""
 
 var _http_ranks: HTTPRequest
@@ -54,8 +58,71 @@ func create_squad_room() -> String:
 	var code: String = "SQ-"
 	for i in range(5):
 		code += chars[rng.randi_range(0, chars.length() - 1)]
-	squad_room_code = code
+	join_squad_room(code)
 	return code
+
+func join_squad_room(code: String) -> void:
+	var clean: String = code.strip_edges().to_upper()
+	if clean.is_empty():
+		return
+	squad_room_code = clean
+	squad_connected = false
+	squad_status = "جاري الاتصال بسيرفر الأونلاين..."
+	squad_members.clear()
+	if _profile != null:
+		squad_members.append("%s (أنت)" % _profile.display_name)
+	if OS.get_cmdline_user_args().has("--selftest"):
+		squad_connected = true
+		squad_status = "متصل بالغرفة %s (وضع الاختبار)" % clean
+		return
+	if _ws != null:
+		_ws.close()
+	_ws = WebSocketPeer.new()
+	var url: String = "%s/room/%s" % [RELAY_WSS_URL, clean]
+	var err: Error = _ws.connect_to_url(url)
+	if err != OK:
+		squad_status = "تعذّر فتح الاتصال (رمز %d) — الغرفة جاهزة محلياً" % int(err)
+
+func leave_squad_room() -> void:
+	if _ws != null:
+		_ws.close()
+		_ws = null
+	squad_room_code = ""
+	squad_connected = false
+	squad_members.clear()
+	squad_status = "غير متصل بغرفة"
+
+func _process(_delta: float) -> void:
+	if _ws == null:
+		return
+	_ws.poll()
+	var st: int = _ws.get_ready_state()
+	if st == WebSocketPeer.STATE_OPEN:
+		if not squad_connected:
+			squad_connected = true
+			squad_status = "متصل بسيرفر الأونلاين — غرفة %s" % squad_room_code
+			var hello: Dictionary = {
+				"type": "join",
+				"room": squad_room_code,
+				"id": _profile.player_id if _profile != null else "player",
+				"name": _profile.display_name if _profile != null else "لاعب",
+				"version": "1.8.2.C"
+			}
+			_ws.send_text(JSON.stringify(hello))
+		while _ws.get_available_packet_count() > 0:
+			var raw: String = _ws.get_packet().get_string_from_utf8()
+			var parsed = JSON.parse_string(raw)
+			if parsed is Dictionary:
+				var p_arr = parsed.get("players", [])
+				if p_arr is Array:
+					squad_members.clear()
+					for p in p_arr:
+						if p is Dictionary:
+							squad_members.append(str(p.get("name", "لاعب")))
+	elif st == WebSocketPeer.STATE_CLOSED:
+		squad_connected = false
+		if not squad_room_code.is_empty():
+			squad_status = "انقطع الاتصال — أعد إنشاء أو دخول الغرفة"
 
 static func format_last_seen_ar(last_seen_sec: int, now_sec: int) -> String:
 	var diff: int = maxi(0, now_sec - last_seen_sec)
@@ -78,7 +145,7 @@ func fetch_rankings() -> void:
 		return
 	rankings_loading = true
 	rankings_status = "جاري جلب التصنيف العالمي الحقيقي..."
-	var err: int = _http_ranks.request(RANKINGS_ARCHIVE_URL, PackedStringArray(["User-Agent: ZombieDayjur-Godot-1.8.2.B"]))
+	var err: int = _http_ranks.request(RANKINGS_ARCHIVE_URL, PackedStringArray(["User-Agent: ZombieDayjur-Godot-1.8.2.C"]))
 	if err != OK:
 		rankings_loading = false
 		rankings_status = "تعذّر الاتصال بالسيرفر حالياً"
@@ -192,11 +259,11 @@ func check_for_updates() -> void:
 	if _http_update == null:
 		return
 	if OS.get_cmdline_user_args().has("--selftest"):
-		update_status = "أنت على أحدث إصدار (v1.8.2.B)"
+		update_status = "أنت على أحدث إصدار (v1.8.2.C)"
 		update_check_finished.emit(true, update_status, "v1.8.2")
 		return
 	update_status = "جاري التحقق من التحديثات..."
-	var err: int = _http_update.request(RELEASES_API_URL, PackedStringArray(["User-Agent: ZombieDayjur-Godot-1.8.2.B", "Accept: application/vnd.github+json"]))
+	var err: int = _http_update.request(RELEASES_API_URL, PackedStringArray(["User-Agent: ZombieDayjur-Godot-1.8.2.C", "Accept: application/vnd.github+json"]))
 	if err != OK:
 		update_status = "تعذّر الاتصال بـ GitHub حالياً"
 		update_check_finished.emit(false, update_status, "")
@@ -214,7 +281,7 @@ func _on_update_done(result: int, code: int, _headers: PackedStringArray, body: 
 		update_status = "أحدث نسخة على السيرفر: %s" % rname
 		update_check_finished.emit(true, update_status, tag)
 		return
-	update_status = "أنت تستخدم أحدث إصدار (1.8.2.B)"
+	update_status = "أنت تستخدم أحدث إصدار (1.8.2.C)"
 	update_check_finished.emit(true, update_status, "v1.8.2")
 
 static func _compute_vault_key(provider: String, identifier: String) -> String:
@@ -243,7 +310,7 @@ func restore_cloud_account(provider: String, identifier: String) -> void:
 		return
 	var key: String = _compute_vault_key(provider, clean)
 	var url: String = CLOUD_VAULT_BASE + key
-	var err: int = _http_vault.request(url, PackedStringArray(["User-Agent: ZombieDayjur-Godot-1.8.2.B"]))
+	var err: int = _http_vault.request(url, PackedStringArray(["User-Agent: ZombieDayjur-Godot-1.8.2.C"]))
 	if err != OK:
 		cloud_restore_finished.emit(false, "تعذّر الاتصال بالخزنة السحابية")
 
