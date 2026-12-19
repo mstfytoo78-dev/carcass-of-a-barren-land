@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { DEFAULT_PLAYER_NAME, buildSpecOpsOperatorRig } from './lobby.js';
 import { createThirdPersonWeaponHolder } from './player.js';
 import { isWeaponGLBLoaded } from './glb.js';
-import { lerp, clamp, solveArmIK } from './utils.js';
+import { lerp, clamp, solveArmIK, pointInCollider } from './utils.js';
 import { tr } from './i18n.js';
 
 const FRIENDS_KEY = 'zs_friends_v1';
@@ -2269,14 +2269,27 @@ export class MultiplayerManager {
         } else if (pkt.kind === 'p_death' || pkt.kind === 'p_sever' || pkt.kind === 'p_finisher') {
           const rp = this.remotePlayers.get(senderId);
           if (rp) {
+            const hasXYZ = Number.isFinite(d.x) && Number.isFinite(d.y) && Number.isFinite(d.z);
             const px = Number.isFinite(d.x) ? Number(d.x) : rp.pos.x;
             const py = Number.isFinite(d.y) ? Number(d.y) : rp.pos.y;
             const pz = Number.isFinite(d.z) ? Number(d.z) : rp.pos.z;
+            if (hasXYZ) {
+              rp.targetPos.set(px, py, pz);
+              if (!rp.hasPos || Math.hypot(rp.pos.x - px, rp.pos.z - pz) < 6.0) {
+                rp.pos.set(px, py, pz);
+                rp.hasPos = true;
+              }
+            }
+            if (Number.isFinite(d.yaw)) {
+              rp.targetYaw = Number(d.yaw);
+              rp.yaw = Number(d.yaw);
+            }
             if (pkt.kind === 'p_death') {
               rp.deathStage = Math.max(rp.deathStage || 0, 1);
               rp.deathZombieFinisher = !!d.zf;
               rp.finisherFlags = 0;
               rp.deathAnimT = 0;
+              rp.downed = false;
               if (this.G.particles) {
                 if (this.G.particles.bloodSpray) this.G.particles.bloodSpray(px, py + 0.85, pz, 0, 1.4, 0, 20, 5.0, true);
                 if (this.G.particles.bloodPool) this.G.particles.bloodPool(px, py, pz, 1.25, true);
@@ -2285,6 +2298,7 @@ export class MultiplayerManager {
             } else if (pkt.kind === 'p_finisher') {
               const bit = Number(d.bit) || 0;
               rp.deathZombieFinisher = true;
+              rp.downed = false;
               rp.finisherFlags = (rp.finisherFlags || 0) | bit | (Number(d.flags) || 0);
               rp.deathStage = Math.max(rp.deathStage || 1, bit === 1 ? 2 : 3);
               rp.finisherCols = {
@@ -2660,6 +2674,24 @@ export class MultiplayerManager {
     }
   }
 
+  _supportFloorAt(x, z, refY) {
+    const cInfo = (this.G && this.G.caves) ? this.G.caves.floorInfoAt(x, z, refY) : null;
+    let h = cInfo ? cInfo.floorY : (this.G && this.G.terrain ? this.G.terrain.getHeight(x, z) : refY);
+    const grid = this.G && this.G.grid;
+    if (!grid) return h;
+    const cols = grid.query(x, z, 2.0);
+    const maxSurf = refY + 0.65;
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      if (!c || c.disabled || c.top === undefined || c.top > maxSurf) continue;
+      if (cInfo && c.top > cInfo.ceilY + 0.5) continue;
+      if (c.minY !== undefined && refY < c.minY - 0.65) continue;
+      const pad = c.solid ? 0.22 : 0.05;
+      if (pointInCollider(x, z, c, pad) && c.top > h) h = c.top;
+    }
+    return h;
+  }
+
   _removeRemotePlayer(id) {
     const rp = this.remotePlayers.get(id);
     if (rp && rp.rig && this.G && this.G.scene) {
@@ -2968,7 +3000,11 @@ export class MultiplayerManager {
             const dtM = rp.deathAnimT;
             const agony = dStage >= 2 ? (dtM < 3.2 ? Math.max(0.14, 1 - dtM / 3.4) : 0.04) : (dtM < 1.3 ? Math.max(0, 1 - dtM / 1.3) * 0.3 : 0);
             if (rp.rig.weaponMesh) rp.rig.weaponMesh.visible = false;
-            // Align dead teammate flush onto mountain/cliff slope normal (ZERO cliff clipping in Co-Op!)
+            const terrH = (this.G.terrain && this.G.terrain.getHeight) ? this.G.terrain.getHeight(rp.pos.x, rp.pos.z) : rp.pos.y;
+            const surfY = this._supportFloorAt(rp.pos.x, rp.pos.z, Math.max(rp.pos.y, rp.targetPos.y));
+            const onBuildingFloor = surfY > terrH + 0.06;
+            const renderY = onBuildingFloor ? Math.max(rp.pos.y, surfY) : Math.max(rp.pos.y, terrH);
+            // Align dead teammate flush onto building floor (flat up-normal) OR mountain/cliff slope normal (ZERO floor drop or clipping!)
             if (this.G.terrain && this.G.terrain.normalAt) {
               if (!this._rpN) {
                 this._rpN = new THREE.Vector3(0, 1, 0);
@@ -2976,11 +3012,10 @@ export class MultiplayerManager {
                 this._rpZ = new THREE.Vector3(0, 0, 1);
                 this._rpMat = new THREE.Matrix4();
               }
-              const terrH = this.G.terrain.getHeight(rp.pos.x, rp.pos.z);
-              if (rp.pos.y <= terrH + 0.35) this.G.terrain.normalAt(rp.pos.x, rp.pos.z, this._rpN, 0.7);
+              if (!onBuildingFloor && renderY <= terrH + 0.28) this.G.terrain.normalAt(rp.pos.x, rp.pos.z, this._rpN, 0.7);
               else this._rpN.set(0, 1, 0);
               if (!rp._deathN) rp._deathN = new THREE.Vector3(0, 1, 0);
-              rp._deathN.lerp(this._rpN, Math.min(1, dt * 10)).normalize();
+              rp._deathN.lerp(this._rpN, Math.min(1, dt * 12)).normalize();
               this._rpZ.set(Math.sin(rp.yaw), 0, Math.cos(rp.yaw));
               this._rpX.crossVectors(rp._deathN, this._rpZ);
               if (this._rpX.lengthSq() < 1e-4) this._rpX.set(1, 0, 0);
@@ -2989,12 +3024,17 @@ export class MultiplayerManager {
               this._rpMat.makeBasis(this._rpX, rp._deathN, this._rpZ);
               rp.rig.root.quaternion.setFromRotationMatrix(this._rpMat);
               rp.rig.root.position.set(
-                rp.pos.x + rp._deathN.x * 0.06,
-                rp.pos.y + rp._deathN.y * 0.06,
-                rp.pos.z + rp._deathN.z * 0.06
+                rp.pos.x + rp._deathN.x * 0.05,
+                renderY + rp._deathN.y * 0.05,
+                rp.pos.z + rp._deathN.z * 0.05
               );
+            } else {
+              rp.rig.root.position.set(rp.pos.x, renderY + 0.05, rp.pos.z);
             }
-            bodyY = -0.70;
+            // v1.8.1: rp.rig.body origin is at feet (y=0); with bodyRX=1.50, bodyY=+0.18 & bodyZ=-0.86 keeps the entire
+            // dead/finisher body centered ON TOP of the floor/roof slab (NEVER sinking -0.70m underneath into lower floors!)
+            bodyY = 0.18;
+            bodyZ = -0.86;
             bodyRX = 1.50;
             bodyRZ = Math.sin(dtM * 9.5) * 0.14 * agony;
             torsoRX = -0.10 + Math.sin(dtM * 11.0) * 0.12 * agony;
@@ -3019,7 +3059,9 @@ export class MultiplayerManager {
             foreRRX = 0.38;
             foreLRX = 0.38;
           } else if (rp.stance === 'prone' || rp.downed) {
-            // Smooth zero-clipping Prone & Downed Crawling centered directly beneath rp.pos and the 3D + revive badge!
+            // Smooth zero-clipping Prone & Downed Crawling centered directly beneath rp.pos and ON TOP of any building floor!
+            const surfY = this._supportFloorAt(rp.pos.x, rp.pos.z, Math.max(rp.pos.y, rp.targetPos.y));
+            if (surfY > rp.pos.y) rp.rig.root.position.y = surfY;
             const isDown = !!rp.downed;
             bodyRX = -1.44;
             bodyY = isDown ? (0.15 + breathe * 0.012) : 0.16;

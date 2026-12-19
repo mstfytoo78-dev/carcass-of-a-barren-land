@@ -50,7 +50,7 @@ export function initWebPWA() {
     if (msg && statusTxt) statusTxt.textContent = msg;
   };
 
-  if (verTxt) verTxt.textContent = `الإصدار v${APP_VERSION} • نسخة الويب والآيفون والكمبيوتر`;
+  if (verTxt) verTxt.textContent = `الإصدار v${APP_VERSION}`;
 
   let prevWebVer = '';
   try { prevWebVer = localStorage.getItem(WEB_VER_KEY) || ''; } catch {}
@@ -59,7 +59,7 @@ export function initWebPWA() {
   if (loader) {
     loader.classList.remove('hidden');
     setProgress(12, isUpdatingNow
-      ? `🔄 جاري تحديث اللعبة إلى الإصدار v${APP_VERSION} داخل المتصفح...`
+      ? `🔄 جاري تحديث اللعبة إلى الإصدار v${APP_VERSION}...`
       : '⏳ جاري تحضير المحرك والرسومات ثلاثية الأبعاد...');
   }
 
@@ -79,7 +79,7 @@ export function initWebPWA() {
         reg.update().catch(() => {});
         const activateWaiting = (w) => {
           if (!w) return;
-          if (statusTxt) statusTxt.textContent = '⬇️ تم العثور على تحديث جديد! جاري التطبيق داخل المتصفح...';
+          if (statusTxt) statusTxt.textContent = '⬇️ تم العثور على تحديث جديد! جاري التطبيق...';
           w.postMessage({ type: 'SKIP_WAITING' });
         };
         if (reg.waiting) activateWaiting(reg.waiting);
@@ -96,7 +96,7 @@ export function initWebPWA() {
       .catch(() => {});
   }
 
-  // 2. Live version.json freshness check (catches newly deployed updates immediately on iPhone Safari!)
+  // 2. Live version.json freshness check (catches newly deployed updates immediately on iPhone Safari & PC!)
   const checkLiveVersion = async () => {
     try {
       const resp = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' });
@@ -104,7 +104,7 @@ export function initWebPWA() {
       const j = await resp.json();
       if (j && j.version && j.version !== APP_VERSION) {
         // Server already has a newer version than the cached HTML/JS -> clear SW caches & hard reload cleanly!
-        setProgress(55, `🔄 جاري تنزيل التحديث الجديد v${j.version} داخل المتصفح...`);
+        setProgress(55, `🔄 جاري تنزيل التحديث الجديد v${j.version}...`);
         if (typeof caches !== 'undefined') {
           const keys = await caches.keys();
           await Promise.all(keys.map((k) => caches.delete(k)));
@@ -121,7 +121,7 @@ export function initWebPWA() {
     return false;
   };
 
-  // 3. Pre-warm real audio pack & show crisp in-browser download/loading bar (0% -> 100%)
+  // 3. Pre-warm real audio pack & show crisp loading bar (0% -> 100%)
   (async () => {
     const reloading = await checkLiveVersion();
     if (reloading) return;
@@ -156,39 +156,11 @@ export function initWebPWA() {
     }, isUpdatingNow ? 520 : 220);
   })();
 
-  // 4. Add to Home Screen / Install Button (iPhone Safari + PC Chrome/Edge)
-  let deferredPrompt = null;
-  const standalone = isStandalonePWA();
-  const ios = isIOS();
-
-  if (installBtn && !standalone) {
-    if (ios) {
-      installBtn.classList.remove('hidden');
-      const lbl = installBtn.querySelector('span');
-      if (lbl) lbl.textContent = '📲 إضافة للشاشة الرئيسية';
-    }
-    window.addEventListener('beforeinstallprompt', (e) => {
-      e.preventDefault();
-      deferredPrompt = e;
-      installBtn.classList.remove('hidden');
-      const lbl = installBtn.querySelector('span');
-      if (lbl) lbl.textContent = '📲 تثبيت اللعبة';
-    });
-    window.addEventListener('appinstalled', () => {
-      deferredPrompt = null;
-      installBtn.classList.add('hidden');
-    });
-
-    installBtn.onclick = async () => {
-      if (deferredPrompt) {
-        deferredPrompt.prompt();
-        try { await deferredPrompt.userChoice; } catch {}
-        deferredPrompt = null;
-        return;
-      }
-      if (iosModal) iosModal.classList.remove('hidden');
-    };
-  }
+  // 4. Keep web-install badge permanently hidden so the Lobby matches the native APK 100% (zero web marks!)
+  if (installBtn) installBtn.classList.add('hidden');
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+  });
   if (iosClose && iosModal) {
     iosClose.onclick = () => iosModal.classList.add('hidden');
   }

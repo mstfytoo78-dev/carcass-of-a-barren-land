@@ -22,15 +22,15 @@
   </script>
 </head>
 <body>
-  <!-- Web / iPhone / PC In-Browser Loader & Auto-Update Progress Overlay (auto-hidden on Android APK) -->
+  <!-- Loader & Auto-Update Progress Overlay (auto-hidden on Android APK) -->
   <div id="web-loader" class="web-loader hidden" aria-live="polite">
     <div class="web-loader-card">
       <img class="web-loader-logo" src="./assets/icons/icon-192.png" alt="Zombie Dayjur" />
       <h1 class="web-loader-title">Zombie Dayjur 3D</h1>
-      <div id="web-loader-ver" class="web-loader-ver">نسخة الويب والآيفون والكمبيوتر</div>
+      <div id="web-loader-ver" class="web-loader-ver">الإصدار v1.8.1</div>
       <div class="web-loader-bar"><div id="web-loader-fill" class="web-loader-fill"></div></div>
       <div class="web-loader-meta">
-        <span id="web-loader-status">⏳ جاري التحميل داخل المتصفح...</span>
+        <span id="web-loader-status">⏳ جاري تحميل اللعبة...</span>
         <strong id="web-loader-pct">0%</strong>
       </div>
     </div>
@@ -84,12 +84,12 @@
 
   <!-- Persistent Individually Customizable Comms Controls: Live Text Chat + Microphone + Speaker (Lobby & World) -->
   <div id="comms-dock" class="comms-dock hidden">
-    <button id="btn-chat-toggle" class="comms-btn ctl-item hud-ctl" data-ctl="btn-chat-toggle" data-group="foot" data-label="الدردشة النصية (الشات)" type="button" title="الدردشة النصية">
+    <button id="btn-chat-toggle" class="comms-btn ctl-item hud-ctl" data-ctl="btn-chat-toggle" data-group="foot" data-label="الدردشة النصية (الشات)" type="button" aria-label="الدردشة النصية">
       <span>💬</span>
       <span id="chat-unread" class="chat-unread hidden">0</span>
     </button>
-    <button id="btn-mic-toggle" class="comms-btn ctl-item hud-ctl" data-ctl="btn-mic-toggle" data-group="foot" data-label="زر الميكروفون (المايك)" type="button" title="تشغيل / كتم الميكروفون">🎤</button>
-    <button id="btn-spk-toggle" class="comms-btn ctl-item hud-ctl spk-on" data-ctl="btn-spk-toggle" data-group="foot" data-label="صوت الأصدقاء (السماعة)" type="button" title="صوت الأصدقاء">🔊</button>
+    <button id="btn-mic-toggle" class="comms-btn ctl-item hud-ctl" data-ctl="btn-mic-toggle" data-group="foot" data-label="زر الميكروفون (المايك)" type="button" aria-label="تشغيل / كتم الميكروفون">🎤</button>
+    <button id="btn-spk-toggle" class="comms-btn ctl-item hud-ctl spk-on" data-ctl="btn-spk-toggle" data-group="foot" data-label="صوت الأصدقاء (السماعة)" type="button" aria-label="صوت الأصدقاء">🔊</button>
   </div>
 
   <!-- Collapsible Live Chat Drawer (Lobby & World) -->
@@ -132,10 +132,10 @@
   <!-- PUBG / COD Mobile Style Interactive 3D Lobby -->
   <div id="menu" class="lobby-overlay hidden">
     <!-- Open center drag pad to rotate the live 3D character 360° -->
-    <div id="lobby-rotate-pad" title="اسحب لتدوير الشخصية"></div>
+    <div id="lobby-rotate-pad" aria-label="اسحب لتدوير الشخصية"></div>
 
     <!-- TOP-LEFT: Customizable Player Profile + Account Level & XP Bar -->
-    <button id="lobby-profile" class="lobby-profile" title="تخصيص الملف الشخصي">
+    <button id="lobby-profile" class="lobby-profile" aria-label="تخصيص الملف الشخصي">
       <div class="lp-avatar">
         <span id="lobby-avatar-emoji">🪖</span>
         <img id="lobby-avatar-img" class="hidden" alt="avatar" />
@@ -157,13 +157,13 @@
 
     <!-- TOP-CENTER: Compact Game Title & Version Crest -->
     <div class="lobby-crest">
-      <div class="badge" id="menu-badge">Zombie Dayjur 3D • v1.8.0.1</div>
+      <div class="badge" id="menu-badge">Zombie Dayjur 3D • v1.8.1</div>
     </div>
 
     <!-- TOP-RIGHT: Update Info / Available Update Badge -->
-    <button id="btn-corner-update" class="corner-update" title="معلومات التحديث">
+    <button id="btn-corner-update" class="corner-update" aria-label="معلومات التحديث">
       <span class="upd-dot"></span>
-      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.8.0.1</span>
+      <span id="corner-update-txt">ℹ️ معلومات التحديث • v1.8.1</span>
     </button>
 
     <!-- RIGHT SIDE DOCK: Rankings, Settings, Wardrobe, Achievements, Friends (Online + LAN Live!), Exit -->
@@ -947,16 +947,15 @@
             <div class="about-box">
               <div class="about-row"><span data-i18n="game_label">اسم اللعبة:</span><strong data-i18n="game_title">Zombie Dayjur</strong></div>
               <div class="about-row"><span data-i18n="dev_label">المطور:</span><strong id="about-dev">مصطفى</strong></div>
-              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.8.0.1</strong></div>
+              <div class="about-row"><span data-i18n="ver_label">الإصدار:</span><strong id="about-ver">1.8.1</strong></div>
               <div class="about-row"><span data-i18n="updates_label">التحديثات:</span><button id="btn-check-update" class="btn-sm save-sm" data-i18n="check_updates">🔄 التحقق من التحديثات</button></div>
             </div>
-            <h3 id="about-changelog-title" class="changelog-title">⚡ أبرز التحديثات في إصدار v1.8.0.1:</h3>
+            <h3 id="about-changelog-title" class="changelog-title">⚡ أبرز التحديثات في إصدار v1.8.1:</h3>
             <ul id="about-changelog-list" class="changelog">
-              <li><strong>🔫 إصلاح شامل للأسلحة والصور البيضاء في الخزنة:</strong> عادت صور الشوتقن والقوس والمضرب والرمح والمطرقة بألوانها الحقيقية، مع تصحيح مسكة السنايبر (فوق الكتف الأيمن بدون اختراق الرأس)، وتعديل اتجاه الرشاشات والقوس بشكل واقعي 100%!</li>
-              <li><strong>✨ إزالة العلامة الزرقاء عند الضغط في الويب:</strong> اختفى المربع الأزرق المزعج عند النقر على الملف الشخصي والإعدادات والقوائم في متصفح الهاتف والآيفون والكمبيوتر!</li>
-              <li><strong>🤝 دخول الأصدقاء التلقائي لعالم المضيف (Co-Op):</strong> أصدقاؤك داخل غرفتك ينتقلون معك تلقائياً فور دخولك العالم بدون أي تعليق أو انتظار!</li>
-              <li><strong>➕ نظام الإنعاش الطبي المتزامن ووضع المصاب:</strong> عند سقوطك مع أصدقائك لا تموت فوراً — تدخل وضع المصاب وتستطيع الزحف ببطء بينما ينقص دمك تدريجياً (سواء تتحرك أو ثابت)، وتظهر علامة ➕ واضحة فوقك ليأتي صديقك ويعالجك باستخدام أدويته (ضمادة أو حقيبة إسعاف)!</li>
-              <li><strong>🎤 تخصيص أزرار المايك والشات والسماعة + تحسين حركة الزحف:</strong> خصّص مكان وحجم وشفافية المايك والشات والسماعة بحرية في محرر الأزرار مع حركة زحف ناعمة وخالية من الأخطاء!</li>
+              <li><strong>🏗️ إصلاح شامل للبناء (الأسقف والطابق الثاني وفوق أي مبنى):</strong> أصبح بناء الأسقف وإكمال الطابق الثاني والثالث — وحتى البناء ووضع الأدوات فوق أسطح جميع المباني الموجودة في العالم — يثبت بدقة للأعلى بدون أن ينزل أسفل الأرض!</li>
+              <li><strong>🤖 تصحيح الدفاعات الذكية (خط رؤية حقيقي 3D):</strong> الأبراج الآلية والألغام لا تطلق النار أو تتفعل من وراء الجدران أو الأبواب المغلقة أو الأسقف أو التلال — تطلق فقط عندما ترى الزومبي فعلياً!</li>
+              <li><strong>🧱 إصلاح مكان الصديق عند الموت أو الـ Finisher فوق المباني:</strong> عند موت صديقك أو تنفيذ الزومبي لفنش عليه داخل أو فوق أي مبنى أو طابق علوي، يبقى الصديق والزومبي فوق معك على نفس الطابق بدون سقوط للأسفل!</li>
+              <li><strong>✨ إزالة جميع علامات الويب بالكامل:</strong> أُزيلت جميع التحديدات الزرقاء، ونصوص المتصفح، وأزرار الويب، وتلميحات الفأرة — مع استمرار العمل بسلاسة تامة على رابط الآيفون والكمبيوتر وملف APK!</li>
             </ul>
           </div>
         </div>
@@ -967,7 +966,7 @@
   <!-- Interactive Touch Controls Layout Editor Toolbar (Freely Draggable!) -->
   <div id="hud-editor" class="hidden">
     <div id="ed-bar" class="ed-bar">
-      <div id="ed-drag-handle" class="ed-drag-handle" data-i18n="ed_drag_bar" title="اسحب لتحريك الشريط">⠿ حرّك الشريط</div>
+      <div id="ed-drag-handle" class="ed-drag-handle" data-i18n="ed_drag_bar">⠿ حرّك الشريط</div>
       <div class="ed-title" id="ed-title">تخصيص الأزرار — اسحب أي زر لتغيير مكانه</div>
       <div class="ed-ctrls">
         <label><span data-i18n="ed_size">الحجم</span> <input type="range" id="ed-size" min="60" max="155" value="100" /></label>
@@ -985,7 +984,7 @@
     <canvas id="minimap" class="ctl-item hud-ctl" data-ctl="minimap" data-group="foot" data-label="الخارطة المصغرة" width="116" height="116"></canvas>
     <div id="waypoint-hud" class="waypoint-hud hidden">
       <span id="waypoint-hud-txt">📍 0م</span>
-      <button id="btn-waypoint-clear-hud" class="wp-clear-x" type="button" title="مسح المسار">✕</button>
+      <button id="btn-waypoint-clear-hud" class="wp-clear-x" type="button" aria-label="مسح المسار">✕</button>
     </div>
     <div id="hud-top-info" class="top-info ctl-item hud-ctl" data-ctl="hud-top-info" data-group="foot" data-label="الوقت واليوم والمنطقة">
       <div id="day-clock">☀️ اليوم 1 • 07:12</div>
@@ -1013,10 +1012,10 @@
     </div>
 
     <!-- Independently Customizable Top Quick Buttons (Eye / Flashlight / Craft / Pause) -->
-    <button id="btn-cam-view" class="qbtn ctl-item hud-ctl" data-ctl="btn-cam-view" data-group="foot" data-label="تبديل المنظور (العين)" title="تبديل المنظور (أول/ثالث)">👁️</button>
-    <button id="btn-flash" class="qbtn ctl-item hud-ctl" data-ctl="btn-flash" data-group="foot" data-label="الكشاف (المصباح)" title="الكشاف">🔦</button>
-    <button id="btn-open-craft" class="qbtn ctl-item hud-ctl" data-ctl="btn-open-craft" data-group="foot" data-label="الحقيبة والصناعة" title="الحقيبة والصناعة" data-i18n="craft_btn">🎒 صناعة</button>
-    <button id="btn-open-pause" class="qbtn ctl-item hud-ctl" data-ctl="btn-open-pause" data-group="foot" data-label="زر الإيقاف المؤقت" title="إيقاف">⏸️</button>
+    <button id="btn-cam-view" class="qbtn ctl-item hud-ctl" data-ctl="btn-cam-view" data-group="foot" data-label="تبديل المنظور (العين)" aria-label="تبديل المنظور">👁️</button>
+    <button id="btn-flash" class="qbtn ctl-item hud-ctl" data-ctl="btn-flash" data-group="foot" data-label="الكشاف (المصباح)" aria-label="الكشاف">🔦</button>
+    <button id="btn-open-craft" class="qbtn ctl-item hud-ctl" data-ctl="btn-open-craft" data-group="foot" data-label="الحقيبة والصناعة" aria-label="الحقيبة والصناعة" data-i18n="craft_btn">🎒 صناعة</button>
+    <button id="btn-open-pause" class="qbtn ctl-item hud-ctl" data-ctl="btn-open-pause" data-group="foot" data-label="زر الإيقاف المؤقت" aria-label="إيقاف">⏸️</button>
 
     <!-- Independently Customizable Vitals Panel (Health / Food / Water / Stamina / Underwater Oxygen) -->
     <div id="vitals-box" class="vitals ctl-item" data-ctl="vitals-box" data-group="foot" data-label="الصحة والطعام والعطش والطاقة">
@@ -1050,22 +1049,22 @@
     <div id="build-bar" class="hidden">
       <div id="bb-target-row" class="bb-target-row hidden">
         <span id="bb-target-lbl" class="bb-target-lbl"></span>
-        <button id="btn-build-move" class="bb-act-btn bb-move" type="button" title="تحريك المجسم المبني">✋ تحريك</button>
-        <button id="btn-build-remove" class="bb-act-btn bb-remove" type="button" title="إزالة المجسم واسترجاع الموارد">🗑️ إزالة</button>
+        <button id="btn-build-move" class="bb-act-btn bb-move" type="button">✋ تحريك</button>
+        <button id="btn-build-remove" class="bb-act-btn bb-remove" type="button">🗑️ إزالة</button>
       </div>
       <div id="bb-moving-row" class="bb-target-row hidden">
         <span class="bb-target-lbl">✋ حرّك المجسم للمكان الجديد</span>
-        <button id="btn-build-confirm" class="bb-act-btn bb-confirm" type="button" title="تثبيت في المكان الجديد">✅ تثبيت</button>
-        <button id="btn-build-cancel" class="bb-act-btn bb-cancel" type="button" title="إلغاء التحريك">✖️ إلغاء</button>
+        <button id="btn-build-confirm" class="bb-act-btn bb-confirm" type="button">✅ تثبيت</button>
+        <button id="btn-build-cancel" class="bb-act-btn bb-cancel" type="button">✖️ إلغاء</button>
       </div>
       <div class="bb-main-row">
-        <button id="btn-build-menu" class="bb-chip bb-menu-btn" type="button" title="قائمة مجسمات البناء 3D">
+        <button id="btn-build-menu" class="bb-chip bb-menu-btn" type="button" aria-label="قائمة مجسمات البناء 3D">
           <img id="bb-cur-thumb" class="bb-mini-thumb hidden" alt="" />
           <span id="bb-cur-ico">🧱</span>
           <span id="bb-cur-cost" class="bb-cur-cost"></span>
         </button>
-        <button id="btn-build-rot" class="bb-chip bb-rot-btn" type="button" title="تدوير القطعة">🔄</button>
-        <button id="btn-build-mode" class="bb-chip bb-mode-btn active" type="button" title="تحريك حر / التصاق شبكي">🧭 حر</button>
+        <button id="btn-build-rot" class="bb-chip bb-rot-btn" type="button" aria-label="تدوير القطعة">🔄</button>
+        <button id="btn-build-mode" class="bb-chip bb-mode-btn active" type="button" aria-label="تحريك حر / التصاق شبكي">🧭 حر</button>
       </div>
     </div>
 
@@ -1074,8 +1073,8 @@
       <div class="bm-topbar">
         <div id="bm-mats" class="bm-mats"></div>
         <div class="bm-top-acts">
-          <button id="btn-build-guide" class="bm-top-btn bm-guide-btn" type="button" title="دليل البناء">❓</button>
-          <button id="btn-build-menu-close" class="bm-top-btn bm-close-btn" type="button" title="إغلاق">✕</button>
+          <button id="btn-build-guide" class="bm-top-btn bm-guide-btn" type="button" aria-label="دليل البناء">❓</button>
+          <button id="btn-build-menu-close" class="bm-top-btn bm-close-btn" type="button" aria-label="إغلاق">✕</button>
         </div>
       </div>
       <div id="bm-grid" class="bm-grid"></div>
@@ -1099,7 +1098,7 @@
       <!-- On-foot touch controls -->
       <div id="touch-foot">
         <div id="joy-zone" class="ctl-item" data-ctl="joy-zone" data-group="foot" data-label="عصا الحركة">
-          <div id="joy-lock" class="joy-lock hidden" title="المشي التلقائي">🔓</div>
+          <div id="joy-lock" class="joy-lock hidden">🔓</div>
           <div class="joy-ring"><div id="joy-knob"></div></div>
         </div>
         <button id="t-sprint" class="tbtn sm ctl-item" data-ctl="t-sprint" data-group="foot" data-label="الركض">🏃</button>
@@ -1277,7 +1276,7 @@
       </div>
       <div class="ios-step"><strong>1️⃣ في متصفح Safari (آيفون / آيباد):</strong> اضغط على زر <b>المشاركة ⬆️</b> في أسفل الشاشة.</div>
       <div class="ios-step"><strong>2️⃣ اختر «إضافة إلى الشاشة الرئيسية» (Add to Home Screen):</strong> ثم اضغط <b>إضافة</b> لتعمل اللعبة بشاشة كاملة مثل التطبيق تماماً!</div>
-      <div class="ios-step"><strong>🔄 تحديثات تلقائية داخل المتصفح:</strong> عند كل تحديث جديد فقط أعد تحميل الصفحة أو أغلق اللعبة وافتحها من جديد وستتحدث تلقائياً مع حفظ عالمك وحسابك بالكامل!</div>
+      <div class="ios-step"><strong>🔄 تحديثات تلقائية:</strong> عند كل تحديث جديد فقط أعد فتح اللعبة وستتحدث تلقائياً مع حفظ عالمك وحسابك بالكامل!</div>
     </div>
   </div>
 </body>

@@ -623,7 +623,7 @@ export function isCelestialOccluded3D(grid, terrain, ox, oy, oz, dx, dy, dz, ign
 
 const _losQ = [];
 // Strict wall-tight Line-of-Sight check between A(ax,ay,az) and B(bx,by,bz).
-// Blocks interactions & enemy attacks through solid walls/buildings/caves/freebuild/rocks/wrecks!
+// Blocks interactions & enemy attacks through solid walls/buildings/ceilings/closed doors/caves/freebuild/rocks/wrecks!
 export function hasLineOfSight(grid, ax, az, bx, bz, ay = null, by = null, ignoreRef = null, includeVehicles = false) {
   const dx = bx - ax, dz = bz - az;
   const dist = Math.hypot(dx, dz);
@@ -636,7 +636,8 @@ export function hasLineOfSight(grid, ax, az, bx, bz, ay = null, by = null, ignor
     if (!c.solid || c.disabled || !c.ref) continue;
     if (ignoreRef && c.ref === ignoreRef) continue;
     const k = c.ref.kind;
-    const isWall = k === 'building' || k === 'cave' || k === 'rock' || k === 'wreck'
+    const isWall = k === 'building' || k === 'ceiling' || k === 'wall' || k === 'door'
+      || k === 'cave' || k === 'rock' || k === 'wreck'
       || (k === 'structure' && (c.ref.type === 'wall' || c.ref.type === 'freebuild'))
       || (includeVehicles && k === 'vehicle');
     if (!isWall) continue;
@@ -649,6 +650,115 @@ export function hasLineOfSight(grid, ax, az, bx, bz, ay = null, by = null, ignor
         if (c.minY !== undefined && rayY < c.minY - 0.1) continue;
       }
       return false;
+    }
+  }
+  return true;
+}
+
+const _sight3DQ = [];
+// Exact 3D slab + terrain ridge Line-of-Sight check for Smart Defenses (Auto-Turrets, Landmines, etc.).
+// Blocks through ALL solid walls, roofs, floors, ceilings, closed doors, player freebuild pieces,
+// buildings, rocks, caves, wrecks, vehicles & terrain hills — while allowing clear shots through open doorways & windows!
+export function hasClearSight3D(grid, terrain, ax, ay, az, bx, by, bz, ignoreRef = null, includeVehicles = true) {
+  const rx = bx - ax, ry = by - ay, rz = bz - az;
+  const dist3D = Math.hypot(rx, ry, rz);
+  if (dist3D < 0.08) return true;
+  const dx = rx / dist3D, dy = ry / dist3D, dz = rz / dist3D;
+  const minHit = 0.05;
+  const maxHit = dist3D - 0.12;
+
+  if (grid && maxHit > minHit) {
+    const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5;
+    const horizDist = Math.hypot(rx, rz);
+    const cols = grid.query(mx, mz, horizDist * 0.5 + 3.0, _sight3DQ);
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      if (!c.solid || c.disabled) continue;
+      if (ignoreRef && c.ref === ignoreRef) continue;
+      if (c.ref) {
+        const k = c.ref.kind;
+        if (k === 'zombie' || k === 'player' || k === 'crate') continue;
+        if (!includeVehicles && k === 'vehicle') continue;
+        if (k === 'structure' && (c.ref.type === 'landmine' || c.ref.type === 'spikes' || c.ref.type === 'torch_post' || c.ref.type === 'campfire')) continue;
+      }
+
+      const minY = c.minY !== undefined ? c.minY : -200;
+      const maxY = c.top !== undefined ? c.top : 200;
+
+      let tyMin = -Infinity, tyMax = Infinity;
+      if (Math.abs(dy) < 1e-7) {
+        if (ay < minY || ay > maxY) continue;
+      } else {
+        let t1 = (minY - ay) / dy, t2 = (maxY - ay) / dy;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        tyMin = t1; tyMax = t2;
+        if (tyMax < minHit || tyMin > maxHit) continue;
+      }
+
+      if (c.kind === 'circle') {
+        const fx = ax - c.x, fz = az - c.z;
+        const a = dx * dx + dz * dz;
+        let txzMin = -Infinity, txzMax = Infinity;
+        if (a < 1e-8) {
+          if (fx * fx + fz * fz > c.r * c.r) continue;
+        } else {
+          const b = 2 * (fx * dx + fz * dz);
+          const cc = fx * fx + fz * fz - c.r * c.r;
+          const disc = b * b - 4 * a * cc;
+          if (disc < 0) continue;
+          const sq = Math.sqrt(disc);
+          txzMin = (-b - sq) / (2 * a);
+          txzMax = (-b + sq) / (2 * a);
+        }
+        const tEnter = Math.max(tyMin, txzMin);
+        const tExit = Math.min(tyMax, txzMax);
+        if (tExit >= minHit && tEnter <= tExit && tEnter < maxHit) return false;
+        continue;
+      }
+
+      let rox, roz, rdx, rdz, minx, maxx, minz, maxz;
+      if (c.kind === 'obb') {
+        const ox = ax - c.x, oz = az - c.z;
+        rox = ox * c.cos - oz * c.sin;
+        roz = ox * c.sin + oz * c.cos;
+        rdx = dx * c.cos - dz * c.sin;
+        rdz = dx * c.sin + dz * c.cos;
+        minx = -c.hx; maxx = c.hx; minz = -c.hz; maxz = c.hz;
+      } else {
+        rox = ax; roz = az; rdx = dx; rdz = dz;
+        minx = c.x - c.hx; maxx = c.x + c.hx; minz = c.z - c.hz; maxz = c.z + c.hz;
+      }
+
+      let tmin = tyMin, tmax = tyMax;
+      if (Math.abs(rdx) < 1e-8) {
+        if (rox < minx || rox > maxx) continue;
+      } else {
+        let t1 = (minx - rox) / rdx, t2 = (maxx - rox) / rdx;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+        if (tmin > tmax) continue;
+      }
+      if (Math.abs(rdz) < 1e-8) {
+        if (roz < minz || roz > maxz) continue;
+      } else {
+        let t1 = (minz - roz) / rdz, t2 = (maxz - roz) / rdz;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+        if (tmin > tmax) continue;
+      }
+      if (tmax >= minHit && tmin < maxHit) return false;
+    }
+  }
+
+  // Terrain hill / ridge occlusion check so turrets NEVER fire through terrain slopes!
+  if (terrain && typeof terrain.getHeight === 'function' && dist3D > 1.8) {
+    const steps = Math.min(18, Math.max(2, Math.floor(dist3D / 1.4)));
+    for (let s = 1; s < steps; s++) {
+      const f = s / steps;
+      const sx = ax + rx * f;
+      const sy = ay + ry * f;
+      const sz = az + rz * f;
+      if (sy < terrain.getHeight(sx, sz) + 0.08) return false;
     }
   }
   return true;

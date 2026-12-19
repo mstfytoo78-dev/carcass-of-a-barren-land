@@ -1,8 +1,8 @@
-# 🧟 Zombie Dayjur — 3D Survival (v1.8.0.1)
+# 🧟 Zombie Dayjur — 3D Survival (v1.8.1)
 
-A 3D open-world zombie survival game built for **Android (APK)**, **iPhone / iPad (iOS Safari PWA)**, and **PC / Mac Web Browsers** with Three.js. Play solo, team up with friends online over the internet, or connect over local Wi-Fi / phone hotspot with zero internet required.
+A 3D open-world zombie survival game built for **Android (APK)**, **iPhone / iPad (iOS Safari)**, and **PC / Mac** with Three.js. Play solo, team up with friends online over the internet, or connect over local Wi-Fi / phone hotspot with zero internet required.
 
-- **🌐 Play Directly on iPhone, iPad & PC (Web App / Add to Home Screen):** [`https://mstfytoo78-dev.github.io/carcass-of-a-barren-land/`](https://mstfytoo78-dev.github.io/carcass-of-a-barren-land/)
+- **🌐 Play Directly on iPhone, iPad & PC:** [`https://mstfytoo78-dev.github.io/carcass-of-a-barren-land/`](https://mstfytoo78-dev.github.io/carcass-of-a-barren-land/)
 - **📦 Android APK Releases:** [`mstfytoo78-dev/carcass-of-a-barren-land/releases`](https://github.com/mstfytoo78-dev/carcass-of-a-barren-land/releases)
 
 Created and maintained by **Mustafa** ([`mstfytoo78-dev/carcass-of-a-barren-land`](https://github.com/mstfytoo78-dev/carcass-of-a-barren-land)).
@@ -13,7 +13,24 @@ Created and maintained by **Mustafa** ([`mstfytoo78-dev/carcass-of-a-barren-land
   <img src="assets/zombie-banner.gif" alt="Zombie Dayjur — 3D Zombie" width="320" />
 </p>
 
-## 🔥 What's New in v1.8.0.1
+## 🔥 What's New in v1.8.1
+- **🏗️ Full Multi-Story, Roof & Build-On-Any-Building Fix (`js/structures.js`):**
+  - Added exact multi-surface elevation resolver `_getSupportSurfaceAt` checking caves, terrain, **all world building floors/upper floors/roofs**, and player foundations/roofs.
+  - Fixed 2nd/3rd+ floor snapping so standing on a roof or upper floor strictly snaps new walls, doors, windows, corners, stairs, foundations, and upper roofs UPWARD on the current floor (1st-floor foundations 3m below can never steal snap again!).
+  - Smart multi-mode Roof solver supports capping walls on any floor (1st, 2nd, 3rd+ or on top of any world building) AND finishing/extending the roof deck you are standing on.
+  - Placeable structures (`turret`, `workbench`, `bed`, `campfire`, `wall`, `spikes`, `landmine`, `torch_post`) now snap & save/sync cleanly ON TOP of upper floors and ANY world building roof with proper `minY` multi-story clearance.
+- **🤖 Wall-Tight 3D Smart Defenses (`js/utils.js`, `js/worldEvents.js`, `js/zombies.js`):**
+  - Added exact 3D slab + terrain ridge Line-of-Sight helper `hasClearSight3D` blocking through solid walls, building walls, roofs, ceilings, floors, closed doors, player freebuild walls, rocks, caves, wrecks, vehicles, and hills — while cleanly firing through open windows & open doorways.
+  - Auto-Turrets now verify strict 3D clear sight before targeting any zombie or cave dweller (skipping occluded zombies to shoot visible ones) and render live muzzle tracers + 3D positional audio; Landmines & Spikes also enforce same-floor vertical & LOS checks.
+- **🧱 Fixed Dead / Downed / Zombie-Finisher Elevation on Any Building (`js/multiplayer.js`, `js/zombies.js`, `js/player.js`, `js/particles.js`):**
+  - Fixed remote dead/finisher teammate pose (`bodyY = 0.18, bodyZ = -0.86` instead of `-0.70`) and added building-floor clamping so dying/finished friends stay visibly ON TOP of any building floor/roof instead of sinking underneath into lower floors.
+  - Fixed `_stepFinisherZombie` (which previously snapped finisher zombies to `terrain.getHeight`) and tightened `_assignFinisherRoles` vertical band (`<= 1.85m`) so finisher zombies stay up on the exact same floor/roof with the victim.
+  - Added swept thin-slab `_floorHeight` & edge clamping during local `_updateDeathScene` plus building-floor support for blood pools and severed limbs in `js/particles.js`.
+- **✨ Zero Web Marks (`css/style.css`, `index.html`, `js/pwa.js`, `js/ui.js`):**
+  - Removed all blue tap/focus highlights, text selection highlights, browser-blue accent controls, browser hover `title` tooltips, web/browser loader strings, and web-only lobby install button — while keeping the iPhone & PC link (`sw.js` + `version.json` auto-update) and Android APK working seamlessly.
+- **🌍 Full 8-Language Translation Parity (`js/i18n.js`):** Updated v1.8.1 release notes across `ar, en, tr, fr, es, de, ru, fa`.
+
+## 🔥 Previous Update — v1.8.0.1
 - **🔫 Complete Weapon Holds & White-Thumbnail Fix (`js/ui.js`, `js/lobby.js`, `js/player.js`, `js/multiplayer.js`):**
   - Fixed pure-white 3D thumbnails on vertex-colored procedural weapons (`shotgun`, `bow`, `bat`, `spear`, `hammer`, `flare_gun`) in the Vault & Trader Shop by skipping white base emissive when `m.vertexColors` is enabled.
   - Eliminated Sniper barrel/helmet clipping (`0.00mm` head & chest intersection) in Lobby & 3P while resting cleanly across the right shoulder pointing left.

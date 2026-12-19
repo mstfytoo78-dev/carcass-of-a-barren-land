@@ -5,7 +5,7 @@
 // 4. Base Defense Auto-Turret & Landmines + Blood Moon Dawn Survival Reward
 
 import * as THREE from 'three';
-import { clamp, lerp, canvasTexture } from './utils.js';
+import { clamp, lerp, canvasTexture, hasClearSight3D } from './utils.js';
 const dist2D = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 import { ITEMS } from './items.js';
 import { buildWeaponMesh } from './weapons.js';
@@ -1117,7 +1117,7 @@ export class WorldEvents {
       }
     }
 
-    // 4i. Base Defense Auto-Turret & Landmines
+    // 4i. Base Defense Auto-Turret & Landmines (v1.8.1: strict 3D Line-of-Sight — NEVER shoots through walls, floors, roofs, closed doors, or hills!)
     if (G.structures && G.structures.list && G.zombies && G.zombies.list) {
       for (let i = G.structures.list.length - 1; i >= 0; i--) {
         const s = G.structures.list[i];
@@ -1125,19 +1125,27 @@ export class WorldEvents {
         if (s.type === 'landmine') {
           let triggered = false;
           for (const z of G.zombies.list) {
-            if (z.alive && !z.sleeping && dist2D(z.pos.x, z.pos.z, s.x, s.z) < 1.85) { triggered = true; break; }
+            if (!z.alive || z.sleeping) continue;
+            if (Math.abs(z.pos.y - s.y) > 1.8) continue;
+            if (dist2D(z.pos.x, z.pos.z, s.x, s.z) < 1.85
+                && hasClearSight3D(G.grid, G.terrain, s.x, s.y + 0.28, s.z, z.pos.x, z.pos.y + 0.65, z.pos.z, s, false)) {
+              triggered = true;
+              break;
+            }
           }
           if (triggered) {
             if (G.audio && G.audio.explosion) G.audio.explosion(s.x, s.y + 0.5, s.z);
             if (G.particles) G.particles.burst(s.x, s.y + 0.5, s.z, 0xff6b00, 28, 8.5, -10, 2.2, 0.85);
             for (const z of G.zombies.list.slice()) {
-              if (z.alive && dist2D(z.pos.x, z.pos.z, s.x, s.z) < 5.5) {
+              if (z.alive && Math.abs(z.pos.y - s.y) < 2.6 && dist2D(z.pos.x, z.pos.z, s.x, s.z) < 5.5
+                  && hasClearSight3D(G.grid, G.terrain, s.x, s.y + 0.35, s.z, z.pos.x, z.pos.y + 0.9, z.pos.z, s, false)) {
                 G.zombies.damage(z, 260, false, (z.pos.x - s.x) * 4, (z.pos.z - s.z) * 4, new THREE.Vector3(z.pos.x, z.pos.y + 1, z.pos.z));
               }
             }
             if (G.caves && G.caves.dwellers) {
               for (const dw of G.caves.dwellers.slice()) {
-                if (dw.alive && dist2D(dw.pos.x, dw.pos.z, s.x, s.z) < 5.5 && Math.abs(dw.pos.y - s.y) < 3) {
+                if (dw.alive && dist2D(dw.pos.x, dw.pos.z, s.x, s.z) < 5.5 && Math.abs(dw.pos.y - s.y) < 2.6
+                    && hasClearSight3D(G.grid, G.terrain, s.x, s.y + 0.35, s.z, dw.pos.x, dw.pos.y + 0.9, dw.pos.z, s, false)) {
                   G.caves.damage(dw, 260, false, (dw.pos.x - s.x) * 4, (dw.pos.z - s.z) * 4);
                 }
               }
@@ -1147,28 +1155,56 @@ export class WorldEvents {
         } else if (s.type === 'turret') {
           const cd = (this._turretTimers.get(s) || 0) - dt;
           if (cd <= 0) {
-            let bestZ = null, bestD = 22;
+            const mx = s.x, my = s.y + 1.05, mz = s.z;
+            let bestZ = null, bestD = 22, bestAimY = 1.1;
             let bestDw = null;
             for (const z of G.zombies.list) {
               if (!z.alive || z.sleeping) continue;
-              const d = dist2D(z.pos.x, z.pos.z, s.x, s.z);
-              if (d < bestD) { bestD = d; bestZ = z; }
+              const d = dist2D(z.pos.x, z.pos.z, mx, mz);
+              if (d >= bestD) continue;
+              const sc = (z.spec && z.spec.scale) || 1;
+              const torsoY = z.pos.y + (z.crawling ? 0.44 : 1.08 * sc);
+              const headY = z.pos.y + (z.crawling ? 0.52 : 1.48 * sc);
+              const canSeeTorso = hasClearSight3D(G.grid, G.terrain, mx, my, mz, z.pos.x, torsoY, z.pos.z, s, true);
+              const canSeeHead = !canSeeTorso && !z.crawling && hasClearSight3D(G.grid, G.terrain, mx, my, mz, z.pos.x, headY, z.pos.z, s, true);
+              if (!canSeeTorso && !canSeeHead) continue;
+              bestD = d;
+              bestZ = z;
+              bestAimY = canSeeTorso ? torsoY : headY;
             }
             if (G.caves && G.caves.dwellers) {
               for (const dw of G.caves.dwellers) {
-                if (!dw.alive || Math.abs(dw.pos.y - s.y) > 3) continue;
-                const d = dist2D(dw.pos.x, dw.pos.z, s.x, s.z);
-                if (d < bestD) { bestD = d; bestZ = null; bestDw = dw; }
+                if (!dw.alive || Math.abs(dw.pos.y - s.y) > 4.5) continue;
+                const d = dist2D(dw.pos.x, dw.pos.z, mx, mz);
+                if (d >= bestD) continue;
+                const dwY = dw.pos.y + 1.05;
+                if (!hasClearSight3D(G.grid, G.terrain, mx, my, mz, dw.pos.x, dwY, dw.pos.z, s, true)) continue;
+                bestD = d;
+                bestZ = null;
+                bestDw = dw;
+                bestAimY = dwY;
               }
             }
             if (bestZ || bestDw) {
               const tgt = bestZ || bestDw;
               this._turretTimers.set(s, 0.38);
-              if (s.mesh) s.mesh.rotation.y = Math.atan2(tgt.pos.x - s.x, tgt.pos.z - s.z);
-              if (G.audio) G.audio.shot('m4');
-              if (G.particles) G.particles.burst(s.x, s.y + 1.15, s.z, 0xffd166, 5, 3.0, -2, 0.9, 0.25);
-              const kx = (tgt.pos.x - s.x) * 0.4, kz = (tgt.pos.z - s.z) * 0.4;
-              if (bestZ) G.zombies.damage(bestZ, 34, false, kx, kz, new THREE.Vector3(bestZ.pos.x, bestZ.pos.y + 1.1, bestZ.pos.z));
+              const aimYaw = Math.atan2(tgt.pos.x - mx, tgt.pos.z - mz);
+              if (s.mesh) s.mesh.rotation.y = aimYaw;
+              const barrelX = mx + Math.sin(aimYaw) * 0.78;
+              const barrelZ = mz + Math.cos(aimYaw) * 0.78;
+              if (G.audio) {
+                const pDist = G.player ? dist2D(G.player.pos.x, G.player.pos.z, mx, mz) : 0;
+                if (typeof G.audio.shot3D === 'function') G.audio.shot3D('m4', pDist, mx, my, mz);
+                else G.audio.shot('m4');
+              }
+              if (G.particles) {
+                G.particles.burst(barrelX, my, barrelZ, 0xffd166, 5, 3.0, -2, 0.9, 0.22);
+                if (typeof G.particles.tracer === 'function') {
+                  G.particles.tracer(new THREE.Vector3(barrelX, my, barrelZ), new THREE.Vector3(tgt.pos.x, bestAimY, tgt.pos.z), 0xffe066);
+                }
+              }
+              const kx = (tgt.pos.x - mx) * 0.4, kz = (tgt.pos.z - mz) * 0.4;
+              if (bestZ) G.zombies.damage(bestZ, 34, false, kx, kz, new THREE.Vector3(bestZ.pos.x, bestAimY, bestZ.pos.z));
               else G.caves.damage(bestDw, 34, false, kx, kz);
             }
           } else {

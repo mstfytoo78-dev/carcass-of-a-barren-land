@@ -4,20 +4,41 @@
   padding: 0;
   user-select: none;
   -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: rgba(0, 0, 0, 0) !important;
   -webkit-tap-highlight-color: transparent !important;
+  -webkit-focus-ring-color: transparent !important;
   touch-action: none;
+  accent-color: #f0761f;
 }
 
-button, a, [role="button"], input, select, textarea,
+*:focus, *:focus-visible, *:focus-within, *:active,
+button, a, [role="button"], input, select, textarea, canvas,
+button:focus, button:focus-visible, button:active,
+a:focus, a:focus-visible, a:active,
+[role="button"]:focus, [role="button"]:focus-visible,
 .dock-btn, .lobby-profile, .corner-update, .lobby-play-btn,
 .btn, .btn-sm, .ctl-item, .comms-btn, .vault-tab-btn, .wardrobe-card {
+  -webkit-tap-highlight-color: rgba(0, 0, 0, 0) !important;
   -webkit-tap-highlight-color: transparent !important;
-  outline: none;
-}
-button:focus, button:focus-visible, a:focus, a:focus-visible,
-[role="button"]:focus, [role="button"]:focus-visible {
+  -webkit-focus-ring-color: transparent !important;
   outline: none !important;
+}
+
+::selection { background: transparent; color: inherit; }
+::-moz-selection { background: transparent; color: inherit; }
+
+img, svg, canvas {
+  -webkit-user-drag: none;
+  user-drag: none;
+  -webkit-touch-callout: none;
+}
+
+input, textarea {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 html, body {
@@ -28,6 +49,7 @@ html, body {
   background: #0b1015;
   color: #eef3f7;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Arabic', sans-serif;
+  -webkit-tap-highlight-color: rgba(0, 0, 0, 0) !important;
   -webkit-tap-highlight-color: transparent !important;
 }
 

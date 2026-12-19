@@ -898,7 +898,7 @@ export class Player {
     const terr = G.terrain;
     const floorY = this._floorHeight(this.pos.x, this.pos.z);
     const terrH = terr ? terr.getHeight(this.pos.x, this.pos.z) : floorY;
-    const onFlatStruct = floorY > terrH + 0.18;
+    const onFlatStruct = floorY > terrH + 0.08;
     const sg = (!onFlatStruct && terr && terr.slopeGrad)
       ? terr.slopeGrad(this.pos.x, this.pos.z, 0.7)
       : { gx: 0, gz: 0, mag: 0, nx: 0, ny: 1, nz: 0 };
@@ -1204,19 +1204,31 @@ export class Player {
     if (this._finShake > 0) this._finShake = Math.max(0, this._finShake - dt * 0.85);
     if (this._finJerkT > 0) this._finJerkT = Math.max(0, this._finJerkT - dt);
 
-    // 1. Realistic gravity, momentum, wall collision, bounce & downhill slope sliding!
+    // 1. Realistic gravity, momentum, wall collision, bounce & downhill slope sliding (swept floor check prevents tunneling through thin building/roof slabs!)
+    const prevX = this.pos.x, prevY = this.pos.y, prevZ = this.pos.z;
     this._deathVel.y -= 19.0 * sdt;
     this.pos.x = clamp(this.pos.x + this._deathVel.x * sdt, -LIMIT + 2, LIMIT - 2);
     this.pos.z = clamp(this.pos.z + this._deathVel.z * sdt, -LIMIT + 2, LIMIT - 2);
     if (G.grid) {
-      resolveCollisions(G.grid, this.pos, 0.42, null, null, this.pos.y, 0.65, 0.30);
+      resolveCollisions(G.grid, this.pos, 0.42, null, null, prevY, 0.65, 0.30);
     }
     this.pos.y += this._deathVel.y * sdt;
 
-    const floorY = this._floorHeight(this.pos.x, this.pos.z);
+    let floorY = this._floorHeight(this.pos.x, this.pos.z, Math.max(prevY, this.pos.y));
+    // During zombie finisher on ANY building/upper floor, never let zombie tugs yank the corpse off a slab edge into the room below!
+    if (this._deathZombieFinisher && floorY < prevY - 1.05) {
+      const prevFloor = this._floorHeight(prevX, prevZ, prevY);
+      if (prevFloor > floorY + 0.85) {
+        this.pos.x = prevX;
+        this.pos.z = prevZ;
+        this._deathVel.x = 0;
+        this._deathVel.z = 0;
+        floorY = prevFloor;
+      }
+    }
     const terr = G.terrain;
     const terrH = terr ? terr.getHeight(this.pos.x, this.pos.z) : floorY;
-    const onFlatStruct = floorY > terrH + 0.18;
+    const onFlatStruct = floorY > terrH + 0.08;
     const sg = (!onFlatStruct && terr && terr.slopeGrad)
       ? terr.slopeGrad(this.pos.x, this.pos.z, 0.7)
       : { gx: 0, gz: 0, mag: 0, nx: 0, ny: 1, nz: 0 };
@@ -2167,18 +2179,18 @@ export class Player {
     return true;
   }
 
-  _floorHeight(x, z) {
-    const cInfo = this.G.caves ? this.G.caves.floorInfoAt(x, z, this.pos.y) : null;
+  _floorHeight(x, z, refY = this.pos.y) {
+    const cInfo = this.G.caves ? this.G.caves.floorInfoAt(x, z, refY) : null;
     let h = cInfo ? cInfo.floorY : this.G.terrain.getHeight(x, z);
     const cols = this.G.grid.query(x, z, 2.2);
-    const maxStep = this.pos.y + 0.42;
+    const maxStep = refY + 0.42;
     const bodyH = BODY_H[this.stance] || BODY_H.stand;
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
       if (c.disabled || c.top === undefined || c.top > maxStep) continue;
       if (cInfo && c.top > cInfo.ceilY + 0.5) continue; // ignore surface objects on mountain top when underground!
-      if (c.minY !== undefined && this.pos.y + bodyH <= c.minY) continue;
-      if (c.minY !== undefined && this.pos.y < c.minY - 0.45) continue;
+      if (c.minY !== undefined && refY + bodyH <= c.minY) continue;
+      if (c.minY !== undefined && refY < c.minY - 0.45) continue;
       const pad = c.solid ? 0.24 : 0.0;
       if (pointInCollider(x, z, c, pad) && c.top > h) h = c.top;
     }

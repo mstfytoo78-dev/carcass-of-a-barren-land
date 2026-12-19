@@ -1499,10 +1499,38 @@ const EXTRA_I18N_V1801 = {
   },
 };
 
+const EXTRA_I18N_V181 = {
+  ar: {
+    release_notes_v168: '• 🏗️ إصلاح شامل للبناء (الأسقف والطابق الثاني وفوق أي مبنى): أصبح بناء الأسقف وإكمال الطابق الثاني والثالث — والبناء ووضع الأدوات فوق أسطح جميع المباني الموجودة في العالم — يثبت للأعلى بدقة بدون أن ينزل أسفل الأرض!\n• 🤖 تصحيح الدفاعات الذكية (خط رؤية حقيقي 3D): الأبراج الآلية والألغام لا تطلق النار أو تتفعل من وراء الجدران أو الأبواب المغلقة أو الأسقف أو التلال — تطلق فقط عندما ترى الزومبي فعلياً!\n• 🧱 إصلاح مكان الصديق عند الموت أو الـ Finisher فوق المباني: عند موت صديقك أو تنفيذ الزومبي لفنش عليه داخل أو فوق أي مبنى أو طابق علوي، يبقى الصديق والزومبي فوق معك على نفس الطابق بدون سقوط للأسفل!\n• ✨ إزالة جميع علامات الويب بالكامل: إزالة كل التحديدات الزرقاء ونصوص المتصفح وتلميحات الفأرة وأزرار الويب، مع استمرار العمل بسلاسة على رابط الآيفون والكمبيوتر وملف APK!',
+  },
+  en: {
+    release_notes_v168: '• 🏗️ Full Multi-Story, Roof & Build-On-Any-Building Fix: Roofs, 2nd/3rd+ floors, and building or placing turrets/benches/beds on top of ANY world building now snap cleanly UPWARD instead of dropping beneath the floor!\n• 🤖 True 3D Line-of-Sight Smart Defenses: Auto-Turrets & Landmines strictly fire/trigger ONLY when they have an unobstructed 3D sightline to zombies — never through walls, closed doors, floors, ceilings, or hills!\n• 🧱 Fixed Dead & Zombie-Finisher Teammate Elevation on Buildings: Teammates who die or get finished by zombies inside or on top of any building/upper floor now stay visibly UP on the exact same floor alongside the finisher zombies!\n• ✨ Removed All Web Marks: Eliminated all blue highlights, browser labels, web install badges, hover tooltips & focus rings while keeping the iPhone/PC link and Android APK running smoothly!',
+  },
+  tr: {
+    release_notes_v168: '• 🏗️ Çok Katlı İnşaat, Çatı ve Bina Üstü Yapı Düzeltmesi: Çatılar, 2./3.+ katlar ve mevcut binaların üstüne inşaat/taret yerleştirme artık alta düşmeden doğruca ÜSTTE sabitlenir!\n• 🤖 Gerçek 3D Görüş Hattı Akıllı Savunmalar: Otomatik taretler ve mayınlar artık yalnızca zombileri doğrudan gördüklerinde ateş eder — duvar, kapalı kapı, tavan veya tepelerin arkasından asla ateş etmez!\n• 🧱 Binalarda Ölen / Finisher Yiyen Arkadaş Yüksekliği Düzeltildi: Herhangi bir bina veya üst katta ölen/finisher yiyen arkadaşın ve zombiler artık alta düşmeden seninle aynı katta kalır!\n• ✨ Tüm Web İşaretleri Kaldırıldı: Mavi vurgular, tarayıcı yazıları ve web butonları tamamen kaldırıldı; iPhone/PC bağlantısı ve Android APK sorunsuz çalışmaya devam eder!',
+  },
+  fr: {
+    release_notes_v168: '• 🏗️ Construction Multi-Étages, Toits & Sur Tous les Bâtiments : les toits, 2e/3e+ étages et constructions/tourelles sur n’importe quel bâtiment se placent désormais proprement EN HAUT sans tomber au sol !\n• 🤖 Défenses Intelligentes avec Vraie Ligne de Vue 3D : les tourelles et mines ne tirent que lorsqu’elles voient réellement un zombie — jamais à travers murs, portes fermées, plafonds ou collines !\n• 🧱 Position des Amis Morts / Finisher sur les Bâtiments Corrigée : un ami tué ou fini par des zombies dans/sur un bâtiment reste en haut à votre étage avec les zombies !\n• ✨ Suppression Totale des Marques Web : plus aucun contour bleu, texte navigateur ni bouton web tout en gardant le lien iPhone/PC et l’APK Android 100 % fluides !',
+  },
+  es: {
+    release_notes_v168: '• 🏗️ Arreglo Total de Techos, 2.º Piso y Construcción Sobre Cualquier Edificio: techos, pisos superiores y torretas/mesas sobre edificios existentes ahora se colocan arriba con precisión y nunca debajo.\n• 🤖 Defensas Inteligentes con Línea de Visión 3D Real: las torretas y minas solo disparan cuando ven directamente a un zombi, jamás a través de paredes, puertas cerradas, techos o colinas.\n• 🧱 Posición de Amigos Muertos / Finisher en Edificios Corregida: si un amigo muere o recibe finisher en un edificio o piso superior, permanece arriba contigo en el mismo piso.\n• ✨ Eliminadas Todas las Marcas Web: adiós reflejos azules, textos de navegador y botones web manteniendo enlace iPhone/PC y APK Android impecables.',
+  },
+  de: {
+    release_notes_v168: '• 🏗️ Mehrgeschoss-, Dach- & Gebäude-Oberbau-Fix: Dächer, 2./3.+ Stockwerke sowie Bauen und Geschütze auf JEDEM Gebäude rasten jetzt sauber OBEN ein statt darunter zu landen!\n• 🤖 Echte 3D-Sichtlinie für Smarte Verteidigung: Geschütztürme & Minen feuern nur noch bei freier Sicht auf Zombies — niemals durch Wände, geschlossene Türen, Decken oder Hügel!\n• 🧱 Fix für tote / Finisher-Freunde auf Gebäuden: Freunde, die in oder auf einem Gebäude sterben oder einen Zombie-Finisher erhalten, bleiben auf demselben Stockwerk oben bei dir!\n• ✨ Alle Web-Markierungen entfernt: Keine blauen Klick-Rahmen, Browser-Hinweise oder Web-Buttons mehr — iPhone/PC-Link und Android-APK laufen reibungslos!',
+  },
+  ru: {
+    release_notes_v168: '• 🏗️ Исправление крыш, 2-го этажа и стройки на любых зданиях: крыши, верхние этажи и турели/верстаки на крышах любых зданий теперь ставятся точно СВЕРХУ и не проваливаются вниз!\n• 🤖 Умная защита с реальным 3D-обзором: турели и мины стреляют только при прямой видимости зомби — больше никакой стрельбы сквозь стены, закрытые двери, перекрытия и холмы!\n• 🧱 Исправлена высота погибшего друга при смерти и Finisher на зданиях: на любом этаже и крыше друг и зомби остаются наверху рядом с вами!\n• ✨ Убраны все веб-метки: нет синих рамок, браузерных надписей и веб-кнопок — ссылка для iPhone/ПК и Android APK работают идеально!',
+  },
+  fa: {
+    release_notes_v168: '• 🏗️ رفع کامل مشکل ساخت سقف، طبقه دوم و ساخت‌وساز روی همه ساختمان‌ها: ساخت سقف، طبقات بالا و قرار دادن برجک و وسایل روی بام هر ساختمانی دقیقاً در بالا ثبت می‌شود و دیگر به پایین نمی‌افتد!\n• 🤖 اصلاح دفاع‌های هوشمند با دید سه‌بعدی واقعی: برجک‌های خودکار و مین‌ها فقط وقتی زامبی را مستقیم می‌بینند شلیک می‌کنند — هرگز از پشت دیوار، درِ بسته، سقف یا تپه شلیک نمی‌کنند!\n• 🧱 رفع مشکل افتادن دوست هنگام مرگ یا Finisher زامبی روی ساختمان‌ها: در هر ساختمان یا طبقه بالایی، دوست شما و زامبی‌ها در همان طبقه بالا کنار شما می‌مانند!\n• ✨ حذف کامل تمام نشانه‌های وب: تمام کادرهای آبی، نوشته‌های مرورگر و دکمه‌های وب حذف شدند در حالی که لینک آیفون/کامپیوتر و فایل APK کاملاً روان کار می‌کنند!',
+  },
+};
+
 for (const code of Object.keys(DICT)) {
   if (EXTRA_I18N[code]) Object.assign(DICT[code], EXTRA_I18N[code]);
   if (EXTRA_I18N_V180[code]) Object.assign(DICT[code], EXTRA_I18N_V180[code]);
   if (EXTRA_I18N_V1801[code]) Object.assign(DICT[code], EXTRA_I18N_V1801[code]);
+  if (EXTRA_I18N_V181[code]) Object.assign(DICT[code], EXTRA_I18N_V181[code]);
 }
 
 let _currentLang = 'ar';

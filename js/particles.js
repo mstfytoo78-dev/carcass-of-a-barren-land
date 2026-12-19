@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { hasLineOfSight } from './utils.js';
+import { hasLineOfSight, pointInCollider } from './utils.js';
 
 const MAX_P = 320;
 
@@ -219,20 +219,37 @@ export class Particles {
     }
     if (addPool && this.G && this.G.terrain) {
       const gx = x + nx * 0.45, gz = z + nz * 0.45;
-      const gy = this.G.terrain.getHeight(gx, gz);
-      const cInfo = this.G.caves ? this.G.caves.floorInfoAt(gx, gz, y) : null;
-      const surfY = cInfo ? cInfo.floorY : ((y > gy + 0.4 && y < gy + 3.8) ? gy : Math.min(y - 0.05, gy));
-      this.bloodPool(gx, cInfo ? surfY : Math.max(gy, surfY), gz, 0.55 + Math.min(0.65, count * 0.03), count >= 16);
+      const surfY = this._surfaceHeightAt(gx, gz, y);
+      this.bloodPool(gx, surfY, gz, 0.55 + Math.min(0.65, count * 0.03), count >= 16);
     }
   }
 
-  // Persistent physical terrain-conforming blood puddle (drapes cleanly along exact hill slopes & angles + Co-Op synced!)
+  _surfaceHeightAt(x, z, refY) {
+    const G = this.G;
+    const cInfo = (G && G.caves) ? G.caves.floorInfoAt(x, z, refY) : null;
+    let h = cInfo ? cInfo.floorY : (G && G.terrain ? G.terrain.getHeight(x, z) : refY);
+    if (G && G.grid) {
+      const cols = G.grid.query(x, z, 1.8);
+      const maxSurf = refY + 0.45;
+      for (let i = 0; i < cols.length; i++) {
+        const c = cols[i];
+        if (!c || c.disabled || c.top === undefined || c.top > maxSurf) continue;
+        if (cInfo && c.top > cInfo.ceilY + 0.5) continue;
+        if (c.minY !== undefined && refY < c.minY - 0.55) continue;
+        const pad = c.solid ? 0.16 : 0.04;
+        if (pointInCollider(x, z, c, pad) && c.top > h) h = c.top;
+      }
+    }
+    return h;
+  }
+
+  // Persistent physical terrain-conforming blood puddle (drapes cleanly along exact hill slopes & stays ON building floors + Co-Op synced!)
   bloodPool(x, y, z, radius = 0.78, dark = false, fromNet = false) {
     if (!this.scene) return null;
     const terr = this.G && this.G.terrain;
     const terrH = terr ? terr.getHeight(x, z) : y;
     const cInfo = (this.G && this.G.caves) ? this.G.caves.floorInfoAt(x, z, y) : null;
-    const onFlat = !!cInfo || (terr && y > terrH + 0.22);
+    const onFlat = !!cInfo || (terr && y > terrH + 0.08);
     const baseY = onFlat ? y : terrH;
 
     // Broadcast significant ground blood pools to Co-Op teammates (throttled cleanly to avoid flood!)
@@ -528,6 +545,7 @@ export class Particles {
       }
       if (!lb.settled) {
         const sdt = Math.min(dt, 0.05);
+        const prevY = lb.y;
         lb.vy -= 18.0 * sdt;
         lb.x += lb.vx * sdt;
         lb.y += lb.vy * sdt;
@@ -538,8 +556,7 @@ export class Particles {
         if (Math.random() < sdt * 16) {
           this.burst(lb.x, lb.y, lb.z, 0x8f0d0d, 1, 1.2, 12, 0.55, 0.35);
         }
-        const cInfo = G && G.caves ? G.caves.floorInfoAt(lb.x, lb.z, lb.y) : null;
-        const gh = cInfo ? cInfo.floorY : (G && G.terrain ? G.terrain.getHeight(lb.x, lb.z) : 0);
+        const gh = this._surfaceHeightAt(lb.x, lb.z, Math.max(prevY, lb.y));
         if (lb.y <= gh + 0.08) {
           lb.y = gh + 0.08;
           if (!lb.bounced && Math.abs(lb.vy) > 2.2) {

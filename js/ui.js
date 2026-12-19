@@ -24,11 +24,10 @@ const SHOP_WEAPON_IDS = new Set([
 ]);
 
 const CURRENT_RELEASE_NOTES = [
-  '• 🔫 إصلاح شامل للأسلحة وصورها البيضاء في الخزنة والمتجر: عادت ألوان الشوتقن والقوس والمضرب والرمح والمطرقة الحقيقية، مع تصحيح مسكة السنايبر (فوق الكتف الأيمن بدون اختراق الرأس)، وتوجيه الرشاشات والقوس بشكل واقعي!',
-  '• ✨ إزالة العلامة الزرقاء عند النقر على القوائم في الويب (الملف الشخصي، الإعدادات، الخزنة وغيرها).',
-  '• 🤝 حل مشكلة دخول الأصدقاء التلقائي (Co-Op): بمجرد بدء المضيف للعالم يدخل أصدقاؤه معه تلقائياً بدون تعليق!',
-  '• ➕ نظام وضع المصاب والإنعاش الطبي المتزامن: عند سقوطك مع أصدقائك لا تموت فوراً — يمكنك الزحف ببطء والدم ينقص تدريجياً (سواء تزحف أو ثابت)، وتظهر علامة ➕ فوقك ليعالجك صديقك باستخدام أدويته (ضمادة أو حقيبة إسعاف)!',
-  '• 🎤 تخصيص أزرار المايك والشات والسماعة بحرية في محرر التحكم + تحسين حركة الزحف لتكون ناعمة بدون أي أخطاء + ترجمة شاملة للغات الـ 8!',
+  '• 🏗️ إصلاح شامل للبناء (الأسقف والطابق الثاني وفوق أي مبنى): أصبح بناء الأسقف وإكمال الطابق الثاني والثالث — والبناء ووضع الأدوات فوق أسطح جميع المباني الموجودة في العالم — يثبت للأعلى بدقة بدون أن ينزل أسفل الأرض!',
+  '• 🤖 تصحيح الدفاعات الذكية (خط رؤية حقيقي 3D): الأبراج الآلية والألغام لا تطلق النار أو تتفعل من وراء الجدران أو الأبواب المغلقة أو الأسقف أو التلال — تطلق فقط عندما ترى الزومبي فعلياً!',
+  '• 🧱 إصلاح مكان الصديق عند الموت أو الـ Finisher فوق المباني: عند موت صديقك أو تنفيذ الزومبي لفنش عليه داخل أو فوق أي مبنى أو طابق علوي، يبقى الصديق والزومبي فوق معك على نفس الطابق بدون سقوط للأسفل!',
+  '• ✨ إزالة جميع علامات الويب بالكامل: إزالة كل التحديدات الزرقاء ونصوص المتصفح وتلميحات الفأرة وأزرار الويب، مع استمرار العمل بسلاسة على رابط الآيفون والكمبيوتر وملف APK وترجمة شاملة للغات الـ 8!',
 ].join('\n');
 
 const DEFAULT_FOOT = {
@@ -132,6 +131,7 @@ export class UI {
     this._bindTouchControls();
     this._bindKeyboardMouse();
     this._enableDragScroll();
+    this._suppressBrowserMarks();
     this.syncProfileUI();
     this.renderSquadKillBar(false);
     this.renderLobbyWardrobe();
@@ -140,6 +140,21 @@ export class UI {
     this.syncMultiplayerUI();
     this.applyTouchVisibility();
     this.applyTouchLayouts();
+  }
+
+  _suppressBrowserMarks() {
+    if (typeof document === 'undefined' || document._zsMarksClean) return;
+    document._zsMarksClean = true;
+    document.addEventListener('contextmenu', (e) => {
+      const tag = e.target && e.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      e.preventDefault();
+    });
+    document.addEventListener('dragstart', (e) => { e.preventDefault(); });
+    document.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('button, [role="button"]') : null;
+      if (btn && typeof btn.blur === 'function') setTimeout(() => { try { btn.blur(); } catch {} }, 0);
+    }, true);
   }
 
   // Finger drag-to-scroll fallback for every scrollable panel (inventory, crafting, trader shop,

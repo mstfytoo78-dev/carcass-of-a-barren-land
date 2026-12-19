@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { part, mergeGeometries, clamp } from './utils.js';
+import { part, mergeGeometries, clamp, pointInCollider } from './utils.js';
 import { WATER } from './terrain.js';
 import { ITEMS, BUILD_MATS, BUILD_PIECES } from './items.js';
 import { tr } from './i18n.js';
@@ -9,6 +9,7 @@ const box = (w, h, d, c, o = {}) => part(new THREE.BoxGeometry(w, h, d), c, o);
 const GRID = 3.0;
 const WALL_H = 2.8;
 const FOUND_H = 0.28;
+const ROOF_H = 0.22;
 
 function campfireGeo() {
   const P = [];
@@ -411,13 +412,47 @@ export class Structures {
     }
   }
 
+  // Exact walkable support surface at (x,z) matching player's elevation refY:
+  // checks caves, terrain, ALL world building floors/upper-floors/roofs, and player foundations/roofs!
+  _getSupportSurfaceAt(x, z, refY, ignoreStruct = null) {
+    const cInfo = this.G.caves ? this.G.caves.floorInfoAt(x, z, refY) : null;
+    let h = cInfo ? cInfo.floorY : (this.G.terrain ? this.G.terrain.getHeight(x, z) : 0);
+    if (!this.grid) return h;
+    const cols = this.grid.query(x, z, 2.6);
+    const maxSurf = refY + 1.65;
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      if (!c || c.disabled || c.top === undefined || c.top > maxSurf) continue;
+      if (ignoreStruct && c.ref === ignoreStruct) continue;
+      if (cInfo && c.top > cInfo.ceilY + 0.5) continue;
+      const r = c.ref;
+      let isWalkableSurf = false;
+      if (r && (r.kind === 'floor' || r.kind === 'ceiling')) {
+        isWalkableSurf = true;
+      } else if (r && r.kind === 'structure' && r.type === 'freebuild' && (r.piece === 'foundation' || r.piece === 'roof')) {
+        isWalkableSurf = true;
+      } else if (c.isCeiling && !c.isStairStep) {
+        if (!r || (r.kind !== 'building' && r.kind !== 'structure')) {
+          isWalkableSurf = true;
+        } else if (r.kind === 'building' && (c.hx || 0) >= 0.8 && (c.hz || 0) >= 0.8) {
+          isWalkableSurf = true;
+        }
+      }
+      if (!isWalkableSurf) continue;
+      if (pointInCollider(x, z, c, 0.18) && c.top > h) {
+        h = c.top;
+      }
+    }
+    return h;
+  }
+
   load(saved) {
     if (!saved) return;
     for (const s of saved) {
       if (s.type === 'freebuild' && s.piece && s.mat) {
         this.placeFreeBuild(s.piece, s.mat, s.x, s.y !== undefined ? s.y : this.G.terrain.getHeight(s.x, s.z), s.z, s.rot || 0, s.hp, s.uid);
       } else {
-        this.place(s.type, s.x, s.z, s.rot || 0, s.hp, s.uid);
+        this.place(s.type, s.x, s.z, s.rot || 0, s.hp, s.uid, s.y);
       }
     }
   }
@@ -438,29 +473,30 @@ export class Structures {
   _rebuildPlaceableColliders(s) {
     this._clearStructColliders(s);
     const { type, x, y, z, rot } = s;
+    const minY = y - 0.10;
     if (type === 'workbench') {
-      s.col = this.grid.add({ kind: 'obb', x, z, hx: 0.90, hz: 0.50, cos: Math.cos(rot), sin: Math.sin(rot), top: y + 0.96, ref: s });
+      s.col = this.grid.add({ kind: 'obb', x, z, hx: 0.90, hz: 0.50, cos: Math.cos(rot), sin: Math.sin(rot), minY, top: y + 0.96, ref: s });
       s.cols.push(s.col);
     } else if (type === 'wall') {
-      s.col = this.grid.add({ kind: 'obb', x, z, hx: 1.35, hz: 0.28, cos: Math.cos(rot), sin: Math.sin(rot), top: y + 1.36, ref: s });
+      s.col = this.grid.add({ kind: 'obb', x, z, hx: 1.35, hz: 0.28, cos: Math.cos(rot), sin: Math.sin(rot), minY, top: y + 1.36, ref: s });
       s.cols.push(s.col);
     } else if (type === 'campfire') {
-      s.col = this.grid.add({ kind: 'circle', x, z, r: 0.65, top: y + 0.45, ref: s });
+      s.col = this.grid.add({ kind: 'circle', x, z, r: 0.65, minY, top: y + 0.45, ref: s });
       s.cols.push(s.col);
     } else if (type === 'torch_post') {
-      s.col = this.grid.add({ kind: 'circle', x, z, r: 0.22, ref: s });
+      s.col = this.grid.add({ kind: 'circle', x, z, r: 0.22, minY, top: y + 2.45, ref: s });
       s.cols.push(s.col);
     } else if (type === 'turret') {
-      s.col = this.grid.add({ kind: 'circle', x, z, r: 0.55, top: y + 1.25, ref: s });
+      s.col = this.grid.add({ kind: 'circle', x, z, r: 0.55, minY, top: y + 1.25, ref: s });
       s.cols.push(s.col);
     } else if (type === 'bed') {
-      s.col = this.grid.add({ kind: 'obb', x, z, hx: 0.56, hz: 1.05, cos: Math.cos(rot), sin: Math.sin(rot), top: y + 0.55, ref: s });
+      s.col = this.grid.add({ kind: 'obb', x, z, hx: 0.56, hz: 1.05, cos: Math.cos(rot), sin: Math.sin(rot), minY, top: y + 0.55, ref: s });
       s.cols.push(s.col);
     } else if (type === 'landmine') {
-      s.col = this.grid.add({ kind: 'circle', x, z, r: 0.35, solid: false, ref: s });
+      s.col = this.grid.add({ kind: 'circle', x, z, r: 0.35, minY, top: y + 0.16, solid: false, ref: s });
       s.cols.push(s.col);
     } else if (type === 'spikes') {
-      s.col = this.grid.add({ kind: 'circle', x, z, r: 0.9, solid: false, ref: s });
+      s.col = this.grid.add({ kind: 'circle', x, z, r: 0.9, minY, top: y + 0.85, solid: false, ref: s });
       s.cols.push(s.col);
     }
   }
@@ -487,7 +523,7 @@ export class Structures {
     if (piece === 'foundation') {
       addOBB(0, 0, GRID / 2, GRID / 2, y + FOUND_H, true, 0, y - 0.20, true);
     } else if (piece === 'roof') {
-      addOBB(0, 0, GRID / 2 + 0.08, GRID / 2 + 0.08, y + 0.22, true, 0, y - 0.04, true);
+      addOBB(0, 0, GRID / 2 + 0.08, GRID / 2 + 0.08, y + ROOF_H, true, 0, y - 0.04, true);
     } else if (piece === 'wall_full') {
       addOBB(0, edgeZ, GRID / 2, 0.18, y + WALL_H, true, 0, y - 0.15);
     } else if (piece === 'wall_win') {
@@ -516,10 +552,10 @@ export class Structures {
     s.col = s.cols[0] || null;
   }
 
-  place(type, x, z, rot, hp, uid = null) {
+  place(type, x, z, rot, hp, uid = null, yOverride = undefined) {
     const geo = this.geos[type];
     if (!geo) return null;
-    const y = this.G.terrain.getHeight(x, z);
+    const y = Number.isFinite(yOverride) ? yOverride : this.G.terrain.getHeight(x, z);
     const mesh = new THREE.Mesh(geo, this.mat);
     mesh.position.set(x, y, z);
     mesh.rotation.y = rot;
@@ -988,8 +1024,10 @@ export class Structures {
     const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
     const x = player.pos.x + fx * dist;
     const z = player.pos.z + fz * dist;
-    const y = this.G.terrain.getHeight(x, z);
-    const valid = y > WATER + 0.35 && this.G.terrain.slope(x, z) < 0.88;
+    const terrainY = this.G.terrain.getHeight(x, z);
+    const y = this._getSupportSurfaceAt(x, z, player.pos.y, null);
+    const onBuilding = y > terrainY + 0.14;
+    const valid = y > WATER + 0.25 && (onBuilding || this.G.terrain.slope(x, z) < 0.88);
     this.ghostPos.set(x, y, z);
     this.ghostRot = player.yaw;
     this.ghostValid = valid;
@@ -1000,7 +1038,7 @@ export class Structures {
     this.ghostMat.color.set(valid ? 0x33ff88 : 0xff3344);
   }
 
-  // v1.7.9.5 Free-Move & Smart Grid-Snap ghost preview + Aimed Built Structure detector for 🔨 Construction Hammer!
+  // v1.8.1 Multi-Story, Roof & Build-On-Any-Building Free-Move / Grid-Snap ghost preview + Aimed Built Structure detector!
   updateBuildGhost(player) {
     const moving = this.movingStruct;
     const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
@@ -1021,18 +1059,10 @@ export class Structures {
       this._setGhostMesh(`item_${moving.type}`, geo);
       this.ghostType = 'freebuild';
       const baseY = t.getHeight(rawX, rawZ);
-      let y = baseY;
-      for (let i = 0; i < this.list.length; i++) {
-        const s = this.list[i];
-        if (!s || s === moving || s.type !== 'freebuild') continue;
-        if (s.piece !== 'foundation' && s.piece !== 'roof') continue;
-        if (Math.hypot(s.x - rawX, s.z - rawZ) <= 1.75) {
-          const topY = s.piece === 'foundation' ? s.y + FOUND_H : s.y + 0.22;
-          if (Math.abs(topY - player.pos.y) < 3.2 && topY > y) y = topY;
-        }
-      }
+      const y = this._getSupportSurfaceAt(rawX, rawZ, player.pos.y, moving);
+      const onBuilding = y > baseY + 0.14;
       const rot = player.yaw + (this.buildRotDeg * Math.PI / 180);
-      const valid = baseY > WATER + 0.25 && t.slope(rawX, rawZ) < 0.92;
+      const valid = y > WATER + 0.25 && (onBuilding || t.slope(rawX, rawZ) < 0.92);
       this.ghostPos.set(rawX, y, rawZ);
       this.ghostRot = rot;
       this.ghostValid = valid;
@@ -1089,47 +1119,158 @@ export class Structures {
       t.getHeight(sampleX + 1.35, sampleZ + 1.35)
     );
 
-    let snapFloorY = null;
-    let bestD = this.freeMove ? 2.35 : 3.6;
+    // Detect exact walkable floor/roof/world-building surface under the aim point AND under the player's feet!
+    const playerSurfY = this._getSupportSurfaceAt(player.pos.x, player.pos.z, player.pos.y, moving);
+    const aimSurfY = this._getSupportSurfaceAt(sampleX, sampleZ, player.pos.y, moving);
+    const aimOnBuilding = aimSurfY > baseY + 0.14;
+    const playerOnBuilding = playerSurfY > (t.getHeight(player.pos.x, player.pos.z) + 0.24) && Math.abs(player.pos.y - playerSurfY) < 1.45;
+
+    // Find closest player-built foundation/roof STRICTLY at the player's CURRENT floor elevation!
+    // (Prioritizes vertical match so a 1st-floor foundation 3m below NEVER steals snap when building on Floor 2, 3, 4...!)
+    let snapDeck = null;
+    let bestDeckScore = Infinity;
+    const maxDeckDist = this.freeMove ? 2.85 : 3.65;
     for (let i = 0; i < this.list.length; i++) {
       const s = this.list[i];
       if (!s || s === moving || s.type !== 'freebuild') continue;
       if (s.piece !== 'foundation' && s.piece !== 'roof') continue;
       const d = Math.hypot(s.x - sampleX, s.z - sampleZ);
-      if (d < bestD) {
-        const topY = s.piece === 'foundation' ? s.y + FOUND_H : s.y + 0.22;
-        if (Math.abs(topY - player.pos.y) < 3.6) {
-          bestD = d;
-          snapFloorY = s.piece === 'foundation' ? s.y : topY;
-        }
+      if (d > maxDeckDist) continue;
+      const topY = s.piece === 'foundation' ? s.y + FOUND_H : s.y + ROOF_H;
+      const dy = Math.abs(topY - player.pos.y);
+      if (dy > 1.75) continue;
+      const score = dy * 4.5 + d;
+      if (score < bestDeckScore) {
+        bestDeckScore = score;
+        snapDeck = { y: s.y, topY, piece: s.piece, s };
       }
+    }
+
+    // Current walkable floor surface for building on Floor 1, 2, 3... OR on top of ANY world building!
+    let currentFloorY = baseY;
+    if (snapDeck) {
+      currentFloorY = snapDeck.topY;
+    } else if (aimOnBuilding) {
+      currentFloorY = aimSurfY;
+    } else if (playerOnBuilding && aimSurfY < playerSurfY - 0.85) {
+      // Standing on a building roof/upper floor aiming slightly past the perimeter -> keep piece UP at roof level!
+      currentFloorY = playerSurfY;
     }
 
     let y = maxCornerY;
     if (piece === 'foundation') {
-      y = snapFloorY !== null ? Math.max(snapFloorY, maxCornerY - 0.15) : maxCornerY;
-    } else if (piece === 'roof') {
-      const floorSurf = snapFloorY !== null ? (snapFloorY + FOUND_H) : Math.max(maxCornerY, player.pos.y);
-      y = floorSurf + WALL_H;
-    } else {
-      if (snapFloorY !== null) {
-        const firstFloor = snapFloorY + FOUND_H;
-        y = player.pos.y > firstFloor + 2.1 ? firstFloor + WALL_H : firstFloor;
+      if (snapDeck && snapDeck.piece === 'foundation') {
+        y = aimOnBuilding ? snapDeck.y : Math.max(snapDeck.y, maxCornerY - 0.15);
+      } else if (aimOnBuilding) {
+        // Place foundation cleanly ON TOP of any world building roof / upper floor!
+        y = aimSurfY;
+      } else if (snapDeck && snapDeck.piece === 'roof') {
+        // Extending a 2nd/3rd-floor deck flush with the roof the player is standing on!
+        y = snapDeck.topY - FOUND_H;
+      } else if (playerOnBuilding) {
+        y = playerSurfY;
       } else {
-        y = baseY;
+        y = maxCornerY;
       }
+    } else if (piece === 'roof') {
+      // Smart multi-story Roof elevation solver:
+      // 1) upperRoofY = caps walls built ON the player's current floor (Floor 1, Floor 2, Floor 3, or walls on top of a world building!)
+      // 2) footRoofY  = finishes/extends the roof deck the player is currently standing ON (e.g. climbed stairs to finish roofing!)
+      const wallPieces = new Set(['wall_full', 'wall_door', 'wall_win', 'corner', 'stairs']);
+      let upperRoofY = null, bestUpperScore = Infinity;
+      let footRoofY = null, bestFootScore = Infinity;
+      const maxReach = GRID + 1.05;
+
+      for (let i = 0; i < this.list.length; i++) {
+        const s = this.list[i];
+        if (!s || s === moving) continue;
+        let cx = s.x, cz = s.z;
+        if (s.type === 'freebuild' && (s.piece === 'wall_full' || s.piece === 'wall_door' || s.piece === 'wall_win')) {
+          const [wx, wz] = this._doorCenterOf(s.x, s.z, s.rot || 0);
+          cx = wx; cz = wz;
+        }
+        const d = Math.hypot(cx - gx, cz - gz);
+        if (d > maxReach) continue;
+
+        if (s.type === 'freebuild' && wallPieces.has(s.piece)) {
+          const topY = (s.y || 0) + WALL_H;
+          const dyBase = Math.abs((s.y || 0) - currentFloorY);
+          const dyFoot = Math.abs(topY - player.pos.y);
+          if (dyBase <= 1.35) {
+            const sc = dyBase * 2.5 + d;
+            if (sc < bestUpperScore) { bestUpperScore = sc; upperRoofY = topY; }
+          }
+          if (dyFoot <= 1.25) {
+            const sc = dyFoot * 2.5 + d;
+            if (sc < bestFootScore) { bestFootScore = sc; footRoofY = topY; }
+          }
+        } else if (s.type === 'wall') {
+          const topY = (s.y || 0) + 2.4;
+          const dyBase = Math.abs((s.y || 0) - currentFloorY);
+          const dyFoot = Math.abs(topY - player.pos.y);
+          if (dyBase <= 1.35 && d < bestUpperScore) { bestUpperScore = d; upperRoofY = topY; }
+          if (dyFoot <= 1.25 && d < bestFootScore) { bestFootScore = d; footRoofY = topY; }
+        } else if (s.type === 'freebuild' && s.piece === 'roof') {
+          const rTop = (s.y || 0) + ROOF_H;
+          const dyUpper = Math.abs((s.y || 0) - (currentFloorY + WALL_H));
+          const dyFoot = Math.abs(rTop - player.pos.y);
+          if (dyUpper <= 1.1 && d >= 0.75) {
+            const sc = dyUpper * 2.5 + d + 0.25;
+            if (sc < bestUpperScore) { bestUpperScore = sc; upperRoofY = s.y; }
+          }
+          if (dyFoot <= 1.25 && d >= 0.75) {
+            const sc = dyFoot * 2.5 + d + 0.25;
+            if (sc < bestFootScore) { bestFootScore = sc; footRoofY = s.y; }
+          }
+        }
+      }
+
+      // Also detect adjacent world building roofs/ceilings so roofs can extend seamlessly off ANY world building!
+      if (footRoofY === null && this.grid && playerOnBuilding) {
+        const wCols = this.grid.query(gx, gz, GRID * 0.5 + 1.2);
+        for (let i = 0; i < wCols.length; i++) {
+          const c = wCols[i];
+          if (!c || c.disabled || c.top === undefined || !c.isCeiling || c.isStairStep) continue;
+          if (!c.ref || (c.ref.kind !== 'ceiling' && c.ref.kind !== 'building')) continue;
+          const dyFoot = Math.abs(c.top - player.pos.y);
+          if (dyFoot <= 1.05) {
+            footRoofY = c.top - ROOF_H;
+            break;
+          }
+        }
+      }
+
+      if (upperRoofY !== null && footRoofY !== null) {
+        const footOccupied = !!this._checkPieceOverlap('roof', gx, footRoofY, gz, rot, moving);
+        y = ((player.pitch || 0) < -0.22 && !footOccupied) ? footRoofY : upperRoofY;
+      } else if (upperRoofY !== null) {
+        y = upperRoofY;
+      } else if (footRoofY !== null) {
+        y = footRoofY;
+      } else {
+        y = currentFloorY + WALL_H;
+      }
+    } else {
+      // Walls, Door-Walls, Window-Walls, Corners, Stairs & Doors ALWAYS sit cleanly on currentFloorY
+      // (Floor 1, Floor 2, Floor 3+, or ON TOP OF any existing world building/roof — NEVER below!)
+      y = currentFloorY;
     }
 
-    // Smart doorway snap for Doors: snaps flush into nearby wall_door frame OR empty/broken world doorway!
+    // Smart doorway snap for Doors: snaps flush into same-floor wall_door frame OR empty/broken world doorway!
     if (piece === 'door') {
-      let bestFrame = null, bestFD = this.freeMove ? 2.1 : 3.6;
+      let bestFrame = null, bestFScore = Infinity;
+      const maxFD = this.freeMove ? 2.1 : 3.6;
       for (let i = 0; i < this.list.length; i++) {
         const s = this.list[i];
         if (!s || s === moving || s.type !== 'freebuild' || s.piece !== 'wall_door') continue;
-        if (Math.abs((s.y || 0) - player.pos.y) > 2.4) continue;
+        const dy = Math.abs((s.y || 0) - player.pos.y);
+        if (dy > 1.85) continue;
         const [fxW, fzW] = this._doorCenterOf(s.x, s.z, s.rot || 0);
         const fd = Math.hypot(fxW - rawX, fzW - rawZ);
-        if (fd < bestFD) { bestFD = fd; bestFrame = s; }
+        if (fd < maxFD) {
+          const score = dy * 3.0 + fd;
+          if (score < bestFScore) { bestFScore = score; bestFrame = s; }
+        }
       }
       if (bestFrame) {
         gx = bestFrame.x;
@@ -1146,10 +1287,11 @@ export class Structures {
             const dr = b.doors[di];
             const dwx = (dr.outX + dr.inX) * 0.5;
             const dwz = (dr.outZ + dr.inZ) * 0.5;
+            const dwy = dr.y !== undefined ? dr.y : (b.baseY || baseY);
             const fd = Math.hypot(dwx - rawX, dwz - rawZ);
-            if (fd < bestWDist && Math.abs((b.baseY || 0) - player.pos.y) < 2.6) {
+            if (fd < bestWDist && Math.abs(dwy - player.pos.y) < 2.2) {
               bestWDist = fd;
-              bestWD = { x: dwx, y: b.baseY || baseY, z: dwz, rot: Math.atan2(dr.outX - dr.inX, dr.outZ - dr.inZ) };
+              bestWD = { x: dwx, y: dwy, z: dwz, rot: Math.atan2(dr.outX - dr.inX, dr.outZ - dr.inZ) };
             }
           }
         }
@@ -1166,7 +1308,7 @@ export class Structures {
     const pDef = BUILD_PIECES.find(p => p.id === piece);
     const mDef = BUILD_MATS.find(m => m.id === matId);
     const hasRes = moving ? true : !!(pDef && mDef && this.G.inv.has(mDef.res, pDef.cost));
-    const groundOk = baseY > WATER + 0.2;
+    const groundOk = Math.max(baseY, y) > WATER + 0.2;
     const overlapReason = this._checkPieceOverlap(piece, gx, y, gz, rot, moving);
     const roofSupported = piece !== 'roof' || this._hasRoofSupport(gx, y, gz, rot, moving);
 
@@ -1198,7 +1340,7 @@ export class Structures {
   }
 
   // Structural support check: a roof CANNOT float in mid-air — it must rest on at least one
-  // wall (full/door/window/corner/legacy wall), staircase, or connect to an adjacent already-supported roof!
+  // wall (full/door/window/corner/legacy wall), staircase, adjacent supported roof, OR world building wall/roof!
   _hasRoofSupport(gx, y, gz, rot = 0, ignoreStruct = null) {
     const half = GRID * 0.5; // 1.5m
     const wallPieces = new Set(['wall_full', 'wall_door', 'wall_win', 'corner', 'stairs']);
@@ -1221,16 +1363,29 @@ export class Structures {
           const edgeZ = -GRID / 2;
           const wx = s.x + edgeZ * Math.sin(sr);
           const wz = s.z + edgeZ * Math.cos(sr);
-          if (Math.hypot(wx - gx, wz - gz) <= half + 0.95) return true;
+          if (Math.hypot(wx - gx, wz - gz) <= half + 1.05) return true;
         } else {
           // corner or stairs: centered on (s.x, s.z)
-          if (Math.hypot(s.x - gx, s.z - gz) <= half + 1.25) return true;
+          if (Math.hypot(s.x - gx, s.z - gz) <= half + 1.30) return true;
         }
       } else if (s.piece === 'roof') {
         // Adjacent supported roof tile at same elevation (bridges across room cleanly!)
         if (Math.abs((s.y || 0) - y) <= 0.65) {
           const d = Math.hypot(s.x - gx, s.z - gz);
-          if (d >= 0.9 && d <= GRID + 0.75) return true;
+          if (d >= 0.85 && d <= GRID + 0.85) return true;
+        }
+      }
+    }
+    // Also allow structural support from ANY world building wall, roof, or upper-floor slab!
+    if (this.grid) {
+      const cols = this.grid.query(gx, gz, half + 1.5);
+      for (let i = 0; i < cols.length; i++) {
+        const c = cols[i];
+        if (!c || c.disabled || !c.solid || c.top === undefined || !c.ref) continue;
+        const k = c.ref.kind;
+        if (k !== 'building' && k !== 'ceiling' && k !== 'wall') continue;
+        if (Math.abs(c.top - y) <= 0.95 || (c.isCeiling && Math.abs(c.top - (y + ROOF_H)) <= 0.95)) {
+          if (pointInCollider(gx, gz, c, half + 0.45)) return true;
         }
       }
     }
@@ -1242,7 +1397,7 @@ export class Structures {
     if (!this.G.inv.has(this.ghostType)) return false;
     const placedType = this.ghostType;
     this.G.inv.remove(placedType, 1);
-    const created = this.place(placedType, this.ghostPos.x, this.ghostPos.z, this.ghostRot);
+    const created = this.place(placedType, this.ghostPos.x, this.ghostPos.z, this.ghostRot, undefined, null, this.ghostPos.y);
     if (this.G.mp) this.G.mp.broadcastStructurePlace(placedType, this.ghostPos.x, this.ghostPos.y, this.ghostPos.z, this.ghostRot, 'place', created ? created.uid : '');
     this.G.audio.place();
     if (this.G.ach) {
@@ -1344,12 +1499,13 @@ export class Structures {
 
   spawnRemotePiece(type, x, y, z, yaw, mat, silent = false, uid = null) {
     try {
-      const nx = Number(x) || 0, ny = Number(y) || 0, nz = Number(z) || 0, nrot = Number(yaw) || 0;
+      const nx = Number(x) || 0, nz = Number(z) || 0, nrot = Number(yaw) || 0;
+      const hasY = y !== undefined && y !== null && Number.isFinite(Number(y));
+      const ny = hasY ? Number(y) : (this.G.terrain ? this.G.terrain.getHeight(nx, nz) : 0);
       if (uid && this.list.some(s => s && s.uid === uid)) return null;
       if (mat === 'place') {
-        const gy = this.G.terrain ? this.G.terrain.getHeight(nx, nz) : ny;
-        if (this._hasStructureAt(type, null, nx, gy, nz)) return null;
-        const created = this.place(type, nx, nz, nrot, undefined, uid);
+        if (this._hasStructureAt(type, null, nx, ny, nz)) return null;
+        const created = this.place(type, nx, nz, nrot, undefined, uid, ny);
         if (!silent && created && this.G.audio) this.G.audio.place();
         return created;
       } else {
@@ -1397,10 +1553,11 @@ export class Structures {
     if (!Array.isArray(arr)) return;
     for (const s of arr) {
       if (!s) continue;
+      const sy = s.y !== undefined ? s.y : (this.G.terrain ? this.G.terrain.getHeight(s.x, s.z) : 0);
       if (s.type === 'freebuild' && s.piece && s.mat) {
-        this.spawnRemotePiece(s.piece, s.x, s.y !== undefined ? s.y : this.G.terrain.getHeight(s.x, s.z), s.z, s.rot || 0, s.mat, true, s.uid);
+        this.spawnRemotePiece(s.piece, s.x, sy, s.z, s.rot || 0, s.mat, true, s.uid);
       } else if (s.type) {
-        this.spawnRemotePiece(s.type, s.x, s.y || 0, s.z, s.rot || 0, 'place', true, s.uid);
+        this.spawnRemotePiece(s.type, s.x, sy, s.z, s.rot || 0, 'place', true, s.uid);
       }
     }
   }
@@ -1418,12 +1575,12 @@ export class Structures {
             this.G.particles.fire(s.x, s.y + (s.type === 'campfire' ? 0.35 : 2.55), s.z);
           }
         }
-        if (s.type === 'campfire' && d2 < 4.5 * 4.5 && p.hp > 0 && p.hp < 100 && p.food > 20) {
+        if (s.type === 'campfire' && d2 < 4.5 * 4.5 && Math.abs(p.pos.y - s.y) < 3.0 && p.hp > 0 && p.hp < 100 && p.food > 20) {
           p.hp = Math.min(100, p.hp + dt * 2.5);
         }
       } else if (s.type === 'campfire') {
         const d = Math.hypot(p.pos.x - s.x, p.pos.z - s.z);
-        if (d < 4.5 && p.hp > 0 && p.hp < 100 && p.food > 20) {
+        if (d < 4.5 && Math.abs(p.pos.y - s.y) < 3.0 && p.hp > 0 && p.hp < 100 && p.food > 20) {
           p.hp = Math.min(100, p.hp + dt * 2.5);
         }
       }
@@ -1438,7 +1595,7 @@ export class Structures {
         if (Number.isFinite(hpVal)) out.hp = Math.round(hpVal);
         return out;
       }
-      return { uid: s.uid, type: s.type, x: s.x, z: s.z, rot: s.rot, hp: Math.round(hpVal) };
+      return { uid: s.uid, type: s.type, x: s.x, y: s.y, z: s.z, rot: s.rot, hp: Math.round(hpVal) };
     });
   }
 }

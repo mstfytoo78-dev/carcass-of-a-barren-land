@@ -1259,6 +1259,23 @@ export class Zombies {
     return null;
   }
 
+  _supportFloorAt(x, z, refY) {
+    const cInfo = (this.G && this.G.caves) ? this.G.caves.floorInfoAt(x, z, refY) : null;
+    let h = cInfo ? cInfo.floorY : (this.terrain ? this.terrain.getHeight(x, z) : refY);
+    if (!this.grid) return h;
+    const fCols = this.grid.query(x, z, 1.8);
+    const maxSurf = refY + 0.85;
+    for (let fi = 0; fi < fCols.length; fi++) {
+      const fc = fCols[fi];
+      if (!fc || fc.disabled || fc.top === undefined || fc.top > maxSurf) continue;
+      if (cInfo && fc.top > cInfo.ceilY + 0.5) continue;
+      if (fc.minY !== undefined && refY < fc.minY - 0.65) continue;
+      const pad = fc.solid ? 0.22 : 0.05;
+      if (pointInCollider(x, z, fc, pad) && fc.top > h) h = fc.top;
+    }
+    return h;
+  }
+
   _assignFinisherRoles(victim) {
     const ROLE_ORDER = ['arm_ripper', 'leg_taker', 'head_drinker', 'brawler_a', 'brawler_b'];
     const taken = new Set();
@@ -1268,7 +1285,8 @@ export class Zombies {
       const z = this.list[i];
       if (!z.alive || z.sleeping || z.wakeT > 0) continue;
       const d = Math.hypot(z.pos.x - victim.pos.x, z.pos.z - victim.pos.z);
-      if (d > 16.0 || Math.abs(z.pos.y - victim.pos.y) > 3.5) continue;
+      // Strict same-floor elevation check (1.85m) so 1st-floor zombies NEVER steal finisher roles on a 2nd-floor player!
+      if (d > 16.0 || Math.abs(z.pos.y - victim.pos.y) > 1.85) continue;
       if (z._finVictimKey === victim.key && z._finRole && ROLE_ORDER.includes(z._finRole) && !taken.has(z._finRole)) {
         taken.add(z._finRole);
         if (z._finRole === 'brawler_a') victim.brawlerA = z;
@@ -1363,13 +1381,29 @@ export class Zombies {
     const sdx = spotX - z.pos.x, sdz = spotZ - z.pos.z;
     const sDist = Math.hypot(sdx, sdz);
     const inSpot = sDist < 0.65;
+    const prevX = z.pos.x, prevZ = z.pos.z;
+    const refY = Math.max(z.pos.y, victim.pos.y);
     if (sDist > 0.22) {
       const moveSpd = (z.crawling ? z.spec.chase * 0.6 : z.spec.chase * 1.38) * (isGuest ? 0.85 : 1.0);
       const step = Math.min(sDist, moveSpd * dt);
       z.pos.x += (sdx / (sDist || 1)) * step;
       z.pos.z += (sdz / (sDist || 1)) * step;
-      z.pos.y = this.terrain ? this.terrain.getHeight(z.pos.x, z.pos.z) : victim.pos.y;
+      if (this.grid) {
+        resolveCollisions(this.grid, z.pos, 0.36 * (z.spec.scale || 1), null, null, refY);
+      }
     }
+    // Keep finisher zombies UP on ANY building floor/roof with the victim (NEVER dropping to ground terrain underneath!)
+    let surfY = this._supportFloorAt(z.pos.x, z.pos.z, refY);
+    if (victim.pos.y > surfY + 1.15) {
+      const vSurf = this._supportFloorAt(victim.pos.x, victim.pos.z, victim.pos.y);
+      if (vSurf > surfY + 0.8) {
+        z.pos.x = prevX;
+        z.pos.z = prevZ;
+        surfY = this._supportFloorAt(z.pos.x, z.pos.z, refY);
+      }
+      if (victim.pos.y > surfY + 1.15) surfY = victim.pos.y;
+    }
+    z.pos.y = surfY;
 
     const desiredYaw = inSpot
       ? Math.atan2(lookX - z.pos.x, lookZ - z.pos.z)
@@ -2115,9 +2149,9 @@ export class Zombies {
           }
         }
       }
-      // spike trap damage
+      // spike trap damage (same-floor vertical check so 2nd-floor spikes never hit 1st-floor zombies!)
       for (const s of G.structures.list) {
-        if (s.type === 'spikes' && Math.hypot(z.pos.x - s.x, z.pos.z - s.z) < 1.1) {
+        if (s.type === 'spikes' && Math.abs(z.pos.y - s.y) < 1.65 && Math.hypot(z.pos.x - s.x, z.pos.z - s.z) < 1.1) {
           z.hp -= 24 * dt;
           if (Math.random() < dt * 3) G.particles.blood(z.pos.x, z.pos.y + 0.5, z.pos.z, false);
           G.structures.damage(s, 4 * dt);
@@ -2128,15 +2162,8 @@ export class Zombies {
 
       z.pos.x = clamp(z.pos.x, -LIMIT, LIMIT);
       z.pos.z = clamp(z.pos.z, -LIMIT, LIMIT);
-      // Support building floors (so upper-floor zombies stay on their floor!)
-      let zh = this.terrain.getHeight(z.pos.x, z.pos.z);
-      const fCols = this.grid.query(z.pos.x, z.pos.z, 1.2);
-      for (let fi = 0; fi < fCols.length; fi++) {
-        const fc = fCols[fi];
-        if (!fc.disabled && fc.top !== undefined && fc.top <= z.pos.y + 0.7 && pointInCollider(z.pos.x, z.pos.z, fc, 0)) {
-          if (fc.top > zh) zh = fc.top;
-        }
-      }
+      // Support building floors & player-built roofs/stairs (so upper-floor zombies stay on their floor!)
+      const zh = this._supportFloorAt(z.pos.x, z.pos.z, z.pos.y);
 
       // Swimming vs Drowning Zombies in deep water!
       const waterDepth = WATER - zh;
