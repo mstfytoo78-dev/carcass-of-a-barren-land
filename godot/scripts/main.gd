@@ -2,18 +2,20 @@ extends Node3D
 class_name ZombieGame
 
 # Zombie Dayjur 2.0 — Main Coordinator (Godot 4.4 + Native Jolt Physics)
+# Orchestrates 3D PUBG-Style Lobby + Full-Height Vault <-> Live Jolt Physics Combat Arena + Automated Self-Test.
 
+var profile: PlayerProfile
 var sfx: SfxGen
 var world: WorldBuilder
 var player: PlayerController
 var vehicle: TacticalVehicle
+var lobby: LobbyManager
 var hud: GameHUD
 
 var _sun: DirectionalLight3D
 var _env: WorldEnvironment
-var _lobby_cam: Camera3D
-var _lobby_ang: float = 0.0
 
+var in_lobby: bool = true
 var is_playing: bool = false
 var in_vehicle: bool = false
 var kills: int = 0
@@ -30,6 +32,8 @@ func _ready() -> void:
 	physics_engine_name = str(ProjectSettings.get_setting("physics/3d/physics_engine", "Jolt Physics"))
 	_setup_lighting_and_sky()
 
+	profile = PlayerProfile.new()
+
 	sfx = SfxGen.new()
 	add_child(sfx)
 
@@ -39,24 +43,29 @@ func _ready() -> void:
 
 	player = PlayerController.new()
 	add_child(player)
-	player.setup(self, Vector3(0.0, 0.25, 4.5))
+	player.setup(self, Vector3(0.0, 0.25, 4.5), profile.outfit_id, profile.lobby_weapon_id)
 
 	vehicle = TacticalVehicle.new()
 	add_child(vehicle)
 	vehicle.setup(self, Vector3(7.5, 0.85, 2.5))
 
-	_lobby_cam = Camera3D.new()
-	_lobby_cam.fov = 65.0
-	_lobby_cam.far = 360.0
-	_lobby_cam.current = true
-	add_child(_lobby_cam)
-
 	hud = GameHUD.new()
 	add_child(hud)
 	hud.setup(self)
 
-	# Pre-populate initial zombies so the compound feels alive immediately
+	lobby = LobbyManager.new()
+	add_child(lobby)
+	lobby.setup(self, profile)
+
+	in_lobby = true
+	is_playing = false
+	hud.set_hud_visible(false)
+
+	# Pre-populate initial zombies so the compound feels alive immediately when entering match
 	_spawn_wave_batch(6)
+
+	if OS.get_cmdline_user_args().has("--selftest"):
+		call_deferred("_run_selftest")
 
 func _setup_lighting_and_sky() -> void:
 	var sky_mat := ProceduralSkyMaterial.new()
@@ -93,19 +102,56 @@ func _setup_lighting_and_sky() -> void:
 	add_child(_sun)
 
 func start_game() -> void:
+	in_lobby = false
 	is_playing = true
 	in_vehicle = false
-	_lobby_cam.current = false
-	player.camera.current = true
-	hud.show_menu(false)
-	hud.show_toast("⚡ مرحباً بك في Zombie Dayjur — Godot 4 + %s!" % physics_engine_name, 3.6)
+	if lobby != null:
+		lobby.set_active(false)
+	if player != null and profile != null:
+		player.apply_outfit(profile.outfit_id)
+		player.setup_loadout(profile.lobby_weapon_id)
+		player.hp = player.max_hp
+		player.stop_emote()
+		player.set_in_vehicle(false)
+		player.camera.current = true
+	if vehicle != null:
+		vehicle.set_occupied(false)
+	if hud != null:
+		hud.rebuild_hotbar()
+		hud.set_hud_visible(true)
+		hud.show_pause(false)
+		hud.show_death(false)
+		hud.show_toast("⚡ مرحباً بك في Zombie Dayjur — Godot 4 + %s!" % physics_engine_name, 3.2)
 
 func toggle_pause() -> void:
-	if not is_playing:
+	if in_lobby or not is_playing:
 		return
 	is_playing = false
-	_lobby_cam.current = true
-	hud.show_menu(true)
+	if hud != null:
+		hud.show_pause(true)
+
+func resume_game() -> void:
+	if in_lobby:
+		return
+	is_playing = true
+	if hud != null:
+		hud.show_pause(false)
+
+func return_to_lobby() -> void:
+	is_playing = false
+	in_lobby = true
+	if in_vehicle and vehicle != null and player != null:
+		in_vehicle = false
+		vehicle.set_occupied(false)
+		player.set_in_vehicle(false)
+	if player != null:
+		player.fire_held = false
+		player.move_input = Vector2.ZERO
+		player.stop_emote()
+	if hud != null:
+		hud.set_hud_visible(false)
+	if lobby != null:
+		lobby.set_active(true)
 
 func toggle_vehicle() -> void:
 	if not is_playing or vehicle == null or player == null:
@@ -167,8 +213,8 @@ func respawn_player() -> void:
 	player.hp = player.max_hp
 	player._grenades = 6
 	for w in player.weapons:
-		if w["id"] != "axe":
-			w["cur"] = w["mag"]
+		if not GameData.is_melee_weapon(str(w["id"])):
+			w["cur"] = int(w["mag"])
 			w["res"] = int(w["mag"]) * 5
 	in_vehicle = false
 	vehicle.set_occupied(false)
@@ -189,11 +235,10 @@ func on_zombie_killed(z: ZombieAI, is_headshot: bool, ragdoll_node: ZombieRagdol
 	kills += 1
 	if is_headshot:
 		hud.show_toast("🎯 إصابة رأس! (+Ragdoll)", 1.3)
-	# Refill a grenade & bit of ammo every 5 kills so combat stays nonstop!
 	if kills % 5 == 0:
 		player._grenades = mini(player._grenades + 2, 12)
 		for w in player.weapons:
-			if w["id"] != "axe":
+			if not GameData.is_melee_weapon(str(w["id"])):
 				w["res"] = mini(int(w["res"]) + int(w["mag"]), int(w["mag"]) * 8)
 		hud.show_toast("🎁 مكافأة %d قتل: +2 قنابل وذخيرة إضافية!" % kills, 2.2)
 
@@ -204,7 +249,6 @@ func on_explosion(center: Vector3, radius: float, force: float, max_dmg: float) 
 	if p_dist < radius * 2.4:
 		player.add_shake(clampf(1.0 - p_dist / (radius * 2.4), 0.15, 1.0))
 
-	# Blast all live zombies into flying articulated Jolt Ragdolls!
 	var snap: Array[ZombieAI] = _zombies.duplicate()
 	for z in snap:
 		if not is_instance_valid(z):
@@ -216,12 +260,10 @@ func on_explosion(center: Vector3, radius: float, force: float, max_dmg: float) 
 			var dir: Vector3 = (diff / maxf(d, 0.1) + Vector3(0.0, 0.72, 0.0)).normalized()
 			z.take_damage(max_dmg * (0.45 + falloff * 0.85), false, dir * force * (0.6 + falloff * 0.9), z.global_position + Vector3(0.0, 1.0, 0.0))
 
-	# Toss existing Jolt ragdolls too!
 	for rd in _ragdolls:
 		if is_instance_valid(rd):
 			rd.apply_blast(center, radius, force * 0.85)
 
-	# Rock the 4-wheel Jolt SUV suspension when explosion hits nearby!
 	if vehicle != null:
 		var vd: Vector3 = vehicle.global_position - center
 		var dist_v: float = vd.length()
@@ -248,25 +290,21 @@ func _spawn_wave_batch(count: int) -> void:
 		_zombies.append(z)
 
 func _process(delta: float) -> void:
-	# Gentle living sky lighting progression
+	if in_lobby:
+		return
+
 	_time_of_day = fmod(_time_of_day + delta * 0.0022, 1.0)
 	var sun_elev: float = lerpf(-22.0, -68.0, absf(sin(_time_of_day * PI)))
 	_sun.rotation_degrees = Vector3(sun_elev, -35.0 + _time_of_day * 180.0, 0.0)
 
 	if not is_playing:
-		# Cinematic orbiting showcase camera over the live 3D compound while in Start Menu!
-		_lobby_ang += delta * 0.24
-		_lobby_cam.global_position = Vector3(cos(_lobby_ang) * 20.0, 10.5, sin(_lobby_ang) * 20.0 - 4.0)
-		_lobby_cam.look_at(Vector3(-4.0, 2.2, -6.0), Vector3.UP)
 		return
 
-	# Gentle passive HP regeneration out of combat
 	if _regen_delay > 0.0:
 		_regen_delay -= delta
 	elif player.hp > 0.0 and player.hp < player.max_hp:
 		player.hp = minf(player.max_hp, player.hp + delta * 4.5)
 
-	# Keep steady zombie waves coming
 	_spawn_timer -= delta
 	if _spawn_timer <= 0.0:
 		_spawn_timer = 5.5
@@ -274,3 +312,102 @@ func _process(delta: float) -> void:
 			wave += 1
 			_spawn_wave_batch(5 + mini(wave, 5))
 			hud.show_toast("🌊 بدأت الموجة %d!" % wave, 2.2)
+
+func _assert_test(cond: bool, msg: String) -> bool:
+	if not cond:
+		printerr("=== SELFTEST FAIL: %s ===" % msg)
+		get_tree().quit(1)
+		return false
+	return true
+
+func _run_selftest() -> void:
+	print("=== SELFTEST START (Phase 1 — Lobby, Vault, Weapons, IK, Emotes & Fall Physics) ===")
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	if not _assert_test(in_lobby and lobby != null and lobby.active, "Lobby should be active on startup"):
+		return
+	if not _assert_test(lobby.camera != null and lobby.camera.current, "Lobby camera should be current"):
+		return
+
+	# 1. Test Vault open + all 3 tabs + all 6 outfits + all 14 weapons + all 8 emotes + hero rotation!
+	lobby.open_vault(true)
+	await get_tree().process_frame
+	if not _assert_test(lobby.vault_open, "Vault should be open"):
+		return
+
+	lobby.select_vault_tab("outfits")
+	for o in GameData.get_outfits():
+		lobby.equip_outfit(str(o["id"]))
+		await get_tree().process_frame
+	lobby.equip_outfit("crimson")
+	var expected_jacket: Color = GameData.get_outfit("crimson")["jacket"] as Color
+	if not _assert_test(lobby.hero.get_jacket_color().is_equal_approx(expected_jacket), "Lobby hero jacket should match crimson outfit"):
+		return
+
+	lobby.select_vault_tab("weapons")
+	for w in GameData.get_weapons():
+		lobby.equip_weapon(str(w["id"]))
+		lobby.rotate_hero(0.25)
+		await get_tree().process_frame
+	lobby.equip_weapon("sniper")
+	await get_tree().process_frame
+
+	lobby.select_vault_tab("emotes")
+	for e in GameData.get_emotes():
+		lobby.trigger_emote(str(e["id"]))
+		await get_tree().process_frame
+	lobby.open_vault(false)
+	await get_tree().process_frame
+
+	# 2. Enter match & verify Outfit sync across 3P AND FP Arms!
+	start_game()
+	await get_tree().process_frame
+	await get_tree().physics_frame
+	if not _assert_test(is_playing and not in_lobby and player.camera.current, "Match should start with player camera active"):
+		return
+	if not _assert_test(player.get_tp_jacket_color().is_equal_approx(expected_jacket), "3P rig jacket should match crimson outfit"):
+		return
+	if not _assert_test(player.get_fp_jacket_color().is_equal_approx(expected_jacket), "FP arms sleeves should match crimson outfit"):
+		return
+
+	# 3. Cycle every equipped in-game weapon in 3P & 1P, fire, scope, inspect & emote!
+	for i in range(player.weapons.size()):
+		player.select_weapon(i)
+		player.fire_once()
+		await get_tree().physics_frame
+	player.toggle_view() # Switch to 1st-person arms view
+	await get_tree().physics_frame
+	player.trigger_idle_inspect()
+	await get_tree().physics_frame
+	player.toggle_view() # Back to 3rd-person
+	player.play_emote("hiphop")
+	await get_tree().physics_frame
+	if not _assert_test(player.is_emoting(), "Player should be emoting"):
+		return
+	player.stop_emote()
+	await get_tree().physics_frame
+
+	# 4. Verify Fall-Damage & Landing Roll Rules (<2m nothing, 2..3.5m roll/0 dmg, >3.5m roll + scaled dmg)
+	player.hp = 100.0
+	var r1: Dictionary = player.evaluate_landing(10.0, 8.8) # drop 1.2m
+	if not _assert_test(not bool(r1["roll"]) and float(r1["damage"]) == 0.0 and player.hp == 100.0, "1.2m drop must do 0 damage and no roll"):
+		return
+	var r2: Dictionary = player.evaluate_landing(10.0, 7.2) # drop 2.8m
+	if not _assert_test(bool(r2["roll"]) and float(r2["damage"]) == 0.0 and player.hp == 100.0 and player.is_rolling(), "2.8m drop must trigger roll with 0 damage"):
+		return
+	player._roll_t = 0.0
+	var r3: Dictionary = player.evaluate_landing(10.0, 4.5) # drop 5.5m
+	if not _assert_test(bool(r3["roll"]) and float(r3["damage"]) > 0.0 and player.hp < 100.0, "5.5m drop must trigger roll AND fall damage"):
+		return
+
+	# 5. Pause -> Return to Lobby
+	toggle_pause()
+	await get_tree().process_frame
+	return_to_lobby()
+	await get_tree().process_frame
+	if not _assert_test(in_lobby and lobby.active and lobby.camera.current, "Return to lobby should reactivate lobby cleanly"):
+		return
+
+	print("=== SELFTEST PASS ===")
+	get_tree().quit(0)

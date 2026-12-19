@@ -1,7 +1,7 @@
 extends CanvasLayer
 class_name GameHUD
 
-# Native Arabic Multi-Touch HUD + Start/Pause/Death Overlays + Sniper Scope
+# Native Arabic Multi-Touch Gameplay HUD + Pause/Death Overlays + Dynamic N-Weapon Hotbar + 8-Dance Picker + Sniper Scope
 # Uses Godot 4 SystemFont (Noto Sans Arabic + HarfBuzz BiDi) & true per-finger multi-touch (ZERO blue focus marks!).
 
 var game = null
@@ -12,9 +12,11 @@ var _root: Control
 var _hud_group: Control
 var _foot_group: Control
 var _drive_group: Control
-var _menu_overlay: Control
+var _pause_overlay: Control
 var _death_overlay: Control
 var _scope_overlay: Control
+var _hotbar_container: Control
+var _emote_bar: Panel
 
 var _lbl_engine: Label
 var _lbl_stats: Label
@@ -46,18 +48,19 @@ func setup(g) -> void:
 	game = g
 	layer = 10
 	_build_theme()
-	_sb_hotbar_active = _mk_style(Color(0.88, 0.44, 0.10, 0.94), Color(1.0, 0.88, 0.35, 1.0), 12, 3)
+	_sb_hotbar_active = _mk_style(Color(0.88, 0.44, 0.10, 0.94), Color(1.0, 0.88, 0.35, 1.0), 10, 3)
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.focus_mode = Control.FOCUS_NONE
 	_root.theme = _theme
 	add_child(_root)
 
 	_build_scope_overlay()
 	_build_gameplay_hud()
-	_build_start_menu()
+	_build_pause_menu()
 	_build_death_menu()
-	show_menu(true)
+	set_hud_visible(false)
 
 func _build_theme() -> void:
 	_theme = Theme.new()
@@ -123,12 +126,12 @@ func _build_scope_overlay() -> void:
 	_scope_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_scope_overlay)
 
-	# Dark peripheral vignette borders + crisp sniper crosslines
 	var h_line := ColorRect.new()
 	h_line.color = Color(0.05, 0.05, 0.05, 0.9)
 	h_line.anchor_left = 0.0; h_line.anchor_right = 1.0
 	h_line.anchor_top = 0.5; h_line.anchor_bottom = 0.5
 	h_line.offset_top = -1.5; h_line.offset_bottom = 1.5
+	h_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scope_overlay.add_child(h_line)
 
 	var v_line := ColorRect.new()
@@ -136,6 +139,7 @@ func _build_scope_overlay() -> void:
 	v_line.anchor_left = 0.5; v_line.anchor_right = 0.5
 	v_line.anchor_top = 0.0; v_line.anchor_bottom = 1.0
 	v_line.offset_left = -1.5; v_line.offset_right = 1.5
+	v_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scope_overlay.add_child(v_line)
 
 	var dot := ColorRect.new()
@@ -143,6 +147,7 @@ func _build_scope_overlay() -> void:
 	dot.anchor_left = 0.5; dot.anchor_right = 0.5
 	dot.anchor_top = 0.5; dot.anchor_bottom = 0.5
 	dot.offset_left = -4; dot.offset_right = 4; dot.offset_top = -4; dot.offset_bottom = 4
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scope_overlay.add_child(dot)
 
 func _build_gameplay_hud() -> void:
@@ -154,7 +159,7 @@ func _build_gameplay_hud() -> void:
 	# Top-Left Status Panel (HP + Wave/Kills + Jolt Physics FPS badge)
 	var top_l := Panel.new()
 	top_l.anchor_left = 0.0; top_l.anchor_top = 0.0
-	top_l.offset_left = 28; top_l.offset_top = 16; top_l.offset_right = 320; top_l.offset_bottom = 114
+	top_l.offset_left = 24; top_l.offset_top = 14; top_l.offset_right = 316; top_l.offset_bottom = 110
 	top_l.add_theme_stylebox_override("panel", _mk_style(Color(0.06, 0.09, 0.14, 0.78), Color(0.95, 0.52, 0.12, 0.55), 14, 2))
 	top_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_group.add_child(top_l)
@@ -164,42 +169,48 @@ func _build_gameplay_hud() -> void:
 	_lbl_engine.position = Vector2(12, 8)
 	_lbl_engine.add_theme_font_size_override("font_size", 15)
 	_lbl_engine.add_theme_color_override("font_color", Color(0.98, 0.78, 0.25))
+	_lbl_engine.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_l.add_child(_lbl_engine)
 
 	_lbl_stats = Label.new()
 	_lbl_stats.text = "☠️ القتل: 0   •   🌊 الموجة: 1"
 	_lbl_stats.position = Vector2(12, 34)
 	_lbl_stats.add_theme_font_size_override("font_size", 17)
+	_lbl_stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_l.add_child(_lbl_stats)
 
 	var hp_bg := ColorRect.new()
 	hp_bg.color = Color(0.15, 0.16, 0.18, 0.9)
-	hp_bg.position = Vector2(12, 68)
+	hp_bg.position = Vector2(12, 66)
 	hp_bg.size = Vector2(266, 18)
+	hp_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_l.add_child(hp_bg)
 
 	_hp_fill = ColorRect.new()
 	_hp_fill.color = Color(0.88, 0.18, 0.18, 1.0)
-	_hp_fill.position = Vector2(12, 68)
+	_hp_fill.position = Vector2(12, 66)
 	_hp_fill.size = Vector2(266, 18)
+	_hp_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_l.add_child(_hp_fill)
 
 	# Top-Center Ammo / Speed & Toast Banner
 	_lbl_ammo = Label.new()
 	_lbl_ammo.anchor_left = 0.5; _lbl_ammo.anchor_right = 0.5; _lbl_ammo.anchor_top = 0.0
-	_lbl_ammo.offset_left = -180; _lbl_ammo.offset_right = 180; _lbl_ammo.offset_top = 18; _lbl_ammo.offset_bottom = 52
+	_lbl_ammo.offset_left = -200; _lbl_ammo.offset_right = 200; _lbl_ammo.offset_top = 16; _lbl_ammo.offset_bottom = 50
 	_lbl_ammo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_lbl_ammo.add_theme_font_size_override("font_size", 21)
 	_lbl_ammo.add_theme_color_override("font_color", Color(1.0, 0.96, 0.85))
+	_lbl_ammo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_group.add_child(_lbl_ammo)
 
 	_lbl_toast = Label.new()
 	_lbl_toast.anchor_left = 0.5; _lbl_toast.anchor_right = 0.5; _lbl_toast.anchor_top = 0.0
-	_lbl_toast.offset_left = -260; _lbl_toast.offset_right = 260; _lbl_toast.offset_top = 60; _lbl_toast.offset_bottom = 96
+	_lbl_toast.offset_left = -270; _lbl_toast.offset_right = 270; _lbl_toast.offset_top = 56; _lbl_toast.offset_bottom = 92
 	_lbl_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_lbl_toast.add_theme_font_size_override("font_size", 18)
 	_lbl_toast.add_theme_color_override("font_color", Color(0.45, 0.98, 0.62))
 	_lbl_toast.visible = false
+	_lbl_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_group.add_child(_lbl_toast)
 
 	# Top-Right Sandbox Physics + Pause Buttons
@@ -218,6 +229,7 @@ func _build_gameplay_hud() -> void:
 		cr.color = Color(1.0, 1.0, 1.0, 0.92)
 		cr.position = Vector2(rect_spec[0], rect_spec[1])
 		cr.size = Vector2(rect_spec[2], rect_spec[3])
+		cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_crosshair.add_child(cr)
 
 	_hitmarker = Label.new()
@@ -229,6 +241,7 @@ func _build_gameplay_hud() -> void:
 	_hitmarker.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hitmarker.add_theme_font_size_override("font_size", 32)
 	_hitmarker.visible = false
+	_hitmarker.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_group.add_child(_hitmarker)
 
 	# === ON-FOOT CONTROLS ===
@@ -240,7 +253,7 @@ func _build_gameplay_hud() -> void:
 	# Bottom-Left Virtual Joystick Visual
 	_joy_ring = Panel.new()
 	_joy_ring.anchor_left = 0.0; _joy_ring.anchor_top = 1.0; _joy_ring.anchor_right = 0.0; _joy_ring.anchor_bottom = 1.0
-	_joy_ring.offset_left = 46; _joy_ring.offset_top = -208; _joy_ring.offset_right = 202; _joy_ring.offset_bottom = -52
+	_joy_ring.offset_left = 42; _joy_ring.offset_top = -204; _joy_ring.offset_right = 198; _joy_ring.offset_bottom = -48
 	_joy_ring.add_theme_stylebox_override("panel", _mk_style(Color(0.08, 0.12, 0.18, 0.42), Color(1.0, 1.0, 1.0, 0.35), 78, 2))
 	_joy_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_foot_group.add_child(_joy_ring)
@@ -253,7 +266,7 @@ func _build_gameplay_hud() -> void:
 	_joy_ring.add_child(_joy_knob)
 
 	# Right-Side Combat & Physics Action Buttons (PUBG Ergonomic Arc!)
-	_add_touch_btn(_foot_group, "fire", "🔥", [1.0, 1.0, 1.0, 1.0], [-148, -172, -36, -60], Color(0.86, 0.24, 0.10, 0.86), Color(1.0, 0.72, 0.25, 0.95), 36,
+	_add_touch_btn(_foot_group, "fire", "🔥", [1.0, 1.0, 1.0, 1.0], [-146, -172, -34, -60], Color(0.86, 0.24, 0.10, 0.86), Color(1.0, 0.72, 0.25, 0.95), 36,
 		func():
 			if game.player != null:
 				game.player.fire_held = true
@@ -262,25 +275,28 @@ func _build_gameplay_hud() -> void:
 			if game.player != null:
 				game.player.fire_held = false, 56)
 
-	_add_touch_btn(_foot_group, "scope", "🎯", [1.0, 1.0, 1.0, 1.0], [-234, -242, -162, -170], Color(0.12, 0.18, 0.26, 0.80), Color(0.45, 0.85, 1.0, 0.7), 26, func(): game.player.toggle_scope(), Callable(), 36)
-	_add_touch_btn(_foot_group, "jump", "⬆️", [1.0, 1.0, 1.0, 1.0], [-236, -138, -164, -66], Color(0.12, 0.18, 0.26, 0.80), Color(0.9, 0.95, 1.0, 0.45), 26, func(): game.player.jump(), Callable(), 36)
-	_add_touch_btn(_foot_group, "crouch", "🦵", [1.0, 1.0, 1.0, 1.0], [-318, -124, -250, -56], Color(0.12, 0.18, 0.26, 0.80), Color(0.9, 0.95, 1.0, 0.45), 24, func(): game.player.toggle_crouch(), Callable(), 34)
-	_add_touch_btn(_foot_group, "reload", "🔄", [1.0, 1.0, 1.0, 1.0], [-116, -264, -44, -192], Color(0.12, 0.18, 0.26, 0.80), Color(0.95, 0.75, 0.25, 0.6), 26, func(): game.player.start_reload(), Callable(), 36)
-	_add_touch_btn(_foot_group, "grenade", "💣", [1.0, 1.0, 1.0, 1.0], [-194, -326, -122, -254], Color(0.55, 0.22, 0.08, 0.85), Color(1.0, 0.65, 0.2, 0.8), 26, func(): game.player.throw_grenade(), Callable(), 36)
+	_add_touch_btn(_foot_group, "scope", "🎯", [1.0, 1.0, 1.0, 1.0], [-232, -242, -160, -170], Color(0.12, 0.18, 0.26, 0.80), Color(0.45, 0.85, 1.0, 0.7), 26, func(): game.player.toggle_scope(), Callable(), 36)
+	_add_touch_btn(_foot_group, "jump", "⬆️", [1.0, 1.0, 1.0, 1.0], [-234, -138, -162, -66], Color(0.12, 0.18, 0.26, 0.80), Color(0.9, 0.95, 1.0, 0.45), 26, func(): game.player.jump(), Callable(), 36)
+	_add_touch_btn(_foot_group, "crouch", "🦵", [1.0, 1.0, 1.0, 1.0], [-314, -124, -246, -56], Color(0.12, 0.18, 0.26, 0.80), Color(0.9, 0.95, 1.0, 0.45), 24, func(): game.player.toggle_crouch(), Callable(), 34)
+	_add_touch_btn(_foot_group, "reload", "🔄", [1.0, 1.0, 1.0, 1.0], [-114, -264, -42, -192], Color(0.12, 0.18, 0.26, 0.80), Color(0.95, 0.75, 0.25, 0.6), 26, func(): game.player.start_reload(), Callable(), 36)
+	_add_touch_btn(_foot_group, "grenade", "💣", [1.0, 1.0, 1.0, 1.0], [-192, -326, -120, -254], Color(0.55, 0.22, 0.08, 0.85), Color(1.0, 0.65, 0.2, 0.8), 26, func(): game.player.throw_grenade(), Callable(), 36)
 	_add_touch_btn(_foot_group, "view", "👁️", [1.0, 0.0, 1.0, 0.0], [-74, 82, -16, 136], Color(0.12, 0.18, 0.26, 0.80), Color(0.6, 0.85, 1.0, 0.6), 24, func(): game.player.toggle_view(), Callable(), 16)
+	_add_touch_btn(_foot_group, "emote_toggle", "💃", [1.0, 0.0, 1.0, 0.0], [-74, 146, -16, 200], Color(0.28, 0.12, 0.40, 0.86), Color(0.84, 0.52, 1.0, 0.85), 24, func(): toggle_emote_bar(), Callable(), 16)
 	_btn_build_ref = _add_touch_btn(_foot_group, "build", "🧱 بناء", [1.0, 0.0, 1.0, 0.0], [-174, 82, -84, 136], Color(0.28, 0.20, 0.10, 0.82), Color(0.95, 0.65, 0.25, 0.7), 16, func(): game.action_toggle_build(), Callable(), 16)
 
-	# Contextual Enter Car button (appears automatically when standing near the Tactical SUV!)
-	_btn_car_enter = _add_touch_btn(_foot_group, "enter_car", "🚗 ركوب السيارة", [0.5, 1.0, 0.5, 1.0], [-105, -172, 105, -118], Color(0.10, 0.56, 0.26, 0.92), Color(0.45, 1.0, 0.62, 0.9), 20, func(): game.toggle_vehicle(), Callable(), 20)
+	# Contextual Enter Car button
+	_btn_car_enter = _add_touch_btn(_foot_group, "enter_car", "🚗 ركوب السيارة", [0.5, 1.0, 0.5, 1.0], [-105, -182, 105, -128], Color(0.10, 0.56, 0.26, 0.92), Color(0.45, 1.0, 0.62, 0.9), 20, func(): game.toggle_vehicle(), Callable(), 20)
 	_btn_car_enter["node"].visible = false
 
-	# Bottom-Center 5-Slot Weapon Hotbar
-	var labels: Array[String] = ["M4A1", "AKM", "قناص", "مسدس", "فأس"]
-	for i in range(5):
-		var idx: int = i
-		var x0: float = -210.0 + float(i) * 86.0
-		var hb := _add_touch_btn(_foot_group, "wep_" + str(i), labels[i], [0.5, 1.0, 0.5, 1.0], [x0, -68, x0 + 78, -16], Color(0.08, 0.12, 0.18, 0.82), Color(0.6, 0.7, 0.8, 0.45), 16, func(): game.player.select_weapon(idx), Callable(), 12)
-		_hotbar_btns.append(hb)
+	# Quick 8-Dance Picker Bar (pops up cleanly above hotbar when tapping 💃)
+	_build_emote_bar()
+
+	# Dynamic N-Slot Weapon Hotbar Container
+	_hotbar_container = Control.new()
+	_hotbar_container.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hotbar_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_foot_group.add_child(_hotbar_container)
+	rebuild_hotbar()
 
 	# === DRIVING CONTROLS (4-Wheel Jolt SUV!) ===
 	_drive_group = Control.new()
@@ -307,52 +323,107 @@ func _build_gameplay_hud() -> void:
 		func(): game.vehicle.input_brake = 0.0, 18)
 	_add_touch_btn(_drive_group, "exit_car", "🚪 نزول", [1.0, 0.0, 1.0, 0.0], [-174, 82, -16, 138], Color(0.72, 0.20, 0.14, 0.9), Color(1.0, 0.65, 0.45, 0.9), 20, func(): game.toggle_vehicle(), Callable(), 18)
 
-func _build_start_menu() -> void:
-	_menu_overlay = Control.new()
-	_menu_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_menu_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	_root.add_child(_menu_overlay)
+func _build_emote_bar() -> void:
+	var emotes: Array[Dictionary] = GameData.get_emotes()
+	var n: int = emotes.size()
+	var btn_w: float = 58.0
+	var gap: float = 6.0
+	var total_w: float = float(n) * btn_w + float(n - 1) * gap + 16.0
+
+	_emote_bar = Panel.new()
+	_emote_bar.anchor_left = 0.5; _emote_bar.anchor_right = 0.5; _emote_bar.anchor_top = 1.0; _emote_bar.anchor_bottom = 1.0
+	_emote_bar.offset_left = -total_w * 0.5; _emote_bar.offset_right = total_w * 0.5
+	_emote_bar.offset_top = -140; _emote_bar.offset_bottom = -76
+	_emote_bar.add_theme_stylebox_override("panel", _mk_style(Color(0.06, 0.09, 0.16, 0.92), Color(0.84, 0.52, 1.0, 0.78), 16, 2))
+	_emote_bar.visible = false
+	_emote_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_foot_group.add_child(_emote_bar)
+
+	for i in range(n):
+		var em: Dictionary = emotes[i]
+		var eid: String = str(em["id"])
+		var x0: float = 8.0 + float(i) * (btn_w + gap)
+		_add_touch_btn(_emote_bar, "em_" + eid, str(em["icon"]), [0.0, 0.0, 0.0, 1.0], [x0, 7, x0 + btn_w, -7],
+			Color(0.14, 0.18, 0.28, 0.92), Color(0.72, 0.56, 0.95, 0.60), 24,
+			func():
+				_emote_bar.visible = false
+				if game != null and game.player != null:
+					game.player.play_emote(eid), Callable(), 12)
+
+func toggle_emote_bar() -> void:
+	if _emote_bar != null:
+		_emote_bar.visible = not _emote_bar.visible
+
+func rebuild_hotbar() -> void:
+	if _hotbar_container == null:
+		return
+	# Unregister previous hotbar buttons cleanly
+	for hb in _hotbar_btns:
+		_touch_btns.erase(hb)
+		var nd: Node = hb["node"]
+		if is_instance_valid(nd):
+			nd.queue_free()
+	_hotbar_btns.clear()
+
+	if game == null or game.player == null:
+		return
+	var weps: Array[Dictionary] = game.player.weapons
+	var n: int = weps.size()
+	if n <= 0:
+		return
+
+	var slot_w: float = 64.0 if n <= 8 else 58.0
+	var gap: float = 5.0
+	var total_w: float = float(n) * slot_w + float(n - 1) * gap
+	var start_x: float = -total_w * 0.5
+
+	for i in range(n):
+		var idx: int = i
+		var w: Dictionary = weps[i]
+		var x0: float = start_x + float(i) * (slot_w + gap)
+		var txt: String = "%s\n%s" % [str(w["icon"]), str(w["short"])]
+		var hb := _add_touch_btn(_hotbar_container, "wep_" + str(i), txt, [0.5, 1.0, 0.5, 1.0], [x0, -68, x0 + slot_w, -12],
+			Color(0.08, 0.12, 0.18, 0.84), Color(0.6, 0.7, 0.8, 0.45), 13,
+			func(): game.player.select_weapon(idx), Callable(), 10)
+		_hotbar_btns.append(hb)
+
+func _build_pause_menu() -> void:
+	_pause_overlay = Control.new()
+	_pause_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_overlay.visible = false
+	_pause_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.add_child(_pause_overlay)
 
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.03, 0.05, 0.09, 0.68)
-	_menu_overlay.add_child(dim)
+	dim.color = Color(0.03, 0.05, 0.09, 0.72)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pause_overlay.add_child(dim)
 
 	var card := Panel.new()
 	card.anchor_left = 0.5; card.anchor_right = 0.5; card.anchor_top = 0.5; card.anchor_bottom = 0.5
-	card.offset_left = -310; card.offset_right = 310; card.offset_top = -220; card.offset_bottom = 220
-	card.add_theme_stylebox_override("panel", _mk_style(Color(0.07, 0.10, 0.16, 0.94), Color(0.96, 0.54, 0.14, 0.82), 24, 3))
-	_menu_overlay.add_child(card)
+	card.offset_left = -225; card.offset_right = 225; card.offset_top = -145; card.offset_bottom = 145
+	card.add_theme_stylebox_override("panel", _mk_style(Color(0.07, 0.10, 0.16, 0.96), Color(0.96, 0.54, 0.14, 0.85), 22, 3))
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pause_overlay.add_child(card)
 
 	var title := Label.new()
-	title.text = "🧟 Zombie Dayjur 2.0"
+	title.text = "⏸️ إيقاف مؤقت"
 	title.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	title.offset_top = 26; title.offset_bottom = 74
+	title.offset_top = 24; title.offset_bottom = 70
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 36)
+	title.add_theme_font_size_override("font_size", 30)
 	title.add_theme_color_override("font_color", Color(1.0, 0.96, 0.88))
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(title)
 
-	var sub := Label.new()
-	sub.text = "⚡ محرك Godot 4 + فيزياء Jolt Physics الأصلية (60 FPS)"
-	sub.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	sub.offset_top = 80; sub.offset_bottom = 114
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.add_theme_font_size_override("font_size", 19)
-	sub.add_theme_color_override("font_color", Color(1.0, 0.78, 0.28))
-	card.add_child(sub)
+	_add_touch_btn(card, "resume_game", "▶  متابعة اللعب", [0.5, 0.0, 0.5, 0.0], [-160, 96, 160, 158],
+		Color(0.14, 0.62, 0.28, 0.96), Color(0.55, 1.0, 0.65, 0.95), 22,
+		func(): game.resume_game(), Callable(), 18)
 
-	var desc := Label.new()
-	desc.text = "• 🧟 فيزياء Ragdoll حقيقية للزومبي (6 مفاصل تتفاعل مع الطلقات والانفجارات)\n• 🚙 سيارة دفع رباعي Jolt بنظام تعليق 4 عجلات + منصة قفز ودهس زومبي\n• 💣 قنابل ترتد وتتدحرج + براميل متفجرة وصناديق فيزيائية قابلة للتطاير\n• 🏗️ مبنى من طابقين وسطح + بناء فوري (أرضية / جدار / درج) و5 أسلحة 3D"
-	desc.anchor_left = 0.0; desc.anchor_right = 1.0; desc.anchor_top = 0.0; desc.anchor_bottom = 0.0
-	desc.offset_left = 26; desc.offset_right = -26; desc.offset_top = 132; desc.offset_bottom = 300
-	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.add_theme_font_size_override("font_size", 18)
-	desc.add_theme_color_override("font_color", Color(0.88, 0.92, 0.96))
-	card.add_child(desc)
-
-	_add_touch_btn(card, "play_now", "▶ ابدأ اللعب الآن", [0.5, 1.0, 0.5, 1.0], [-170, -96, 170, -28], Color(0.92, 0.42, 0.08, 0.98), Color(1.0, 0.85, 0.35, 1.0), 26, func(): game.start_game(), Callable(), 20)
+	_add_touch_btn(card, "back_lobby", "🏠  اللوبي والخزنة", [0.5, 0.0, 0.5, 0.0], [-160, 178, 160, 240],
+		Color(0.86, 0.42, 0.08, 0.96), Color(1.0, 0.85, 0.35, 0.95), 22,
+		func(): game.return_to_lobby(), Callable(), 18)
 
 func _build_death_menu() -> void:
 	_death_overlay = Control.new()
@@ -364,40 +435,72 @@ func _build_death_menu() -> void:
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.color = Color(0.28, 0.02, 0.02, 0.72)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_death_overlay.add_child(dim)
 
 	var card := Panel.new()
 	card.anchor_left = 0.5; card.anchor_right = 0.5; card.anchor_top = 0.5; card.anchor_bottom = 0.5
-	card.offset_left = -220; card.offset_right = 220; card.offset_top = -125; card.offset_bottom = 125
-	card.add_theme_stylebox_override("panel", _mk_style(Color(0.10, 0.05, 0.07, 0.95), Color(0.95, 0.25, 0.20, 0.85), 22, 3))
+	card.offset_left = -230; card.offset_right = 230; card.offset_top = -145; card.offset_bottom = 145
+	card.add_theme_stylebox_override("panel", _mk_style(Color(0.10, 0.05, 0.07, 0.96), Color(0.95, 0.25, 0.20, 0.88), 22, 3))
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_death_overlay.add_child(card)
 
 	var title := Label.new()
 	title.text = "☠️ لقد سقطت في المعركة!"
 	title.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	title.offset_top = 32; title.offset_bottom = 84
+	title.offset_top = 28; title.offset_bottom = 78
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 30)
+	title.add_theme_font_size_override("font_size", 28)
 	title.add_theme_color_override("font_color", Color(1.0, 0.35, 0.30))
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(title)
 
-	_add_touch_btn(card, "respawn", "🔄 عودة للقتال", [0.5, 1.0, 0.5, 1.0], [-140, -92, 140, -28], Color(0.14, 0.62, 0.28, 0.95), Color(0.55, 1.0, 0.65, 0.95), 24, func(): game.respawn_player(), Callable(), 18)
+	_add_touch_btn(card, "respawn", "🔄  عودة للقتال", [0.5, 0.0, 0.5, 0.0], [-160, 100, 160, 162],
+		Color(0.14, 0.62, 0.28, 0.95), Color(0.55, 1.0, 0.65, 0.95), 22,
+		func(): game.respawn_player(), Callable(), 18)
 
-func show_menu(flag: bool) -> void:
-	_menu_overlay.visible = flag
-	_hud_group.visible = not flag
+	_add_touch_btn(card, "death_lobby", "🏠  العودة للوبي", [0.5, 0.0, 0.5, 0.0], [-160, 182, 160, 242],
+		Color(0.22, 0.26, 0.36, 0.94), Color(0.75, 0.84, 0.96, 0.85), 20,
+		func(): game.return_to_lobby(), Callable(), 18)
+
+func set_hud_visible(flag: bool) -> void:
+	visible = flag
+	if _hud_group != null:
+		_hud_group.visible = flag
+	if not flag:
+		if _pause_overlay != null:
+			_pause_overlay.visible = false
+		if _death_overlay != null:
+			_death_overlay.visible = false
+		if _scope_overlay != null:
+			_scope_overlay.visible = false
+		if _emote_bar != null:
+			_emote_bar.visible = false
+		_release_all_touches()
+
+func show_pause(flag: bool) -> void:
+	if _pause_overlay != null:
+		_pause_overlay.visible = flag
+	if _hud_group != null:
+		_hud_group.visible = not flag
 	if flag:
-		_death_overlay.visible = false
+		if _emote_bar != null:
+			_emote_bar.visible = false
 		_scope_overlay.visible = false
 		_release_all_touches()
 
 func show_death(flag: bool) -> void:
-	_death_overlay.visible = flag
+	if _death_overlay != null:
+		_death_overlay.visible = flag
 	if flag:
+		if _emote_bar != null:
+			_emote_bar.visible = false
 		_scope_overlay.visible = false
 		_release_all_touches()
 
 func show_toast(msg: String, dur: float = 2.6) -> void:
+	if _lbl_toast == null:
+		return
 	_lbl_toast.text = msg
 	_lbl_toast.visible = true
 	_toast_t = dur
@@ -413,7 +516,9 @@ func _release_all_touches() -> void:
 	for b in _touch_btns:
 		if bool(b["pressed"]):
 			b["pressed"] = false
-			(b["node"] as Panel).add_theme_stylebox_override("panel", b["sb_idle"])
+			var nd: Panel = b["node"]
+			if is_instance_valid(nd):
+				nd.add_theme_stylebox_override("panel", b["sb_idle"])
 			var cb: Callable = b["on_up"]
 			if cb.is_valid():
 				cb.call()
@@ -433,6 +538,9 @@ func _hit_test_btn(pos: Vector2) -> Dictionary:
 	return {}
 
 func _input(event: InputEvent) -> void:
+	if not visible or game == null or game.in_lobby:
+		return
+
 	if event is InputEventScreenTouch:
 		var ev := event as InputEventScreenTouch
 		if ev.pressed:
@@ -445,7 +553,7 @@ func _input(event: InputEvent) -> void:
 				if cb.is_valid():
 					cb.call()
 				return
-			if game == null or not game.is_playing:
+			if not game.is_playing:
 				return
 			var vw: float = get_viewport().get_visible_rect().size.x
 			if not game.in_vehicle and ev.position.x < vw * 0.45 and _joy_finger == -1:
@@ -459,7 +567,9 @@ func _input(event: InputEvent) -> void:
 				var btn: Dictionary = _finger_to_btn[ev.index]
 				_finger_to_btn.erase(ev.index)
 				btn["pressed"] = false
-				(btn["node"] as Panel).add_theme_stylebox_override("panel", btn["sb_idle"])
+				var nd: Panel = btn["node"]
+				if is_instance_valid(nd):
+					nd.add_theme_stylebox_override("panel", btn["sb_idle"])
 				var cb_up: Callable = btn["on_up"]
 				if cb_up.is_valid():
 					cb_up.call()
@@ -474,7 +584,7 @@ func _input(event: InputEvent) -> void:
 		var dg := event as InputEventScreenDrag
 		if dg.index == _joy_finger:
 			_update_joystick(dg.position)
-		elif dg.index == _look_finger and game != null and game.is_playing:
+		elif dg.index == _look_finger and game.is_playing:
 			if game.in_vehicle and game.vehicle != null:
 				game.vehicle.look_delta(dg.relative.x * 0.005, dg.relative.y * 0.005)
 			elif game.player != null:
@@ -493,7 +603,7 @@ func _input(event: InputEvent) -> void:
 					if cb.is_valid():
 						cb.call()
 					return
-				if game != null and game.is_playing and not game.in_vehicle:
+				if game.is_playing and not game.in_vehicle:
 					game.player.fire_held = true
 					game.player.fire_once()
 			else:
@@ -501,18 +611,20 @@ func _input(event: InputEvent) -> void:
 					var btn: Dictionary = _finger_to_btn[-99]
 					_finger_to_btn.erase(-99)
 					btn["pressed"] = false
-					(btn["node"] as Panel).add_theme_stylebox_override("panel", btn["sb_idle"])
+					var nd: Panel = btn["node"]
+					if is_instance_valid(nd):
+						nd.add_theme_stylebox_override("panel", btn["sb_idle"])
 					var cb_up: Callable = btn["on_up"]
 					if cb_up.is_valid():
 						cb_up.call()
-				elif game != null and game.player != null:
+				elif game.player != null:
 					game.player.fire_held = false
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			if game != null and game.is_playing and not game.in_vehicle:
+			if game.is_playing and not game.in_vehicle:
 				game.player.toggle_scope()
 
 	elif event is InputEventMouseMotion:
-		if _mouse_captured and game != null and game.is_playing:
+		if _mouse_captured and game.is_playing:
 			var mm := event as InputEventMouseMotion
 			if game.in_vehicle and game.vehicle != null:
 				game.vehicle.look_delta(mm.relative.x * 0.003, mm.relative.y * 0.003)
@@ -521,7 +633,9 @@ func _input(event: InputEvent) -> void:
 
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var ke := event as InputEventKey
-		if game == null or not game.is_playing:
+		if not game.is_playing:
+			if ke.keycode == KEY_ESCAPE and _pause_overlay.visible:
+				game.resume_game()
 			return
 		match ke.keycode:
 			KEY_SPACE: game.player.jump()
@@ -531,11 +645,16 @@ func _input(event: InputEvent) -> void:
 			KEY_V: game.player.toggle_view()
 			KEY_E: game.toggle_vehicle()
 			KEY_B: game.action_toggle_build()
+			KEY_H: toggle_emote_bar()
 			KEY_1: game.player.select_weapon(0)
 			KEY_2: game.player.select_weapon(1)
 			KEY_3: game.player.select_weapon(2)
 			KEY_4: game.player.select_weapon(3)
 			KEY_5: game.player.select_weapon(4)
+			KEY_6: game.player.select_weapon(5)
+			KEY_7: game.player.select_weapon(6)
+			KEY_8: game.player.select_weapon(7)
+			KEY_9: game.player.select_weapon(8)
 			KEY_ESCAPE: game.toggle_pause()
 
 func _update_joystick(touch_pos: Vector2) -> void:
@@ -564,7 +683,7 @@ func _process(delta: float) -> void:
 		if _toast_t <= 0.0:
 			_lbl_toast.visible = false
 
-	if game == null or not game.is_playing:
+	if not visible or game == null or not game.is_playing:
 		return
 
 	# Desktop WASD polling fallback (when not using touch joystick)
@@ -581,7 +700,6 @@ func _process(delta: float) -> void:
 			game.vehicle.input_throttle = kt
 			game.vehicle.input_brake = 1.0 if Input.is_key_pressed(KEY_SPACE) else 0.0
 
-	# Live HUD updates
 	var fps: int = int(Engine.get_frames_per_second())
 	_lbl_engine.text = "⚡ %s • %d FPS" % [game.physics_engine_name, fps]
 	_lbl_stats.text = "☠️ القتل: %d   •   🌊 الموجة: %d   •   💣 %d" % [game.kills, game.wave, game.player._grenades]
@@ -596,6 +714,7 @@ func _process(delta: float) -> void:
 		_crosshair.visible = false
 	else:
 		var w: Dictionary = game.player.current_weapon()
+		var wid: String = str(w["id"])
 		if game.player.build_mode:
 			var pnames: Array[String] = ["أرضية/سقف", "جدار", "درج"]
 			_lbl_ammo.text = "🧱 وضع البناء: %s (اضغط 🔥 للتثبيت)" % pnames[game.player.build_piece_idx]
@@ -604,16 +723,15 @@ func _process(delta: float) -> void:
 			(_btn_build_ref["label"] as Label).text = "🧱 بناء"
 			if game.player._reload_t > 0.0:
 				_lbl_ammo.text = "🔄 جاري التلقيم..."
-			elif w["id"] == "axe":
-				_lbl_ammo.text = "🪓 %s (قتال قريب)" % w["name"]
+			elif GameData.is_melee_weapon(wid):
+				_lbl_ammo.text = "%s %s (قتال قريب)" % [str(w["icon"]), str(w["name"])]
 			else:
-				_lbl_ammo.text = "🔫 %s  •  %d / %d" % [w["name"], int(w["cur"]), int(w["res"])]
+				_lbl_ammo.text = "%s %s  •  %d / %d" % [str(w["icon"]), str(w["name"]), int(w["cur"]), int(w["res"])]
 
-		var show_scope: bool = game.player.scoped and w["id"] == "sniper"
+		var show_scope: bool = game.player.scoped and wid == "sniper"
 		_scope_overlay.visible = show_scope
 		_crosshair.visible = not show_scope
 
-		# Show "Enter Car" button automatically whenever player stands within 4.8m of the SUV!
 		var near_car: bool = game.vehicle != null and game.player.global_position.distance_to(game.vehicle.global_position) < 4.8
 		(_btn_car_enter["node"] as Control).visible = near_car
 

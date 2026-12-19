@@ -26,7 +26,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Sync 3D weapon GLBs & game icon into Godot project
+      - name: Sync 3D weapon GLBs, lobby music & game icon into Godot project
         run: |
           mkdir -p godot/assets/models godot/build
           cp assets/m4a1.glb godot/assets/models/
@@ -34,6 +34,9 @@ jobs:
           cp assets/sniper.glb godot/assets/models/
           cp assets/colt-handgun.glb godot/assets/models/
           cp assets/camping-hatchet.glb godot/assets/models/
+          cp assets/cleaver.glb godot/assets/models/
+          cp assets/pkm.glb godot/assets/models/
+          cp assets/lobby_music.mp3 godot/assets/lobby_music.mp3
           cp assets/icons/icon-512.png godot/assets/icon.png
           cp assets/icons/icon-192.png godot/assets/icon_192.png
           ls -lh godot/assets/ godot/assets/models/
@@ -111,22 +114,36 @@ jobs:
           sed -i "s|^keystore/release_user=.*|keystore/release_user=\"${KS_ALIAS}\"|" godot/export_presets.cfg
           sed -i "s|^keystore/release_password=.*|keystore/release_password=\"${KS_PASS}\"|" godot/export_presets.cfg
 
-      - name: Import Godot project assets & verify all GDScript files
+      - name: Import Godot project assets, verify scripts & run headless self-test
         run: |
           /tmp/godot-cache/godot --headless --path godot --import
-          echo "=== Verifying script compilation ==="
+          echo "=== Verifying script compilation (13 GDScript modules) ==="
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/game_data.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/profile.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/sfx_gen.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/weapon_factory.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/character_rig.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/ragdoll.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/world_builder.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/zombie.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/vehicle.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/player.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/lobby.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/hud.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/main.gd
 
+          echo "=== Running automated headless Phase 1 runtime self-test ==="
+          set -o pipefail
+          /tmp/godot-cache/godot --headless --path godot --quit-after 900 -- --selftest 2>&1 | tee /tmp/selftest.log
+          grep -q "SELFTEST PASS" /tmp/selftest.log
+          if grep -E "SCRIPT ERROR|Parse Error|SELFTEST FAIL" /tmp/selftest.log; then
+            echo "Detected runtime/script error during self-test!"
+            exit 1
+          fi
+
       - name: Export signed Release Android APK (ARM64 + Jolt Physics)
         run: |
-          TAG_CLEAN="${GITHUB_REF_NAME:-v2.0.0}"
+          TAG_CLEAN="${GITHUB_REF_NAME:-v2.1.0}"
           APK_OUT="ZombieDayjur-Godot4-Jolt-${TAG_CLEAN}.apk"
           /tmp/godot-cache/godot --headless --path godot --export-release "Android" "${GITHUB_WORKSPACE}/${APK_OUT}"
           ls -lh "${APK_OUT}"
@@ -150,16 +167,23 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ env.APK_NAME }}
-          name: "Zombie Dayjur 2.0 — Godot 4 + Jolt Physics (${{ github.ref_name }})"
+          name: "Zombie Dayjur 2.1 — Godot 4 + Jolt Physics (${{ github.ref_name }})"
           prerelease: true
           body: |
-            ## ⚡ Zombie Dayjur 2.0 — نسخة محرك Godot 4 + فيزياء Jolt Physics (تجريبية)
+            ## ⚡ Zombie Dayjur 2.1 — المرحلة الأولى الكاملة (Godot 4 + Jolt Physics)
 
-            نسخة أندرويد أصلية (Native ARM64 APK) تعمل بمحرك **Godot 4.4** ومحرك فيزياء **Jolt Physics** الحقيقي!
-            يمكن تثبيتها **بجانب** نسختك الحالية `v1.8.1` بدون حذف عوالمك المحفوظة (`com.zombiesurvival.godot`).
+            نسخة أندرويد أصلية (Native ARM64 APK) تعمل بمحرك **Godot 4.4 + فيزياء Jolt Physics** بدون أي علامات ويب أو مربعات تحديد زرقاء!
+            تُثبّت بجانب نسخة الويب `v1.8.1` (`com.zombiesurvival.godot`).
 
-            ### 🔥 أبرز ميزات الفيزياء لتجربتها الآن:
-            - **🧟 فيزياء Ragdoll حقيقية للزومبي (6 مفاصل متصلة):** كل طلقة رأس أو انفجار أو دهس بالسيارة يطير الزومبي بفيزياء سقوط واقعية على السلالم والتلال!
-            - **🚙 سيارة دفع رباعي Jolt 4x4 بنظام تعليق 4 عجلات:** اقترب من السيارة واضغط `🚗 ركوب السيارة` لتجربة التعليق والمنصة والقفز ودهس الزومبي!
-            - **💣 قنابل ترتد وتتدحرج + براميل متفجرة وصناديق فيزيائية:** أطلق على البراميل الحمراء أو ارمِ قنبلة `💣` وشاهد التفاعل المتسلسل!
-            - **🏗️ مبنى من طابقين وسطح + بناء فوري 3D:** اصعد السلالم للسطح وجرّب زر `🧱 بناء` (أرضية/سقف، جدار، درج) + 5 أسلحة 3D حقيقية (`M4A1`, `AKM`, `قناص`, `مسدس`, `فأس`) ومنظور أول/ثالث!
+            ### 🔥 الجديد في المرحلة الأولى (`godot-v2.1.0`):
+            - **🏠 لوبي ثلاثي الأبعاد كامل بأسلوب ببجي موبايل:** منصة دائرية مضيئة، نار مخيم وشرر، جدار أسلحة 3D حقيقي، نافذة زومبي متحركين في الخلف، موسيقى اللوبي، وتدوير الشخصية 360° بالسحب مع ظهور الشخصية بالكامل!
+            - **🧰 خزنة بطول الشاشة الكامل على اليمين:** أزرار التبويب (`👕 ملابس` / `🔫 أسلحة` / `💃 رقصات`) على الحافة اليمنى وقائمة العناصر أمامها مباشرة مع بقاء الشخصية ظاهرة بالكامل على اليسار!
+            - **👕 6 بدلات تكتيكية متزامنة بالكامل:** البدلة المختارة تظهر على الشخصية في اللوبي، وفي المنظور الثالث، وعلى **أذرع وأكمام وأيدي المنظور الأول**!
+            - **🔫 14 سلاحاً بمسكات واقعية دقيقة (2-Bone Arm IK):**
+              - **المسدس:** بيد واحدة ممدودة للأمام على مستوى الصدر/الرأس (ليس مرفوعاً للأعلى).
+              - **القناص:** بيد واحدة على الكتف الأيمن والسبطانة للأعلى/الخلف (تظهر على يسار المشاهد)، ويرتفع للتصويب عند الإطلاق أو المنظار داخل اللعب.
+              - **الفأس والساطور:** الحد الحاد متجه للأمام تماماً مع حركة ضربة واضحة.
+              - **البنادق (M4A1, AKM, PKM, شوتجن):** بمسكة يدين واقعية + 9 شظايا للشوتجن.
+            - **💃 8 رقصات وحركات + فحص تلقائي للسلاح بعد 10 ثوانٍ من السكون** في اللوبي وداخل اللعب!
+            - **🤸 إصلاح فيزياء السقوط والشقلبة:** القفز على نفس الأرض أو المنحدرات (<2م) لا يؤذي أبداً؛ السقوط من `2–3.5م` ينفذ **شقلبة هبوط** بدون ضرر؛ السقوط فوق `3.5م` ينفذ شقلبة + ضرر متدرج!
+            - **🧟‍♂️ كل ميزات فيزياء Jolt:** Ragdoll بـ 6 مفاصل للزومبي، سيارة دفع رباعي بتعليق 4 عجلات، قنابل ترتد وتتدحرج، براميل متفجرة، وبناء فوري!
