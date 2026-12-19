@@ -1,0 +1,8 @@
+.godot/
+build/
+*.apk
+*.keystore
+*.jks
+assets/models/*.glb
+assets/icon.png
+assets/icon_*.png

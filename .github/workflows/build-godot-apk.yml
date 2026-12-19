@@ -1,0 +1,165 @@
+name: Build & Release Godot 4 + Jolt Physics APK
+
+on:
+  push:
+    tags: ['godot-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.4.1"
+  GODOT_RELEASE: "4.4.1-stable"
+  GODOT_TEMPLATE_DIR: "4.4.1.stable"
+
+jobs:
+  build-godot-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Sync 3D weapon GLBs & game icon into Godot project
+        run: |
+          mkdir -p godot/assets/models godot/build
+          cp assets/m4a1.glb godot/assets/models/
+          cp assets/akm.glb godot/assets/models/
+          cp assets/sniper.glb godot/assets/models/
+          cp assets/colt-handgun.glb godot/assets/models/
+          cp assets/camping-hatchet.glb godot/assets/models/
+          cp assets/icons/icon-512.png godot/assets/icon.png
+          cp assets/icons/icon-192.png godot/assets/icon_192.png
+          ls -lh godot/assets/ godot/assets/models/
+
+      - name: Cache Godot 4.4.1 editor & export templates
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/godot-cache
+          key: godot-4.4.1-android-templates-v1
+
+      - name: Download & install Godot 4.4.1 + Android export templates
+        run: |
+          mkdir -p /tmp/godot-cache "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}" "$HOME/.config/godot"
+          if [ ! -f /tmp/godot-cache/godot ]; then
+            curl -fSL "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_RELEASE}_linux.x86_64.zip" -o /tmp/godot.zip
+            unzip -q /tmp/godot.zip -d /tmp/godot-extract
+            mv "/tmp/godot-extract/Godot_v${GODOT_RELEASE}_linux.x86_64" /tmp/godot-cache/godot
+            chmod +x /tmp/godot-cache/godot
+            rm -rf /tmp/godot.zip /tmp/godot-extract
+          fi
+          if [ ! -f /tmp/godot-cache/android_release.apk ]; then
+            curl -fSL "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_RELEASE}_export_templates.tpz" -o /tmp/templates.tpz
+            unzip -q -j /tmp/templates.tpz "templates/android_debug.apk" "templates/android_release.apk" "templates/android_source.zip" "templates/version.txt" -d /tmp/godot-cache/
+            rm -f /tmp/templates.tpz
+          fi
+          cp /tmp/godot-cache/android_debug.apk "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/"
+          cp /tmp/godot-cache/android_release.apk "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/"
+          cp /tmp/godot-cache/android_source.zip "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/"
+          cp /tmp/godot-cache/version.txt "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/"
+          /tmp/godot-cache/godot --version
+
+      - name: Prepare Android signing keystores & Godot editor settings
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS_SECRET: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KS_ALIAS_SECRET: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          # Debug keystore (required by Godot Android exporter)
+          keytool -genkeypair -v -keystore /tmp/debug.keystore \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass android -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+          # Release keystore (uses repo secret if present, otherwise generates a valid RSA-2048 release keystore)
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > /tmp/release.keystore
+            KS_ALIAS="${KS_ALIAS_SECRET:-androiddebugkey}"
+            KS_PASS="${KS_PASS_SECRET:-android}"
+          else
+            KS_ALIAS="${KS_ALIAS_SECRET:-zombiedayjur}"
+            KS_PASS="${KS_PASS_SECRET:-zombiedayjur123}"
+            keytool -genkeypair -v -keystore /tmp/release.keystore \
+              -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$KS_PASS" \
+              -dname "CN=Zombie Dayjur,O=Mustafa,C=IQ"
+          fi
+
+          # Configure Godot 4.4 Android SDK & JDK paths
+          cat > "$HOME/.config/godot/editor_settings-4.4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${ANDROID_HOME}"
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/debug_keystore = "/tmp/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+          # Inject release keystore paths into export_presets.cfg
+          sed -i "s|^keystore/debug=.*|keystore/debug=\"/tmp/debug.keystore\"|" godot/export_presets.cfg
+          sed -i "s|^keystore/release=.*|keystore/release=\"/tmp/release.keystore\"|" godot/export_presets.cfg
+          sed -i "s|^keystore/release_user=.*|keystore/release_user=\"${KS_ALIAS}\"|" godot/export_presets.cfg
+          sed -i "s|^keystore/release_password=.*|keystore/release_password=\"${KS_PASS}\"|" godot/export_presets.cfg
+
+      - name: Import Godot project assets & verify all GDScript files
+        run: |
+          /tmp/godot-cache/godot --headless --path godot --import
+          echo "=== Verifying script compilation ==="
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/sfx_gen.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/ragdoll.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/world_builder.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/zombie.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/vehicle.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/player.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/hud.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/main.gd
+
+      - name: Export signed Release Android APK (ARM64 + Jolt Physics)
+        run: |
+          TAG_CLEAN="${GITHUB_REF_NAME:-v2.0.0}"
+          APK_OUT="ZombieDayjur-Godot4-Jolt-${TAG_CLEAN}.apk"
+          /tmp/godot-cache/godot --headless --path godot --export-release "Android" "${GITHUB_WORKSPACE}/${APK_OUT}"
+          ls -lh "${APK_OUT}"
+          echo "APK_NAME=${APK_OUT}" >> "$GITHUB_ENV"
+
+          # Verify APK signature using Android build-tools apksigner
+          APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "${APK_OUT}"
+          fi
+
+      - name: Upload Godot 4 + Jolt APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZombieDayjur-Godot4-Jolt-APK
+          path: ${{ env.APK_NAME }}
+          retention-days: 30
+
+      - name: Publish GitHub Release on godot-v* Tag
+        if: startsWith(github.ref, 'refs/tags/godot-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.APK_NAME }}
+          name: "Zombie Dayjur 2.0 — Godot 4 + Jolt Physics (${{ github.ref_name }})"
+          prerelease: true
+          body: |
+            ## ⚡ Zombie Dayjur 2.0 — نسخة محرك Godot 4 + فيزياء Jolt Physics (تجريبية)
+
+            نسخة أندرويد أصلية (Native ARM64 APK) تعمل بمحرك **Godot 4.4** ومحرك فيزياء **Jolt Physics** الحقيقي!
+            يمكن تثبيتها **بجانب** نسختك الحالية `v1.8.1` بدون حذف عوالمك المحفوظة (`com.zombiesurvival.godot`).
+
+            ### 🔥 أبرز ميزات الفيزياء لتجربتها الآن:
+            - **🧟 فيزياء Ragdoll حقيقية للزومبي (6 مفاصل متصلة):** كل طلقة رأس أو انفجار أو دهس بالسيارة يطير الزومبي بفيزياء سقوط واقعية على السلالم والتلال!
+            - **🚙 سيارة دفع رباعي Jolt 4x4 بنظام تعليق 4 عجلات:** اقترب من السيارة واضغط `🚗 ركوب السيارة` لتجربة التعليق والمنصة والقفز ودهس الزومبي!
+            - **💣 قنابل ترتد وتتدحرج + براميل متفجرة وصناديق فيزيائية:** أطلق على البراميل الحمراء أو ارمِ قنبلة `💣` وشاهد التفاعل المتسلسل!
+            - **🏗️ مبنى من طابقين وسطح + بناء فوري 3D:** اصعد السلالم للسطح وجرّب زر `🧱 بناء` (أرضية/سقف، جدار، درج) + 5 أسلحة 3D حقيقية (`M4A1`, `AKM`, `قناص`, `مسدس`, `فأس`) ومنظور أول/ثالث!
