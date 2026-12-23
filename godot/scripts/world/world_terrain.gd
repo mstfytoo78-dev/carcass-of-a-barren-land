@@ -1,0 +1,323 @@
+# WorldTerrain V1.0.0
+# By Jv Perm
+# 03-19-2000
+extends RefCounted
+class_name WorldTerrain
+
+const HALF := 500.0
+const WORLD := 1000.0
+const WATER := -3.0
+const LIMIT := 475.0
+const N := 220
+
+var seed_v: int
+var n1: WorldNoise.Simplex
+var n2: WorldNoise.Simplex
+var n3: WorldNoise.Simplex
+var n4: WorldNoise.Simplex
+var cell: float = WORLD / float(N)
+var heights := PackedFloat32Array()
+var sites: Array = []
+var clear_zones: Array = []
+var road_points: Array = []
+
+func _init(sd: int) -> void:
+	seed_v = sd
+	var r := WorldNoise.Rng.new(sd)
+	n1 = WorldNoise.Simplex.new(r)
+	n2 = WorldNoise.Simplex.new(r)
+	n3 = WorldNoise.Simplex.new(r)
+	n4 = WorldNoise.Simplex.new(r)
+	_pick_sites()
+	heights.resize((N + 1) * (N + 1))
+	for j in N + 1:
+		for i in N + 1:
+			heights[j * (N + 1) + i] = height(-HALF + i * cell, -HALF + j * cell)
+
+static func fa(x: float) -> float:
+	return 110.0 * sin(x * 0.006 + 0.5) + 35.0 * sin(x * 0.017 + 1.3)
+static func dfa(x: float) -> float:
+	return 0.66 * cos(x * 0.006 + 0.5) + 0.595 * cos(x * 0.017 + 1.3)
+static func fb(z: float) -> float:
+	return 80.0 * sin(z * 0.007 + 2.0) + 30.0 * sin(z * 0.019) + 40.0
+static func dfb(z: float) -> float:
+	return 0.56 * cos(z * 0.007 + 2.0) + 0.57 * cos(z * 0.019)
+
+func road_dist(x: float, z: float) -> float:
+	var a: float = absf(z - fa(x)) / sqrt(1.0 + dfa(x) * dfa(x))
+	var b: float = absf(x - fb(z)) / sqrt(1.0 + dfb(z) * dfb(z))
+	return minf(a, b)
+
+func _components(x: float, z: float) -> Vector2:
+	var c: float = n1.fbm(x * 0.0022, z * 0.0022)
+	var hills: float = n2.fbm(x * 0.009, z * 0.009)
+	var detail: float = n3.at(x * 0.06, z * 0.06)
+	var rid: float = 1.0 - absf(n4.at(x * 0.004, z * 0.004))
+	var e: float = maxf(absf(x), absf(z)) / HALF
+	var base: float = c * 42.0 + 5.0 + smoothstep(0.15, 0.55, c) * rid * rid * 38.0 + smoothstep(0.78, 0.98, e) * 75.0
+	return Vector2(base + hills * 8.0 + detail * 0.5, base + hills * 2.5)
+
+func height(x: float, z: float) -> float:
+	var cm := _components(x, z)
+	var rd: float = road_dist(x, z)
+	var h: float = lerpf(maxf(cm.y, WATER + 1.3), cm.x, smoothstep(5.0, 15.0, rd))
+	for s in sites:
+		var dx: float = x - s.x
+		var dz: float = z - s.z
+		var d: float = sqrt(dx * dx + dz * dz)
+		if d < s.r + 10.0:
+			h = lerpf(s.h, h, smoothstep(s.r, s.r + 10.0, d))
+	return h
+
+func biome_weights(x: float, z: float) -> Vector2:
+	var warp: float = n4.at(x * 0.0024, z * 0.0024) * 65.0
+	var snow: float = smoothstep(-75.0, -175.0, z + warp)
+	var desert: float = smoothstep(80.0, 185.0, z - warp * 0.75 + x * 0.35) * (1.0 - snow)
+	return Vector2(snow, desert)
+
+func biome_at(x: float, z: float) -> String:
+	var w := biome_weights(x, z)
+	if w.x > 0.52:
+		return "snow"
+	if w.y > 0.52:
+		return "desert"
+	return "forest"
+
+func _try_add(px: float, pz: float, rot: float, type: String, r: float) -> bool:
+	if absf(px) > 400.0 or absf(pz) > 400.0:
+		return false
+	for s in sites:
+		if Vector2(s.x - px, s.z - pz).length() < s.r + r + 12.0:
+			return false
+	if road_dist(px, pz) < r + 4.0:
+		return false
+	var cm := _components(px, pz)
+	var rd: float = road_dist(px, pz)
+	var h: float = lerpf(maxf(cm.y, WATER + 1.3), cm.x, smoothstep(5.0, 15.0, rd))
+	if h < WATER + 2.2 or h > 42.0:
+		return false
+	sites.append({"x": px, "z": pz, "rot": rot, "type": type, "r": r, "h": h + 0.15})
+	clear_zones.append({"x": px, "z": pz, "r": r + 2.5})
+	return true
+
+static func snap(a: float) -> float:
+	return roundf(a / (PI / 2.0)) * (PI / 2.0)
+
+func _pick_sites() -> void:
+	var rng := WorldNoise.Rng.new(seed_v + 77)
+	var mega := [
+		[55.0, fa(55.0) + 34.0, PI],
+		[-145.0, fa(-145.0) - 34.0, 0.0],
+		[fb(-215.0) + 36.0, -215.0, -PI / 2.0],
+		[fb(215.0) - 36.0, 215.0, PI / 2.0],
+		[210.0, fa(210.0) + 34.0, PI],
+	]
+	for m in mega:
+		if not _try_add(m[0], m[1], snap(m[2]), "mega", 13.0):
+			for o in [[25, 0], [-25, 0], [0, 28], [0, -28], [45, 25], [-45, -25]]:
+				if _try_add(m[0] + o[0], m[1] + o[1], snap(m[2]), "mega", 13.0):
+					break
+	for z in [-300.0, 300.0, -220.0, 220.0, -150.0, 150.0]:
+		var ok := false
+		for side in [1.0, -1.0]:
+			if _try_add(fb(z) + side * 48.0, z, 0.0, "camp", 20.0):
+				ok = true
+				break
+		if ok:
+			break
+	for x in [140.0, -160.0, 260.0, -260.0]:
+		var z0: float = fa(x)
+		if _try_add(x, z0 + 22.0, PI, "station", 9.0) or _try_add(x, z0 - 22.0, 0.0, "station", 9.0):
+			break
+	for w in [[-110.0, 90.0], [180.0, -130.0], [-240.0, -180.0], [95.0, 220.0]]:
+		_try_add(w[0], w[1], snap(rng.next() * PI * 2.0), "warehouse", 10.0)
+	var x := -400.0
+	while x < 400.0:
+		var z0: float = fa(x)
+		var d: float = dfa(x)
+		var ln: float = sqrt(1.0 + d * d)
+		var side: float = -1.0 if rng.next() < 0.5 else 1.0
+		var nx: float = -d / ln * side
+		var nz: float = 1.0 / ln * side
+		var kind := "ruin" if rng.next() < 0.55 else "house"
+		_try_add(x + nx * 18.0, z0 + nz * 18.0, snap(atan2(-nx, -nz)), kind, 6.5)
+		x += 38.0 + rng.next() * 42.0
+	var zz := -400.0
+	while zz < 400.0:
+		var x0: float = fb(zz)
+		var d2: float = dfb(zz)
+		var ln2: float = sqrt(1.0 + d2 * d2)
+		var side2: float = -1.0 if rng.next() < 0.5 else 1.0
+		var nx2: float = 1.0 / ln2 * side2
+		var nz2: float = -d2 / ln2 * side2
+		var kind2 := "ruin" if rng.next() < 0.55 else "house"
+		_try_add(x0 + nx2 * 18.0, zz + nz2 * 18.0, snap(atan2(-nx2, -nz2)), kind2, 6.5)
+		zz += 40.0 + rng.next() * 45.0
+	var found := false
+	for off in [25.0, 32.0, 40.0, 50.0, 62.0]:
+		for tx in [34.0, 52.0, 18.0, 70.0, 4.0, 88.0, -16.0, -34.0, 106.0, -52.0]:
+			var z1: float = fa(tx)
+			if _try_add(tx, z1 - off, 0.0, "trader", 7.0) or _try_add(tx, z1 + off, 0.0, "trader", 7.0):
+				found = true
+				break
+		if found:
+			break
+
+func get_height(x: float, z: float) -> float:
+	var fx: float = clampf((x + HALF) / cell, 0.0, N - 0.0001)
+	var fz: float = clampf((z + HALF) / cell, 0.0, N - 0.0001)
+	var i: int = int(fx)
+	var j: int = int(fz)
+	var u: float = fx - i
+	var v: float = fz - j
+	var w: int = N + 1
+	var ha: float = heights[j * w + i]
+	var hb: float = heights[j * w + i + 1]
+	var hc: float = heights[(j + 1) * w + i]
+	var hd: float = heights[(j + 1) * w + i + 1]
+	if u + v <= 1.0:
+		return ha + (hb - ha) * u + (hc - ha) * v
+	return hd + (hc - hd) * (1.0 - u) + (hb - hd) * (1.0 - v)
+
+func slope(x: float, z: float) -> float:
+	var e := 1.5
+	var dx: float = get_height(x + e, z) - get_height(x - e, z)
+	var dz: float = get_height(x, z + e) - get_height(x, z - e)
+	return sqrt(dx * dx + dz * dz) / (2.0 * e)
+
+func is_clear(x: float, z: float, margin: float = 0.0) -> bool:
+	for c in clear_zones:
+		var dx: float = x - c.x
+		var dz: float = z - c.z
+		var r: float = c.r + margin
+		if dx * dx + dz * dz < r * r:
+			return false
+	return true
+
+func site_of_type(t: String) -> Dictionary:
+	for s in sites:
+		if s.type == t:
+			return s
+	return {}
+
+func vertex_color(x: float, z: float, h: float, slope_v: float) -> Color:
+	var nv: float = n2.at(x * 0.03, z * 0.03) * 0.5 + 0.5
+	var dry: float = smoothstep(0.3, 0.8, n3.at(x * 0.008 + 50.0, z * 0.008))
+	var bw := biome_weights(x, z)
+	var snow: float = bw.x
+	var desert: float = bw.y
+	var tmp: Color = Color.html("#3f6b22").lerp(Color.html("#5c7f2c"), nv).lerp(Color.html("#7d7a3a"), dry * 0.45)
+	if desert > 0.01:
+		tmp = tmp.lerp(Color.html("#dcc17e").lerp(Color.html("#c89f58"), nv), desert)
+	if snow > 0.01:
+		tmp = tmp.lerp(Color.html("#eef4fa"), snow * 0.96)
+	var dirt := Color.html("#6b5236")
+	var rd: float = road_dist(x, z)
+	tmp = tmp.lerp(dirt, (1.0 - smoothstep(5.0, 8.0, rd)) * (1.0 - snow * 0.5))
+	tmp = tmp.lerp(dirt, smoothstep(0.55, 0.9, n1.at(x * 0.05, z * 0.05)) * 0.45 * (1.0 - snow * 0.7) * (1.0 - desert * 0.6))
+	for s in sites:
+		var d: float = Vector2(x - s.x, z - s.z).length()
+		if d < s.r + 4.0:
+			tmp = tmp.lerp(dirt, (1.0 - smoothstep(s.r - 2.0, s.r + 4.0, d)) * 0.65)
+	var rock := Color.html("#77736b")
+	if snow > 0.5:
+		rock = Color.html("#8ea3b5")
+	elif desert > 0.5:
+		rock = Color.html("#b27345")
+	tmp = tmp.lerp(rock, smoothstep(0.5, 0.85, slope_v))
+	tmp = tmp.lerp(rock, smoothstep(38.0, 50.0, h) * 0.75)
+	tmp = tmp.lerp(Color.html("#eef4fa"), smoothstep(58.0, 70.0, h))
+	tmp = tmp.lerp(Color.html("#c2b280"), (1.0 - smoothstep(WATER + 0.8, WATER + 2.0, h)) * (1.0 - snow * 0.5))
+	tmp = tmp.lerp(Color.html("#4d4433"), 1.0 - smoothstep(WATER - 2.0, WATER, h))
+	return tmp
+
+func build_mesh() -> ArrayMesh:
+	var w: int = N + 1
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	verts.resize(w * w)
+	cols.resize(w * w)
+	for j in w:
+		for i in w:
+			var k: int = j * w + i
+			var x: float = -HALF + i * cell
+			var z: float = -HALF + j * cell
+			var h: float = heights[k]
+			var hx: float = heights[j * w + mini(i + 1, N)] - heights[j * w + maxi(i - 1, 0)]
+			var hz: float = heights[mini(j + 1, N) * w + i] - heights[maxi(j - 1, 0) * w + i]
+			var sl: float = sqrt(hx * hx + hz * hz) / (2.0 * cell)
+			verts[k] = Vector3(x, h, z)
+			cols[k] = vertex_color(x, z, h, sl)
+	var idx := PackedInt32Array()
+	for j in N:
+		for i in N:
+			var a: int = j * w + i
+			var b: int = a + 1
+			var c: int = a + w
+			var d: int = c + 1
+			idx.append_array([a, b, c, b, d, c])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_COLOR] = cols
+	arr[Mesh.ARRAY_INDEX] = idx
+	var tmp := ArrayMesh.new()
+	tmp.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var st := SurfaceTool.new()
+	st.create_from(tmp, 0)
+	st.generate_normals()
+	return st.commit()
+
+func build_road_meshes() -> Array:
+	var out := []
+	for axis in ["A", "B"]:
+		var lift: float = 0.12 if axis == "A" else 0.14
+		var verts := PackedVector3Array()
+		var idx := PackedInt32Array()
+		var k := 0
+		var t := -HALF
+		while t <= HALF:
+			var x: float
+			var z: float
+			var tx: float
+			var tz: float
+			if axis == "A":
+				x = t
+				z = fa(t)
+				tx = 1.0
+				tz = dfa(t)
+			else:
+				z = t
+				x = fb(t)
+				tz = 1.0
+				tx = dfb(t)
+			var l: float = sqrt(tx * tx + tz * tz)
+			tx /= l
+			tz /= l
+			var nx: float = -tz
+			var nz: float = tx
+			for s in 3:
+				var off: float = (s - 1) * 4.6
+				var px: float = x + nx * off
+				var pz: float = z + nz * off
+				verts.append(Vector3(px, get_height(px, pz) + lift, pz))
+			if k > 0:
+				var b: int = (k - 1) * 3
+				var c: int = k * 3
+				for s in 2:
+					idx.append_array([b + s, c + s, b + s + 1, b + s + 1, c + s, c + s + 1])
+			if k % 6 == 0 and absf(x) < LIMIT - 20.0 and absf(z) < LIMIT - 20.0:
+				road_points.append({"x": x, "z": z, "yaw": atan2(tx, tz), "nx": nx, "nz": nz})
+			k += 1
+			t += 2.0
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = verts
+		arr[Mesh.ARRAY_INDEX] = idx
+		var m := ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var st := SurfaceTool.new()
+		st.create_from(m, 0)
+		st.generate_normals()
+		out.append(st.commit())
+	return out

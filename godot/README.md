@@ -1,6 +1,21 @@
-# ⚡ Zombie Dayjur v1.8.2 — Godot 4 + Jolt Physics Edition
+# ⚡ Zombie Dayjur v1.8.2.C — Godot 4 + Jolt Physics Edition
 
 Native 3D Android build of **Zombie Dayjur** powered by **Godot 4.4** and **built-in Jolt Physics** (`physics/3d/physics_engine="Jolt Physics"`), migrating the complete `v1.8.1` game into native Godot across Milestones A → E.
+
+## World Rebuild (`v1.8.2.C`)
+A full, from-scratch port of everything **inside** the survival world, hand-transcribed from the live web edition (`js/terrain.js`, `js/props.js`, `js/structures.js`, `js/worldEvents.js`) so the Godot world matches the web world's seeds, layouts and numbers:
+- `scripts/world/world_noise.gd` (`WorldNoise`) — seeded `mulberry32`-equivalent PRNG + simplex/fbm noise, bit-for-bit matched against the live JS terrain generator.
+- `scripts/world/world_terrain.gd` (`WorldTerrain`) — the real 1000×1000m seeded terrain: road curves, biomes, site placement (mega-towers, camps, stations, warehouses, houses, ruins, trader) and heightmap, verified sample-for-sample against `js/terrain.js` for the same seed.
+- `scripts/world/world_geo.gd` (`WorldGeo`) — a GDScript box/prism/cylinder/sphere mesh builder mirroring the JS geometry helpers, used to hand-build every structure with the JS source's exact dimensions.
+- `scripts/world/building_layouts_a.gd` / `building_layouts_b.gd` — house, gas station, camp, ruin, warehouse and the 2-story mega-tower (with switchback stairs + ramp colliders), transcribed piece-for-piece from the JS layout functions.
+- `scripts/world/world_props.gd` (`WorldProps`) — streamed trees/rocks/bushes/ore with MultiMesh rendering, chop/mine harvesting tied to the player's inventory, and save/load of depleted props.
+- `scripts/world/world_door.gd` (`WorldDoor`) — hinged wood/iron doors (destructible wood, indestructible iron) shared by buildings and the free-build system.
+- `scripts/world/world_buildings.gd` (`WorldBuildings`) — places every building site, doors, windows, loot crates (with timed respawn) and roadside wrecks, with save/load of door and crate state.
+- `scripts/world/item_data.gd` (`ItemData`) — items, build pieces/materials, recipes, loot tables and the 24 trader deals, extracted directly from the live JS data tables for numeric fidelity.
+- `scripts/world/structures.gd` (`Structures`) — the full free-build/crafting system: 8 piece types × 3 materials, grid/free placement, 8 placeables (workbench, campfire, wall, spikes, torch post, auto-turret, landmine, bed), resource costs, dismantle-with-refund, and save/load.
+- `scripts/world/world_trader.gd` (`WorldTrader`) — the trader camp + civilian NPC, day-seeded stock/discount, buy/sell, a day/night shutter and safe-zone zombie repulsion.
+- `scripts/world_builder.gd` (`WorldBuilder`) now generates this whole world per saved-world seed (`generate_world`) instead of the old placeholder arena, while keeping its explosion/tracer/impact-burst/barrel API for `player.gd`/`zombie.gd`/`vehicle.gd`.
+- `scripts/player.gd` / `scripts/hud.gd` / `scripts/main.gd` — rewired build mode (piece/material cycling, rotate, free-move, dismantle), prop harvesting & door interaction on hit, a trader shop panel, and world-save persistence for inventory, props, structures and buildings.
 
 ## Stage A Modules (`v1.8.2`)
 - `project.godot` & `export_presets.cfg` — Godot 4.4 (`1.8.2`, `versionCode=54`) with Jolt Physics, continuous CD, mobile GLES3, and dynamic 3D resolution scaling (`480p`–`4K` / Ultra-Smooth 60 FPS).

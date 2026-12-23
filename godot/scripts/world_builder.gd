@@ -1,51 +1,36 @@
 extends Node3D
 class_name WorldBuilder
 
-# Procedural 3D Survival World & Jolt Physics Playground
-# Builds smooth terrain trimesh, 2-story walkable compound with stairs & roof, stunt ramp,
-# watchtower, trees, stackable RigidBody3D crates, explosive fuel barrels & explosion VFX.
-
-const WORLD_HALF: float = 78.0
-const GRID_N: int = 44
+# Full Procedural Survival World (Godot 4.4 + Jolt) — v1.8.2.C
+# Real seeded terrain/roads/biomes, scattered props (trees/rocks/bushes/ore),
+# the full building set (house/station/camp/ruin/warehouse/mega-tower), the
+# free-build/crafting system and the trader, all ported from the live web
+# edition's js/terrain.js, js/props.js, js/structures.js and js/worldEvents.js.
 
 var game = null
+var current_seed: int = -1
+
+var terrain: WorldTerrain
+var props: WorldProps
+var buildings: WorldBuildings
+var structures: Structures
+var trader: WorldTrader
+
+var _world_root: Node3D
 var _rng := RandomNumberGenerator.new()
 var _dynamic_props: Array[RigidBody3D] = []
 var _vfx_nodes: Array[Dictionary] = []
 
-var _mat_concrete: StandardMaterial3D
-var _mat_floor: StandardMaterial3D
-var _mat_trim: StandardMaterial3D
 var _mat_wood: StandardMaterial3D
 var _mat_barrel: StandardMaterial3D
 var _mat_barrel_band: StandardMaterial3D
-var _mat_bark: StandardMaterial3D
-var _mat_leaf: StandardMaterial3D
-var _mat_rock: StandardMaterial3D
-var _mat_ramp: StandardMaterial3D
 
 func setup(g) -> void:
 	game = g
 	_rng.seed = 2026181
-	_init_materials()
-	_build_terrain()
-	_build_two_story_compound(Vector3(-14.0, 0.0, -12.0))
-	_build_watchtower(Vector3(16.0, 0.0, -22.0))
-	_build_stunt_ramp(Vector3(16.0, 0.0, 6.0))
-	_build_perimeter_props()
-	spawn_physics_playground()
-
-func _init_materials() -> void:
-	_mat_concrete = _mk_mat(Color(0.54, 0.56, 0.58), 0.88)
-	_mat_floor = _mk_mat(Color(0.38, 0.40, 0.43), 0.85)
-	_mat_trim = _mk_mat(Color(0.24, 0.27, 0.31), 0.72, 0.25)
 	_mat_wood = _mk_mat(Color(0.58, 0.40, 0.22), 0.84)
 	_mat_barrel = _mk_mat(Color(0.82, 0.14, 0.12), 0.42, 0.35)
 	_mat_barrel_band = _mk_mat(Color(0.95, 0.78, 0.14), 0.45, 0.25)
-	_mat_bark = _mk_mat(Color(0.34, 0.22, 0.13), 0.92)
-	_mat_leaf = _mk_mat(Color(0.18, 0.38, 0.17), 0.86)
-	_mat_rock = _mk_mat(Color(0.45, 0.46, 0.48), 0.92)
-	_mat_ramp = _mk_mat(Color(0.75, 0.46, 0.14), 0.65, 0.15)
 
 func _mk_mat(col: Color, rough: float = 0.85, metal: float = 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -54,83 +39,92 @@ func _mk_mat(col: Color, rough: float = 0.85, metal: float = 0.0) -> StandardMat
 	m.metallic = metal
 	return m
 
+# Builds (or rebuilds, for a different seed) the whole world: terrain, roads,
+# scattered props, every building site and the trader camp. Call once per
+# entered save, keyed on that save's stored seed.
+func generate_world(seed_val: int, inv: Inventory, saved_props: Dictionary = {}, saved_buildings: Dictionary = {}) -> void:
+	if current_seed == seed_val and _world_root != null and is_instance_valid(_world_root):
+		return
+	_clear_world()
+	current_seed = seed_val
+
+	_world_root = Node3D.new()
+	_world_root.name = "World_%d" % seed_val
+	add_child(_world_root)
+
+	terrain = WorldTerrain.new(seed_val)
+	var tmi := MeshInstance3D.new()
+	tmi.name = "TerrainMesh"
+	tmi.mesh = terrain.build_mesh()
+	var tmat := StandardMaterial3D.new()
+	tmat.vertex_color_use_as_albedo = true
+	tmat.roughness = 0.94
+	tmi.material_override = tmat
+	tmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_world_root.add_child(tmi)
+
+	var tbody := StaticBody3D.new()
+	tbody.name = "TerrainBody"
+	tbody.collision_layer = 1
+	tbody.collision_mask = 0
+	var tpm := PhysicsMaterial.new()
+	tpm.friction = 0.92
+	tbody.physics_material_override = tpm
+	var tcol := CollisionShape3D.new()
+	tcol.shape = tmi.mesh.create_trimesh_shape()
+	tbody.add_child(tcol)
+	_world_root.add_child(tbody)
+
+	var roads := terrain.build_road_meshes()
+	var road_mat := StandardMaterial3D.new()
+	road_mat.albedo_color = Color(0.22, 0.20, 0.19)
+	road_mat.roughness = 0.96
+	for rm in roads:
+		var rmi := MeshInstance3D.new()
+		rmi.name = "RoadMesh"
+		rmi.mesh = rm
+		rmi.material_override = road_mat
+		rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_world_root.add_child(rmi)
+
+	props = WorldProps.new()
+	props.name = "Props"
+	_world_root.add_child(props)
+	props.setup(terrain, seed_val, saved_props)
+	props.gained.connect(func(id: String, n: int): inv.add(id, n))
+
+	buildings = WorldBuildings.new()
+	buildings.name = "Buildings"
+	_world_root.add_child(buildings)
+	buildings.setup(terrain, seed_val)
+	if not saved_buildings.is_empty():
+		buildings.load_state(saved_buildings)
+
+	structures = Structures.new()
+	structures.name = "Structures"
+	_world_root.add_child(structures)
+	structures.setup(game, terrain, inv)
+
+	trader = WorldTrader.new()
+	trader.name = "Trader"
+	_world_root.add_child(trader)
+	trader.setup(game, terrain, seed_val)
+
+func _clear_world() -> void:
+	if _world_root != null and is_instance_valid(_world_root):
+		_world_root.queue_free()
+	_world_root = null
+	terrain = null
+	props = null
+	buildings = null
+	structures = null
+	trader = null
+	current_seed = -1
+
 func get_terrain_height(x: float, z: float) -> float:
-	var r: float = sqrt(x * x + z * z)
-	var flat_blend: float = clampf((r - 26.0) / 18.0, 0.0, 1.0)
-	flat_blend = flat_blend * flat_blend * (3.0 - 2.0 * flat_blend)
-	var h: float = sin(x * 0.065) * cos(z * 0.065) * 4.2 + sin((x + z) * 0.11) * 1.6 + cos(x * 0.14 - z * 0.09) * 1.1
-	# Gentle raised outer rim to keep players/vehicles naturally inside arena
-	var rim: float = maxf(0.0, (r - 62.0) * 0.45)
-	return (h + 1.2) * flat_blend + rim
-
-func _build_terrain() -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var step: float = (WORLD_HALF * 2.0) / float(GRID_N)
-	var verts: Array[Vector3] = []
-	var cols: Array[Color] = []
-	verts.resize((GRID_N + 1) * (GRID_N + 1))
-	cols.resize((GRID_N + 1) * (GRID_N + 1))
-
-	for iz in range(GRID_N + 1):
-		for ix in range(GRID_N + 1):
-			var wx: float = -WORLD_HALF + float(ix) * step
-			var wz: float = -WORLD_HALF + float(iz) * step
-			var wy: float = get_terrain_height(wx, wz)
-			var idx: int = iz * (GRID_N + 1) + ix
-			verts[idx] = Vector3(wx, wy, wz)
-			var dist: float = sqrt(wx * wx + wz * wz)
-			var c: Color
-			if dist < 24.0:
-				# Compound gravel/asphalt courtyard
-				var n: float = sin(wx * 0.7) * cos(wz * 0.7) * 0.03
-				c = Color(0.28 + n, 0.29 + n, 0.30 + n)
-			elif wy > 3.6:
-				c = Color(0.42, 0.40, 0.36)
-			else:
-				var g_var: float = sin(wx * 0.23 + wz * 0.19) * 0.05
-				c = Color(0.24 + g_var, 0.36 + g_var, 0.18 + g_var * 0.5)
-			cols[idx] = c
-
-	for iz in range(GRID_N):
-		for ix in range(GRID_N):
-			var i00: int = iz * (GRID_N + 1) + ix
-			var i10: int = i00 + 1
-			var i01: int = i00 + (GRID_N + 1)
-			var i11: int = i01 + 1
-			# Tri 1
-			st.set_color(cols[i00]); st.add_vertex(verts[i00])
-			st.set_color(cols[i10]); st.add_vertex(verts[i10])
-			st.set_color(cols[i11]); st.add_vertex(verts[i11])
-			# Tri 2
-			st.set_color(cols[i00]); st.add_vertex(verts[i00])
-			st.set_color(cols[i11]); st.add_vertex(verts[i11])
-			st.set_color(cols[i01]); st.add_vertex(verts[i01])
-
-	st.generate_normals()
-	var mesh: ArrayMesh = st.commit()
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 0.94
-
-	var mi := MeshInstance3D.new()
-	mi.name = "TerrainMesh"
-	mi.mesh = mesh
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-
-	var body := StaticBody3D.new()
-	body.name = "TerrainBody"
-	body.collision_layer = 1
-	body.collision_mask = 0
-	var pm := PhysicsMaterial.new()
-	pm.friction = 0.92
-	body.physics_material_override = pm
-	var col := CollisionShape3D.new()
-	col.shape = mesh.create_trimesh_shape()
-	body.add_child(col)
-	add_child(body)
+	if terrain != null:
+		return terrain.get_height(x, z)
+	return 0.0
 
 func add_static_box(pos: Vector3, size: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO, parent_node: Node = null) -> StaticBody3D:
 	var body := StaticBody3D.new()
@@ -161,177 +155,6 @@ func add_static_box(pos: Vector3, size: Vector3, mat: Material, rot_deg: Vector3
 	else:
 		add_child(body)
 	return body
-
-func _build_two_story_compound(origin: Vector3) -> void:
-	var root := Node3D.new()
-	root.name = "SurvivalCompound"
-	root.position = origin
-	add_child(root)
-
-	var w: float = 12.0
-	var d: float = 10.0
-	var fh: float = 3.2
-	var t: float = 0.32
-
-	# Ground floor slab
-	add_static_box(Vector3(0.0, 0.12, 0.0), Vector3(w, 0.24, d), _mat_floor, Vector3.ZERO, root)
-	# Back wall (-Z)
-	add_static_box(Vector3(0.0, fh * 0.5, -d * 0.5), Vector3(w, fh, t), _mat_concrete, Vector3.ZERO, root)
-	# Left wall (-X) with window opening
-	add_static_box(Vector3(-w * 0.5, 0.55, 0.0), Vector3(t, 1.1, d), _mat_concrete, Vector3.ZERO, root)
-	add_static_box(Vector3(-w * 0.5, fh - 0.45, 0.0), Vector3(t, 0.9, d), _mat_concrete, Vector3.ZERO, root)
-	add_static_box(Vector3(-w * 0.5, fh * 0.5, -3.4), Vector3(t, fh, 3.2), _mat_concrete, Vector3.ZERO, root)
-	add_static_box(Vector3(-w * 0.5, fh * 0.5, 3.4), Vector3(t, fh, 3.2), _mat_concrete, Vector3.ZERO, root)
-	# Right wall (+X) solid
-	add_static_box(Vector3(w * 0.5, fh * 0.5, 0.0), Vector3(t, fh, d), _mat_concrete, Vector3.ZERO, root)
-	# Front wall (+Z) with wide doorway in middle
-	add_static_box(Vector3(-3.8, fh * 0.5, d * 0.5), Vector3(4.4, fh, t), _mat_concrete, Vector3.ZERO, root)
-	add_static_box(Vector3(3.8, fh * 0.5, d * 0.5), Vector3(4.4, fh, t), _mat_concrete, Vector3.ZERO, root)
-	add_static_box(Vector3(0.0, fh - 0.35, d * 0.5), Vector3(3.2, 0.7, t), _mat_trim, Vector3.ZERO, root)
-
-	# 2nd Floor Slab (y = 3.2, leaving right stairwell opening at x in [2.6..5.8])
-	add_static_box(Vector3(-1.7, fh, 0.0), Vector3(8.6, 0.28, d), _mat_floor, Vector3.ZERO, root)
-	add_static_box(Vector3(4.3, fh, -3.5), Vector3(3.4, 0.28, 3.0), _mat_floor, Vector3.ZERO, root)
-
-	# Smooth walkable ramp/staircase from Floor 1 -> Floor 2 (x = 4.3, climbing -Z)
-	_add_staircase(root, Vector3(4.3, 0.24, 3.8), Vector3(4.3, fh + 0.14, -2.0), 2.8, 12)
-
-	# 2nd Floor perimeter parapet + back wall + pillars
-	add_static_box(Vector3(0.0, fh + 1.6, -d * 0.5), Vector3(w, 3.2, t), _mat_concrete, Vector3.ZERO, root)
-	add_static_box(Vector3(-w * 0.5, fh + 0.65, 0.0), Vector3(t, 1.1, d), _mat_trim, Vector3.ZERO, root)
-	add_static_box(Vector3(w * 0.5, fh + 0.65, 0.0), Vector3(t, 1.1, d), _mat_trim, Vector3.ZERO, root)
-	add_static_box(Vector3(-3.0, fh + 0.65, d * 0.5), Vector3(6.0, 1.1, t), _mat_trim, Vector3.ZERO, root)
-	add_static_box(Vector3(-w * 0.5 + 0.3, fh + 1.6, d * 0.5 - 0.3), Vector3(0.45, 3.2, 0.45), _mat_trim, Vector3.ZERO, root)
-	add_static_box(Vector3(w * 0.5 - 0.3, fh + 1.6, d * 0.5 - 0.3), Vector3(0.45, 3.2, 0.45), _mat_trim, Vector3.ZERO, root)
-
-	# Rooftop Deck (y = 6.4, open left side for stairs up)
-	var roof_y: float = fh * 2.0
-	add_static_box(Vector3(1.6, roof_y, 0.0), Vector3(8.8, 0.28, d), _mat_floor, Vector3.ZERO, root)
-	add_static_box(Vector3(-4.4, roof_y, 3.4), Vector3(3.2, 0.28, 3.2), _mat_floor, Vector3.ZERO, root)
-	# Staircase from Floor 2 -> Rooftop (x = -4.2, climbing +Z)
-	_add_staircase(root, Vector3(-4.2, fh + 0.14, -3.8), Vector3(-4.2, roof_y + 0.14, 1.8), 2.5, 12)
-	# Low rooftop rim walls
-	add_static_box(Vector3(0.0, roof_y + 0.55, -d * 0.5), Vector3(w, 0.9, t), _mat_trim, Vector3.ZERO, root)
-	add_static_box(Vector3(w * 0.5, roof_y + 0.55, 0.0), Vector3(t, 0.9, d), _mat_trim, Vector3.ZERO, root)
-
-	# Explosive barrels & crates on Floor 2 & Roof for dramatic Jolt physics drops!
-	spawn_barrel(origin + Vector3(-2.5, fh + 0.72, 2.5))
-	spawn_barrel(origin + Vector3(2.2, roof_y + 0.72, -1.5))
-	spawn_crate(origin + Vector3(-0.5, fh + 0.65, 1.2))
-	spawn_crate(origin + Vector3(0.8, roof_y + 0.65, 1.8))
-
-func _add_staircase(parent_node: Node, start_pos: Vector3, end_pos: Vector3, width: float, steps: int) -> void:
-	# Visual steps + smooth sloped invisible collision ramp underneath so Jolt CharacterBody3D glides up effortlessly!
-	for i in range(steps):
-		var f: float = (float(i) + 0.5) / float(steps)
-		var p: Vector3 = start_pos.lerp(end_pos, f)
-		var step_d: float = start_pos.distance_to(Vector3(end_pos.x, start_pos.y, end_pos.z)) / float(steps) + 0.06
-		var step_h: float = (end_pos.y - start_pos.y) / float(steps) + 0.12
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(width, step_h, step_d)
-		mi.mesh = bm
-		mi.material_override = _mat_trim
-		mi.position = Vector3(p.x, p.y - step_h * 0.35, p.z)
-		parent_node.add_child(mi)
-
-	var horiz_vec: Vector3 = Vector3(end_pos.x - start_pos.x, 0.0, end_pos.z - start_pos.z)
-	var horiz_len: float = horiz_vec.length()
-	var rise: float = end_pos.y - start_pos.y
-	var slope_len: float = sqrt(horiz_len * horiz_len + rise * rise)
-	var pitch_rad: float = atan2(rise, horiz_len)
-	var yaw_rad: float = atan2(horiz_vec.x, horiz_vec.z)
-	var mid: Vector3 = (start_pos + end_pos) * 0.5
-
-	var body := StaticBody3D.new()
-	body.collision_layer = 1
-	body.collision_mask = 0
-	var col := CollisionShape3D.new()
-	var sh := BoxShape3D.new()
-	sh.size = Vector3(width, 0.24, slope_len + 0.2)
-	col.shape = sh
-	body.add_child(col)
-	body.position = mid + Vector3(0.0, -0.10, 0.0)
-	body.rotation = Vector3(-pitch_rad, yaw_rad, 0.0)
-	parent_node.add_child(body)
-
-func _build_watchtower(origin: Vector3) -> void:
-	var ty: float = get_terrain_height(origin.x, origin.z)
-	var root := Node3D.new()
-	root.position = Vector3(origin.x, ty, origin.z)
-	add_child(root)
-	# 4 corner legs + platform at 4.5m + roof
-	for lx in [-2.0, 2.0]:
-		for lz in [-2.0, 2.0]:
-			add_static_box(Vector3(lx, 2.25, lz), Vector3(0.32, 4.5, 0.32), _mat_wood, Vector3.ZERO, root)
-	add_static_box(Vector3(0.0, 4.5, 0.0), Vector3(4.6, 0.26, 4.6), _mat_wood, Vector3.ZERO, root)
-	_add_staircase(root, Vector3(0.0, 0.0, 7.6), Vector3(0.0, 4.62, 2.2), 1.8, 12)
-	spawn_barrel(Vector3(origin.x, ty + 5.2, origin.z - 0.8))
-
-func _build_stunt_ramp(origin: Vector3) -> void:
-	var ty: float = get_terrain_height(origin.x, origin.z)
-	add_static_box(Vector3(origin.x, ty + 0.95, origin.z), Vector3(5.6, 0.35, 10.5), _mat_ramp, Vector3(13.0, 0.0, 0.0))
-	add_static_box(Vector3(origin.x, ty + 0.95, origin.z - 15.0), Vector3(5.6, 0.35, 10.5), _mat_ramp, Vector3(-13.0, 0.0, 0.0))
-
-func _build_perimeter_props() -> void:
-	# Trees & natural boulders scattered on surrounding hills
-	for i in range(42):
-		var ang: float = _rng.randf_range(0.0, TAU)
-		var dist: float = _rng.randf_range(24.0, 68.0)
-		var tx: float = cos(ang) * dist
-		var tz: float = sin(ang) * dist
-		var ty: float = get_terrain_height(tx, tz)
-		_spawn_tree(Vector3(tx, ty, tz), _rng.randf_range(0.85, 1.35))
-
-	# Tactical concrete cover barriers around courtyard
-	var barriers: Array = [
-		[Vector3(6.0, 0.55, -2.0), Vector3(3.4, 1.1, 0.55), 15.0],
-		[Vector3(-4.0, 0.55, 8.0), Vector3(3.6, 1.1, 0.55), -20.0],
-		[Vector3(8.5, 0.55, 14.0), Vector3(3.2, 1.1, 0.55), 35.0],
-		[Vector3(-18.0, 0.55, 6.0), Vector3(3.8, 1.1, 0.55), 78.0],
-	]
-	for b in barriers:
-		var p: Vector3 = b[0]
-		var sz: Vector3 = b[1]
-		var ry: float = b[2]
-		add_static_box(p, sz, _mat_concrete, Vector3(0.0, ry, 0.0))
-
-func _spawn_tree(pos: Vector3, sc: float) -> void:
-	var body := StaticBody3D.new()
-	body.collision_layer = 1
-	body.collision_mask = 0
-	body.position = pos
-
-	var col := CollisionShape3D.new()
-	var sh := CylinderShape3D.new()
-	sh.radius = 0.38 * sc
-	sh.height = 4.2 * sc
-	col.shape = sh
-	col.position = Vector3(0.0, 2.1 * sc, 0.0)
-	body.add_child(col)
-
-	var trunk := MeshInstance3D.new()
-	var tm := CylinderMesh.new()
-	tm.top_radius = 0.22 * sc
-	tm.bottom_radius = 0.36 * sc
-	tm.height = 3.8 * sc
-	trunk.mesh = tm
-	trunk.material_override = _mat_bark
-	trunk.position = Vector3(0.0, 1.9 * sc, 0.0)
-	body.add_child(trunk)
-
-	for tier in range(3):
-		var leaf := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.05
-		cm.bottom_radius = (2.1 - float(tier) * 0.48) * sc
-		cm.height = (2.2 - float(tier) * 0.25) * sc
-		leaf.mesh = cm
-		leaf.material_override = _mat_leaf
-		leaf.position = Vector3(0.0, (3.4 + float(tier) * 1.35) * sc, 0.0)
-		body.add_child(leaf)
-
-	add_child(body)
 
 func spawn_crate(pos: Vector3, size: float = 0.92) -> RigidBody3D:
 	var rb := RigidBody3D.new()
@@ -423,28 +246,6 @@ func _track_dynamic_prop(rb: RigidBody3D) -> void:
 		var old: RigidBody3D = _dynamic_props.pop_front()
 		if is_instance_valid(old):
 			old.queue_free()
-
-func spawn_physics_playground() -> void:
-	# Pyramid of Jolt physics wooden crates + explosive barrel cluster!
-	var base := Vector3(5.0, 0.0, -10.5)
-	for row in range(3):
-		var count: int = 3 - row
-		for c in range(count):
-			var ox: float = (float(c) - float(count - 1) * 0.5) * 0.98
-			spawn_crate(base + Vector3(ox, 0.48 + float(row) * 0.95, 0.0))
-
-	# Explosive fuel barrel clusters across the arena
-	var barrel_spots: Array[Vector3] = [
-		Vector3(2.2, 0.58, -9.2),
-		Vector3(7.5, 0.58, -11.0),
-		Vector3(-4.5, 0.58, -2.5),
-		Vector3(11.5, 0.58, 3.0),
-		Vector3(-9.0, 0.58, 9.0),
-		Vector3(0.0, 0.58, -18.0),
-	]
-	for sp in barrel_spots:
-		var ty: float = get_terrain_height(sp.x, sp.z)
-		spawn_barrel(Vector3(sp.x, ty + 0.58, sp.z))
 
 func spawn_extra_barrels_near(center: Vector3) -> void:
 	for i in range(4):
@@ -560,6 +361,15 @@ func spawn_impact_burst(pos: Vector3, col: Color, count: int = 6) -> void:
 		_vfx_nodes.append({"node": mi, "mat": m, "light": null, "t": 0.0, "dur": 0.36, "max_scale": -1.0, "vel": vel})
 
 func _process(delta: float) -> void:
+	if props != null:
+		props.stream(game.player.global_position if (game != null and game.player != null) else Vector3.ZERO)
+	if structures != null:
+		structures.tick(delta, game._zombies if game != null else [])
+	if buildings != null:
+		buildings.tick(delta)
+	if trader != null:
+		trader.tick(delta, game._zombies if game != null else [])
+
 	for i in range(_vfx_nodes.size() - 1, -1, -1):
 		var v: Dictionary = _vfx_nodes[i]
 		var nd: Node3D = v["node"]

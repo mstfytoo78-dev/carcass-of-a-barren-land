@@ -47,6 +47,12 @@ var _customizable_btns: Dictionary = {} # key -> {entry, base_sz}
 var _finger_to_btn: Dictionary = {}
 var _btn_car_enter: Dictionary = {}
 var _btn_build_ref: Dictionary = {}
+var _btn_rotate_ref: Dictionary = {}
+var _btn_mat_ref: Dictionary = {}
+var _btn_dismantle_ref: Dictionary = {}
+var _trader_overlay: Control
+var _trader_list: VBoxContainer
+var _trader_info: Label
 var _hotbar_btns: Array[Dictionary] = []
 
 func setup(g) -> void:
@@ -65,6 +71,7 @@ func setup(g) -> void:
 	_build_gameplay_hud()
 	_build_pause_menu()
 	_build_death_menu()
+	_build_trader_menu()
 	apply_custom_layout()
 	set_hud_visible(false)
 
@@ -372,6 +379,20 @@ func _build_gameplay_hud() -> void:
 		Color(0.30, 0.20, 0.10, 0.86), Color(0.95, 0.65, 0.25, 0.78), 14, func(): game.action_toggle_build(), Callable(), 16, true)
 	_register_customizable("build", _btn_build_ref, 64.0)
 
+	var b_int := _add_touch_btn(_foot_group, "interact", "تفاعل", "", [0.88, 0.40, 0.88, 0.40], [-32, -26, 32, 26],
+		Color(0.10, 0.28, 0.20, 0.86), Color(0.40, 0.95, 0.65, 0.78), 13, func(): game.action_interact(), Callable(), 15)
+	_register_customizable("interact", b_int, 58.0)
+
+	_btn_rotate_ref = _add_touch_btn(_foot_group, "build_rotate", "⟲", "", [0.74, 0.16, 0.74, 0.16], [-24, -24, 24, 24],
+		Color(0.14, 0.14, 0.20, 0.86), Color(0.7, 0.7, 0.9, 0.7), 18, func(): game.action_build_rotate(), Callable(), 20)
+	_btn_rotate_ref["node"].visible = false
+	_btn_mat_ref = _add_touch_btn(_foot_group, "build_mat", "مادة", "", [0.74, 0.27, 0.74, 0.27], [-26, -22, 26, 22],
+		Color(0.14, 0.14, 0.20, 0.86), Color(0.7, 0.7, 0.9, 0.7), 13, func(): game.action_build_cycle_mat(), Callable(), 18)
+	_btn_mat_ref["node"].visible = false
+	_btn_dismantle_ref = _add_touch_btn(_foot_group, "build_x", "فك", "", [0.74, 0.38, 0.74, 0.38], [-26, -22, 26, 22],
+		Color(0.30, 0.08, 0.08, 0.86), Color(0.95, 0.4, 0.4, 0.78), 13, func(): game.action_build_dismantle(), Callable(), 18)
+	_btn_dismantle_ref["node"].visible = false
+
 	# Customizable Mic, Speaker & Chat Buttons (Ready & Movable in Control Settings!)
 	var b_mic := _add_touch_btn(_foot_group, "mic", "", "mic", [0.78, 0.22, 0.78, 0.22], [-25, -25, 25, 25],
 		Color(0.08, 0.24, 0.34, 0.84), Color(0.40, 0.85, 1.0, 0.72), 16,
@@ -571,6 +592,117 @@ func _build_death_menu() -> void:
 	_add_touch_btn(card, "death_lobby", "العودة للوبي", "exit", [0.5, 0.0, 0.5, 0.0], [-160, 182, 160, 242],
 		Color(0.22, 0.26, 0.36, 0.94), Color(0.75, 0.84, 0.96, 0.85), 20, func(): game.return_to_lobby(), Callable(), 16)
 
+func _build_trader_menu() -> void:
+	_trader_overlay = Control.new()
+	_trader_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_trader_overlay.visible = false
+	_trader_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.add_child(_trader_overlay)
+
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.03, 0.05, 0.09, 0.78)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_trader_overlay.add_child(dim)
+
+	var card := Panel.new()
+	card.anchor_left = 0.5; card.anchor_right = 0.5; card.anchor_top = 0.5; card.anchor_bottom = 0.5
+	card.offset_left = -300; card.offset_right = 300; card.offset_top = -260; card.offset_bottom = 260
+	card.add_theme_stylebox_override("panel", _mk_style(Color(0.08, 0.07, 0.05, 0.97), Color(0.96, 0.74, 0.20, 0.88), 20, 3))
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_trader_overlay.add_child(card)
+
+	var title := Label.new()
+	title.text = "التاجر المتجول"
+	title.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	title.offset_top = 14; title.offset_bottom = 48
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_color_override("font_color", Color(1.0, 0.92, 0.70))
+	card.add_child(title)
+
+	_trader_info = Label.new()
+	_trader_info.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_trader_info.offset_top = 48; _trader_info.offset_bottom = 76
+	_trader_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_trader_info.add_theme_font_size_override("font_size", 14)
+	_trader_info.add_theme_color_override("font_color", Color(0.75, 0.95, 0.80))
+	card.add_child(_trader_info)
+
+	var scroll := ScrollContainer.new()
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.offset_top = 80; scroll.offset_bottom = -58
+	scroll.offset_left = 14; scroll.offset_right = -14
+	card.add_child(scroll)
+
+	_trader_list = VBoxContainer.new()
+	_trader_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_trader_list.add_theme_constant_override("separation", 6)
+	scroll.add_child(_trader_list)
+
+	_add_touch_btn(card, "trader_close", "إغلاق", "exit", [0.5, 1.0, 0.5, 1.0], [-110, -46, 110, -8],
+		Color(0.30, 0.10, 0.08, 0.95), Color(0.95, 0.4, 0.35, 0.9), 16, func(): show_trader(false), Callable(), 14)
+
+func show_trader(flag: bool) -> void:
+	if _trader_overlay == null:
+		return
+	_trader_overlay.visible = flag
+	if flag:
+		_refresh_trader_list()
+
+func _refresh_trader_list() -> void:
+	if _trader_list == null or game == null or game.world == null or game.world.trader == null:
+		return
+	var tr: WorldTrader = game.world.trader
+	for c in _trader_list.get_children():
+		c.queue_free()
+	_trader_info.text = "اليوم %d — خصم %d%%" % [tr.trader_day, tr.trader_discount]
+	var cats: Dictionary = {}
+	for d in ItemData.TRADER_DEALS:
+		var cat: String = str(d.cat)
+		if not cats.has(cat):
+			cats[cat] = []
+		(cats[cat] as Array).append(d)
+	for cat in cats.keys():
+		var hdr := Label.new()
+		hdr.text = str(cat)
+		hdr.add_theme_font_size_override("font_size", 15)
+		hdr.add_theme_color_override("font_color", Color(1.0, 0.78, 0.30))
+		_trader_list.add_child(hdr)
+		for d in cats[cat]:
+			_trader_list.add_child(_make_deal_row(d, tr))
+
+func _make_deal_row(d: Dictionary, tr: WorldTrader) -> Control:
+	var row := PanelContainer.new()
+	row.add_theme_stylebox_override("panel", _mk_style(Color(0.14, 0.12, 0.10, 0.85), Color(0.5, 0.45, 0.35, 0.4), 10, 1))
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 8)
+	row.add_child(hb)
+
+	var info := Label.new()
+	var cost: Dictionary = tr.get_deal_cost(d)
+	var cost_s := ""
+	for k in cost.keys():
+		cost_s += "%s%d " % [ItemData.item_icon(str(k)), int(cost[k])]
+	var stock: int = tr.get_deal_stock(str(d.id))
+	info.text = "%s %s — %s (متبقي %d)" % [str(d.preview), str(d.label), cost_s, stock]
+	info.add_theme_font_size_override("font_size", 13)
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_color_override("font_color", Color(1, 1, 1) if stock > 0 else Color(0.6, 0.5, 0.5))
+	hb.add_child(info)
+
+	var btn := Button.new()
+	btn.text = "بيع" if bool(d.get("sell", false)) else "شراء"
+	btn.custom_minimum_size = Vector2(64, 0)
+	btn.disabled = stock <= 0
+	btn.pressed.connect(func():
+		var msg: String = tr.execute_trade(str(d.id), game.inv)
+		show_toast(msg, 1.8)
+		_refresh_trader_list()
+	)
+	hb.add_child(btn)
+	return row
+
 func set_hud_visible(flag: bool) -> void:
 	visible = flag
 	if _hud_group != null:
@@ -715,7 +847,7 @@ func _input(event: InputEvent) -> void:
 					if cb.is_valid():
 						cb.call()
 					return
-				if game.is_playing and not game.in_vehicle:
+				if game.is_playing and not game.in_vehicle and not _trader_overlay.visible:
 					game.player.fire_held = true
 					game.player.fire_once()
 			else:
@@ -733,7 +865,14 @@ func _input(event: InputEvent) -> void:
 					game.player.fire_held = false
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 			if game.is_playing and not game.in_vehicle:
-				game.player.toggle_scope()
+				if game.player.build_mode:
+					game.action_build_dismantle()
+				else:
+					game.player.toggle_scope()
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed and game.is_playing and game.player.build_mode:
+			game.action_build_cycle_piece(1)
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed and game.is_playing and game.player.build_mode:
+			game.action_build_cycle_piece(-1)
 
 	elif event is InputEventMouseMotion:
 		if _mouse_captured and game.is_playing:
@@ -749,6 +888,9 @@ func _input(event: InputEvent) -> void:
 			if ke.keycode == KEY_ESCAPE and _pause_overlay.visible:
 				game.resume_game()
 			return
+		if ke.keycode == KEY_ESCAPE and _trader_overlay != null and _trader_overlay.visible:
+			show_trader(false)
+			return
 		match ke.keycode:
 			KEY_SPACE: game.player.jump()
 			KEY_C: game.player.toggle_crouch()
@@ -757,6 +899,16 @@ func _input(event: InputEvent) -> void:
 			KEY_V: game.player.toggle_view()
 			KEY_E: game.toggle_vehicle()
 			KEY_B: game.action_toggle_build()
+			KEY_Q:
+				if game.player.build_mode:
+					game.action_build_rotate()
+			KEY_M:
+				if game.player.build_mode:
+					game.action_build_cycle_mat()
+			KEY_X:
+				if game.player.build_mode:
+					game.action_build_dismantle()
+			KEY_F: game.action_interact()
 			KEY_H: toggle_emote_bar()
 			KEY_1: game.player.select_weapon(0)
 			KEY_2: game.player.select_weapon(1)
@@ -799,7 +951,7 @@ func _process(delta: float) -> void:
 	if not visible or game == null or not game.is_playing:
 		return
 
-	if _joy_finger == -1 and game.player != null:
+	if _joy_finger == -1 and game.player != null and not (_trader_overlay != null and _trader_overlay.visible):
 		if not game.in_vehicle:
 			var kx: float = (1.0 if Input.is_key_pressed(KEY_D) else 0.0) - (1.0 if Input.is_key_pressed(KEY_A) else 0.0)
 			var ky: float = (1.0 if Input.is_key_pressed(KEY_S) else 0.0) - (1.0 if Input.is_key_pressed(KEY_W) else 0.0)
@@ -811,6 +963,9 @@ func _process(delta: float) -> void:
 			game.vehicle.input_steer = ks
 			game.vehicle.input_throttle = kt
 			game.vehicle.input_brake = 1.0 if Input.is_key_pressed(KEY_SPACE) else 0.0
+	elif _trader_overlay != null and _trader_overlay.visible and game.player != null:
+		game.player.move_input = Vector2.ZERO
+		game.player.fire_held = false
 
 	var fps: int = int(Engine.get_frames_per_second())
 	var w_name: String = str(game.active_world.get("name", "عالم البقاء")) if not game.active_world.is_empty() else "عالم البقاء"
@@ -829,13 +984,19 @@ func _process(delta: float) -> void:
 		var w: Dictionary = game.player.current_weapon()
 		var wid: String = str(w["id"])
 		if game.player.build_mode:
-			var pnames: Array[String] = ["أرضية/سقف", "جدار", "درج"]
-			_lbl_ammo.text = "وضع البناء: %s (اضغط إطلاق للتثبيت)" % pnames[game.player.build_piece_idx]
+			var s: Structures = game.world.structures if game.world != null else null
+			_lbl_ammo.text = s.ghost_info if s != null else "وضع البناء"
 			if _btn_build_ref["label"] != null:
-				(_btn_build_ref["label"] as Label).text = pnames[game.player.build_piece_idx]
+				(_btn_build_ref["label"] as Label).text = "إنهاء"
+			_btn_rotate_ref["node"].visible = true
+			_btn_mat_ref["node"].visible = s != null and s.sel_place == ""
+			_btn_dismantle_ref["node"].visible = true
 		else:
 			if _btn_build_ref["label"] != null:
 				(_btn_build_ref["label"] as Label).text = "بناء"
+			_btn_rotate_ref["node"].visible = false
+			_btn_mat_ref["node"].visible = false
+			_btn_dismantle_ref["node"].visible = false
 			if game.player._reload_t > 0.0:
 				_lbl_ammo.text = "جاري التلقيم..."
 			elif GameData.is_melee_weapon(wid):
