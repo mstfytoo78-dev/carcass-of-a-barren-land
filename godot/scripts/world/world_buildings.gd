@@ -1,0 +1,289 @@
+# WorldBuildings V1.0.0
+# By Jv Perm
+# 03-19-2000
+extends Node3D
+class_name WorldBuildings
+
+const CRATE_RESPAWN := 720.0
+
+var terrain: WorldTerrain
+var crates: Array = []
+var doors: Array = []
+var sleep_spots: Array = []
+var _mat: StandardMaterial3D
+var _glass_mat: StandardMaterial3D
+var _crate_meshes := {}
+var _crate_looted_mat: StandardMaterial3D
+var _rng := RandomNumberGenerator.new()
+
+func setup(t: WorldTerrain, seed_v: int) -> void:
+	terrain = t
+	_rng.seed = seed_v
+	_mat = WorldGeo.vc_material(0.85)
+	_glass_mat = StandardMaterial3D.new()
+	_glass_mat.albedo_color = Color(0.67, 0.87, 1.0, 0.38)
+	_glass_mat.roughness = 0.08
+	_glass_mat.metallic = 0.25
+	_glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_crate_looted_mat = WorldGeo.vc_material(0.9)
+	_crate_looted_mat.albedo_color = Color(0.3, 0.3, 0.3)
+	var brng := WorldNoise.Rng.new(seed_v + 999)
+	for s in t.sites:
+		var lay: Dictionary
+		match s.type:
+			"trader":
+				continue
+			"mega":
+				lay = BuildingLayoutsB.mega(brng)
+			"house":
+				lay = BuildingLayoutsA.house(brng)
+			"ruin":
+				lay = BuildingLayoutsB.ruin(brng)
+			"warehouse":
+				lay = BuildingLayoutsB.warehouse()
+			"station":
+				lay = BuildingLayoutsA.station()
+			_:
+				lay = BuildingLayoutsA.camp()
+		_place(s, lay)
+	_place_wrecks(brng)
+
+func _box_shape(body: StaticBody3D, cx: float, cz: float, hx: float, hz: float, y0: float, y1: float) -> void:
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(maxf(0.02, hx * 2.0), maxf(0.02, y1 - y0), maxf(0.02, hz * 2.0))
+	cs.shape = bs
+	cs.position = Vector3(cx, (y0 + y1) * 0.5, cz)
+	body.add_child(cs)
+
+func _place(s: Dictionary, lay: Dictionary) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(s.x, s.h, s.z)
+	root.rotation.y = s.rot
+	add_child(root)
+	var mi := MeshInstance3D.new()
+	mi.mesh = (lay.geo as WorldGeo).to_mesh()
+	mi.material_override = _mat
+	root.add_child(mi)
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.set_meta("building", s.type)
+	root.add_child(body)
+	for w in lay.walls:
+		if w.get("isStairStep", false):
+			continue
+		var y0: float = w.get("minY", -1.5)
+		_box_shape(body, w.x, w.z, w.hx, w.hz, y0, w.h)
+	for c in lay.get("ceilings", []):
+		_box_shape(body, c.x, c.z, c.hx, c.hz, c.minY, c.h)
+	for f in lay.get("floors", []):
+		_box_shape(body, f.x, f.z, f.hx, f.hz, f.y - 0.45, f.y)
+	for st in lay.get("stairs", []):
+		_ramp(body, st[0], st[1], st[2], st[3], float(lay.fh))
+	for wn in lay.get("windows", []):
+		_glass(root, wn)
+	var ci := 0
+	for cr in lay.get("crates", []):
+		var cy: float = cr[3] if cr.size() > 3 else lay.get("floorY", 0.14)
+		_add_crate(root, cr[0], cy, cr[1], cr[2])
+	var di := 0
+	for ds in lay.get("doorSlots", []):
+		var gx: float = s.x + ds.x * cos(s.rot) + ds.z * sin(s.rot)
+		var gz: float = s.z - ds.x * sin(s.rot) + ds.z * cos(s.rot)
+		var roll: float = WorldNoise.hash2(roundi(gx), roundi(gz), 881 + di)
+		var state := "wood"
+		if ds.mode == "ruin":
+			state = "broken" if roll < 0.56 else "wood"
+		elif ds.mode == "station":
+			state = "broken" if roll < 0.25 else ("iron" if roll < 0.78 else "wood")
+		else:
+			state = "broken" if roll < 0.30 else ("wood" if roll < 0.72 else "iron")
+		if state != "broken":
+			var d := WorldDoor.new()
+			root.add_child(d)
+			d.setup(ds.w, ds.h, state == "iron")
+			d.position = Vector3(ds.x, ds.y, ds.z)
+			d.rotation.y = ds.ry
+			doors.append(d)
+		di += 1
+	for fp in lay.get("fuelPumps", []):
+		var pb := StaticBody3D.new()
+		pb.collision_layer = 1
+		_box_shape(pb, fp.x, fp.z, 0.4, 0.3, 0.0, 1.9)
+		root.add_child(pb)
+	for ss in lay.get("sleepSpots", []):
+		var gp := root.transform * Vector3(ss[0], ss[2], ss[1])
+		sleep_spots.append(gp)
+
+func _ramp(body: StaticBody3D, sx: float, base_y: float, start_z: float, dir_z: float, fh: float) -> void:
+	var rise: float = fh / 12.0
+	var run := 0.56
+	var u0 := -1.5
+	var u1 := 10.5
+	var z0: float = start_z + dir_z * u0 * run
+	var z1: float = start_z + dir_z * u1 * run
+	var y0: float = base_y + rise * (u0 + 1.5) - 0.02
+	var y1: float = base_y + rise * (u1 + 1.5) - 0.02
+	var len_v: float = Vector2(z1 - z0, y1 - y0).length()
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(3.1, 0.3, len_v)
+	cs.shape = bs
+	var mid := Vector3(sx, (y0 + y1) * 0.5 - 0.15, (z0 + z1) * 0.5)
+	var dirv := Vector3(0, y1 - y0, z1 - z0).normalized()
+	var bz := dirv
+	var bx := Vector3.RIGHT
+	var by := bz.cross(bx).normalized()
+	cs.transform = Transform3D(Basis(bx, by, bz), mid)
+	body.add_child(cs)
+
+func _glass(root: Node3D, wn: Dictionary) -> void:
+	var gb := StaticBody3D.new()
+	gb.collision_layer = 1
+	gb.position = Vector3(wn.x, wn.y, wn.z)
+	gb.rotation.y = wn.ry
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(wn.w, wn.h, 0.05)
+	cs.shape = bs
+	gb.add_child(cs)
+	var mi := MeshInstance3D.new()
+	var qm := BoxMesh.new()
+	qm.size = Vector3(wn.w, wn.h, 0.03)
+	mi.mesh = qm
+	mi.material_override = _glass_mat
+	gb.add_child(mi)
+	gb.set_meta("glass", true)
+	root.add_child(gb)
+
+func _crate_mesh(table: String) -> ArrayMesh:
+	var key := "red" if table == "red" else ("green" if table == "green" else "wood")
+	if _crate_meshes.has(key):
+		return _crate_meshes[key]
+	var c: int = {"red": 0xd32f2f, "green": 0x2e8540, "wood": 0x8a6a42}[key]
+	var tr: int = {"red": 0xf6c343, "green": 0x193820, "wood": 0x3a2a1a}[key]
+	var g := WorldGeo.new()
+	g.box(1.12, 0.72, 0.72, c, {y = 0.36})
+	g.box(1.16, 0.09, 0.76, tr, {y = 0.68})
+	g.box(1.16, 0.09, 0.76, tr, {y = 0.06})
+	g.box(0.09, 0.74, 0.76, tr, {x = -0.45, y = 0.36})
+	g.box(0.09, 0.74, 0.76, tr, {x = 0.45, y = 0.36})
+	_crate_meshes[key] = g.to_mesh()
+	return _crate_meshes[key]
+
+func _add_crate(parent: Node3D, x: float, y: float, z: float, table: String, rot: float = 0.0) -> void:
+	var b := StaticBody3D.new()
+	b.collision_layer = 1
+	b.position = Vector3(x, y, z)
+	b.rotation.y = rot
+	var mi := MeshInstance3D.new()
+	mi.mesh = _crate_mesh(table)
+	mi.material_override = _mat
+	b.add_child(mi)
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(1.12, 0.72, 0.72)
+	cs.shape = bs
+	cs.position = Vector3(0, 0.36, 0)
+	b.add_child(cs)
+	var c := {"node": b, "mesh": mi, "table": table, "looted": false, "t": 0.0}
+	b.set_meta("crate", c)
+	parent.add_child(b)
+	crates.append(c)
+
+func loot_crate(c: Dictionary) -> Dictionary:
+	if c.looted:
+		return {}
+	c.looted = true
+	c.t = CRATE_RESPAWN
+	(c.mesh as MeshInstance3D).material_override = _crate_looted_mat
+	return ItemData.roll_loot(c.table, 5 if c.table == "red" else 3, _rng)
+
+func tick(dt: float) -> void:
+	for c in crates:
+		if c.looted:
+			c.t -= dt
+			if c.t <= 0.0:
+				c.looted = false
+				(c.mesh as MeshInstance3D).material_override = _mat
+
+func save_state() -> Dictionary:
+	var dr := []
+	for d in doors:
+		if is_instance_valid(d):
+			dr.append({"hp": d.hp, "open": d.open, "broken": d.broken})
+		else:
+			dr.append(null)
+	var cr := []
+	for c in crates:
+		cr.append({"looted": c.looted, "t": c.t})
+	return {"doors": dr, "crates": cr}
+
+func load_state(st: Dictionary) -> void:
+	var dr: Variant = st.get("doors", [])
+	if dr is Array:
+		for i in mini((dr as Array).size(), doors.size()):
+			var e: Variant = dr[i]
+			if e is Dictionary and is_instance_valid(doors[i]):
+				(doors[i] as WorldDoor).force_state(float(e.get("hp", 160.0)), bool(e.get("open", false)), bool(e.get("broken", false)))
+	var cr: Variant = st.get("crates", [])
+	if cr is Array:
+		for i in mini((cr as Array).size(), crates.size()):
+			var e: Variant = cr[i]
+			if e is Dictionary:
+				crates[i].looted = bool(e.get("looted", false))
+				crates[i].t = float(e.get("t", 0.0))
+				if crates[i].looted:
+					(crates[i].mesh as MeshInstance3D).material_override = _crate_looted_mat
+
+func _wreck_mesh(seed_v: int) -> ArrayMesh:
+	var col: int = [0x5d3528, 0x454a4d, 0x644732, 0x3a3d38][seed_v % 4]
+	var g := WorldGeo.new()
+	g.box(1.85, 0.58, 4.1, col, {y = 0.55, jit = 0.06, seed = seed_v, vary = 0.22})
+	g.box(1.62, 0.52, 1.9, col, {y = 1.05, z = -0.2, rz = 0.08, jit = 0.05, seed = seed_v + 1, vary = 0.2})
+	g.box(1.5, 0.38, 1.7, 0x161a1d, {y = 1.05, z = -0.2, rz = 0.08})
+	g.box(1.75, 0.16, 0.2, 0x2a2a2a, {y = 0.35, z = 2.1})
+	g.box(1.75, 0.16, 0.2, 0x2a2a2a, {y = 0.35, z = -2.1})
+	for p in [[-0.95, 1.25], [0.95, 1.25], [-0.95, -1.25], [0.95, -1.25]]:
+		g.cyl(0.32, 0.32, 0.24, 10, 0x1e1e1e, {x = p[0], y = 0.32, z = p[1], rz = PI / 2})
+	return g.to_mesh()
+
+func _place_wrecks(brng: WorldNoise.Rng) -> void:
+	var meshes := [_wreck_mesh(1), _wreck_mesh(2), _wreck_mesh(3), _wreck_mesh(4)]
+	var wi := 0
+	terrain.build_road_meshes()
+	var spawn := Vector2(0, WorldTerrain.fa(0.0) + 10.0)
+	for rp in terrain.road_points:
+		var side: float = -1.0 if brng.next() < 0.5 else 1.0
+		if brng.next() < 0.08:
+			var x: float = rp.x + rp.nx * side * 6.5
+			var z: float = rp.z + rp.nz * side * 6.5
+			var h: float = terrain.get_height(x, z)
+			if h > WorldTerrain.WATER + 0.8 and Vector2(x, z).distance_to(spawn) > 15.0:
+				var wyaw: float = rp.yaw + (brng.next() - 0.5) * 0.9
+				var b := StaticBody3D.new()
+				b.collision_layer = 1
+				b.position = Vector3(x, h - 0.05, z)
+				b.rotation.y = wyaw
+				var mi := MeshInstance3D.new()
+				mi.mesh = meshes[wi % 4]
+				mi.material_override = _mat
+				wi += 1
+				b.add_child(mi)
+				var cs := CollisionShape3D.new()
+				var bs := BoxShape3D.new()
+				bs.size = Vector3(1.92, 1.3, 4.2)
+				cs.shape = bs
+				cs.position = Vector3(0, 0.65, 0)
+				b.add_child(cs)
+				add_child(b)
+				if brng.next() < 0.7:
+					_add_crate(self, x + rp.nx * side * 2.4, terrain.get_height(x + rp.nx * side * 2.4, z + rp.nz * side * 2.4), z + rp.nz * side * 2.4, "car", brng.next() * 6.28)
+				continue
+		if brng.next() > 0.1:
+			continue
+		var x2: float = rp.x + rp.nx * side * 7.0
+		var z2: float = rp.z + rp.nz * side * 7.0
+		if terrain.get_height(x2, z2) < WorldTerrain.WATER + 0.5:
+			continue
+		_add_crate(self, x2, terrain.get_height(x2, z2), z2, "car", brng.next() * 6.28)

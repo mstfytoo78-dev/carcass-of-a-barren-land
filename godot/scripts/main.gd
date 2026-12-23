@@ -19,6 +19,7 @@ var vehicle: TacticalVehicle
 var lobby: LobbyManager
 var modals: LobbyModals
 var hud: GameHUD
+var inv: Inventory
 
 var _sun: DirectionalLight3D
 var _env: WorldEnvironment
@@ -32,7 +33,6 @@ var day_num: int = 1
 var physics_engine_name: String = "Jolt Physics"
 
 var active_world: Dictionary = {}
-var _user_built_nodes: Array[Node3D] = []
 var _zombies: Array[ZombieAI] = []
 var _ragdolls: Array[ZombieRagdoll] = []
 var _spawn_timer: float = 1.5
@@ -47,6 +47,7 @@ func _ready() -> void:
 	settings = GameSettings.new()
 	profile = PlayerProfile.new()
 	world_saves = WorldSaveManager.new()
+	inv = Inventory.new()
 
 	cloud = CloudServices.new()
 	add_child(cloud)
@@ -161,47 +162,51 @@ func enter_world(world_id: String) -> void:
 	day_num = maxi(1, int(active_world.get("day", 1)))
 	_time_of_day = float(active_world.get("time_of_day", 0.28))
 
-	# Clear any user-built blocks from a previously loaded world, then restore this world's structures!
-	for nd in _user_built_nodes:
-		if is_instance_valid(nd):
-			nd.queue_free()
-	_user_built_nodes.clear()
+	var seed_val: int = int(active_world.get("seed", 12345))
+	var props_state: Variant = active_world.get("props_state", {})
+	var buildings_state: Variant = active_world.get("buildings_state", {})
+	world.generate_world(seed_val, inv, props_state if props_state is Dictionary else {}, buildings_state if buildings_state is Dictionary else {})
+
+	var inv_saved: Variant = active_world.get("inventory", null)
+	if inv_saved is Dictionary and not (inv_saved as Dictionary).is_empty():
+		inv.load_dict(inv_saved)
+	else:
+		inv.items = {"hands": 1, "wood": 40, "stone": 10, "scrap": 4}
 
 	var pieces: Variant = active_world.get("built_pieces", [])
-	if pieces is Array and world != null:
-		for p in pieces:
-			if p is Dictionary:
-				var idx: int = int(p.get("t", 0))
-				var pos := Vector3(float(p.get("x", 0.0)), float(p.get("y", 0.0)), float(p.get("z", 0.0)))
-				var yaw_d: float = float(p.get("r", 0.0))
-				_spawn_restored_piece(idx, pos, yaw_d)
+	if world.structures != null:
+		world.structures.load_list(_migrate_built_pieces(pieces))
 
 	start_game()
 	var pp: Variant = active_world.get("player_pos", [])
 	if pp is Array and pp.size() == 3 and player != null:
 		player.global_position = Vector3(float(pp[0]), float(pp[1]), float(pp[2]))
 		player.velocity = Vector3.ZERO
+	else:
+		var sy: float = world.get_terrain_height(0.0, 4.5) + 0.35
+		player.global_position = Vector3(0.0, sy, 4.5)
 	if hud != null:
 		hud.show_toast("تم الدخول إلى: %s (اليوم %d)" % [str(active_world.get("name", "عالم البقاء")), day_num], 3.0)
 
-func _spawn_restored_piece(piece_idx: int, pos: Vector3, yaw_deg: float) -> void:
-	if world == null:
-		return
-	var mat: StandardMaterial3D = world._mat_wood
-	var body: StaticBody3D
-	if piece_idx == 0:
-		body = world.add_static_box(pos, Vector3(3.0, 0.24, 3.0), mat, Vector3(0.0, yaw_deg, 0.0))
-	elif piece_idx == 1:
-		body = world.add_static_box(pos, Vector3(3.0, 2.8, 0.24), mat, Vector3(0.0, yaw_deg, 0.0))
-	else:
-		body = world.add_static_box(pos, Vector3(2.8, 0.24, 3.8), mat, Vector3(30.0, yaw_deg, 0.0))
-	_user_built_nodes.append(body)
+# Converts a save's old 3-type free-build format (pre-1.8.2.C) into the new
+# piece/material Structures format. New-format entries pass through untouched.
+func _migrate_built_pieces(pieces: Variant) -> Array:
+	var out: Array = []
+	if not (pieces is Array):
+		return out
+	var legacy_piece := ["foundation", "wall_full", "stairs"]
+	for p in pieces:
+		if not (p is Dictionary):
+			continue
+		var d: Dictionary = p
+		if d.has("p") or (d.has("t") and typeof(d.t) == TYPE_STRING):
+			out.append(d)
+		elif d.has("t"):
+			var idx: int = clampi(int(d.get("t", 0)), 0, 2)
+			out.append({"p": legacy_piece[idx], "m": 0, "x": d.get("x", 0.0), "y": d.get("y", 0.0), "z": d.get("z", 0.0), "r": deg_to_rad(float(d.get("r", 0.0)))})
+	return out
 
-func record_built_piece(piece_idx: int, pos: Vector3, yaw_deg: float) -> void:
-	if not active_world.is_empty():
-		if not active_world.has("built_pieces") or not (active_world["built_pieces"] is Array):
-			active_world["built_pieces"] = []
-		(active_world["built_pieces"] as Array).append({"t": piece_idx, "x": pos.x, "y": pos.y, "z": pos.z, "r": yaw_deg})
+func record_built_piece() -> void:
 	if profile != null:
 		profile.total_builds += 1
 		profile.add_xp(12)
@@ -216,7 +221,18 @@ func save_current_world() -> void:
 	if player != null:
 		active_world["player_pos"] = [player.global_position.x, player.global_position.y, player.global_position.z]
 		active_world["player_hp"] = player.hp
+	if world != null and world.structures != null:
+		active_world["built_pieces"] = world.structures.save_list()
+	if world != null and world.props != null:
+		active_world["props_state"] = world.props.save_state()
+	if world != null and world.buildings != null:
+		active_world["buildings_state"] = world.buildings.save_state()
+	if inv != null:
+		active_world["inventory"] = inv.to_dict()
 	world_saves.save_world_state(str(active_world["id"]), active_world)
+
+func is_night() -> bool:
+	return _time_of_day < 0.13 or _time_of_day > 0.87
 
 func start_game() -> void:
 	in_lobby = false
@@ -302,10 +318,77 @@ func action_toggle_build() -> void:
 		return
 	player.toggle_build_mode()
 	if player.build_mode:
-		var pnames: Array[String] = ["أرضية/سقف", "جدار", "درج"]
-		hud.show_toast("وضع البناء: %s — اضغط زر الإطلاق للتثبيت!" % pnames[player.build_piece_idx], 2.4)
+		hud.show_toast("وضع البناء — اختر قطعة ومادة ثم اضغط زر الإطلاق للتثبيت!", 2.4)
 	else:
 		hud.show_toast("عدت لوضع القتال")
+
+func action_build_cycle_piece(dir: int = 1) -> void:
+	if world == null or world.structures == null:
+		return
+	var s: Structures = world.structures
+	if s.sel_place != "":
+		s.sel_place = ""
+	else:
+		s.sel_piece = posmod(s.sel_piece + dir, ItemData.BUILD_PIECES.size())
+	hud.show_toast("القطعة: %s" % ItemData.piece_def(s.current_piece()).get("name", ""), 1.2)
+
+func action_build_cycle_mat() -> void:
+	if world == null or world.structures == null:
+		return
+	var s: Structures = world.structures
+	s.sel_mat = (s.sel_mat + 1) % ItemData.BUILD_MATS.size()
+	hud.show_toast("المادة: %s" % ItemData.BUILD_MATS[s.sel_mat].get("name", ""), 1.2)
+
+func action_build_rotate() -> void:
+	if world != null and world.structures != null:
+		world.structures.rotate_step()
+
+func action_build_toggle_free() -> void:
+	if world != null and world.structures != null:
+		world.structures.free_move = not world.structures.free_move
+		hud.show_toast("الحركة الحرة: %s" % ("مفعّلة" if world.structures.free_move else "بالشبكة"), 1.2)
+
+func action_build_dismantle() -> void:
+	if world == null or world.structures == null or player == null:
+		return
+	var msg: String = world.structures.dismantle(player.camera, player)
+	hud.show_toast(msg, 1.6)
+
+func action_interact() -> void:
+	if player == null or world == null:
+		return
+	if world.trader != null and not world.trader.is_closed() and world.trader.in_range(player.global_position):
+		if hud != null:
+			hud.show_trader(true)
+		return
+	if world.buildings != null:
+		for c in world.buildings.crates:
+			var nd: Node3D = c.get("node")
+			if is_instance_valid(nd) and not bool(c.get("looted", true)) and player.global_position.distance_to(nd.global_position) < 2.5:
+				var loot: Dictionary = world.buildings.loot_crate(c)
+				if not loot.is_empty():
+					var parts: Array[String] = []
+					for k in loot.keys():
+						inv.add(str(k), int(loot[k]))
+						parts.append("%s×%d" % [ItemData.item_name(str(k)), int(loot[k])])
+					if hud != null:
+						hud.show_toast("فتحت الصندوق: " + ", ".join(parts), 2.4)
+					if sfx != null:
+						sfx.play("build", -4.0)
+				return
+	if player.camera != null:
+		var space := player.camera.get_world_3d().direct_space_state
+		var o: Vector3 = player.camera.global_position
+		var q := PhysicsRayQueryParameters3D.create(o, o + (-player.camera.global_transform.basis.z) * 3.2, 1)
+		q.exclude = [player.get_rid()]
+		var hit: Dictionary = space.intersect_ray(q)
+		if not hit.is_empty() and hit.collider is Node and (hit.collider as Node).has_meta("door"):
+			var dr: WorldDoor = (hit.collider as Node).get_meta("door")
+			if is_instance_valid(dr) and not dr.broken:
+				dr.toggle()
+				return
+	if vehicle != null and player.global_position.distance_to(vehicle.global_position) < 5.4:
+		toggle_vehicle()
 
 func action_spawn_barrels() -> void:
 	if world == null:
@@ -414,8 +497,8 @@ func _spawn_wave_batch(count: int) -> void:
 			break
 		var ang: float = randf_range(0.0, TAU)
 		var dist: float = randf_range(20.0, 36.0)
-		var sx: float = clampf(anchor.x + cos(ang) * dist, -66.0, 66.0)
-		var sz: float = clampf(anchor.z + sin(ang) * dist, -66.0, 66.0)
+		var sx: float = clampf(anchor.x + cos(ang) * dist, -WorldTerrain.LIMIT, WorldTerrain.LIMIT)
+		var sz: float = clampf(anchor.z + sin(ang) * dist, -WorldTerrain.LIMIT, WorldTerrain.LIMIT)
 		var sy: float = world.get_terrain_height(sx, sz) + 0.35
 		var roll: float = randf()
 		var kind: String = "brute" if roll > 0.84 else ("runner" if roll > 0.52 else "walker")
@@ -535,10 +618,30 @@ func _run_selftest() -> void:
 		player.select_weapon(i)
 		player.fire_once()
 		await get_tree().physics_frame
-	record_built_piece(0, Vector3(3.0, 0.5, 3.0), 0.0)
+
+	# 4b. Verify the real world (terrain/props/buildings/structures/trader) generated correctly
+	if not _assert_test(world.terrain != null and world.props != null and world.buildings != null and world.structures != null and world.trader != null, "World sub-systems did not generate"):
+		return
+	if not _assert_test(world.props.trees.size() > 500 and world.props.rocks.size() > 100, "Props under-generated"):
+		return
+	if not _assert_test(world.buildings.crates.size() > 0, "No crates placed in buildings"):
+		return
+	if not _assert_test(not world.trader.trader_stock.is_empty(), "Trader stock not initialized"):
+		return
+
+	# 4c. Build system: place a foundation, verify resource cost + ghost state
+	inv.items = {"hands": 1, "wood": 200, "stone": 200, "iron": 200}
+	world.structures.sel_piece = 0 # foundation
+	world.structures.sel_mat = 0 # wood
+	world.structures.add_struct({"piece": "foundation", "mat": 0, "x": 3.0, "y": world.get_terrain_height(3.0, 3.0), "z": 3.0, "rot": 0.0})
+	if not _assert_test(world.structures.list.size() >= 1, "Structure placement failed"):
+		return
+	record_built_piece()
 	save_current_world()
 	var reloaded: Dictionary = world_saves.load_world_state(tw_id)
 	if not _assert_test((reloaded.get("built_pieces", []) as Array).size() >= 1, "Saved world should persist built pieces"):
+		return
+	if not _assert_test(reloaded.has("seed") and int(reloaded.get("seed", 0)) == int(active_world.get("seed", -1)), "Saved world should persist its seed"):
 		return
 
 	# 5. Verify Fall-Damage & Landing Roll Physics

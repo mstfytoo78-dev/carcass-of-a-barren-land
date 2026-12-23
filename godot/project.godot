@@ -7,7 +7,7 @@ config_version=5
 
 config/name="Zombie Dayjur Jolt"
 config/description="Zombie Dayjur 2.0 powered by Godot 4 + Jolt Physics (3D Survival, Ragdolls, Vehicles, Explosions & Multi-Story Combat)"
-config/version="1.8.2"
+config/version="1.8.2.C"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
 config/icon="res://assets/icon.png"

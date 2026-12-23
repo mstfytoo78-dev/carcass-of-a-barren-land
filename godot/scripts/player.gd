@@ -25,7 +25,6 @@ var third_person: bool = true
 var scoped: bool = false
 var in_vehicle: bool = false
 var build_mode: bool = false
-var build_piece_idx: int = 0 # 0=Floor/Roof, 1=Wall, 2=Stairs
 
 var _yaw: float = 0.0
 var _pitch: float = -0.10
@@ -70,9 +69,6 @@ var _fp_rig: CharacterRig
 var _tp_rig: CharacterRig
 var _muzzle_light: OmniLight3D
 var _muzzle_t: float = 0.0
-var _build_ghost: MeshInstance3D
-var _build_pos: Vector3 = Vector3.ZERO
-var _build_valid: bool = false
 
 func setup(g, start_pos: Vector3, outfit_id: String = "ranger", preferred_wep: String = "m4") -> void:
 	game = g
@@ -93,7 +89,6 @@ func setup(g, start_pos: Vector3, outfit_id: String = "ranger", preferred_wep: S
 
 	_build_camera_and_fp_rig()
 	_build_tp_rig()
-	_build_ghost_preview()
 	setup_loadout(preferred_wep)
 	global_position = start_pos
 	_air_start_y = start_pos.y
@@ -137,20 +132,6 @@ func _build_tp_rig() -> void:
 	add_child(_tp_rig)
 	_tp_rig.setup_full_body(current_outfit_id, false)
 	_sync_camera_mode()
-
-func _build_ghost_preview() -> void:
-	_build_ghost = MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(3.0, 0.24, 3.0)
-	_build_ghost.mesh = bm
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.2, 0.95, 0.55, 0.45)
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_build_ghost.material_override = m
-	_build_ghost.visible = false
-	_build_ghost.top_level = true
-	add_child(_build_ghost)
 
 func _make_loadout_entry(def: Dictionary) -> Dictionary:
 	var mag: int = int(def["mag"])
@@ -255,8 +236,7 @@ func play_emote(emote_id: String) -> void:
 		return
 	fire_held = false
 	scoped = false
-	build_mode = false
-	_build_ghost.visible = false
+	_exit_build_mode()
 	reset_idle()
 	if not third_person:
 		_emote_forced_tp = true
@@ -300,24 +280,17 @@ func toggle_build_mode() -> void:
 	stop_emote()
 	reset_idle()
 	if build_mode:
-		build_piece_idx = (build_piece_idx + 1) % 3
-		if build_piece_idx == 0:
-			build_mode = false
+		_exit_build_mode()
 	else:
 		build_mode = true
-		build_piece_idx = 0
-	_build_ghost.visible = build_mode
-	_update_build_ghost_mesh()
+		if game != null and game.world != null and game.world.structures != null:
+			game.world.structures.set_active(true)
 
-func _update_build_ghost_mesh() -> void:
-	var bm := BoxMesh.new()
-	if build_piece_idx == 0:
-		bm.size = Vector3(3.0, 0.24, 3.0)
-	elif build_piece_idx == 1:
-		bm.size = Vector3(3.0, 2.8, 0.24)
-	else:
-		bm.size = Vector3(2.8, 0.24, 3.8)
-	_build_ghost.mesh = bm
+func _exit_build_mode() -> void:
+	if build_mode:
+		build_mode = false
+		if game != null and game.world != null and game.world.structures != null:
+			game.world.structures.set_active(false)
 
 func _sync_camera_mode() -> void:
 	if _spring_arm == null or camera == null:
@@ -342,9 +315,8 @@ func set_in_vehicle(flag: bool) -> void:
 	if flag:
 		fire_held = false
 		scoped = false
-		build_mode = false
+		_exit_build_mode()
 		stop_emote()
-		_build_ghost.visible = false
 	else:
 		camera.current = true
 		_sync_camera_mode()
@@ -554,6 +526,20 @@ func fire_once() -> void:
 					if rb.get_meta("explosive_barrel", false):
 						game.world.damage_barrel(rb, dmg)
 						any_hit = true
+			elif collider is Node and (collider as Node).has_meta("wobj"):
+				if game != null and game.world != null and game.world.props != null:
+					var pmsg: String = game.world.props.hit((collider as Node).get_meta("wobj"), dmg, is_melee)
+					if pmsg != "":
+						any_hit = true
+						if game.hud != null:
+							game.hud.show_toast(pmsg, 1.2)
+					game.world.spawn_impact_burst(hit_pos, Color(0.55, 0.38, 0.20), 3 if pellets > 1 else 5)
+			elif collider is Node and (collider as Node).has_meta("door"):
+				var dr: WorldDoor = (collider as Node).get_meta("door")
+				if is_instance_valid(dr):
+					dr.damage(dmg)
+				if game != null and game.world != null:
+					game.world.spawn_impact_burst(hit_pos, Color(0.82, 0.80, 0.76), 2 if pellets > 1 else 4)
 			else:
 				if game != null and game.world != null and p_i < 3:
 					game.world.spawn_impact_burst(hit_pos, Color(0.82, 0.80, 0.76), 2 if pellets > 1 else 4)
@@ -572,56 +558,24 @@ func fire_once() -> void:
 		start_reload()
 
 func _update_build_preview() -> void:
-	if not build_mode or in_vehicle:
-		_build_ghost.visible = false
+	if game == null or game.world == null or game.world.structures == null:
 		return
-	var cam_origin: Vector3 = camera.global_position
-	var cam_fwd: Vector3 = -camera.global_transform.basis.z
-	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(cam_origin, cam_origin + cam_fwd * 9.5, 1)
-	var hit: Dictionary = space.intersect_ray(q)
-
-	var p: Vector3
-	if not hit.is_empty():
-		var hp_pos: Vector3 = hit["position"]
-		var hn: Vector3 = hit["normal"]
-		p = hp_pos + hn * (0.12 if build_piece_idx != 1 else 0.14)
-		if build_piece_idx == 1:
-			p.y = hp_pos.y + 1.4
-		elif build_piece_idx == 2:
-			p.y = hp_pos.y + 1.0
-		_build_valid = true
-	else:
-		p = global_position + Vector3(-sin(_yaw), 0.0, -cos(_yaw)) * 4.2
-		p.y = global_position.y + (0.0 if build_piece_idx == 0 else 1.4)
-		_build_valid = true
-
-	p.x = round(p.x / 1.5) * 1.5
-	p.z = round(p.z / 1.5) * 1.5
-	_build_pos = p
-	_build_ghost.visible = true
-	_build_ghost.global_position = p
-	var snap_yaw: float = round(_yaw / (PI * 0.5)) * (PI * 0.5)
-	if build_piece_idx == 2:
-		_build_ghost.rotation = Vector3(deg_to_rad(30.0), snap_yaw, 0.0)
-	else:
-		_build_ghost.rotation = Vector3(0.0, snap_yaw, 0.0)
+	if not build_mode or in_vehicle:
+		game.world.structures.set_active(false)
+		return
+	game.world.structures.update_ghost(camera, self)
 
 func _place_build_piece() -> void:
-	if not _build_valid or game == null or game.world == null:
+	if game == null or game.world == null or game.world.structures == null:
 		return
-	var snap_yaw_deg: float = round(rad_to_deg(_yaw) / 90.0) * 90.0
-	var mat: StandardMaterial3D = game.world._mat_wood
-	if build_piece_idx == 0:
-		game.world.add_static_box(_build_pos, Vector3(3.0, 0.24, 3.0), mat, Vector3(0.0, snap_yaw_deg, 0.0))
-	elif build_piece_idx == 1:
-		game.world.add_static_box(_build_pos, Vector3(3.0, 2.8, 0.24), mat, Vector3(0.0, snap_yaw_deg, 0.0))
-	else:
-		game.world.add_static_box(_build_pos, Vector3(2.8, 0.24, 3.8), mat, Vector3(30.0, snap_yaw_deg, 0.0))
-	if game.has_method("record_built_piece"):
-		game.record_built_piece(build_piece_idx, _build_pos, snap_yaw_deg)
-	if game.sfx != null:
-		game.sfx.play("build", -4.0)
+	var r: Dictionary = game.world.structures.try_place()
+	if game.hud != null:
+		game.hud.show_toast(str(r.get("msg", "")), 1.6)
+	if bool(r.get("ok", false)):
+		if game.has_method("record_built_piece"):
+			game.record_built_piece()
+		if game.sfx != null:
+			game.sfx.play("build", -4.0)
 
 func _step_grenades(delta: float) -> void:
 	for i in range(_active_grenades.size() - 1, -1, -1):
