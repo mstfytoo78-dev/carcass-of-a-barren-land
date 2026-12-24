@@ -14,9 +14,14 @@ const INSPECT_DUR: float = 3.2
 
 var game = null
 
-# Movement & Vitals
+# Movement & 4 Survival Vitals (HP, Hunger, Thirst, Stamina)
 var max_hp: float = 100.0
 var hp: float = 100.0
+var hunger: float = 100.0
+var thirst: float = 100.0
+var stamina: float = 100.0
+var flashlight_on: bool = false
+var auto_run: bool = false
 var move_input: Vector2 = Vector2.ZERO
 var sprint_pressed: bool = false
 var fire_held: bool = false
@@ -37,6 +42,8 @@ var _swing_t: float = 0.0
 var _swing_dur: float = 0.42
 var _sniper_aim_t: float = 0.0
 var _step_cd: float = 0.0
+var _dist_acc: float = 0.0
+var _last_flat_pos: Vector2 = Vector2.ZERO
 
 # Fall-damage & landing roll tracking
 var _was_airborne: bool = false
@@ -68,6 +75,7 @@ var camera: Camera3D
 var _fp_rig: CharacterRig
 var _tp_rig: CharacterRig
 var _muzzle_light: OmniLight3D
+var _flashlight: SpotLight3D
 var _muzzle_t: float = 0.0
 
 func setup(g, start_pos: Vector3, outfit_id: String = "ranger", preferred_wep: String = "m4") -> void:
@@ -93,6 +101,7 @@ func setup(g, start_pos: Vector3, outfit_id: String = "ranger", preferred_wep: S
 	global_position = start_pos
 	_air_start_y = start_pos.y
 	_air_peak_y = start_pos.y
+	_last_flat_pos = Vector2(start_pos.x, start_pos.z)
 
 func _build_camera_and_fp_rig() -> void:
 	_cam_pivot = Node3D.new()
@@ -109,7 +118,7 @@ func _build_camera_and_fp_rig() -> void:
 	camera = Camera3D.new()
 	camera.fov = 72.0
 	camera.near = 0.04
-	camera.far = 360.0
+	camera.far = 420.0
 	camera.current = false
 	_spring_arm.add_child(camera)
 
@@ -125,6 +134,28 @@ func _build_camera_and_fp_rig() -> void:
 	_muzzle_light.omni_range = 7.5
 	_muzzle_light.position = Vector3(0.20, -0.10, -0.90)
 	camera.add_child(_muzzle_light)
+
+	_flashlight = SpotLight3D.new()
+	_flashlight.light_color = Color(1.0, 0.96, 0.85)
+	_flashlight.light_energy = 0.0
+	_flashlight.spot_range = 34.0
+	_flashlight.spot_angle = 36.0
+	_flashlight.position = Vector3(0.14, -0.08, -0.35)
+	camera.add_child(_flashlight)
+
+func toggle_flashlight() -> void:
+	flashlight_on = not flashlight_on
+	if _flashlight != null:
+		_flashlight.light_energy = 5.0 if flashlight_on else 0.0
+	if game != null and game.sfx != null:
+		game.sfx.play("ui_click", -5.0)
+	if game != null and game.hud != null:
+		game.hud.show_toast("المصباح اليدوي: تشغيل" if flashlight_on else "المصباح اليدوي: إيقاف", 1.4)
+
+func toggle_auto_run() -> void:
+	auto_run = not auto_run
+	if game != null and game.hud != null:
+		game.hud.show_toast("الجري التلقائي: تشغيل" if auto_run else "الجري التلقائي: إيقاف", 1.4)
 
 func _build_tp_rig() -> void:
 	_tp_rig = CharacterRig.new()
@@ -171,8 +202,12 @@ func setup_loadout(preferred_wep_id: String = "m4") -> void:
 		weapons.insert(0, _make_loadout_entry(GameData.get_weapon(pref_id)))
 
 	var target_idx: int = 0
+	var want_id: String = pref_id
+	# Don't drop player into zombie combat holding only flare/hands/grenade by default
+	if want_id in ["flare", "hands", "grenade"]:
+		want_id = "m4"
 	for i in range(weapons.size()):
-		if str(weapons[i]["id"]) == pref_id:
+		if str(weapons[i]["id"]) == want_id:
 			target_idx = i
 			break
 	select_weapon(target_idx)
@@ -307,6 +342,8 @@ func _sync_camera_mode() -> void:
 	var sc_fov: float = float(w.get("scope_fov", 52.0))
 	var base_fov: float = game.settings.fov if (game != null and game.settings != null) else 72.0
 	camera.fov = sc_fov if scoped else base_fov
+	if game != null and game.settings != null:
+		camera.far = 260.0 if game.settings.render_dist <= 50 else (380.0 if game.settings.render_dist <= 75 else 540.0)
 
 func set_in_vehicle(flag: bool) -> void:
 	in_vehicle = flag
@@ -517,6 +554,11 @@ func fire_once() -> void:
 				any_hit = true
 				if is_head:
 					any_head = true
+			elif collider is Node3D and (collider as Node3D).get_meta("is_animal", false):
+				var owner_an: Variant = (collider as Node3D).get_meta("animal_owner", null)
+				if owner_an != null and is_instance_valid(owner_an):
+					owner_an.call("take_damage", dmg, hit_pos)
+					any_hit = true
 			elif collider is RigidBody3D:
 				var rb: RigidBody3D = collider as RigidBody3D
 				var rel_pos: Vector3 = hit_pos - rb.global_position
@@ -547,7 +589,29 @@ func fire_once() -> void:
 		if not is_melee and game != null and game.world != null and p_i < 3:
 			game.world.spawn_tracer(tracer_from, hit_pos)
 
+	# Melee gathering (chop trees / mine rocks) + real tool durability decrement!
+	if is_melee and not any_hit and game != null and game.world != null:
+		var harv: Dictionary = game.world.try_harvest_near(global_position + Vector3(-sin(_yaw), 0.0, -cos(_yaw)) * 1.8, wid)
+		if bool(harv.get("hit", false)):
+			var got: Dictionary = harv["items"]
+			if game.inventory != null:
+				var parts: PackedStringArray = PackedStringArray()
+				var defs: Dictionary = SurvivalInventory.get_item_defs()
+				for gk in got.keys():
+					game.inventory.add(str(gk), int(got[gk]))
+					parts.append("+%d %s" % [int(got[gk]), str((defs.get(str(gk), {"name": str(gk)}) as Dictionary)["name"])])
+				var dur_res: Dictionary = game.inventory.damage_tool(wid, 1)
+				if bool(dur_res.get("broken", false)) and game.hud != null:
+					game.hud.show_toast("انكسرت الأداة! اصنع واحدة جديدة من قائمة صناعة", 2.4)
+				elif game.hud != null:
+					game.hud.show_toast("  ".join(parts), 1.5)
+			if game.sfx != null:
+				game.sfx.play("chop" if str(harv["kind"]) == "tree" else "mine", -4.0)
+			game.world.spawn_impact_burst(harv["pos"] as Vector3, Color(0.65, 0.45, 0.22) if str(harv["kind"]) == "tree" else Color(0.75, 0.78, 0.82), 5)
+
 	if any_hit and game != null:
+		if is_melee and game.inventory != null:
+			game.inventory.damage_tool(wid, 1)
 		if game.sfx != null:
 			game.sfx.play("headshot" if any_head else "hit", -4.0)
 			game.sfx.play_gore(any_head)
@@ -662,22 +726,53 @@ func _physics_process(delta: float) -> void:
 
 	_recoil_kick = lerpf(_recoil_kick, 0.0, minf(1.0, delta * 14.0))
 
-	# Jolt CharacterBody3D locomotion
+	# Gamepad / Bluetooth Controller analog stick polling (respects Deadzone & Sensitivity!)
+	if Input.get_connected_joypads().size() > 0 and game.settings != null:
+		var dz: float = game.settings.gamepad_deadzone
+		var lx: float = Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
+		var ly: float = Input.get_joy_axis(0, JOY_AXIS_LEFT_Y)
+		if Vector2(lx, ly).length() > dz:
+			move_input = Vector2(lx, ly)
+			sprint_pressed = Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_STICK) or ly < -0.82
+		var rx: float = Input.get_joy_axis(0, JOY_AXIS_RIGHT_X)
+		var ry: float = Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y)
+		if Vector2(rx, ry).length() > dz:
+			look_delta(rx * delta * 2.2 * game.settings.gamepad_sens, ry * delta * 1.8 * game.settings.gamepad_sens)
+
+	# 4 Survival Vitals Simulation (Hunger, Thirst, Stamina & Low-Vital Drain)
+	var eff_move: Vector2 = move_input
+	if auto_run and eff_move.length() < 0.15:
+		eff_move = Vector2(0.0, -1.0)
+	var want_sprint: bool = (sprint_pressed or auto_run) and eff_move.y < -0.2 and not crouching and stamina > 4.0
+	if want_sprint and Vector2(velocity.x, velocity.z).length() > 2.5:
+		stamina = maxf(0.0, stamina - delta * 11.5)
+	else:
+		stamina = minf(100.0, stamina + delta * (14.0 if hunger > 20.0 else 6.0))
+	hunger = maxf(0.0, hunger - delta * 0.14)
+	thirst = maxf(0.0, thirst - delta * 0.21)
+	if hunger <= 0.1 or thirst <= 0.1:
+		hp = maxf(1.0, hp - delta * 1.4)
+
+	# Jolt CharacterBody3D locomotion + Lake Swimming buoyancy
+	var in_water: bool = global_position.y < WorldBuilder.WATER_Y - 0.5
 	if roll_u > 0.0:
 		velocity.x = _roll_dir.x * 5.2
 		velocity.z = _roll_dir.z * 5.2
 	else:
-		var spd: float = 3.2 if crouching else (8.6 if (sprint_pressed and move_input.y < -0.2) else 5.8)
+		var spd: float = 3.2 if (crouching or in_water) else (8.6 if want_sprint else 5.8)
 		var fwd_vec := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
 		var right_vec := Vector3(cos(_yaw), 0.0, -sin(_yaw))
-		var wish: Vector3 = right_vec * move_input.x + fwd_vec * (-move_input.y)
+		var wish: Vector3 = right_vec * eff_move.x + fwd_vec * (-eff_move.y)
 		if wish.length() > 1.0:
 			wish = wish.normalized()
-		var accel: float = 14.0 if is_on_floor() else 4.5
+		var accel: float = 14.0 if (is_on_floor() or in_water) else 4.5
 		velocity.x = lerpf(velocity.x, wish.x * spd, minf(1.0, delta * accel))
 		velocity.z = lerpf(velocity.z, wish.z * spd, minf(1.0, delta * accel))
 
-	if is_on_floor():
+	if in_water:
+		_was_airborne = false
+		velocity.y = lerpf(velocity.y, (WorldBuilder.WATER_Y - 0.85 - global_position.y) * 5.5, minf(1.0, delta * 8.0))
+	elif is_on_floor():
 		if _was_airborne:
 			evaluate_landing(_air_start_y, global_position.y)
 			_was_airborne = false
@@ -694,6 +789,22 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
+	# Keep inside massive 1000x1000m playable perimeter
+	if absf(global_position.x) > WorldBuilder.PLAYABLE_LIMIT or absf(global_position.z) > WorldBuilder.PLAYABLE_LIMIT:
+		global_position.x = clampf(global_position.x, -WorldBuilder.PLAYABLE_LIMIT, WorldBuilder.PLAYABLE_LIMIT)
+		global_position.z = clampf(global_position.z, -WorldBuilder.PLAYABLE_LIMIT, WorldBuilder.PLAYABLE_LIMIT)
+
+	# Track real exploration distance for achievements (خفيف الحركة!)
+	var cur_flat := Vector2(global_position.x, global_position.z)
+	var step_dist: float = cur_flat.distance_to(_last_flat_pos)
+	_last_flat_pos = cur_flat
+	if step_dist > 0.01 and step_dist < 8.0 and game.profile != null:
+		game.profile.distance_walked += step_dist
+		_dist_acc += step_dist
+		if _dist_acc >= 5.0:
+			_dist_acc = 0.0
+			game.profile.check_achievements()
+
 	# Physically push Jolt RigidBody3D crates & barrels when walking into them!
 	for ci in range(get_slide_collision_count()):
 		var c: KinematicCollision3D = get_slide_collision(ci)
@@ -702,15 +813,22 @@ func _physics_process(delta: float) -> void:
 			var rb: RigidBody3D = col_obj as RigidBody3D
 			rb.apply_central_impulse(-c.get_normal() * 14.0)
 
-	# 10-Second Idle Weapon Inspection Timer In-Game + Surface Footsteps!
+	# 10-Second Idle Weapon Inspection Timer In-Game + Biome Surface Footsteps!
 	var h_spd: float = Vector2(velocity.x, velocity.z).length()
 	if is_on_floor() and h_spd > 1.0 and not is_rolling():
 		_step_cd -= delta
 		if _step_cd <= 0.0:
 			_step_cd = clampf(0.56 - h_spd * 0.032, 0.25, 0.52)
-			if game != null and game.sfx != null:
-				var r_dist: float = Vector2(global_position.x, global_position.z).length()
-				var step_snd: String = "step_concrete" if (r_dist < 24.0 or global_position.y > 1.2) else "step_grass"
+			if game != null and game.sfx != null and game.world != null:
+				var step_snd: String = "step_grass"
+				if game.world.road_dist(global_position.x, global_position.z) < 5.5:
+					step_snd = "step_concrete"
+				else:
+					var bio: String = game.world.get_biome_at(global_position.x, global_position.z)
+					if bio == "snow":
+						step_snd = "step_snow"
+					elif bio == "desert":
+						step_snd = "step_sand"
 				game.sfx.play(step_snd, -12.0 if crouching else -8.0, 0.14)
 	else:
 		_step_cd = 0.08

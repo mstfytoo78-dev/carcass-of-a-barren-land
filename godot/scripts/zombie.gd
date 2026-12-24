@@ -191,12 +191,14 @@ func _physics_process(delta: float) -> void:
 	velocity.x = move_dir.x * desired_spd + _knock_vel.x
 	velocity.z = move_dir.z * desired_spd + _knock_vel.z
 
+	floor_max_angle = deg_to_rad(42.0)
+	floor_snap_length = 0.25
 	if not is_on_floor():
 		velocity.y -= 18.5 * delta
-	elif is_on_wall() and _jump_cd <= 0.0 and dist_xz > 1.8:
-		# Hop cleanly over low curbs/crates/steps
-		velocity.y = 6.2
-		_jump_cd = 1.4
+	elif is_on_wall() and _jump_cd <= 0.0 and dist_xz > 2.2 and dist_y < 1.15:
+		# Gentle step over low curbs only (never climb vertical building walls/stairs!)
+		velocity.y = 3.2
+		_jump_cd = 2.2
 
 	move_and_slide()
 
@@ -216,20 +218,36 @@ func _physics_process(delta: float) -> void:
 			else:
 				rb.apply_central_impulse(-c.get_normal() * 6.0)
 
-	# Melee attack player (only when on foot & same floor level)
-	if dist_xz < 1.85 * scale_mult and dist_y < 1.9 and _atk_cd <= 0.0:
-		_atk_cd = 0.85 if z_type == "runner" else 1.15
-		if game.has_method("damage_player"):
-			game.damage_player(damage_amt)
-		if game.sfx != null:
-			game.sfx.play("zombie", -6.0, 0.14)
+	# Despawn zombies left very far behind while exploring the 1000x1000m open world
+	if dist_xz > 135.0:
+		game._zombies.erase(self)
+		queue_free()
+		return
 
-	# Occasional ambient zombie growl when close
+	# Melee attack player (same floor level + unobstructed line of sight, never through stairs/walls!)
+	if dist_xz < 1.75 * scale_mult and dist_y < 1.35 and _atk_cd <= 0.0:
+		var can_hit: bool = true
+		var sp: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+		if sp != null:
+			var q := PhysicsRayQueryParameters3D.create(
+				global_position + Vector3(0.0, 1.1, 0.0),
+				target_pos + Vector3(0.0, 1.0, 0.0), 1)
+			var block: Dictionary = sp.intersect_ray(q)
+			if not block.is_empty():
+				can_hit = false
+		if can_hit:
+			_atk_cd = 1.05 if z_type == "runner" else 1.35
+			if game.has_method("damage_player"):
+				game.damage_player(damage_amt)
+		if game.sfx != null:
+			game.sfx.play_at("zombie", global_position + Vector3(0.0, 1.4, 0.0), -4.0, 0.14)
+
+	# Occasional ambient zombie growl in 3D directional audio!
 	_groan_cd -= delta
-	if _groan_cd <= 0.0 and dist_xz < 22.0:
+	if _groan_cd <= 0.0 and dist_xz < 34.0:
 		_groan_cd = randf_range(3.5, 8.5)
 		if game.sfx != null:
-			game.sfx.play("zombie", -12.0, 0.16)
+			game.sfx.play_at("zombie", global_position + Vector3(0.0, 1.4, 0.0), -8.0, 0.16)
 
 	# Crisp procedural walk/run limb animation
 	var h_spd: float = Vector2(velocity.x, velocity.z).length()
