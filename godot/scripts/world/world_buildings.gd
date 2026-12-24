@@ -8,6 +8,7 @@ const CRATE_RESPAWN := 720.0
 
 var terrain: WorldTerrain
 var crates: Array = []
+var fuel_pumps: Array = []
 var doors: Array = []
 var sleep_spots: Array = []
 var _mat: StandardMaterial3D
@@ -62,7 +63,11 @@ func _build_caves(cave_sites: Array, brng: WorldNoise.Rng) -> void:
 
 		var g := WorldGeo.new()
 		g.box(7.0, 5.0, 3.0, 0x4a463f, {y = 2.5, z = -1.0, jit = 0.08, seed = int(cs.x), vary = 0.18})
-		g.box(2.6, 2.6, 4.0, 0x15120f, {y = 1.3, z = 1.2})
+		g.box(2.6, 2.6, 0.1, 0x15120f, {y = 1.3, z = 0.55})
+		g.box(0.5, 2.8, 2.7, 0x3d3933, {x = -1.55, y = 1.4, z = 1.85, jit = 0.06, seed = int(cs.z), vary = 0.16})
+		g.box(0.5, 2.8, 2.7, 0x3d3933, {x = 1.55, y = 1.4, z = 1.85, jit = 0.06, seed = int(cs.z) + 1, vary = 0.16})
+		g.box(3.6, 0.6, 2.7, 0x46423b, {y = 3.0, z = 1.85, jit = 0.06, seed = int(cs.x) + 2, vary = 0.16})
+		g.box(2.6, 0.2, 2.7, 0x332e27, {y = 0.0, z = 1.85})
 		var mi := MeshInstance3D.new()
 		mi.mesh = g.to_mesh()
 		mi.material_override = rock_mat
@@ -73,17 +78,11 @@ func _build_caves(cave_sites: Array, brng: WorldNoise.Rng) -> void:
 		body.collision_layer = 1
 		root.add_child(body)
 		_box_shape(body, 0.0, -1.0, 3.5, 1.5, 0.0, 5.0)
-		_box_shape(body, -1.35, 1.2, 0.1, 2.0, 0.0, 2.6)
-		_box_shape(body, 1.35, 1.2, 0.1, 2.0, 0.0, 2.6)
+		_box_shape(body, -1.55, 1.85, 0.25, 1.35, 0.0, 2.8)
+		_box_shape(body, 1.55, 1.85, 0.25, 1.35, 0.0, 2.8)
+		_box_shape(body, 0.0, 1.85, 1.8, 1.35, 2.7, 3.3)
 
-		var tmi := MeshInstance3D.new()
-		var tg := WorldGeo.new()
-		tg.box(2.6, 0.2, 4.0, 0x332e27, {y = 0.0, z = 1.2})
-		tmi.mesh = tg.to_mesh()
-		tmi.material_override = rock_mat
-		root.add_child(tmi)
-
-		_add_crate(root, 0.0, 0.1, 2.6, "red" if brng.next() < 0.5 else "green", 0.0)
+		_add_crate(root, 0.0, 0.1, 1.2, "red" if brng.next() < 0.5 else "green", 0.0)
 
 func _box_shape(body: StaticBody3D, cx: float, cz: float, hx: float, hz: float, y0: float, y1: float) -> void:
 	var cs := CollisionShape3D.new()
@@ -144,6 +143,7 @@ func _place(s: Dictionary, lay: Dictionary) -> void:
 			doors.append(d)
 		di += 1
 	for fp in lay.get("fuelPumps", []):
+		fuel_pumps.append({"pos": root.transform * Vector3(fp.x, fp.y, fp.z), "t": 0.0})
 		var pb := StaticBody3D.new()
 		pb.collision_layer = 1
 		_box_shape(pb, fp.x, fp.z, 0.4, 0.3, 0.0, 1.9)
@@ -236,7 +236,15 @@ func loot_crate(c: Dictionary) -> Dictionary:
 	(c.mesh as MeshInstance3D).material_override = _crate_looted_mat
 	return ItemData.roll_loot(c.table, 5 if c.table == "red" else 3, _rng)
 
+func near_pump(pos: Vector3, radius: float) -> Dictionary:
+	for p in fuel_pumps:
+		if pos.distance_to(p["pos"]) < radius:
+			return p
+	return {}
+
 func tick(dt: float) -> void:
+	for p in fuel_pumps:
+		p["t"] = maxf(0.0, float(p["t"]) - dt)
 	for c in crates:
 		if c.looted:
 			c.t -= dt

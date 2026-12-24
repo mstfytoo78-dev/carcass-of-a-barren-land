@@ -165,10 +165,10 @@ func step(delta: float, day_num: int, time_of_day: float, player_pos: Vector3) -
 	# 3. Parachute descent & register interactable crate upon landing
 	for i in range(_crates.size() - 1, -1, -1):
 		var c: Dictionary = _crates[i]
-		var nd: Node3D = c["node"]
-		if not is_instance_valid(nd):
+		if not is_instance_valid(c["node"]):
 			_crates.remove_at(i)
 			continue
+		var nd: Node3D = c["node"]
 		if not bool(c["landed"]):
 			nd.position.y = maxf(float(c["target_y"]), nd.position.y - 7.5 * delta)
 			if nd.position.y <= float(c["target_y"]) + 0.05:

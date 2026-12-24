@@ -55,8 +55,8 @@ func _ready() -> void:
 	settings = GameSettings.new()
 	profile = PlayerProfile.new()
 	world_saves = WorldSaveManager.new()
-	inv = Inventory.new()
 	inventory = SurvivalInventory.new()
+	inv = Inventory.new(inventory)
 
 	cloud = CloudServices.new()
 	add_child(cloud)
@@ -218,15 +218,12 @@ func enter_world(world_id: String) -> void:
 	world.generate_world(seed_val, inv, props_state if props_state is Dictionary else {}, buildings_state if buildings_state is Dictionary else {})
 	world.apply_graphics_quality(settings.quality)
 
-	var inv_saved: Variant = active_world.get("build_inv", null)
+	# One shared inventory; flat id->count saves get wrapped into its format.
+	var inv_saved: Variant = active_world.get("inventory", null)
 	if inv_saved is Dictionary and not (inv_saved as Dictionary).is_empty():
-		inv.load_dict(inv_saved)
-	else:
-		inv.items = {"hands": 1, "wood": 40, "stone": 10, "scrap": 4}
-
-	# Restore survival inventory & saved map places
-	if active_world.has("inventory"):
-		inventory.load_dict(active_world["inventory"])
+		if not (inv_saved as Dictionary).has("items"):
+			inv_saved = {"items": inv_saved}
+		inventory.load_dict(inv_saved)
 	else:
 		inventory.reset_starter_kit()
 	if world_map != null:
@@ -321,8 +318,6 @@ func save_current_world() -> void:
 		active_world["props_state"] = world.props.save_state()
 	if world != null and world.buildings != null:
 		active_world["buildings_state"] = world.buildings.save_state()
-	if inv != null:
-		active_world["build_inv"] = inv.to_dict()
 	world_saves.save_world_state(str(active_world["id"]), active_world)
 
 func is_night() -> bool:
@@ -554,8 +549,23 @@ func action_build_dismantle() -> void:
 	var msg: String = world.structures.dismantle(player.camera, player)
 	hud.show_toast(msg, 1.6)
 
+func _grant_loot(loot: Dictionary, title: String) -> void:
+	if loot.is_empty():
+		return
+	var parts: Array[String] = []
+	for k in loot.keys():
+		inv.add(str(k), int(loot[k]))
+		parts.append("%s×%d" % [ItemData.item_name(str(k)), int(loot[k])])
+	if hud != null:
+		hud.show_toast(title + ", ".join(parts), 2.4)
+	if sfx != null:
+		sfx.play("pickup", -3.0)
+
 func action_interact() -> void:
 	if player == null or world == null:
+		return
+	if in_vehicle or (vehicle != null and player.global_position.distance_to(vehicle.global_position) < 5.0):
+		toggle_vehicle()
 		return
 	if world.trader != null and not world.trader.is_closed() and world.trader.in_range(player.global_position):
 		if hud != null:
@@ -576,6 +586,25 @@ func action_interact() -> void:
 					if sfx != null:
 						sfx.play("build", -4.0)
 				return
+	var drop: Dictionary = world.near_drop(player.global_position, 4.2)
+	if not drop.is_empty():
+		drop["opened"] = true
+		(drop["node"] as Node3D).queue_free()
+		_grant_loot(ItemData.roll_loot("red", 5, RandomNumberGenerator.new()), "صندوق الإمدادات: ")
+		return
+	var pump: Dictionary = world.buildings.near_pump(player.global_position, 3.0) if world.buildings != null else {}
+	if not pump.is_empty():
+		if float(pump["t"]) > 0.0:
+			hud.show_toast("المضخة فارغة — ابحث عن مضخة أخرى أو التاجر!", 2.0)
+			return
+		pump["t"] = WorldBuildings.CRATE_RESPAWN
+		inventory.add("fuel", 2)
+		if vehicle != null and vehicle.global_position.distance_to(player.global_position) < 18.0:
+			vehicle.refuel(100.0)
+		if sfx != null:
+			sfx.play("pickup", -3.0)
+		hud.show_toast("تمت تعبئة الوقود +2 جالون بنزين!", 2.2)
+		return
 	if player.camera != null:
 		var space := player.camera.get_world_3d().direct_space_state
 		var o: Vector3 = player.camera.global_position
@@ -587,8 +616,9 @@ func action_interact() -> void:
 			if is_instance_valid(dr) and not dr.broken:
 				dr.toggle()
 				return
-	if vehicle != null and player.global_position.distance_to(vehicle.global_position) < 5.4:
-		toggle_vehicle()
+	var door: WorldDoor = world.near_door(player.global_position, 2.6)
+	if door != null:
+		door.toggle()
 
 func action_spawn_barrels() -> void:
 	if world == null:
@@ -839,7 +869,8 @@ func _run_selftest() -> void:
 		return
 
 	# 4c. Build system: place a foundation, verify resource cost + ghost state
-	inv.items = {"hands": 1, "wood": 200, "stone": 200, "iron": 200}
+	for res in ["wood", "stone", "iron"]:
+		inv.add(res, 200)
 	world.structures.sel_piece = 0 # foundation
 	world.structures.sel_mat = 0 # wood
 	world.structures.add_struct({"piece": "foundation", "mat": 0, "x": 3.0, "y": world.get_terrain_height(3.0, 3.0), "z": 3.0, "rot": 0.0})

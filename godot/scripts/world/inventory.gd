@@ -5,7 +5,19 @@ extends RefCounted
 class_name Inventory
 
 signal changed
-var items := {"hands": 1}
+# A view over SurvivalInventory: building, harvesting, the trader and the
+# crafting panel all spend and earn from the same store.
+var store: SurvivalInventory
+var items: Dictionary:
+	get: return store.items
+	set(v): store.items = v
+
+func _init(s: SurvivalInventory = null) -> void:
+	store = s if s != null else SurvivalInventory.new()
+	store.changed.connect(_on_store_changed)
+
+func _on_store_changed() -> void:
+	changed.emit()
 
 func count(id: String) -> int:
 	return int(items.get(id, 0))
@@ -14,17 +26,10 @@ func has(id: String, n: int = 1) -> bool:
 	return count(id) >= n
 
 func add(id: String, n: int = 1) -> void:
-	items[id] = count(id) + n
-	changed.emit()
+	store.add(id, n)
 
 func remove(id: String, n: int = 1) -> bool:
-	if not has(id, n):
-		return false
-	items[id] = count(id) - n
-	if int(items[id]) <= 0:
-		items.erase(id)
-	changed.emit()
-	return true
+	return store.remove(id, n)
 
 func can_afford(cost: Dictionary) -> bool:
 	for k in cost:
@@ -38,13 +43,3 @@ func pay(cost: Dictionary) -> bool:
 	for k in cost:
 		remove(str(k), int(cost[k]))
 	return true
-
-func to_dict() -> Dictionary:
-	return items.duplicate()
-
-func load_dict(d: Variant) -> void:
-	items = {"hands": 1}
-	if d is Dictionary:
-		for k in d:
-			items[str(k)] = int(d[k])
-	changed.emit()

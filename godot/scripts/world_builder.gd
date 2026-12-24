@@ -26,6 +26,7 @@ var trader: WorldTrader
 # README "World Rebuild" notes), kept here instead of nested under `terrain`.
 var sites: Array = []
 var cave_sites: Array = []
+var interactables: Array = [] # air-dropped crates from world_events.gd
 var spawn_pos: Vector3 = Vector3(0.0, 1.0, 4.5)
 var vehicle_spawn_pos: Vector3 = Vector3(4.0, 1.0, 6.5)
 var world_seed: int = -1
@@ -69,6 +70,7 @@ func generate_world(seed_val: int, inv: Inventory, saved_props: Dictionary = {},
 	add_child(_world_root)
 
 	_map_texture = null
+	interactables.clear()
 	terrain = WorldTerrain.new(seed_val)
 	sites = terrain.sites
 	cave_sites = terrain.cave_sites
@@ -148,17 +150,42 @@ func apply_graphics_quality(_quality_id: String) -> void:
 func get_biome_at(x: float, z: float) -> String:
 	return terrain.biome_at(x, z) if terrain != null else "forest"
 
+func near_drop(pos: Vector3, radius: float) -> Dictionary:
+	for d in interactables:
+		if not bool(d["opened"]) and is_instance_valid(d["node"]) and pos.distance_to(d["pos"]) < radius:
+			return d
+	return {}
+
+func near_door(pos: Vector3, radius: float) -> WorldDoor:
+	if buildings != null:
+		for d in buildings.doors:
+			if is_instance_valid(d) and not d.broken and pos.distance_to(d.global_position) < radius:
+				return d
+	if structures != null:
+		for s in structures.list:
+			var door = s.get("door")
+			if is_instance_valid(door) and not door.broken and pos.distance_to(door.global_position) < radius:
+				return door
+	return null
+
 # Lightweight, label-only proximity check for the HUD's contextual interact
 # button (door/vehicle toggling itself still goes through action_interact()'s
 # own raycast in main.gd).
 func find_nearest_interactable(pos: Vector3, radius: float) -> Dictionary:
 	if trader != null and not trader.is_closed() and trader.in_range(pos):
 		return {"label": "التاجر"}
+	var drop := near_drop(pos, radius)
+	if not drop.is_empty():
+		return {"label": str(drop["label"])}
 	if buildings != null:
 		for c in buildings.crates:
 			var nd: Node3D = c.get("node")
 			if is_instance_valid(nd) and not bool(c.get("looted", true)) and pos.distance_to(nd.global_position) < radius:
 				return {"label": "فتح الصندوق"}
+		if not buildings.near_pump(pos, 3.0).is_empty():
+			return {"label": "تعبئة وقود"}
+	if near_door(pos, 2.6) != null:
+		return {"label": "الباب"}
 	return {}
 
 func get_biome_name_ar(x: float, z: float) -> String:
