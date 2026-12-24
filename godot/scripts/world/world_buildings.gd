@@ -47,6 +47,43 @@ func setup(t: WorldTerrain, seed_v: int) -> void:
 				lay = BuildingLayoutsA.camp()
 		_place(s, lay)
 	_place_wrecks(brng)
+	_build_caves(t.cave_sites, brng)
+
+# A simple but real cave: a rocky entrance arch sunk into the hillside, a dark
+# tunnel leading a few meters in, and a small chamber with a loot crate.
+func _build_caves(cave_sites: Array, brng: WorldNoise.Rng) -> void:
+	var rock_mat := WorldGeo.vc_material(0.95)
+	for cs in cave_sites:
+		var root := Node3D.new()
+		root.name = "Cave"
+		root.position = Vector3(float(cs.x), float(cs.h), float(cs.z))
+		root.rotation.y = float(cs.rot)
+		add_child(root)
+
+		var g := WorldGeo.new()
+		g.box(7.0, 5.0, 3.0, 0x4a463f, {y = 2.5, z = -1.0, jit = 0.08, seed = int(cs.x), vary = 0.18})
+		g.box(2.6, 2.6, 4.0, 0x15120f, {y = 1.3, z = 1.2})
+		var mi := MeshInstance3D.new()
+		mi.mesh = g.to_mesh()
+		mi.material_override = rock_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		root.add_child(mi)
+
+		var body := StaticBody3D.new()
+		body.collision_layer = 1
+		root.add_child(body)
+		_box_shape(body, 0.0, -1.0, 3.5, 1.5, 0.0, 5.0)
+		_box_shape(body, -1.35, 1.2, 0.1, 2.0, 0.0, 2.6)
+		_box_shape(body, 1.35, 1.2, 0.1, 2.0, 0.0, 2.6)
+
+		var tmi := MeshInstance3D.new()
+		var tg := WorldGeo.new()
+		tg.box(2.6, 0.2, 4.0, 0x332e27, {y = 0.0, z = 1.2})
+		tmi.mesh = tg.to_mesh()
+		tmi.material_override = rock_mat
+		root.add_child(tmi)
+
+		_add_crate(root, 0.0, 0.1, 2.6, "red" if brng.next() < 0.5 else "green", 0.0)
 
 func _box_shape(body: StaticBody3D, cx: float, cz: float, hx: float, hz: float, y0: float, y1: float) -> void:
 	var cs := CollisionShape3D.new()

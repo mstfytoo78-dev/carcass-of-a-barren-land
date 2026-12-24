@@ -7,6 +7,11 @@ class_name WorldBuilder
 # free-build/crafting system and the trader, all ported from the live web
 # edition's js/terrain.js, js/props.js, js/structures.js and js/worldEvents.js.
 
+const WORLD_HALF := 500.0
+const PLAYABLE_LIMIT := 475.0
+const WORLD_SIZE := 1000.0
+const WATER_Y := -3.0
+
 var game = null
 var current_seed: int = -1
 
@@ -16,10 +21,20 @@ var buildings: WorldBuildings
 var structures: Structures
 var trader: WorldTrader
 
+# Compatibility surface for the map/HUD layer (WorldMap etc.): a flat list of
+# every generated site, and caves (not yet ported to this modular world — see
+# README "World Rebuild" notes), kept here instead of nested under `terrain`.
+var sites: Array = []
+var cave_sites: Array = []
+var spawn_pos: Vector3 = Vector3(0.0, 1.0, 4.5)
+var vehicle_spawn_pos: Vector3 = Vector3(4.0, 1.0, 6.5)
+var world_seed: int = -1
+
 var _world_root: Node3D
 var _rng := RandomNumberGenerator.new()
 var _dynamic_props: Array[RigidBody3D] = []
 var _vfx_nodes: Array[Dictionary] = []
+var _map_texture: ImageTexture = null
 
 var _mat_wood: StandardMaterial3D
 var _mat_barrel: StandardMaterial3D
@@ -47,12 +62,18 @@ func generate_world(seed_val: int, inv: Inventory, saved_props: Dictionary = {},
 		return
 	_clear_world()
 	current_seed = seed_val
+	world_seed = seed_val
 
 	_world_root = Node3D.new()
 	_world_root.name = "World_%d" % seed_val
 	add_child(_world_root)
 
+	_map_texture = null
 	terrain = WorldTerrain.new(seed_val)
+	sites = terrain.sites
+	cave_sites = terrain.cave_sites
+	spawn_pos = Vector3(0.0, terrain.get_height(0.0, 4.5) + 0.35, 4.5)
+	vehicle_spawn_pos = Vector3(4.0, terrain.get_height(4.0, 6.5) + 0.5, 6.5)
 	var tmi := MeshInstance3D.new()
 	tmi.name = "TerrainMesh"
 	tmi.mesh = terrain.build_mesh()
@@ -120,6 +141,109 @@ func _clear_world() -> void:
 	structures = null
 	trader = null
 	current_seed = -1
+
+func apply_graphics_quality(_quality_id: String) -> void:
+	pass # terrain water is vertex-colored, not shader-driven, in this rebuild
+
+func get_biome_at(x: float, z: float) -> String:
+	return terrain.biome_at(x, z) if terrain != null else "forest"
+
+# Lightweight, label-only proximity check for the HUD's contextual interact
+# button (door/vehicle toggling itself still goes through action_interact()'s
+# own raycast in main.gd).
+func find_nearest_interactable(pos: Vector3, radius: float) -> Dictionary:
+	if trader != null and not trader.is_closed() and trader.in_range(pos):
+		return {"label": "التاجر"}
+	if buildings != null:
+		for c in buildings.crates:
+			var nd: Node3D = c.get("node")
+			if is_instance_valid(nd) and not bool(c.get("looted", true)) and pos.distance_to(nd.global_position) < radius:
+				return {"label": "فتح الصندوق"}
+	return {}
+
+func get_biome_name_ar(x: float, z: float) -> String:
+	match get_biome_at(x, z):
+		"snow": return "الثلوج"
+		"desert": return "الصحراء"
+		_: return "الغابة"
+
+# Forgiving melee-swing harvest used as a fallback when the aim raycast
+# itself misses a tree/rock/ore collider (player.gd's fire_once()).
+func try_harvest_near(pos: Vector3, _wid: String) -> Dictionary:
+	if props == null:
+		return {"hit": false}
+	var best_kind := ""
+	var best_idx := -1
+	var best_d := 2.2
+	var best_pos := Vector3.ZERO
+	for kind in ["tree", "rock", "ore"]:
+		var arr: Array = props._list(kind)
+		for i in arr.size():
+			var o: Dictionary = arr[i]
+			if not o.alive:
+				continue
+			var d: float = Vector2(float(o.x) - pos.x, float(o.z) - pos.z).length()
+			if d < best_d:
+				best_d = d
+				best_kind = kind
+				best_idx = i
+				best_pos = Vector3(float(o.x), float(o.y), float(o.z))
+	if best_idx == -1:
+		return {"hit": false}
+	var item_name: String = str((props._list(best_kind)[best_idx] as Dictionary).get("item", "iron"))
+	props.hit({"k": best_kind, "i": best_idx}, 34.0, true)
+	var items := {}
+	match best_kind:
+		"tree": items["wood"] = 3
+		"rock": items["stone"] = 3
+		_: items[item_name] = 1
+	return {"hit": true, "kind": best_kind, "pos": best_pos, "items": items}
+
+func biome_weights(x: float, z: float) -> Vector2:
+	return terrain.biome_weights(x, z) if terrain != null else Vector2.ZERO
+
+func road_dist(x: float, z: float) -> float:
+	return terrain.road_dist(x, z) if terrain != null else 9999.0
+
+func get_world_map_texture() -> ImageTexture:
+	if _map_texture != null:
+		return _map_texture
+	if terrain == null:
+		return null
+	var res: int = 256
+	var world_size: float = WORLD_HALF * 2.0
+	var water_y: float = WorldTerrain.WATER
+	var img := Image.create(res, res, false, Image.FORMAT_RGBA8)
+	var c_forest := Color(0.24, 0.45, 0.19)
+	var c_forest_dark := Color(0.16, 0.33, 0.14)
+	var c_snow := Color(0.92, 0.96, 1.0)
+	var c_desert := Color(0.86, 0.72, 0.44)
+	var c_water := Color(0.08, 0.25, 0.48)
+	var c_water_shallow := Color(0.14, 0.38, 0.64)
+	var c_road := Color(0.84, 0.80, 0.72)
+	for py in range(res):
+		var wz: float = -WORLD_HALF + (float(py) + 0.5) / float(res) * world_size
+		for px in range(res):
+			var wx: float = -WORLD_HALF + (float(px) + 0.5) / float(res) * world_size
+			var h: float = get_terrain_height(wx, wz)
+			var col: Color
+			if h < water_y:
+				var depth: float = clampf((water_y - h) / 6.0, 0.0, 1.0)
+				col = c_water_shallow.lerp(c_water, depth)
+			else:
+				var bw: Vector2 = biome_weights(wx, wz)
+				var h_e: float = get_terrain_height(wx + 6.0, wz)
+				var h_s: float = get_terrain_height(wx, wz + 6.0)
+				var shade: float = clampf(0.82 + ((h - h_e) + (h - h_s)) * 0.055, 0.58, 1.15)
+				col = c_forest.lerp(c_forest_dark, clampf((h - 8.0) / 36.0, 0.0, 1.0))
+				col = col.lerp(c_desert, bw.y)
+				col = col.lerp(c_snow, bw.x)
+				col = Color(clampf(col.r * shade, 0.0, 1.0), clampf(col.g * shade, 0.0, 1.0), clampf(col.b * shade, 0.0, 1.0), 1.0)
+				if road_dist(wx, wz) < 8.5:
+					col = c_road
+			img.set_pixel(px, py, col)
+	_map_texture = ImageTexture.create_from_image(img)
+	return _map_texture
 
 func get_terrain_height(x: float, z: float) -> float:
 	if terrain != null:

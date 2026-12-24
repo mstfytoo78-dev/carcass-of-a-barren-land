@@ -1,6 +1,6 @@
 # ⚡ Zombie Dayjur v1.8.2.C — Godot 4 + Jolt Physics Edition
 
-Native 3D Android build of **Zombie Dayjur** powered by **Godot 4.4** and **built-in Jolt Physics** (`physics/3d/physics_engine="Jolt Physics"`), migrating the complete `v1.8.1` game into native Godot across Milestones A → E.
+Native 3D Android build of **Zombie Dayjur** powered by **Godot 4.4** and **built-in Jolt Physics** (`physics/3d/physics_engine="Jolt Physics"`), migrating the complete `v1.8.1` survival game into native Godot across Milestones A → E.
 
 ## World Rebuild (`v1.8.2.C`)
 A full, from-scratch port of everything **inside** the survival world, hand-transcribed from the live web edition (`js/terrain.js`, `js/props.js`, `js/structures.js`, `js/worldEvents.js`) so the Godot world matches the web world's seeds, layouts and numbers:
@@ -14,7 +14,8 @@ A full, from-scratch port of everything **inside** the survival world, hand-tran
 - `scripts/world/item_data.gd` (`ItemData`) — items, build pieces/materials, recipes, loot tables and the 24 trader deals, extracted directly from the live JS data tables for numeric fidelity.
 - `scripts/world/structures.gd` (`Structures`) — the full free-build/crafting system: 8 piece types × 3 materials, grid/free placement, 8 placeables (workbench, campfire, wall, spikes, torch post, auto-turret, landmine, bed), resource costs, dismantle-with-refund, and save/load.
 - `scripts/world/world_trader.gd` (`WorldTrader`) — the trader camp + civilian NPC, day-seeded stock/discount, buy/sell, a day/night shutter and safe-zone zombie repulsion.
-- `scripts/world_builder.gd` (`WorldBuilder`) now generates this whole world per saved-world seed (`generate_world`) instead of the old placeholder arena, while keeping its explosion/tracer/impact-burst/barrel API for `player.gd`/`zombie.gd`/`vehicle.gd`.
+- 5 fixed cave-mouth sites (`WorldTerrain._pick_caves`, built by `WorldBuildings._build_caves`) with a simple rock-arch entrance, dark interior and a loot crate each.
+- `scripts/world_builder.gd` (`WorldBuilder`) now generates this whole world per saved-world seed (`generate_world`) instead of the old placeholder arena, while keeping its explosion/tracer/impact-burst/barrel API for `player.gd`/`zombie.gd`/`vehicle.gd`, plus a `sites`/`cave_sites`/`get_world_map_texture()` compatibility surface for `world_map.gd`.
 - `scripts/player.gd` / `scripts/hud.gd` / `scripts/main.gd` — rewired build mode (piece/material cycling, rotate, free-move, dismantle), prop harvesting & door interaction on hit, a trader shop panel, and world-save persistence for inventory, props, structures and buildings.
 
 ## Stage A Modules (`v1.8.2`)
@@ -32,5 +33,14 @@ A full, from-scratch port of everything **inside** the survival world, hand-tran
 - `scripts/lobby_modals.gd` (`LobbyModals`) — Native full-screen screens for Saved Worlds, Create New World, 5-Tab Settings, Interactive Drag-and-Drop Control Layout Customizer, Profile + Cloud Restore, Live Rankings, Achievements, Online Squad, and Update Info.
 - `scripts/player.gd`, `scripts/world_builder.gd`, `scripts/zombie.gd`, `scripts/ragdoll.gd`, `scripts/vehicle.gd`, `scripts/hud.gd`, `scripts/main.gd` — Complete Jolt gameplay loop, crisp icon HUD, customizable layout, world persistence, and automated headless Stage A self-test (`-- --selftest`).
 
+## Additional Modules (merged from `v1.8.2.B`/Stage B & `v1.8.2.C`/Stage C)
+These were built independently against the old placeholder world and merged on top of the rebuild above; they talk to the new modular world through the `sites`/`cave_sites`/`get_world_map_texture()`/`get_biome_at()` compatibility surface on `WorldBuilder`.
+- `scripts/world_animals.gd` (`WildAnimal`) — Roaming open-world wildlife (Deer, Sheep, Rabbit, hostile Wolf) with hunting & raw meat/wool/leather drops.
+- `scripts/world_map.gd` (`WorldMapUI`) — Circular top-right HUD Minimap/Radar (rotating North `N`, landmarks, zombies & route) + Full Interactive World Map (pan/zoom, tap-to-route, custom Saved Places).
+- `scripts/world_events.gd` — Blood moon nights, supply drops and weather events.
+- `scripts/survival_data.gd` & `scripts/crafting_ui.gd` (`SurvivalInventory`, `CraftingUI`) — A second, parallel survival inventory/crafting/trading panel (melee durability, 25+ recipes, consumables) alongside the build system's own `Inventory`/`Structures`/`WorldTrader`; saved under a separate `inventory` key so it doesn't collide with the build system's `build_inv`.
+- `scripts/settings_data.gd` (`GameSettings`) — Full 6-tab settings incl. remappable Keyboard/Gamepad bindings (`game.settings.keybinds`), consumed by `hud.gd`'s desktop input handling.
+- `scripts/profile.gd` & `scripts/cloud_services.gd` (`PlayerProfile`, `CloudServices`) — Achievement unlock banners, Global Rankings, Cloud Vault restore, and squad/online sync.
+
 ## Automated Android APK Build & Self-Test
-Built, audio-converted (`ffmpeg`), statically checked across all 18 scripts, headless self-tested, and signed automatically via [`.github/workflows/build-godot-apk.yml`](../.github/workflows/build-godot-apk.yml) on `v1.8.2*` tags.
+Built, audio-converted (`ffmpeg`), statically checked across all 22 scripts, headless self-tested (including Jolt `HeightMapShape3D` terrain raycasts, all 3 biomes, World Map, Crafting & all 11 modals), and signed automatically via [`.github/workflows/build-godot-apk.yml`](../.github/workflows/build-godot-apk.yml) on `v1.8.2*` tags.

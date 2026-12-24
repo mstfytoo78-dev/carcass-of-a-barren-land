@@ -407,6 +407,197 @@ static func _draw_icon(img: Image, n: String) -> void:
 			_circle(img, 25, 32, 3.2, gold)
 			_circle(img, 39, 32, 3.2, gold)
 			_tri(img, Vector2(27, 42), Vector2(37, 42), Vector2(32, 49), dark)
+		"map":
+			_rect(img, 8, 14, 16, 36, Color(0.24, 0.72, 0.36), 3.0)
+			_rect(img, 24, 12, 16, 38, Color(0.86, 0.78, 0.48), 3.0)
+			_rect(img, 40, 14, 16, 36, Color(0.20, 0.56, 0.88), 3.0)
+			_seg(img, Vector2(12, 38), Vector2(32, 26), 3.5, white)
+			_seg(img, Vector2(32, 26), Vector2(52, 34), 3.5, white)
+			_circle(img, 32, 26, 5.0, red)
+		"pin":
+			_circle(img, 32, 24, 14, red)
+			_tri(img, Vector2(20, 30), Vector2(44, 30), Vector2(32, 54), red)
+			_circle(img, 32, 24, 5.5, white)
+		"compass":
+			_ring(img, 32, 32, 20, 3.6, gold)
+			_tri(img, Vector2(32, 14), Vector2(25, 32), Vector2(39, 32), red)
+			_tri(img, Vector2(32, 50), Vector2(25, 32), Vector2(39, 32), white)
+			_circle(img, 32, 32, 3.5, dark)
+		"home":
+			_tri(img, Vector2(32, 10), Vector2(10, 32), Vector2(54, 32), red)
+			_rect(img, 16, 30, 32, 24, Color(0.88, 0.78, 0.62), 2.0)
+			_rect(img, 27, 38, 10, 16, brown, 2.0)
+			_rect(img, 19, 35, 6, 7, cyan, 1.0)
+		"camp":
+			_tri(img, Vector2(32, 12), Vector2(10, 50), Vector2(54, 50), orange)
+			_tri(img, Vector2(32, 26), Vector2(22, 50), Vector2(42, 50), dark)
+			_circle(img, 48, 44, 6.0, gold)
+		"swords":
+			_seg(img, Vector2(14, 50), Vector2(50, 14), 5.5, steel)
+			_seg(img, Vector2(50, 50), Vector2(14, 14), 5.5, steel)
+			_seg(img, Vector2(14, 38), Vector2(26, 50), 5.0, gold)
+			_seg(img, Vector2(50, 38), Vector2(38, 50), 5.0, gold)
+		"pickaxe":
+			_seg(img, Vector2(14, 50), Vector2(44, 20), 6.0, brown)
+			_seg(img, Vector2(24, 14), Vector2(50, 40), 7.0, cyan)
+			_tri(img, Vector2(20, 10), Vector2(30, 14), Vector2(24, 20), white)
+			_tri(img, Vector2(54, 44), Vector2(50, 34), Vector2(44, 40), white)
+		"star":
+			_tri(img, Vector2(32, 8), Vector2(22, 38), Vector2(42, 38), gold)
+			_tri(img, Vector2(10, 25), Vector2(54, 25), Vector2(32, 44), gold)
+			_tri(img, Vector2(16, 52), Vector2(32, 36), Vector2(48, 52), gold)
+		"diamond":
+			_tri(img, Vector2(32, 8), Vector2(12, 32), Vector2(52, 32), cyan)
+			_tri(img, Vector2(32, 56), Vector2(12, 32), Vector2(52, 32), Color(0.18, 0.56, 0.96))
+			_tri(img, Vector2(32, 16), Vector2(22, 32), Vector2(42, 32), white)
+		"coin":
+			_circle(img, 32, 32, 20, gold)
+			_ring(img, 32, 32, 15, 3.0, orange)
+			_rect(img, 29, 20, 6, 24, orange, 2.0)
+		"gas":
+			_rect(img, 14, 14, 26, 38, red, 4.0)
+			_rect(img, 18, 19, 18, 12, cyan, 2.0)
+			_seg(img, Vector2(40, 24), Vector2(50, 28), 4.0, dark)
+			_seg(img, Vector2(50, 28), Vector2(50, 46), 4.0, dark)
+			_rect(img, 10, 50, 34, 5, steel, 2.0)
+		"sprint":
+			_circle(img, 38, 14, 6.0, gold)
+			_seg(img, Vector2(36, 21), Vector2(28, 36), 6.0, white)
+			_seg(img, Vector2(34, 25), Vector2(49, 28), 4.5, orange)
+			_seg(img, Vector2(32, 25), Vector2(18, 22), 4.5, orange)
+			_seg(img, Vector2(28, 36), Vector2(44, 48), 5.0, white)
+			_seg(img, Vector2(28, 36), Vector2(14, 52), 5.0, white)
+		"hand":
+			_rect(img, 20, 26, 24, 24, gold, 6.0)
+			_rect(img, 20, 12, 5, 18, gold, 2.0)
+			_rect(img, 27, 10, 5, 20, gold, 2.0)
+			_rect(img, 34, 11, 5, 19, gold, 2.0)
+			_rect(img, 40, 15, 5, 16, gold, 2.0)
+			_seg(img, Vector2(20, 38), Vector2(12, 30), 5.5, gold)
+		"gamepad":
+			_rect(img, 10, 20, 44, 24, steel, 10.0)
+			_circle(img, 18, 42, 9.0, steel)
+			_circle(img, 46, 42, 9.0, steel)
+			_rect(img, 17, 29, 10, 4, dark, 1.0)
+			_rect(img, 20, 26, 4, 10, dark, 1.0)
+			_circle(img, 44, 28, 3.2, green)
+			_circle(img, 50, 33, 3.2, red)
+			_circle(img, 39, 34, 3.2, cyan)
+		"ram":
+			_rect(img, 10, 18, 44, 28, green, 4.0)
+			_rect(img, 16, 24, 10, 16, dark, 2.0)
+			_rect(img, 28, 24, 10, 16, dark, 2.0)
+			_rect(img, 40, 24, 10, 16, dark, 2.0)
+			for i in range(6):
+				_rect(img, 13 + i * 7, 46, 4, 6, gold, 1.0)
+		"broom":
+			_seg(img, Vector2(16, 12), Vector2(40, 36), 5.5, brown)
+			_tri(img, Vector2(36, 32), Vector2(54, 42), Vector2(34, 54), gold)
+			_seg(img, Vector2(35, 34), Vector2(46, 42), 5.0, red)
+		"audio3d":
+			_ring(img, 32, 34, 18, 4.5, cyan)
+			_rect(img, 10, 34, 44, 24, Color(0, 0, 0, 0))
+			_rect(img, 10, 30, 10, 20, orange, 4.0)
+			_rect(img, 44, 30, 10, 20, orange, 4.0)
+			_circle(img, 32, 42, 5.0, white)
+		"google":
+			_circle(img, 32, 32, 22, white)
+			_ring(img, 32, 32, 14, 6.5, Color(0.26, 0.52, 0.96))
+			_rect(img, 32, 28, 20, 7, Color(0.26, 0.52, 0.96), 2.0)
+			_circle(img, 22, 22, 5.0, red)
+			_circle(img, 22, 42, 5.0, gold)
+			_circle(img, 34, 46, 4.5, green)
+		"discord":
+			_rect(img, 10, 16, 44, 32, Color(0.35, 0.40, 0.95), 12.0)
+			_circle(img, 24, 32, 5.5, white)
+			_circle(img, 40, 32, 5.5, white)
+		"github":
+			_circle(img, 32, 32, 22, Color(0.16, 0.19, 0.24))
+			_circle(img, 32, 34, 12, white)
+			_tri(img, Vector2(20, 26), Vector2(21, 15), Vector2(29, 23), white)
+			_tri(img, Vector2(44, 26), Vector2(43, 15), Vector2(35, 23), white)
+		"lock":
+			_ring(img, 32, 24, 11, 5.0, gold)
+			_rect(img, 16, 26, 32, 26, gold, 5.0)
+			_circle(img, 32, 38, 4.2, dark)
+		"bell":
+			_circle(img, 32, 26, 13, gold)
+			_rect(img, 19, 26, 26, 18, gold, 3.0)
+			_rect(img, 14, 42, 36, 6, orange, 3.0)
+			_circle(img, 32, 51, 4.5, orange)
+		"window_shoot":
+			_rect(img, 8, 16, 48, 32, Color(0.22, 0.34, 0.46), 6.0)
+			_rect(img, 13, 21, 24, 18, cyan, 3.0)
+			_rect(img, 26, 27, 28, 6, steel, 2.0)
+			_circle(img, 54, 30, 5.0, orange)
+		"brake":
+			_circle(img, 32, 32, 20, red)
+			_ring(img, 32, 32, 20, 3.5, white)
+			_rect(img, 22, 22, 20, 20, Color(0.75, 0.10, 0.10), 4.0)
+		"arrow_left":
+			_tri(img, Vector2(12, 32), Vector2(44, 12), Vector2(44, 52), white)
+		"arrow_right":
+			_tri(img, Vector2(52, 32), Vector2(20, 12), Vector2(20, 52), white)
+		"arrow_down":
+			_tri(img, Vector2(32, 52), Vector2(12, 20), Vector2(52, 20), white)
+		"seat":
+			_circle(img, 32, 18, 8.0, cyan)
+			_rect(img, 20, 28, 24, 22, cyan, 6.0)
+		"tree":
+			_rect(img, 27, 38, 10, 16, brown, 2.0)
+			_tri(img, Vector2(32, 8), Vector2(14, 34), Vector2(50, 34), green)
+			_tri(img, Vector2(32, 18), Vector2(12, 44), Vector2(52, 44), Color(0.18, 0.68, 0.32))
+		"snow":
+			_seg(img, Vector2(32, 10), Vector2(32, 54), 4.5, cyan)
+			_seg(img, Vector2(10, 32), Vector2(54, 32), 4.5, cyan)
+			_seg(img, Vector2(16, 16), Vector2(48, 48), 3.8, white)
+			_seg(img, Vector2(48, 16), Vector2(16, 48), 3.8, white)
+		"cactus":
+			_rect(img, 26, 12, 12, 42, green, 5.0)
+			_rect(img, 14, 24, 12, 7, green, 3.0)
+			_rect(img, 14, 16, 7, 15, green, 3.0)
+			_rect(img, 38, 28, 12, 7, green, 3.0)
+			_rect(img, 43, 20, 7, 15, green, 3.0)
+		"moon":
+			_circle(img, 32, 32, 18, Color(0.88, 0.92, 1.0))
+			_circle(img, 40, 26, 15, Color(0, 0, 0, 0))
+		"medkit":
+			_rect(img, 10, 18, 44, 34, white, 6.0)
+			_rect(img, 24, 11, 16, 8, red, 3.0)
+			_rect(img, 28, 24, 8, 22, red, 2.0)
+			_rect(img, 21, 31, 22, 8, red, 2.0)
+		"bandage":
+			_seg(img, Vector2(16, 48), Vector2(48, 16), 16.0, Color(0.95, 0.88, 0.78))
+			_circle(img, 32, 32, 5.0, red)
+		"meat":
+			_circle(img, 28, 30, 15, Color(0.82, 0.24, 0.18))
+			_circle(img, 28, 30, 6, white)
+			_seg(img, Vector2(38, 38), Vector2(50, 50), 6.0, white)
+		"berries":
+			_circle(img, 24, 34, 10, purple)
+			_circle(img, 39, 36, 10, Color(0.45, 0.25, 0.88))
+			_circle(img, 31, 22, 9, Color(0.62, 0.32, 0.95))
+			_tri(img, Vector2(32, 10), Vector2(22, 16), Vector2(42, 16), green)
+		"wood":
+			_rect(img, 10, 22, 44, 20, brown, 6.0)
+			_circle(img, 50, 32, 9.0, Color(0.82, 0.64, 0.42))
+			_ring(img, 50, 32, 5.0, 2.0, brown)
+		"stone":
+			_circle(img, 28, 36, 16, steel)
+			_circle(img, 40, 32, 13, Color(0.58, 0.62, 0.68))
+		"iron":
+			_rect(img, 14, 20, 36, 24, steel, 5.0)
+			_rect(img, 18, 24, 28, 10, white, 3.0)
+		"crate":
+			_rect(img, 12, 12, 40, 40, brown, 4.0)
+			_ring(img, 32, 32, 14, 3.0, gold)
+			_seg(img, Vector2(14, 14), Vector2(50, 50), 4.0, Color(0.45, 0.28, 0.14))
+		"trophy":
+			_rect(img, 19, 12, 26, 20, gold, 6.0)
+			_ring(img, 16, 21, 6.0, 3.2, gold)
+			_ring(img, 48, 21, 6.0, 3.2, gold)
+			_rect(img, 28, 32, 8, 13, orange, 2.0)
+			_rect(img, 18, 45, 28, 7, gold, 3.0)
 		_:
 			_circle(img, 32, 32, 16, cyan)
 
@@ -418,10 +609,24 @@ static func weapon_icon_name(wep_id: String) -> String:
 		"m60": return "m60"
 		"pistol", "flare_gun": return wep_id
 		"axe": return "axe"
+		"pickaxe": return "pickaxe"
 		"machete": return "machete"
 		"bat": return "bat"
 		"hammer": return "hammer"
 		"spear": return "spear"
 		"bow": return "bow"
 		"hands": return "hands"
+		"medkit": return "medkit"
+		"bandage": return "bandage"
+		"berries": return "berries"
+		"raw_meat", "cooked_meat", "canned": return "meat"
+		"water_bottle", "soda": return "water"
+		"wood": return "wood"
+		"stone", "coal": return "stone"
+		"iron", "scrap": return "iron"
+		"gold": return "coin"
+		"fuel": return "gas"
+		"bed": return "bed"
+		"workbench", "campfire": return "crate"
 		_: return "gun"
+

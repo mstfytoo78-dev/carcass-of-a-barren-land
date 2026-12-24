@@ -18,6 +18,7 @@ var n4: WorldNoise.Simplex
 var cell: float = WORLD / float(N)
 var heights := PackedFloat32Array()
 var sites: Array = []
+var cave_sites: Array = []
 var clear_zones: Array = []
 var road_points: Array = []
 
@@ -29,6 +30,7 @@ func _init(sd: int) -> void:
 	n3 = WorldNoise.Simplex.new(r)
 	n4 = WorldNoise.Simplex.new(r)
 	_pick_sites()
+	_pick_caves()
 	heights.resize((N + 1) * (N + 1))
 	for j in N + 1:
 		for i in N + 1:
@@ -162,6 +164,39 @@ func _pick_sites() -> void:
 				break
 		if found:
 			break
+
+# Five fixed cave-mouth candidates (mirrors js/terrain.js's caveTargets),
+# accepted when clear of other sites/roads and not underwater. Interior
+# geometry is built by WorldBuildings; this just records where each mouth is.
+func _pick_caves() -> void:
+	var targets := [
+		[78.0, fa(78.0) - 52.0, 0.0],
+		[-175.0, -245.0, 0.0],
+		[220.0, 210.0, PI],
+		[-235.0, 135.0, PI / 2.0],
+		[185.0, -165.0, -PI / 2.0],
+	]
+	for t in targets:
+		var cx: float = t[0]
+		var cz: float = t[1]
+		var rot: float = t[2]
+		var ok := true
+		for s in sites:
+			if Vector2(s.x - cx, s.z - cz).length() < float(s.r) + 20.0:
+				ok = false
+				break
+		if ok:
+			for cs in cave_sites:
+				if Vector2(cs.x - cx, cs.z - cz).length() < 90.0:
+					ok = false
+					break
+		if ok and road_dist(cx, cz) < 14.0:
+			ok = false
+		var h: float = height(cx, cz)
+		if ok and h < WATER + 2.0:
+			ok = false
+		if ok:
+			cave_sites.append({"x": cx, "z": cz, "rot": rot, "h": h})
 
 func get_height(x: float, z: float) -> float:
 	var fx: float = clampf((x + HALF) / cell, 0.0, N - 0.0001)
