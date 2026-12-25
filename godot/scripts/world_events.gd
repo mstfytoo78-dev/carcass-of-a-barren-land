@@ -135,8 +135,10 @@ func step(delta: float, day_num: int, time_of_day: float, player_pos: Vector3) -
 		return
 
 	# 1. Blood Moon every 5th night
-	var is_night: bool = (time_of_day > 0.74 or time_of_day < 0.16)
-	var should_bm: bool = is_night and (day_num % 5 == 0)
+	# Same night window as the sky. The night that starts on day 5 runs past
+	# midnight into day 6, so the small hours count toward the previous day.
+	var night_of: int = day_num - 1 if time_of_day < 0.5 else day_num
+	var should_bm: bool = bool(game.is_night()) and night_of > 0 and night_of % 5 == 0
 	if should_bm != blood_moon_active:
 		blood_moon_active = should_bm
 		if game.hud != null:

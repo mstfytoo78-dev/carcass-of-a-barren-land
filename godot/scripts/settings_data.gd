@@ -6,7 +6,7 @@ class_name GameSettings
 # - Basic: Foot & Vehicle Layout Customizers, Sensitivity, FOV, Vehicle Cam Distance, Touch Toggle, Update Notifications
 # - Keyboard & Gamepad: Live controller detection, Xbox/PS glyphs, Gamepad sens, Deadzone, Key rebinding
 # - Graphics: Render Engine (Standard / Ultra-Smooth BETA), RAM Relief + Cleaner, FPS Cap, Render Distance,
-#   Resolution (480p-4K + live pixels), Quality (Low..Ultra Ray-Tracing), 5-Level Shadows, HDR
+#   Resolution (480p-4K + live pixels), Quality (Low..Ultra), 5-Level Shadows, HDR
 # - Audio: Master / SFX / Music / Ambient / Vehicles & Engine + 3D Spatial Audio Toggle
 # - Languages (8) & About
 
@@ -153,7 +153,7 @@ static func get_qualities() -> Array[Dictionary]:
 		{"id": "low",    "label": "منخفض"},
 		{"id": "medium", "label": "متوسط"},
 		{"id": "high",   "label": "عالي"},
-		{"id": "ultra",  "label": "فائق (تتبع أشعة)"},
+		{"id": "ultra",  "label": "فائق"},
 	]
 
 static func get_shadow_levels() -> Array[String]:

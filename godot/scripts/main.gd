@@ -29,7 +29,54 @@ var hud: GameHUD
 var inv: Inventory
 
 var _sun: DirectionalLight3D
+var _moon: DirectionalLight3D
+var _moon_disc: DirectionalLight3D
 var _env: WorldEnvironment
+var _sky_mat: ProceduralSkyMaterial
+var _quality_ambient_mult: float = 1.0
+var _ram_relief_t: float = 0.0
+var _sky_key: float = -1.0
+
+# Day/night window: day runs from _DAY_START to _DAY_END of the 0..1 time
+# cycle; the rest (wrapping past 1.0 back to 0.0) is night. _TWILIGHT is the
+# fade width around each boundary so the sun/moon crossfade smoothly instead
+# of popping on/off.
+const _DAY_START := 0.13
+const _DAY_END := 0.87
+const _DAY_SPAN := _DAY_END - _DAY_START
+const _NIGHT_SPAN := 1.0 - _DAY_SPAN
+const _TWILIGHT := 0.035
+
+const _SUN_ENERGY := 0.95
+const _MOON_ENERGY := 0.50
+const _MOON_ENERGY_BLOOD := 0.55
+const _SUN_COLOR_DAY := Color(1.0, 0.96, 0.86)
+const _SUN_COLOR_DUSK := Color(1.0, 0.55, 0.28)
+const _MOON_COLOR := Color(0.70, 0.80, 0.98)
+const _MOON_COLOR_BLOOD := Color(0.95, 0.18, 0.14) # Blood Moon: the moon itself turns red
+
+const _SKY_TOP_DAY := Color(0.18, 0.42, 0.78)
+const _SKY_HORIZON_DAY := Color(0.68, 0.76, 0.86)
+const _GROUND_BOTTOM_DAY := Color(0.18, 0.22, 0.16)
+const _GROUND_HORIZON_DAY := Color(0.55, 0.62, 0.68)
+const _AMBIENT_DAY := 0.70
+const _FOG_DAY := Color(0.66, 0.74, 0.82)
+
+const _SKY_TOP_NIGHT := Color(0.030, 0.045, 0.110)
+const _SKY_HORIZON_NIGHT := Color(0.070, 0.090, 0.170)
+const _GROUND_BOTTOM_NIGHT := Color(0.015, 0.020, 0.030)
+const _GROUND_HORIZON_NIGHT := Color(0.035, 0.045, 0.080)
+const _AMBIENT_NIGHT := 0.35
+const _AMBIENT_COLOR_NIGHT := Color(0.30, 0.40, 0.70)
+const _FOG_NIGHT := Color(0.05, 0.07, 0.15)
+
+const _SKY_TOP_BLOOD := Color(0.220, 0.030, 0.030)
+const _SKY_HORIZON_BLOOD := Color(0.340, 0.060, 0.050)
+const _GROUND_BOTTOM_BLOOD := Color(0.050, 0.010, 0.010)
+const _GROUND_HORIZON_BLOOD := Color(0.100, 0.020, 0.020)
+const _AMBIENT_BLOOD := 0.40
+const _AMBIENT_COLOR_BLOOD := Color(0.75, 0.18, 0.15)
+const _FOG_BLOOD := Color(0.24, 0.05, 0.04)
 
 var in_lobby: bool = true
 var is_playing: bool = false
@@ -115,11 +162,12 @@ func _on_achievement_unlocked(_title: String, subtitle: String, xp_reward: int) 
 
 func _setup_lighting_and_sky() -> void:
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.18, 0.42, 0.78)
-	sky_mat.sky_horizon_color = Color(0.68, 0.76, 0.86)
-	sky_mat.ground_bottom_color = Color(0.18, 0.22, 0.16)
-	sky_mat.ground_horizon_color = Color(0.55, 0.62, 0.68)
+	sky_mat.sky_top_color = _SKY_TOP_DAY
+	sky_mat.sky_horizon_color = _SKY_HORIZON_DAY
+	sky_mat.ground_bottom_color = _GROUND_BOTTOM_DAY
+	sky_mat.ground_horizon_color = _GROUND_HORIZON_DAY
 	sky_mat.sun_angle_max = 18.0
+	_sky_mat = sky_mat
 
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
@@ -128,10 +176,10 @@ func _setup_lighting_and_sky() -> void:
 	env_res.background_mode = Environment.BG_SKY
 	env_res.sky = sky
 	env_res.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env_res.ambient_light_energy = 0.78
+	env_res.ambient_light_energy = _AMBIENT_DAY
 	env_res.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env_res.fog_enabled = true
-	env_res.fog_light_color = Color(0.66, 0.74, 0.82)
+	env_res.fog_light_color = _FOG_DAY
 	env_res.fog_density = 0.0022
 
 	_env = WorldEnvironment.new()
@@ -139,13 +187,78 @@ func _setup_lighting_and_sky() -> void:
 	add_child(_env)
 
 	_sun = DirectionalLight3D.new()
-	_sun.light_color = Color(1.0, 0.96, 0.86)
-	_sun.light_energy = 1.55
+	_sun.light_color = _SUN_COLOR_DAY
+	_sun.light_energy = _SUN_ENERGY
 	_sun.shadow_enabled = true
 	_sun.shadow_bias = 0.05
 	_sun.directional_shadow_max_distance = 72.0
+	_sun.light_angular_distance = 3.0
 	_sun.rotation_degrees = Vector3(-46.0, -35.0, 0.0)
 	add_child(_sun)
+
+	_moon = DirectionalLight3D.new()
+	_moon.light_color = _MOON_COLOR
+	_moon.light_energy = 0.0
+	_moon.visible = false
+	_moon.shadow_enabled = false
+	_moon.shadow_bias = 0.06
+	_moon.directional_shadow_max_distance = 72.0
+	_moon.light_angular_distance = 4.5
+	_moon.rotation_degrees = Vector3(-18.0, 145.0, 0.0)
+	add_child(_moon)
+
+	# The moon lights the ground softly but must read brightly in the sky, so
+	# its disc is drawn by a second sky-only light that follows it.
+	_moon.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	_moon_disc = DirectionalLight3D.new()
+	_moon_disc.sky_mode = DirectionalLight3D.SKY_MODE_SKY_ONLY
+	_moon_disc.light_color = _MOON_COLOR
+	_moon_disc.light_energy = 1.3
+	_moon_disc.light_angular_distance = 4.5
+	_moon.add_child(_moon_disc)
+
+func _update_sky_and_lights(t: float) -> void:
+	var bm: bool = world_events != null and world_events.blood_moon_active
+
+	# Each body rises at one end of its window, peaks mid-window, sets at the other.
+	var day_u: float = clampf((t - _DAY_START) / _DAY_SPAN, 0.0, 1.0)
+	_sun.rotation_degrees = Vector3(lerpf(-6.0, -68.0, sin(day_u * PI)), -35.0 + day_u * 180.0, 0.0)
+	var night_u: float = (t - _DAY_END) if t >= _DAY_END else (t + 1.0 - _DAY_END)
+	night_u = clampf(night_u / _NIGHT_SPAN, 0.0, 1.0)
+	_moon.rotation_degrees = Vector3(lerpf(-10.0, -55.0, sin(night_u * PI)), 145.0 + night_u * 180.0, 0.0)
+
+	var day_mix: float = smoothstep(_DAY_START - _TWILIGHT, _DAY_START + _TWILIGHT, t) * (1.0 - smoothstep(_DAY_END - _TWILIGHT, _DAY_END + _TWILIGHT, t))
+
+	_sun.light_energy = _SUN_ENERGY * day_mix
+	_sun.light_color = _SUN_COLOR_DUSK.lerp(_SUN_COLOR_DAY, day_mix)
+	_sun.visible = day_mix > 0.003
+
+	_moon.light_energy = (_MOON_ENERGY_BLOOD if bm else _MOON_ENERGY) * (1.0 - day_mix)
+	_moon.light_color = _MOON_COLOR_BLOOD if bm else _MOON_COLOR
+	_moon_disc.light_color = _moon.light_color
+	# Strictly night only: the moon stays hidden for as long as the sun dominates.
+	_moon.visible = day_mix < 0.5
+
+	var sh_on: bool = settings != null and settings.shadow_level > 0
+	_sun.shadow_enabled = sh_on and day_mix >= 0.5
+	_moon.shadow_enabled = sh_on and day_mix < 0.5
+
+	# Repainting the sky rebuilds its ambient radiance, so only do it on change.
+	var key: float = snappedf(day_mix, 0.02) + (10.0 if bm else 0.0) + _quality_ambient_mult * 100.0
+	if is_equal_approx(key, _sky_key):
+		return
+	_sky_key = key
+	_sky_mat.sky_top_color = (_SKY_TOP_BLOOD if bm else _SKY_TOP_NIGHT).lerp(_SKY_TOP_DAY, day_mix)
+	_sky_mat.sky_horizon_color = (_SKY_HORIZON_BLOOD if bm else _SKY_HORIZON_NIGHT).lerp(_SKY_HORIZON_DAY, day_mix)
+	_sky_mat.ground_bottom_color = (_GROUND_BOTTOM_BLOOD if bm else _GROUND_BOTTOM_NIGHT).lerp(_GROUND_BOTTOM_DAY, day_mix)
+	_sky_mat.ground_horizon_color = (_GROUND_HORIZON_BLOOD if bm else _GROUND_HORIZON_NIGHT).lerp(_GROUND_HORIZON_DAY, day_mix)
+
+	var env: Environment = _env.environment
+	env.ambient_light_energy = lerpf(_AMBIENT_BLOOD if bm else _AMBIENT_NIGHT, _AMBIENT_DAY, day_mix) * _quality_ambient_mult
+	# A dark sky gives almost no ambient light, so nights blend in a flat moonlight tint.
+	env.ambient_light_color = _AMBIENT_COLOR_BLOOD if bm else _AMBIENT_COLOR_NIGHT
+	env.ambient_light_sky_contribution = day_mix
+	env.fog_light_color = (_FOG_BLOOD if bm else _FOG_NIGHT).lerp(_FOG_DAY, day_mix)
 
 func apply_settings() -> void:
 	if settings == null:
@@ -156,19 +269,20 @@ func apply_settings() -> void:
 	if vp != null:
 		var sc: float = settings.get_resolution_scale()
 		if settings.render_engine == "ultra_smooth":
-			sc = minf(sc, 0.76)
+			sc *= 0.9 # relative, so every resolution choice still differs
 		vp.scaling_3d_scale = clampf(sc, 0.50, 1.35)
-		vp.msaa_3d = Viewport.MSAA_DISABLED if (settings.render_engine == "ultra_smooth" or settings.quality == "low") else Viewport.MSAA_2X
+		var msaa: Viewport.MSAA = Viewport.MSAA_4X if settings.quality == "ultra" else Viewport.MSAA_2X
+		vp.msaa_3d = Viewport.MSAA_DISABLED if (settings.render_engine == "ultra_smooth" or settings.quality == "low") else msaa
 
-	if _sun != null:
+	if _sun != null and _moon != null:
 		var sh_lvl: int = settings.shadow_level
 		_sun.shadow_enabled = (sh_lvl > 0)
+		_moon.shadow_enabled = false
 		var sh_dists: Array[float] = [0.0, 38.0, 62.0, 92.0, 130.0]
 		_sun.directional_shadow_max_distance = sh_dists[clampi(sh_lvl, 0, 4)]
+		_moon.directional_shadow_max_distance = _sun.directional_shadow_max_distance
 
-	if _env != null and _env.environment != null:
-		_env.environment.tonemap_exposure = 1.15 if settings.hdr else 1.00
-		_env.environment.fog_density = 0.0036 if settings.render_dist <= 50 else (0.0022 if settings.render_dist <= 75 else 0.0012)
+	_apply_environment()
 
 	if world != null:
 		world.apply_graphics_quality(settings.quality)
@@ -181,11 +295,43 @@ func apply_settings() -> void:
 	if vehicle != null:
 		vehicle.apply_camera_settings()
 
-func clean_memory_now() -> void:
-	while _ragdolls.size() > 4:
+# The lobby keeps its original fixed daylight; graphics tiers and the
+# day/night look only apply inside a world.
+func _apply_environment() -> void:
+	if _env == null or settings == null:
+		return
+	var env: Environment = _env.environment
+	var q: String = "medium" if in_lobby else settings.quality
+	env.fog_density = 0.0036 if settings.render_dist <= 50 else (0.0022 if settings.render_dist <= 75 else 0.0012)
+	env.glow_enabled = q == "high" or q == "ultra"
+	env.glow_intensity = 0.6 if q == "ultra" else 0.4
+	env.glow_bloom = 0.02 if q == "ultra" else 0.0
+	var shadow_px: int = int({"low": 512, "medium": 1024, "high": 2048, "ultra": 4096}.get(q, 1024))
+	RenderingServer.directional_shadow_atlas_set_size(shadow_px, true)
+	_quality_ambient_mult = float({"low": 0.85, "medium": 1.0, "high": 1.08, "ultra": 1.15}.get(q, 1.0))
+	_sky_key = -1.0
+	if in_lobby:
+		env.tonemap_mode = Environment.TONE_MAPPER_ACES
+		env.tonemap_exposure = 1.15 if settings.hdr else 1.00
+		env.fog_sky_affect = 1.0
+		_update_sky_and_lights(0.40)
+		_sun.rotation_degrees = Vector3(-46.0, -35.0, 0.0)
+		_sun.light_energy = 1.55
+		env.ambient_light_energy = 0.78
+	else:
+		env.tonemap_mode = Environment.TONE_MAPPER_ACES if settings.hdr else Environment.TONE_MAPPER_LINEAR
+		env.tonemap_exposure = 1.0 if settings.hdr else 0.9
+		env.fog_sky_affect = 0.0 # fog on the sky would hide the sun and moon discs
+		_update_sky_and_lights(_time_of_day)
+
+func _trim_ragdolls(keep: int) -> void:
+	while _ragdolls.size() > keep:
 		var rd: ZombieRagdoll = _ragdolls.pop_front()
 		if is_instance_valid(rd):
 			rd.queue_free()
+
+func clean_memory_now() -> void:
+	_trim_ragdolls(0)
 	if hud != null and is_playing:
 		hud.show_toast("تم تنظيف الذاكرة المؤقتة وتحسين السلاسة!", 2.2)
 
@@ -327,6 +473,7 @@ func start_game() -> void:
 	in_lobby = false
 	is_playing = true
 	in_vehicle = false
+	_apply_environment()
 	_autosave_t = 0.0
 	if modals != null and modals.is_open():
 		modals.close_modal()
@@ -489,6 +636,7 @@ func return_to_lobby() -> void:
 		player.stop_emote()
 	if hud != null: hud.set_hud_visible(false)
 	if lobby != null: lobby.set_active(true)
+	_apply_environment()
 
 func toggle_vehicle() -> void:
 	if not is_playing or vehicle == null or player == null:
@@ -677,9 +825,7 @@ func on_zombie_killed(z: ZombieAI, is_headshot: bool, ragdoll_node: ZombieRagdol
 	_zombies.erase(z)
 	if is_instance_valid(ragdoll_node):
 		_ragdolls.append(ragdoll_node)
-		while _ragdolls.size() > 10:
-			var old_rd: ZombieRagdoll = _ragdolls.pop_front()
-			if is_instance_valid(old_rd): old_rd.queue_free()
+		_trim_ragdolls(4 if settings.ram_relief else 10)
 	kills += 1
 	inventory.coins += 3
 	if profile != null:
@@ -717,9 +863,10 @@ func on_explosion(center: Vector3, radius: float, force: float, max_dmg: float) 
 func _spawn_wave_batch(count: int) -> void:
 	if world == null:
 		return
+	var bm: bool = world_events != null and world_events.blood_moon_active
 	var anchor: Vector3 = get_target_position()
-	for _i in range(count):
-		if _zombies.size() >= 16:
+	for _i in range(int(ceil(count * 1.6)) if bm else count):
+		if _zombies.size() >= (24 if bm else 16):
 			break
 		var ang: float = randf_range(0.0, TAU)
 		var dist: float = randf_range(20.0, 36.0)
@@ -730,10 +877,12 @@ func _spawn_wave_batch(count: int) -> void:
 			continue
 		sy += 0.35
 		var roll: float = randf()
-		var kind: String = "brute" if roll > 0.84 else ("runner" if roll > 0.52 else "walker")
+		var brute_at: float = 0.70 if bm else 0.84
+		var runner_at: float = 0.25 if bm else 0.52
+		var kind: String = "brute" if roll > brute_at else ("runner" if roll > runner_at else "walker")
 		var z := ZombieAI.new()
 		world.add_child(z)
-		z.setup(self, kind)
+		z.setup(self, kind, bm)
 		z.global_position = Vector3(sx, sy + 0.35, sz)
 		_zombies.append(z)
 
@@ -759,8 +908,7 @@ func _process(delta: float) -> void:
 	_time_of_day = fmod(_time_of_day + delta * 0.0016, 1.0)
 	if _time_of_day < prev_t:
 		day_num += 1
-	var sun_elev: float = lerpf(-18.0, -68.0, absf(sin(_time_of_day * PI)))
-	_sun.rotation_degrees = Vector3(sun_elev, -35.0 + _time_of_day * 180.0, 0.0)
+	_update_sky_and_lights(_time_of_day)
 
 	if not is_playing:
 		return
@@ -778,10 +926,17 @@ func _process(delta: float) -> void:
 	elif player.hp > 0.0 and player.hp < player.max_hp and player.hunger > 45.0 and player.thirst > 45.0:
 		player.hp = minf(player.max_hp, player.hp + delta * 2.2)
 
+	if settings.ram_relief:
+		_ram_relief_t += delta
+		if _ram_relief_t >= 25.0:
+			_ram_relief_t = 0.0
+			_trim_ragdolls(2)
+
+	var bm: bool = world_events != null and world_events.blood_moon_active
 	_spawn_timer -= delta
 	if _spawn_timer <= 0.0:
-		_spawn_timer = 7.5
-		if _zombies.size() < 7:
+		_spawn_timer = 4.0 if bm else 7.5
+		if _zombies.size() < (14 if bm else 7):
 			wave += 1
 			if profile != null and wave > profile.best_wave:
 				profile.best_wave = wave
