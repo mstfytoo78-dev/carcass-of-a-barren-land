@@ -144,8 +144,9 @@ func _clear_world() -> void:
 	trader = null
 	current_seed = -1
 
-func apply_graphics_quality(_quality_id: String) -> void:
-	pass # terrain water is vertex-colored, not shader-driven, in this rebuild
+func apply_graphics_quality(quality_id: String) -> void:
+	if props != null:
+		props.set_shadows(quality_id == "high" or quality_id == "ultra")
 
 func get_biome_at(x: float, z: float) -> String:
 	return terrain.biome_at(x, z) if terrain != null else "forest"

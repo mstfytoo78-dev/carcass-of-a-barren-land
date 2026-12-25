@@ -32,7 +32,7 @@ var _mat_shirt: StandardMaterial3D
 var _base_skin_col: Color
 var _base_shirt_col: Color
 
-func setup(g, kind: String = "walker") -> void:
+func setup(g, kind: String = "walker", blood_moon: bool = false) -> void:
 	game = g
 	z_type = kind
 	if kind == "runner":
@@ -68,6 +68,12 @@ func setup(g, kind: String = "walker") -> void:
 			"pants": Color(0.18, 0.20, 0.25),
 			"eye": Color(0.95, 0.18, 0.15),
 		}
+	if blood_moon:
+		max_hp *= 1.35
+		move_speed *= 1.22
+		damage_amt *= 1.35
+		colors["skin"] = (colors["skin"] as Color).lerp(Color(0.55, 0.12, 0.10), 0.35)
+		colors["eye"] = Color(1.0, 0.04, 0.02)
 	hp = max_hp
 	_groan_cd = randf_range(1.5, 6.0)
 	_build_body()

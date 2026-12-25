@@ -15,6 +15,7 @@ var rocks: Array = []
 var bushes: Array = []
 var ores: Array = []
 var _mm := {}
+var _insts: Array[MultiMeshInstance3D] = []
 var _mat_plain: StandardMaterial3D
 var _cells := {}
 var _loaded := {}
@@ -236,7 +237,13 @@ func _mk_mm(name: String, mesh: Mesh, count: int) -> MultiMesh:
 	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(inst)
 	_mm[name] = mm
+	_insts.append(inst)
 	return mm
+
+func set_shadows(on: bool) -> void:
+	var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for inst in _insts:
+		inst.cast_shadow = mode
 
 func _xf(o: Dictionary) -> Transform3D:
 	if not o.get("alive", true):

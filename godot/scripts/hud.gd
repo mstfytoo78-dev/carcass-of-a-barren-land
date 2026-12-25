@@ -1146,7 +1146,7 @@ func _process(delta: float) -> void:
 	var bio_ar: String = game.world.get_biome_name_ar(ppos.x, ppos.z) if game.world != null else "الغابة"
 	_lbl_day_time.text = "اليوم %d • %02d:%02d" % [game.day_num, hr, mn]
 	_lbl_biome_fps.text = "FPS %d • %d • %s" % [int(Engine.get_frames_per_second()), game.kills, bio_ar]
-	_tex_time_ic.texture = IconGen.get_icon("sun" if (hr >= 6 and hr < 19) else "moon")
+	_tex_time_ic.texture = IconGen.get_icon("moon" if game.is_night() else "sun")
 	_tex_biome_ic.texture = IconGen.get_icon("snow" if bio_id == "snow" else ("cactus" if bio_id == "desert" else "tree"))
 
 	_minimap_redraw_t += delta

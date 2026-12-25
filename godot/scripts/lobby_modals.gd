@@ -653,7 +653,7 @@ func _build_settings_modal() -> void:
 			y = _add_choice_row(sc, y, "محرك الرسومات (تجريبي BETA)",
 				[["standard", "قياسي"], ["ultra_smooth", "فائق السلاسة (تجريبي)"]], s.render_engine,
 				func(v): s.render_engine = str(v); s.save_settings(); game.apply_settings(); open_modal("settings"),
-				"محرك فائق السلاسة (تجريبي): تظليل سريع + دقة تكيفية تلقائية + منع تجمد الإطارات لمضاعفة السلاسة!",
+				"فائق السلاسة: يخفض دقة الرسم قليلاً ويوقف تنعيم الحواف لأداء أسرع.",
 				"BETA")
 
 			# RAM Relief card with live MB readout + Clean RAM button!
@@ -708,7 +708,7 @@ func _build_settings_modal() -> void:
 			var vp_sz: Vector2 = get_viewport().get_visible_rect().size
 			y = _add_choice_row(sc, y, "دقة الصورة (Resolution)", res_opts, s.resolution,
 				func(v): s.resolution = str(v); s.save_settings(); game.apply_settings(); open_modal("settings"),
-				"كلما ارتفعت الدقة أصبحت الصورة أوضح وأكثر حدة بدون بكسلة (مع حماية تلقائية لمواءمة معالج جهازك).",
+				"كلما ارتفعت الدقة أصبحت الصورة أوضح، لكنها أثقل على الجهاز.",
 				s.get_resolution_pixel_label(vp_sz))
 
 			# Quality Tier (Low / Medium / High / Ultra Ray Tracing)
@@ -717,7 +717,7 @@ func _build_settings_modal() -> void:
 				q_opts.append([str(q["id"]), str(q["label"])])
 			y = _add_choice_row(sc, y, "جودة الصورة", q_opts, s.quality,
 				func(v): s.quality = str(v); s.save_settings(); game.apply_settings(); open_modal("settings"),
-				"متوسط: انعكاس شمس وقمر | عالي: ماء أزرق متحرك بانعكاس شمس | فائق: تتبع أشعة كامل وأمواج ثلاثية ولمعان الماء!")
+				"منخفض: أسرع أداء | متوسط: متوازن | عالي: ظلال للأشجار والصخور وتوهج | فائق: أدق ظلال وحواف أنعم (الحواف تتطلب محرك الرسومات «قياسي»)")
 
 			# 5-Level Shadows (إيقاف / أخف ظل / متوسط / عالي / أقوى ظل)
 			var sh_opts: Array = []
