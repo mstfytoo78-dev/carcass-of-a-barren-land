@@ -245,7 +245,7 @@ func vertex_color(x: float, z: float, h: float, slope_v: float) -> Color:
 	if desert > 0.01:
 		tmp = tmp.lerp(Color.html("#dcc17e").lerp(Color.html("#c89f58"), nv), desert)
 	if snow > 0.01:
-		tmp = tmp.lerp(Color.html("#eef4fa"), snow * 0.96)
+		tmp = tmp.lerp(Color.html("#c3d1e0"), snow * 0.96)
 	var dirt := Color.html("#6b5236")
 	var rd: float = road_dist(x, z)
 	tmp = tmp.lerp(dirt, (1.0 - smoothstep(5.0, 8.0, rd)) * (1.0 - snow * 0.5))
@@ -261,7 +261,7 @@ func vertex_color(x: float, z: float, h: float, slope_v: float) -> Color:
 		rock = Color.html("#b27345")
 	tmp = tmp.lerp(rock, smoothstep(0.5, 0.85, slope_v))
 	tmp = tmp.lerp(rock, smoothstep(38.0, 50.0, h) * 0.75)
-	tmp = tmp.lerp(Color.html("#eef4fa"), smoothstep(58.0, 70.0, h))
+	tmp = tmp.lerp(Color.html("#c9d6e4"), smoothstep(58.0, 70.0, h))
 	tmp = tmp.lerp(Color.html("#c2b280"), (1.0 - smoothstep(WATER + 0.8, WATER + 2.0, h)) * (1.0 - snow * 0.5))
 	tmp = tmp.lerp(Color.html("#4d4433"), 1.0 - smoothstep(WATER - 2.0, WATER, h))
 	return tmp

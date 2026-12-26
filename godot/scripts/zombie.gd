@@ -21,6 +21,23 @@ var _jump_cd: float = 0.0
 var _knock_vel: Vector3 = Vector3.ZERO
 var _dead: bool = false
 
+# Perception: zombies no longer home in on the player from anywhere on the
+# map. They only give chase once they've actually seen (short range, blocked
+# by walls, and much shorter still if the player is prone and hidden) or
+# heard them (gunfire/running/vehicles carry regardless of stealth), and
+# they lose the trail and go back to idling if contact lapses for a while.
+const SIGHT_RANGE := 20.0
+const BLOOD_SIGHT_MULT := 2.2
+const ALWAYS_NOTICE_DIST := 2.6
+const LOSE_TRACK_T := 6.0
+var _alert: bool = false
+var _chase_pos: Vector3 = Vector3.ZERO
+var _lost_t: float = 0.0
+var _sense_cd: float = 0.0
+var _hunter: bool = false # blood moon zombies see much farther
+var _wander_dir: Vector3 = Vector3.ZERO
+var _wander_t: float = 0.0
+
 var _rig: Node3D
 var _head: Node3D
 var _arm_l: Node3D
@@ -76,6 +93,8 @@ func setup(g, kind: String = "walker", blood_moon: bool = false) -> void:
 		colors["eye"] = Color(1.0, 0.04, 0.02)
 	hp = max_hp
 	_groan_cd = randf_range(1.5, 6.0)
+	_sense_cd = randf_range(0.0, 0.22)
+	_hunter = blood_moon
 	_build_body()
 
 func _build_body() -> void:
@@ -181,19 +200,39 @@ func _physics_process(delta: float) -> void:
 
 	var target_pos: Vector3 = game.get_target_position()
 	var to_t: Vector3 = target_pos - global_position
-	var flat_dir: Vector3 = Vector3(to_t.x, 0.0, to_t.z)
-	var dist_xz: float = flat_dir.length()
+	var dist_xz: float = Vector2(to_t.x, to_t.z).length()
 	var dist_y: float = absf(to_t.y)
 
-	# Rotate smoothly toward target (-Z forward)
-	if dist_xz > 0.15:
+	_sense_cd -= delta
+	if _sense_cd <= 0.0:
+		_sense_cd = 0.22
+		_update_perception(target_pos, dist_xz)
+
+	var chase_to: Vector3 = (_chase_pos if _alert else global_position) - global_position
+	var flat_dir: Vector3 = Vector3(chase_to.x, 0.0, chase_to.z)
+	var chase_dist: float = flat_dir.length()
+
+	# Idle zombies shamble around at random until they notice something.
+	if not _alert:
+		_wander_t -= delta
+		if _wander_t <= 0.0:
+			_wander_t = randf_range(2.0, 5.0)
+			var a: float = randf_range(0.0, TAU)
+			_wander_dir = Vector3(cos(a), 0.0, sin(a)) if randf() < 0.6 else Vector3.ZERO
+		flat_dir = _wander_dir
+		chase_dist = _wander_dir.length()
+
+	# Rotate smoothly toward where it is heading (-Z forward).
+	if chase_dist > 0.15:
 		var target_yaw: float = atan2(-flat_dir.x, -flat_dir.z)
 		rotation.y = lerp_angle(rotation.y, target_yaw, minf(1.0, delta * 7.5))
 
 	# Horizontal chase velocity + knockback decay
 	_knock_vel = _knock_vel.lerp(Vector3.ZERO, minf(1.0, delta * 6.5))
-	var move_dir: Vector3 = flat_dir / maxf(dist_xz, 0.001)
-	var desired_spd: float = move_speed if dist_xz > 1.45 else 0.0
+	var move_dir: Vector3 = flat_dir / maxf(chase_dist, 0.001)
+	var desired_spd: float = move_speed * 0.25 if chase_dist > 0.1 else 0.0
+	if _alert:
+		desired_spd = move_speed if chase_dist > 1.45 else 0.0
 	velocity.x = move_dir.x * desired_spd + _knock_vel.x
 	velocity.z = move_dir.z * desired_spd + _knock_vel.z
 
@@ -265,7 +304,40 @@ func _physics_process(delta: float) -> void:
 	_arm_r.rotation.x = 1.35 - sw * 0.25
 	_head.rotation.z = sin(_anim_t * 0.5) * 0.10
 
+func _update_perception(target_pos: Vector3, dist_xz: float) -> void:
+	var detected: bool = false
+	if dist_xz <= ALWAYS_NOTICE_DIST:
+		detected = true # right next to it — it can't stay hidden at arm's reach
+	elif dist_xz <= SIGHT_RANGE * (BLOOD_SIGHT_MULT if _hunter else 1.0) * game.target_visibility():
+		var q := PhysicsRayQueryParameters3D.create(
+			global_position + Vector3(0.0, 1.1, 0.0),
+			target_pos + Vector3(0.0, game.target_eye_height(), 0.0), 1)
+		# Blocked by a wall, rock or terrain means not seen.
+		detected = get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+	if detected:
+		_alert = true
+		_chase_pos = target_pos
+		_lost_t = 0.0
+
+	else:
+		var heard: Variant = game.hear_noise_near(global_position)
+		if heard != null:
+			alert_to(heard)
+			return
+
+	if _alert and not detected:
+		_lost_t += 0.22
+		if _lost_t > LOSE_TRACK_T:
+			_alert = false
+
+func alert_to(pos: Vector3) -> void:
+	_alert = true
+	_chase_pos = pos
+	_lost_t = 0.0
+
 func take_damage(dmg: float, is_headshot: bool, impulse: Vector3, hit_pos: Vector3) -> bool:
+	if game != null:
+		alert_to(game.get_target_position()) # being hit gives the shooter away
 	if _dead:
 		return false
 	hp -= dmg

@@ -5,6 +5,7 @@ class_name TacticalVehicle
 # Real spring suspension, AWD torque, front steering, drift brake, chase camera & zombie roadkill!
 
 var game = null
+var _noise_cd: float = 0.0
 var occupied: bool = false
 var fuel: float = 100.0
 var hp: float = 100.0
@@ -265,6 +266,10 @@ func _physics_process(delta: float) -> void:
 		cam_pivot.rotation = Vector3(_cam_pitch, PI + _cam_yaw, 0.0)
 
 	var spd: float = linear_velocity.length()
+	_noise_cd -= delta
+	if occupied and game != null and _noise_cd <= 0.0 and (spd > 1.0 or absf(input_throttle) > 0.1):
+		_noise_cd = 0.5
+		game.emit_noise(global_position, minf(55.0, 28.0 + spd * 1.2))
 	if occupied and seat_idx == 1 and fuel > 0.0:
 		steering = move_toward(steering, input_steer * MAX_STEER, delta * 3.2)
 		if input_brake > 0.5:

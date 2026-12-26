@@ -47,7 +47,7 @@ const _DAY_SPAN := _DAY_END - _DAY_START
 const _NIGHT_SPAN := 1.0 - _DAY_SPAN
 const _TWILIGHT := 0.035
 
-const _SUN_ENERGY := 0.95
+const _SUN_ENERGY := 0.82
 const _MOON_ENERGY := 0.50
 const _MOON_ENERGY_BLOOD := 0.55
 const _SUN_COLOR_DAY := Color(1.0, 0.96, 0.86)
@@ -55,25 +55,28 @@ const _SUN_COLOR_DUSK := Color(1.0, 0.55, 0.28)
 const _MOON_COLOR := Color(0.70, 0.80, 0.98)
 const _MOON_COLOR_BLOOD := Color(0.95, 0.18, 0.14) # Blood Moon: the moon itself turns red
 
+# Ground colors stay close to the fog color so the far clip plane (which is
+# well short of the sky dome) never shows a stray dark/green band at the
+# horizon where terrain gives way to open sky.
 const _SKY_TOP_DAY := Color(0.18, 0.42, 0.78)
 const _SKY_HORIZON_DAY := Color(0.68, 0.76, 0.86)
-const _GROUND_BOTTOM_DAY := Color(0.18, 0.22, 0.16)
-const _GROUND_HORIZON_DAY := Color(0.55, 0.62, 0.68)
-const _AMBIENT_DAY := 0.70
-const _FOG_DAY := Color(0.66, 0.74, 0.82)
+const _GROUND_HORIZON_DAY := Color(0.62, 0.70, 0.80)
+const _GROUND_BOTTOM_DAY := Color(0.46, 0.54, 0.62)
+const _AMBIENT_DAY := 0.56
+const _FOG_DAY := Color(0.60, 0.68, 0.78)
 
 const _SKY_TOP_NIGHT := Color(0.030, 0.045, 0.110)
 const _SKY_HORIZON_NIGHT := Color(0.070, 0.090, 0.170)
-const _GROUND_BOTTOM_NIGHT := Color(0.015, 0.020, 0.030)
-const _GROUND_HORIZON_NIGHT := Color(0.035, 0.045, 0.080)
+const _GROUND_HORIZON_NIGHT := Color(0.045, 0.065, 0.130)
+const _GROUND_BOTTOM_NIGHT := Color(0.025, 0.035, 0.070)
 const _AMBIENT_NIGHT := 0.35
 const _AMBIENT_COLOR_NIGHT := Color(0.30, 0.40, 0.70)
 const _FOG_NIGHT := Color(0.05, 0.07, 0.15)
 
 const _SKY_TOP_BLOOD := Color(0.220, 0.030, 0.030)
 const _SKY_HORIZON_BLOOD := Color(0.340, 0.060, 0.050)
-const _GROUND_BOTTOM_BLOOD := Color(0.050, 0.010, 0.010)
-const _GROUND_HORIZON_BLOOD := Color(0.100, 0.020, 0.020)
+const _GROUND_HORIZON_BLOOD := Color(0.180, 0.040, 0.035)
+const _GROUND_BOTTOM_BLOOD := Color(0.100, 0.025, 0.020)
 const _AMBIENT_BLOOD := 0.40
 const _AMBIENT_COLOR_BLOOD := Color(0.75, 0.18, 0.15)
 const _FOG_BLOOD := Color(0.24, 0.05, 0.04)
@@ -91,6 +94,7 @@ var _zombies: Array[ZombieAI] = []
 var _animals: Array[WildAnimal] = []
 var _ragdolls: Array[ZombieRagdoll] = []
 var _spawn_timer: float = 2.0
+var _noise_events: Array = [] # {"pos": Vector3, "r": radius, "t": age}
 var _regen_delay: float = 0.0
 var _autosave_t: float = 0.0
 var _time_of_day: float = 0.20 # Starts bright morning ~08:48!
@@ -259,6 +263,11 @@ func _update_sky_and_lights(t: float) -> void:
 	env.ambient_light_color = _AMBIENT_COLOR_BLOOD if bm else _AMBIENT_COLOR_NIGHT
 	env.ambient_light_sky_contribution = day_mix
 	env.fog_light_color = (_FOG_BLOOD if bm else _FOG_NIGHT).lerp(_FOG_DAY, day_mix)
+	# Godot's ACES curve brightens midtones about 1.8x, so daylight needs a
+	# much lower exposure than night or snow and grass wash out to white.
+	if not in_lobby:
+		var hdr: bool = settings != null and settings.hdr
+		env.tonemap_exposure = lerpf(0.88, 0.58, day_mix) if hdr else lerpf(0.80, 0.76, day_mix)
 
 func apply_settings() -> void:
 	if settings == null:
@@ -302,7 +311,11 @@ func _apply_environment() -> void:
 		return
 	var env: Environment = _env.environment
 	var q: String = "medium" if in_lobby else settings.quality
-	env.fog_density = 0.0036 if settings.render_dist <= 50 else (0.0022 if settings.render_dist <= 75 else 0.0012)
+	# Density tuned so the terrain is ~90% faded to fog color by the camera's
+	# far plane for each render-distance tier, instead of showing its raw,
+	# un-fogged color right up to a hard clip (the old, too-low densities
+	# left a visible seam where the sky's ground color showed through).
+	env.fog_density = 0.0088 if settings.render_dist <= 50 else (0.0060 if settings.render_dist <= 75 else 0.0043)
 	env.glow_enabled = q == "high" or q == "ultra"
 	env.glow_intensity = 0.6 if q == "ultra" else 0.4
 	env.glow_bloom = 0.02 if q == "ultra" else 0.0
@@ -314,14 +327,21 @@ func _apply_environment() -> void:
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES
 		env.tonemap_exposure = 1.15 if settings.hdr else 1.00
 		env.fog_sky_affect = 1.0
+		env.adjustment_enabled = false
 		_update_sky_and_lights(0.40)
 		_sun.rotation_degrees = Vector3(-46.0, -35.0, 0.0)
 		_sun.light_energy = 1.55
 		env.ambient_light_energy = 0.78
 	else:
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES if settings.hdr else Environment.TONE_MAPPER_LINEAR
-		env.tonemap_exposure = 1.0 if settings.hdr else 0.9
 		env.fog_sky_affect = 0.0 # fog on the sky would hide the sun and moon discs
+		# A touch of contrast/saturation stands in for the SSAO the
+		# Compatibility renderer can't do, so the world reads less flat and
+		# washed out without the overexposed highlights needing that light.
+		env.adjustment_enabled = true
+		env.adjustment_brightness = 0.97
+		env.adjustment_contrast = 1.10
+		env.adjustment_saturation = 1.08
 		_update_sky_and_lights(_time_of_day)
 
 func _trim_ragdolls(keep: int) -> void:
@@ -411,7 +431,7 @@ func enter_world(world_id: String) -> void:
 		vehicle.fuel = float(active_world.get("vehicle_fuel", 100.0))
 
 	_animals = WildAnimal.spawn_pack(self, world, use_spawn, 12)
-	_spawn_wave_batch(6)
+	_spawn_wave_batch(2 if is_night() else 1)
 
 	if hud != null:
 		hud.show_toast("مرحباً في %s — استكشف الجبال والصحراء والثلوج ومحطة الوقود!" % str(active_world.get("name", "عالم البقاء")), 3.2)
@@ -468,6 +488,38 @@ func save_current_world() -> void:
 
 func is_night() -> bool:
 	return _time_of_day < 0.13 or _time_of_day > 0.87
+
+# Gunfire, sprinting footsteps and vehicle engines all raise noise that
+# zombies can hear through walls and stealth alike (player.gd/vehicle.gd
+# call this); hearing works even when the player is hidden or prone.
+func emit_noise(pos: Vector3, radius: float) -> void:
+	_noise_events.append({"pos": pos, "r": radius, "t": 0.0})
+	if _noise_events.size() > 24:
+		_noise_events.pop_front()
+
+func _age_noise_events(delta: float) -> void:
+	for i in range(_noise_events.size() - 1, -1, -1):
+		_noise_events[i]["t"] = float(_noise_events[i]["t"]) + delta
+		if float(_noise_events[i]["t"]) > 2.0:
+			_noise_events.remove_at(i)
+
+# Returns the position of the latest noise within earshot of pos, or null.
+func hear_noise_near(pos: Vector3) -> Variant:
+	for i in range(_noise_events.size() - 1, -1, -1):
+		var ev: Dictionary = _noise_events[i]
+		if pos.distance_to(ev["pos"]) <= float(ev["r"]):
+			return ev["pos"]
+	return null
+
+# How visible the current target is to zombies (1 = fully). A vehicle is
+# always easy to see.
+func target_visibility() -> float:
+	if player == null or in_vehicle:
+		return 1.0
+	return player.visibility_factor()
+
+func target_eye_height() -> float:
+	return 0.35 if (player != null and player.prone and not in_vehicle) else 1.0
 
 func start_game() -> void:
 	in_lobby = false
@@ -780,7 +832,10 @@ func action_spawn_wave() -> void:
 	if profile != null and wave > profile.best_wave:
 		profile.best_wave = wave
 		profile.save_profile()
+	var before: int = _zombies.size()
 	_spawn_wave_batch(6 + mini(wave, 6))
+	for i in range(before, _zombies.size()):
+		_zombies[i].alert_to(get_target_position()) # a summoned wave comes for you
 	hud.show_toast("موجة جديدة رقم %d — استعد!" % wave, 2.5)
 
 func get_target_position() -> Vector3:
@@ -860,13 +915,20 @@ func on_explosion(center: Vector3, radius: float, force: float, max_dmg: float) 
 		if dist_v < radius and dist_v > 0.1:
 			vehicle.apply_central_impulse(((vd / dist_v) + Vector3(0.0, 0.45, 0.0)).normalized() * 3400.0 * (1.0 - dist_v / radius))
 
+func _zombie_pop_cap() -> int:
+	var bm: bool = world_events != null and world_events.blood_moon_active
+	if bm:
+		return 24
+	return 16 if is_night() else 6
+
 func _spawn_wave_batch(count: int) -> void:
 	if world == null:
 		return
 	var bm: bool = world_events != null and world_events.blood_moon_active
+	var cap: int = _zombie_pop_cap()
 	var anchor: Vector3 = get_target_position()
 	for _i in range(int(ceil(count * 1.6)) if bm else count):
-		if _zombies.size() >= (24 if bm else 16):
+		if _zombies.size() >= cap:
 			break
 		var ang: float = randf_range(0.0, TAU)
 		var dist: float = randf_range(20.0, 36.0)
@@ -933,15 +995,21 @@ func _process(delta: float) -> void:
 			_trim_ragdolls(2)
 
 	var bm: bool = world_events != null and world_events.blood_moon_active
+	var night: bool = is_night()
+	_age_noise_events(delta)
 	_spawn_timer -= delta
 	if _spawn_timer <= 0.0:
-		_spawn_timer = 4.0 if bm else 7.5
-		if _zombies.size() < (14 if bm else 7):
+		_spawn_timer = 4.0 if bm else (7.5 if night else 14.0)
+		# Zombies thin out sharply during the day (problem: too many zombies
+		# in daylight) and build back up to the old night-time numbers once
+		# the sun goes down, with Blood Moon nights heaviest of all.
+		var trigger: int = 14 if bm else (7 if night else 3)
+		if _zombies.size() < trigger:
 			wave += 1
 			if profile != null and wave > profile.best_wave:
 				profile.best_wave = wave
 				profile.save_profile()
-			_spawn_wave_batch(5 + mini(wave, 4))
+			_spawn_wave_batch((5 if (bm or night) else 2) + mini(wave, 4))
 
 func _assert_test(cond: bool, msg: String) -> bool:
 	if not cond:
@@ -951,7 +1019,7 @@ func _assert_test(cond: bool, msg: String) -> bool:
 	return true
 
 func _run_selftest() -> void:
-	print("=== SELFTEST START (v1.8.2.C Stage B — 1000m Multi-Biome Open World, World Map, Survival, 6-Tab Settings & Jolt HeightMap) ===")
+	print("=== SELFTEST START (v1.8.2.D Stage B — 1000m Multi-Biome Open World, World Map, Survival, 6-Tab Settings & Jolt HeightMap) ===")
 	await get_tree().process_frame
 	await get_tree().process_frame
 

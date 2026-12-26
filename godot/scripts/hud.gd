@@ -496,9 +496,9 @@ func _build_gameplay_hud() -> void:
 		Color(0.10, 0.14, 0.22, 0.72), Color(0.95, 0.76, 0.28, 0.65), 14, func(): game.player.toggle_crouch(), Callable(), 30)
 	_reg_foot("crouch", b_crouch, 60.0, 60.0)
 
-	var b_sleep := _add_touch_btn(_foot_group, "sleep", "", "bed", [0.67, 0.72, 0.67, 0.72], [-28, -28, 28, 28],
-		Color(0.10, 0.14, 0.22, 0.72), Color(0.55, 0.78, 1.0, 0.65), 14, func(): game.action_sleep(), Callable(), 28)
-	_reg_foot("sleep", b_sleep, 56.0, 56.0)
+	var b_prone := _add_touch_btn(_foot_group, "prone", "", "prone", [0.67, 0.72, 0.67, 0.72], [-30, -30, 30, 30],
+		Color(0.10, 0.14, 0.22, 0.72), Color(0.95, 0.75, 0.30, 0.70), 14, func(): game.player.toggle_prone(), Callable(), 40)
+	_reg_foot("prone", b_prone, 60.0, 60.0)
 
 	var b_reload := _add_touch_btn(_foot_group, "reload", "", "reload", [0.86, 0.54, 0.86, 0.54], [-32, -32, 32, 32],
 		Color(0.10, 0.14, 0.22, 0.72), Color(0.55, 0.88, 1.0, 0.65), 14, func(): game.player.start_reload(), Callable(), 32)
@@ -1063,6 +1063,7 @@ func _input(event: InputEvent) -> void:
 		elif game.player.build_mode and ke.keycode == KEY_X: game.action_build_dismantle()
 		elif ke.keycode == int(kb.get("jump", KEY_SPACE)): game.player.jump()
 		elif ke.keycode == int(kb.get("crouch", KEY_C)): game.player.toggle_crouch()
+		elif ke.keycode == int(kb.get("prone", KEY_Z)): game.player.toggle_prone()
 		elif ke.keycode == int(kb.get("reload", KEY_R)): game.player.start_reload()
 		elif ke.keycode == int(kb.get("grenade", KEY_G)): game.player.throw_grenade()
 		elif ke.keycode == int(kb.get("view", KEY_V)): game.player.toggle_view()
