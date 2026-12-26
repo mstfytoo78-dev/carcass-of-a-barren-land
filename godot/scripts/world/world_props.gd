@@ -21,9 +21,27 @@ var _cells := {}
 var _loaded := {}
 var _stream_t := 0.0
 
+# Tall swaying grass grows in patches. Only the chunks around the player exist,
+# each its own MultiMesh so it can be culled by distance; the same patch noise
+# drives the visuals and the "hidden in grass" check.
+const GRASS_CHUNK := 32.0
+const GRASS_R := 60.0
+const GRASS_STEP := 1.5
+var _grass_noise := FastNoiseLite.new()
+var _grass_chunks := {}
+var _grass_mesh: ArrayMesh
+var _grass_mat: ShaderMaterial
+var _grass_seed := 0
+
 func setup(t: WorldTerrain, seed_v: int, saved: Dictionary) -> void:
 	terrain = t
 	_mat_plain = WorldGeo.vc_material(0.88)
+	_grass_seed = seed_v + 888
+	_grass_noise.seed = _grass_seed
+	_grass_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	_grass_noise.frequency = 0.045
+	_grass_mesh = _blade_mesh()
+	_grass_mat = _blade_material()
 	_generate(seed_v)
 	for id in saved.get("chopped", []):
 		if int(id) < trees.size():
@@ -304,7 +322,106 @@ func _body_for(kind: String, idx: int) -> StaticBody3D:
 	b.set_meta("wobj", {"k": kind, "i": idx})
 	return b
 
+func is_grass_at(x: float, z: float) -> bool:
+	if _grass_noise.get_noise_2d(x, z) < 0.12:
+		return false
+	if terrain.biome_at(x, z) != "forest" or terrain.road_dist(x, z) < 6.0:
+		return false
+	var h: float = terrain.get_height(x, z)
+	return h > WorldTerrain.WATER + 0.9 and h < 34.0 and terrain.is_clear(x, z, 0.5)
+
+func is_in_grass(pos: Vector3) -> bool:
+	return is_grass_at(pos.x, pos.z) and pos.y < terrain.get_height(pos.x, pos.z) + 1.2
+
+static func _blade_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for i in 7:
+		var a: float = rng.randf_range(0.0, TAU)
+		var base := Vector3(cos(a), 0.0, sin(a)) * rng.randf_range(0.0, 0.42)
+		var side := Vector3(cos(a + 1.57), 0.0, sin(a + 1.57)) * 0.06
+		var h: float = rng.randf_range(0.6, 0.95)
+		var tip := base + Vector3(cos(a) * 0.18, h, sin(a) * 0.18)
+		for v in [[base - side, 0.0], [base + side, 0.0], [tip, 1.0]]:
+			st.set_uv(Vector2(0.5, v[1]))
+			st.set_normal(Vector3.UP)
+			st.add_vertex(v[0])
+	return st.commit()
+
+static func _blade_material() -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode cull_disabled, specular_disabled;
+void vertex() {
+	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float sway = sin(TIME * 2.0 + wp.x * 0.35 + wp.z * 0.28) * 0.13;
+	VERTEX.x += sway * UV.y;
+}
+void fragment() {
+	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	ALBEDO = mix(vec3(0.09, 0.19, 0.04), vec3(0.30, 0.46, 0.10), UV.y);
+	ROUGHNESS = 1.0;
+}
+"""
+	var sm := ShaderMaterial.new()
+	sm.shader = sh
+	return sm
+
+func _build_grass_chunk(key: Vector2i) -> MultiMeshInstance3D:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([_grass_seed, key.x, key.y])
+	var centre := Vector3((key.x + 0.5) * GRASS_CHUNK, 0.0, (key.y + 0.5) * GRASS_CHUNK)
+	centre.y = terrain.get_height(centre.x, centre.z)
+	var xf: Array[Transform3D] = []
+	var n := int(GRASS_CHUNK / GRASS_STEP)
+	for ix in n:
+		for iz in n:
+			var x: float = key.x * GRASS_CHUNK + ix * GRASS_STEP + rng.randf_range(0.0, GRASS_STEP)
+			var z: float = key.y * GRASS_CHUNK + iz * GRASS_STEP + rng.randf_range(0.0, GRASS_STEP)
+			var s: float = rng.randf_range(0.8, 1.25)
+			var rot: float = rng.randf_range(0.0, TAU)
+			if is_grass_at(x, z):
+				xf.append(Transform3D(Basis(Vector3.UP, rot).scaled(Vector3(s, s, s)), Vector3(x, terrain.get_height(x, z) - 0.04, z) - centre))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = _grass_mesh
+	mm.instance_count = xf.size()
+	for i in xf.size():
+		mm.set_instance_transform(i, xf[i])
+	var inst := MultiMeshInstance3D.new()
+	inst.multimesh = mm
+	inst.material_override = _grass_mat
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	inst.visibility_range_end = GRASS_R
+	inst.position = centre
+	add_child(inst)
+	return inst
+
+# Builds at most `budget` missing chunks per call so walking never stutters.
+func _stream_grass(pos: Vector3, budget: int = 1) -> void:
+	var reach := int(ceil(GRASS_R / GRASS_CHUNK))
+	var cx := int(floor(pos.x / GRASS_CHUNK))
+	var cz := int(floor(pos.z / GRASS_CHUNK))
+	var p := Vector2(pos.x, pos.z)
+	for key in _grass_chunks.keys():
+		if ((Vector2(key) + Vector2(0.5, 0.5)) * GRASS_CHUNK).distance_to(p) > GRASS_R + GRASS_CHUNK:
+			_grass_chunks[key].queue_free()
+			_grass_chunks.erase(key)
+	for dx in range(-reach, reach + 1):
+		for dz in range(-reach, reach + 1):
+			var key := Vector2i(cx + dx, cz + dz)
+			if budget <= 0 or _grass_chunks.has(key):
+				continue
+			if ((Vector2(key) + Vector2(0.5, 0.5)) * GRASS_CHUNK).distance_to(p) > GRASS_R:
+				continue
+			_grass_chunks[key] = _build_grass_chunk(key)
+			budget -= 1
+
 func stream(pos: Vector3) -> void:
+	_stream_grass(pos)
 	var cx := int(floor(pos.x / CELL))
 	var cz := int(floor(pos.z / CELL))
 	var want := {}

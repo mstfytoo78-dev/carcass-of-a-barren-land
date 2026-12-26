@@ -870,7 +870,7 @@ func _build_controls_editor(is_vehicle: bool) -> void:
 			{"k": "scope",        "icon": "scope",      "bw": 68.0,  "bh": 68.0, "pill": false, "col": Color(0.12, 0.18, 0.28, 0.84), "name": "منظار"},
 			{"k": "jump",         "icon": "jump",       "bw": 68.0,  "bh": 68.0, "pill": false, "col": Color(0.12, 0.18, 0.28, 0.84), "name": "قفز"},
 			{"k": "crouch",       "icon": "crouch",     "bw": 60.0,  "bh": 60.0, "pill": false, "col": Color(0.12, 0.18, 0.28, 0.84), "name": "انحناء"},
-			{"k": "sleep",        "icon": "bed",        "bw": 56.0,  "bh": 56.0, "pill": false, "col": Color(0.12, 0.18, 0.28, 0.84), "name": "نوم / سرير"},
+			{"k": "prone",        "icon": "prone",      "bw": 60.0,  "bh": 60.0, "pill": false, "col": Color(0.12, 0.18, 0.28, 0.84), "name": "انبطاح"},
 			{"k": "reload",       "icon": "reload",     "bw": 64.0,  "bh": 64.0, "pill": false, "col": Color(0.12, 0.18, 0.28, 0.84), "name": "تلقيم"},
 			{"k": "grenade",      "icon": "grenade",    "bw": 56.0,  "bh": 56.0, "pill": false, "col": Color(0.45, 0.18, 0.08, 0.84), "name": "قنبلة"},
 			{"k": "build",        "icon": "build",      "bw": 86.0,  "bh": 46.0, "pill": true,  "col": Color(0.32, 0.22, 0.10, 0.84), "name": "بناء"},

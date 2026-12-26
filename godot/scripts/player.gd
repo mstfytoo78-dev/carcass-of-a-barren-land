@@ -26,6 +26,8 @@ var move_input: Vector2 = Vector2.ZERO
 var sprint_pressed: bool = false
 var fire_held: bool = false
 var crouching: bool = false
+var prone: bool = false
+var _noise_cd: float = 0.0
 var third_person: bool = true
 var scoped: bool = false
 var in_vehicle: bool = false
@@ -307,9 +309,30 @@ func toggle_scope(force_val: Variant = null) -> void:
 func toggle_crouch() -> void:
 	stop_emote()
 	reset_idle()
+	prone = false
 	crouching = not crouching
-	_cap.height = 1.16 if crouching else 1.78
+	_apply_stance()
+
+func toggle_prone() -> void:
+	if in_vehicle or hp <= 0.0 or is_rolling():
+		return
+	stop_emote()
+	reset_idle()
+	prone = not prone
+	crouching = false
+	_apply_stance()
+
+func _apply_stance() -> void:
+	_cap.height = 0.72 if prone else (1.16 if crouching else 1.78)
 	_col.position.y = _cap.height * 0.5
+
+# 0 = unseen (flat in tall grass), below 1 = harder to spot (flat in the open).
+func visibility_factor() -> float:
+	if not prone:
+		return 1.0
+	if game != null and game.world != null and game.world.props != null and game.world.props.is_in_grass(global_position):
+		return 0.0
+	return 0.45
 
 func toggle_build_mode() -> void:
 	stop_emote()
@@ -370,6 +393,9 @@ func jump() -> void:
 		return
 	stop_emote()
 	reset_idle()
+	if prone:
+		toggle_prone() # first press stands up
+		return
 	if is_on_floor():
 		if crouching:
 			toggle_crouch()
@@ -510,6 +536,8 @@ func fire_once() -> void:
 
 	if game != null and game.sfx != null:
 		game.sfx.play(str(w["sfx"]), -3.5)
+	if not is_melee and game != null:
+		game.emit_noise(global_position, 8.0 if wid == "bow" else 45.0)
 
 	if not is_melee and wid != "bow":
 		_muzzle_t = 0.055
@@ -713,6 +741,8 @@ func _physics_process(delta: float) -> void:
 	rotation.y = _yaw
 	var roll_eye_dip: float = sin(roll_u * PI) * 0.58 if roll_u > 0.0 else 0.0
 	var target_eye_y: float = (1.04 if crouching else 1.62) - roll_eye_dip
+	if prone:
+		target_eye_y = 0.85 if (third_person and not scoped) else 0.45
 	_cam_pivot.position.y = lerpf(_cam_pivot.position.y, target_eye_y, minf(1.0, delta * 14.0))
 	_cam_pivot.rotation.x = _pitch
 
@@ -743,7 +773,7 @@ func _physics_process(delta: float) -> void:
 	var eff_move: Vector2 = move_input
 	if auto_run and eff_move.length() < 0.15:
 		eff_move = Vector2(0.0, -1.0)
-	var want_sprint: bool = (sprint_pressed or auto_run) and eff_move.y < -0.2 and not crouching and stamina > 4.0
+	var want_sprint: bool = (sprint_pressed or auto_run) and eff_move.y < -0.2 and not crouching and not prone and stamina > 4.0
 	if want_sprint and Vector2(velocity.x, velocity.z).length() > 2.5:
 		stamina = maxf(0.0, stamina - delta * 11.5)
 	else:
@@ -760,6 +790,8 @@ func _physics_process(delta: float) -> void:
 		velocity.z = _roll_dir.z * 5.2
 	else:
 		var spd: float = 3.2 if (crouching or in_water) else (8.6 if want_sprint else 5.8)
+		if prone:
+			spd = 1.3
 		var fwd_vec := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
 		var right_vec := Vector3(cos(_yaw), 0.0, -sin(_yaw))
 		var wish: Vector3 = right_vec * eff_move.x + fwd_vec * (-eff_move.y)
@@ -815,7 +847,11 @@ func _physics_process(delta: float) -> void:
 
 	# 10-Second Idle Weapon Inspection Timer In-Game + Biome Surface Footsteps!
 	var h_spd: float = Vector2(velocity.x, velocity.z).length()
-	if is_on_floor() and h_spd > 1.0 and not is_rolling():
+	_noise_cd -= delta
+	if want_sprint and h_spd > 6.0 and is_on_floor() and _noise_cd <= 0.0:
+		_noise_cd = 0.4
+		game.emit_noise(global_position, 16.0)
+	if is_on_floor() and h_spd > 1.0 and not is_rolling() and not prone:
 		_step_cd -= delta
 		if _step_cd <= 0.0:
 			_step_cd = clampf(0.56 - h_spd * 0.032, 0.25, 0.52)
@@ -854,8 +890,12 @@ func _physics_process(delta: float) -> void:
 	var sniper_aiming: bool = scoped or (_sniper_aim_t > 0.0) or crouching or fire_held
 
 	if _tp_rig != null:
+		# Prone: lay the whole body face-down, centred over the capsule.
+		var lay: float = minf(1.0, delta * 10.0)
+		_tp_rig.rotation.x = lerpf(_tp_rig.rotation.x, -PI * 0.5 if prone else 0.0, lay)
+		_tp_rig.position = _tp_rig.position.lerp(Vector3(0.0, 0.22, 0.85) if prone else Vector3.ZERO, lay)
 		_tp_rig.update_full_body(
-			delta, h_spd, is_on_floor(), crouching, _pitch, _recoil_kick,
+			delta, h_spd * (0.6 if prone else 1.0), is_on_floor(), crouching, 0.0 if prone else _pitch, _recoil_kick,
 			swing_u, sniper_aiming, roll_u, inspect_u, _inspect_style, reload_u
 		)
 	if _fp_rig != null and _fp_rig.visible:

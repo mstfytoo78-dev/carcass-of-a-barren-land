@@ -143,6 +143,14 @@ static func _draw_icon(img: Image, n: String) -> void:
 		"jump":
 			_tri(img, Vector2(32, 10), Vector2(14, 30), Vector2(50, 30), white)
 			_rect(img, 24, 28, 16, 24, white, 3.0)
+		"prone":
+			# Figure lying flat on the ground, propped on the elbows.
+			_seg(img, Vector2(5, 49), Vector2(59, 49), 3.0, steel)
+			_circle(img, 13, 29, 7.5, gold)
+			_seg(img, Vector2(22, 36), Vector2(40, 42), 10.5, gold)
+			_seg(img, Vector2(40, 42), Vector2(58, 43), 7.5, gold)
+			_seg(img, Vector2(22, 37), Vector2(18, 45), 5.5, orange)
+			_seg(img, Vector2(18, 45), Vector2(6, 45), 5.5, orange)
 		"crouch":
 			# Bent yellow/amber leg silhouette (like Screenshot 6!)
 			_seg(img, Vector2(28, 13), Vector2(42, 32), 9.0, gold)
