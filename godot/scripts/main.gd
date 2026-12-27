@@ -38,6 +38,7 @@ var _quality_ambient_mult: float = 1.0
 var _ram_relief_t: float = 0.0
 var _sky_key: float = -1.0
 var _sky_moved := Vector2i.ZERO
+var _underwater: bool = false
 
 # Day/night window: day runs from _DAY_START to _DAY_END of the 0..1 time
 # cycle; the rest (wrapping past 1.0 back to 0.0) is night. _TWILIGHT is the
@@ -374,6 +375,7 @@ func _apply_environment() -> void:
 	_quality_ambient_mult = float({"low": 0.85, "medium": 1.0, "high": 1.08, "ultra": 1.15}.get(q, 1.0))
 	_sky_key = -1.0
 	_sky_moved = Vector2i.ZERO
+	_underwater = false
 	_sky.sky_material = _sky_mat if in_lobby else _world_sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY if in_lobby else Environment.AMBIENT_SOURCE_COLOR
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_BG if in_lobby else Environment.REFLECTION_SOURCE_DISABLED
@@ -397,6 +399,22 @@ func _apply_environment() -> void:
 		env.adjustment_contrast = 1.10
 		env.adjustment_saturation = 1.08
 		_update_sky_and_lights(_time_of_day)
+
+# Dense blue murk while the camera is below the water line.
+func _update_underwater() -> void:
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	var under: bool = cam != null and cam.global_position.y < WorldBuilder.WATER_Y
+	var env: Environment = _env.environment
+	if under:
+		var dm: float = 1.0 - absf(_time_of_day - 0.5) * 1.6
+		env.fog_density = 0.065
+		env.fog_sky_affect = 1.0
+		env.fog_light_color = Color(0.10, 0.48, 0.60) * clampf(dm, 0.25, 1.0)
+	elif _underwater:
+		env.fog_sky_affect = 0.0
+		env.fog_density = 0.0088 if settings.render_dist <= 50 else (0.0060 if settings.render_dist <= 75 else 0.0043)
+		_sky_key = -1.0
+	_underwater = under
 
 func _trim_ragdolls(keep: int) -> void:
 	while _ragdolls.size() > keep:
@@ -1025,6 +1043,7 @@ func _process(delta: float) -> void:
 	if _time_of_day < prev_t:
 		day_num += 1
 	_update_sky_and_lights(_time_of_day)
+	_update_underwater()
 
 	if not is_playing:
 		return

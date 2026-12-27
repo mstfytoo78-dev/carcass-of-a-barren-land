@@ -399,6 +399,35 @@ func _solve_arm_ik(shoulder: Node3D, forearm: Node3D, target_pos: Vector3, pole_
 	var q2: Quaternion = Basis(bx2, by2, bz2).orthonormalized().get_rotation_quaternion()
 	forearm.quaternion = q1.inverse() * q2
 
+# Crawl stroke and flutter kick while moving, a slow tread when still.
+func update_swim(delta: float, stroke: float) -> void:
+	if fp_mode:
+		return
+	_time += delta
+	stop_emote()
+	_walk_phase += delta * lerpf(2.6, 5.2, stroke)
+	_weapon_pivot.visible = false
+	_roll_pivot.position = Vector3(0.0, 0.90, 0.0)
+	_roll_pivot.rotation = Vector3.ZERO
+	_torso.position = Vector3(0.0, 0.88, 0.0)
+	_torso.rotation = Vector3(0.0, sin(_walk_phase) * 0.22 * stroke, 0.0)
+	_head.rotation = Vector3(0.75 * stroke, 0.0, 0.0)
+	var kick: float = sin(_walk_phase * 2.4)
+	var tread: float = sin(_walk_phase * 1.6)
+	_leg_l.position = Vector3(-0.135, 0.88, 0.0)
+	_leg_r.position = Vector3(0.135, 0.88, 0.0)
+	_leg_l.rotation = Vector3(lerpf(0.35 + tread * 0.45, kick * 0.38, stroke), 0.0, -0.08)
+	_leg_r.rotation = Vector3(lerpf(0.35 - tread * 0.45, -kick * 0.38, stroke), 0.0, 0.08)
+	_shin_l.rotation = Vector3(lerpf(-0.8, -0.25 - maxf(0.0, -kick) * 0.4, stroke), 0.0, 0.0)
+	_shin_r.rotation = Vector3(lerpf(-0.8, -0.25 - maxf(0.0, kick) * 0.4, stroke), 0.0, 0.0)
+	var turn: float = fposmod(_walk_phase * 0.55, TAU)
+	var idle_l := Vector3(0.55 + tread * 0.2, 0.0, -0.85 - tread * 0.25)
+	var idle_r := Vector3(0.55 + tread * 0.2, 0.0, 0.85 + tread * 0.25)
+	_shoulder_l.quaternion = Quaternion.from_euler(idle_l).slerp(Quaternion(Vector3.RIGHT, turn), stroke)
+	_shoulder_r.quaternion = Quaternion.from_euler(idle_r).slerp(Quaternion(Vector3.RIGHT, turn + PI), stroke)
+	_forearm_l.rotation = Vector3(lerpf(0.9, 0.25 + maxf(0.0, sin(turn)) * 0.8, stroke), 0.0, 0.0)
+	_forearm_r.rotation = Vector3(lerpf(0.9, 0.25 + maxf(0.0, -sin(turn)) * 0.8, stroke), 0.0, 0.0)
+
 func update_full_body(
 	delta: float,
 	speed: float,

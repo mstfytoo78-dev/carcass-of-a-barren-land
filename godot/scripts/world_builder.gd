@@ -79,9 +79,10 @@ func generate_world(seed_val: int, inv: Inventory, saved_props: Dictionary = {},
 	var tmi := MeshInstance3D.new()
 	tmi.name = "TerrainMesh"
 	tmi.mesh = terrain.build_mesh()
-	var tmat := StandardMaterial3D.new()
-	tmat.vertex_color_use_as_albedo = true
-	tmat.roughness = 0.94
+	var detail := _detail_texture()
+	var tmat := ShaderMaterial.new()
+	tmat.shader = preload("res://shaders/terrain.gdshader")
+	tmat.set_shader_parameter("detail", detail)
 	tmi.material_override = tmat
 	tmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_world_root.add_child(tmi)
@@ -99,9 +100,9 @@ func generate_world(seed_val: int, inv: Inventory, saved_props: Dictionary = {},
 	_world_root.add_child(tbody)
 
 	var roads := terrain.build_road_meshes()
-	var road_mat := StandardMaterial3D.new()
-	road_mat.albedo_color = Color(0.22, 0.20, 0.19)
-	road_mat.roughness = 0.96
+	var road_mat := ShaderMaterial.new()
+	road_mat.shader = preload("res://shaders/road.gdshader")
+	road_mat.set_shader_parameter("detail", detail)
 	for rm in roads:
 		var rmi := MeshInstance3D.new()
 		rmi.name = "RoadMesh"
@@ -109,6 +110,20 @@ func generate_world(seed_val: int, inv: Inventory, saved_props: Dictionary = {},
 		rmi.material_override = road_mat
 		rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_world_root.add_child(rmi)
+
+	var wmat := ShaderMaterial.new()
+	wmat.shader = preload("res://shaders/water.gdshader")
+	wmat.set_shader_parameter("detail", detail)
+	wmat.set_shader_parameter("depth_map", terrain.water_depth_texture())
+	var wmesh := PlaneMesh.new()
+	wmesh.size = Vector2(WORLD_SIZE, WORLD_SIZE)
+	var water := MeshInstance3D.new()
+	water.name = "Water"
+	water.mesh = wmesh
+	water.material_override = wmat
+	water.position.y = WATER_Y
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_world_root.add_child(water)
 
 	props = WorldProps.new()
 	props.name = "Props"
@@ -132,6 +147,30 @@ func generate_world(seed_val: int, inv: Inventory, saved_props: Dictionary = {},
 	trader.name = "Trader"
 	_world_root.add_child(trader)
 	trader.setup(game, terrain, seed_val)
+
+var _detail: ImageTexture
+
+# Tiling noise shared by the ground, road and water shaders: broad blotches in
+# red, fine grain in green.
+func _detail_texture() -> ImageTexture:
+	if _detail != null:
+		return _detail
+	var noise := FastNoiseLite.new()
+	noise.seed = 31
+	noise.frequency = 0.02
+	noise.fractal_octaves = 4
+	var broad := noise.get_seamless_image(256, 256)
+	noise.seed = 77
+	noise.frequency = 0.11
+	noise.fractal_octaves = 3
+	var fine := noise.get_seamless_image(256, 256)
+	var img := Image.create(256, 256, false, Image.FORMAT_RG8)
+	for y in 256:
+		for x in 256:
+			img.set_pixel(x, y, Color(broad.get_pixel(x, y).r, fine.get_pixel(x, y).r, 0.0))
+	img.generate_mipmaps()
+	_detail = ImageTexture.create_from_image(img)
+	return _detail
 
 func _clear_world() -> void:
 	if _world_root != null and is_instance_valid(_world_root):
