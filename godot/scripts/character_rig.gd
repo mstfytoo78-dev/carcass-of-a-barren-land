@@ -88,10 +88,15 @@ func setup_fp_arms(outfit_id: String = "ranger") -> void:
 
 func _mk_mat(col: Color, rough: float = 0.80, metal: float = 0.05) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.albedo_color = col
+	m.albedo_color = _tone(col)
 	m.roughness = rough
-	m.metallic = metal
+	m.metallic = metal if lobby_mode else minf(metal, 0.2)
 	return m
+
+# The world has no reflections or fill lights, so dark gear reads as a black
+# cut-out there. Lift it a little; the lobby keeps the exact outfit colours.
+func _tone(col: Color) -> Color:
+	return col if lobby_mode else col.lightened(0.16)
 
 func _init_materials() -> void:
 	_mat_skin = _mk_mat(Color.html("#d2a37e"), 0.72, 0.0)
@@ -297,13 +302,13 @@ func apply_outfit(outfit_id: String) -> void:
 	current_outfit_id = str(o["id"])
 	if _mat_jacket == null:
 		return
-	_mat_jacket.albedo_color = o["jacket"] as Color
-	_mat_vest.albedo_color = o["vest"] as Color
-	_mat_pants.albedo_color = o["pants"] as Color
-	_mat_boots.albedo_color = o["boots"] as Color
-	_mat_pack.albedo_color = o["pack"] as Color
-	_mat_hair.albedo_color = o["hair"] as Color
-	_mat_skin.albedo_color = o["skin"] as Color
+	_mat_jacket.albedo_color = _tone(o["jacket"] as Color)
+	_mat_vest.albedo_color = _tone(o["vest"] as Color)
+	_mat_pants.albedo_color = _tone(o["pants"] as Color)
+	_mat_boots.albedo_color = _tone(o["boots"] as Color)
+	_mat_pack.albedo_color = _tone(o["pack"] as Color)
+	_mat_hair.albedo_color = _tone(o["hair"] as Color)
+	_mat_skin.albedo_color = _tone(o["skin"] as Color)
 
 func get_jacket_color() -> Color:
 	return _mat_jacket.albedo_color if _mat_jacket != null else Color.WHITE

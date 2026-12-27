@@ -1139,7 +1139,7 @@ func _process(delta: float) -> void:
 		_tex_squad_av.texture = IconGen.get_icon(game.profile.avatar_icon)
 
 	# 2. Update Day/Clock/Biome/FPS + Circular Minimap redraw (15 Hz smooth)
-	var hr_f: float = fmod(game._time_of_day * 24.0 + 4.0, 24.0)
+	var hr_f: float = game.clock_hour()
 	var hr: int = int(floor(hr_f))
 	var mn: int = int(floor((hr_f - float(hr)) * 60.0))
 	var ppos: Vector3 = game.get_target_position()

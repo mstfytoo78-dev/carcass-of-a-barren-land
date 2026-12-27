@@ -30,12 +30,14 @@ var inv: Inventory
 
 var _sun: DirectionalLight3D
 var _moon: DirectionalLight3D
-var _moon_disc: DirectionalLight3D
 var _env: WorldEnvironment
 var _sky_mat: ProceduralSkyMaterial
+var _world_sky: ShaderMaterial
+var _sky: Sky
 var _quality_ambient_mult: float = 1.0
 var _ram_relief_t: float = 0.0
 var _sky_key: float = -1.0
+var _sky_moved := Vector2i.ZERO
 
 # Day/night window: day runs from _DAY_START to _DAY_END of the 0..1 time
 # cycle; the rest (wrapping past 1.0 back to 0.0) is night. _TWILIGHT is the
@@ -62,7 +64,12 @@ const _SKY_TOP_DAY := Color(0.18, 0.42, 0.78)
 const _SKY_HORIZON_DAY := Color(0.68, 0.76, 0.86)
 const _GROUND_HORIZON_DAY := Color(0.62, 0.70, 0.80)
 const _GROUND_BOTTOM_DAY := Color(0.46, 0.54, 0.62)
-const _AMBIENT_DAY := 0.56
+const _AMBIENT_DAY := 0.62
+const _AMBIENT_COLOR_DAY := Color(0.72, 0.78, 0.90)
+const _SUN_DISC_DAY := Color(1.0, 0.93, 0.68)
+const _SUN_DISC_DUSK := Color(1.0, 0.48, 0.16)
+const _MOON_DISC := Color(0.84, 0.87, 0.93)
+const _MOON_DISC_BLOOD := Color(0.92, 0.24, 0.16)
 const _FOG_DAY := Color(0.60, 0.68, 0.78)
 
 const _SKY_TOP_NIGHT := Color(0.030, 0.045, 0.110)
@@ -173,8 +180,13 @@ func _setup_lighting_and_sky() -> void:
 	sky_mat.sun_angle_max = 18.0
 	_sky_mat = sky_mat
 
+	_world_sky = ShaderMaterial.new()
+	_world_sky.shader = preload("res://shaders/sky.gdshader")
+
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
+	sky.radiance_size = Sky.RADIANCE_SIZE_64
+	_sky = sky
 
 	var env_res := Environment.new()
 	env_res.background_mode = Environment.BG_SKY
@@ -210,26 +222,40 @@ func _setup_lighting_and_sky() -> void:
 	_moon.light_angular_distance = 4.5
 	_moon.rotation_degrees = Vector3(-18.0, 145.0, 0.0)
 	add_child(_moon)
-
-	# The moon lights the ground softly but must read brightly in the sky, so
-	# its disc is drawn by a second sky-only light that follows it.
 	_moon.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
-	_moon_disc = DirectionalLight3D.new()
-	_moon_disc.sky_mode = DirectionalLight3D.SKY_MODE_SKY_ONLY
-	_moon_disc.light_color = _MOON_COLOR
-	_moon_disc.light_energy = 1.3
-	_moon_disc.light_angular_distance = 4.5
-	_moon.add_child(_moon_disc)
+
+# Progress through a day or night window; slightly below 0 just before it starts
+# and above 1 after it ends.
+func _window_u(t: float, start: float, span: float) -> float:
+	var d: float = fposmod(t - start, 1.0)
+	if d > span + (1.0 - span) * 0.5:
+		d -= 1.0
+	return d / span
+
+func _sky_dir(el_deg: float, az_deg: float) -> Vector3:
+	var el := deg_to_rad(el_deg)
+	var az := deg_to_rad(az_deg)
+	return Vector3(sin(az) * cos(el), sin(el), cos(az) * cos(el))
+
+# Dawn reads 06:00 and dusk 18:00, so the clock always agrees with the sky.
+func clock_hour() -> float:
+	if _time_of_day >= _DAY_START and _time_of_day <= _DAY_END:
+		return 6.0 + 12.0 * (_time_of_day - _DAY_START) / _DAY_SPAN
+	return fposmod(18.0 + 12.0 * fposmod(_time_of_day - _DAY_END, 1.0) / _NIGHT_SPAN, 24.0)
 
 func _update_sky_and_lights(t: float) -> void:
 	var bm: bool = world_events != null and world_events.blood_moon_active
 
-	# Each body rises at one end of its window, peaks mid-window, sets at the other.
-	var day_u: float = clampf((t - _DAY_START) / _DAY_SPAN, 0.0, 1.0)
-	_sun.rotation_degrees = Vector3(lerpf(-6.0, -68.0, sin(day_u * PI)), -35.0 + day_u * 180.0, 0.0)
-	var night_u: float = (t - _DAY_END) if t >= _DAY_END else (t + 1.0 - _DAY_END)
-	night_u = clampf(night_u / _NIGHT_SPAN, 0.0, 1.0)
-	_moon.rotation_degrees = Vector3(lerpf(-10.0, -55.0, sin(night_u * PI)), 145.0 + night_u * 180.0, 0.0)
+	# The sun and moon share one path: the moon comes up where the sun rose, just
+	# as the sun goes down on the far side. Both keep sinking past the horizon.
+	var day_u: float = _window_u(t, _DAY_START, _DAY_SPAN)
+	var night_u: float = _window_u(t, _DAY_END, _NIGHT_SPAN)
+	var sun_el: float = 68.0 * sin(day_u * PI)
+	var moon_el: float = 58.0 * sin(night_u * PI)
+	var sun_az: float = -35.0 + day_u * 180.0
+	var moon_az: float = -35.0 + night_u * 180.0
+	_sun.rotation_degrees = Vector3(-maxf(sun_el, 6.0), sun_az, 0.0)
+	_moon.rotation_degrees = Vector3(-maxf(moon_el, 14.0), moon_az, 0.0)
 
 	var day_mix: float = smoothstep(_DAY_START - _TWILIGHT, _DAY_START + _TWILIGHT, t) * (1.0 - smoothstep(_DAY_END - _TWILIGHT, _DAY_END + _TWILIGHT, t))
 
@@ -239,13 +265,19 @@ func _update_sky_and_lights(t: float) -> void:
 
 	_moon.light_energy = (_MOON_ENERGY_BLOOD if bm else _MOON_ENERGY) * (1.0 - day_mix)
 	_moon.light_color = _MOON_COLOR_BLOOD if bm else _MOON_COLOR
-	_moon_disc.light_color = _moon.light_color
 	# Strictly night only: the moon stays hidden for as long as the sun dominates.
 	_moon.visible = day_mix < 0.5
 
 	var sh_on: bool = settings != null and settings.shadow_level > 0
 	_sun.shadow_enabled = sh_on and day_mix >= 0.5
 	_moon.shadow_enabled = sh_on and day_mix < 0.5
+
+	if not in_lobby:
+		var moved := Vector2i(roundi(sun_az * 2.0 + sun_el * 1000.0), roundi(moon_az * 2.0 + moon_el * 1000.0))
+		if moved != _sky_moved:
+			_sky_moved = moved
+			_world_sky.set_shader_parameter("sun_dir", _sky_dir(sun_el, sun_az))
+			_world_sky.set_shader_parameter("moon_dir", _sky_dir(moon_el, moon_az))
 
 	# Repainting the sky rebuilds its ambient radiance, so only do it on change.
 	var key: float = snappedf(day_mix, 0.02) + (10.0 if bm else 0.0) + _quality_ambient_mult * 100.0
@@ -257,11 +289,20 @@ func _update_sky_and_lights(t: float) -> void:
 	_sky_mat.ground_bottom_color = (_GROUND_BOTTOM_BLOOD if bm else _GROUND_BOTTOM_NIGHT).lerp(_GROUND_BOTTOM_DAY, day_mix)
 	_sky_mat.ground_horizon_color = (_GROUND_HORIZON_BLOOD if bm else _GROUND_HORIZON_NIGHT).lerp(_GROUND_HORIZON_DAY, day_mix)
 
+	var top: Color = (_SKY_TOP_BLOOD if bm else _SKY_TOP_NIGHT).lerp(_SKY_TOP_DAY, day_mix)
+	_world_sky.set_shader_parameter("top_color", top)
+	_world_sky.set_shader_parameter("horizon_color", _sky_mat.sky_horizon_color)
+	_world_sky.set_shader_parameter("ground_horizon", _sky_mat.ground_horizon_color)
+	_world_sky.set_shader_parameter("ground_bottom", _sky_mat.ground_bottom_color)
+	_world_sky.set_shader_parameter("sun_color", _SUN_DISC_DUSK.lerp(_SUN_DISC_DAY, day_mix))
+	_world_sky.set_shader_parameter("moon_color", _MOON_DISC_BLOOD if bm else _MOON_DISC)
+	_world_sky.set_shader_parameter("night", 1.0 - day_mix)
+
 	var env: Environment = _env.environment
 	env.ambient_light_energy = lerpf(_AMBIENT_BLOOD if bm else _AMBIENT_NIGHT, _AMBIENT_DAY, day_mix) * _quality_ambient_mult
 	# A dark sky gives almost no ambient light, so nights blend in a flat moonlight tint.
-	env.ambient_light_color = _AMBIENT_COLOR_BLOOD if bm else _AMBIENT_COLOR_NIGHT
-	env.ambient_light_sky_contribution = day_mix
+	env.ambient_light_color = (_AMBIENT_COLOR_BLOOD if bm else _AMBIENT_COLOR_NIGHT).lerp(_AMBIENT_COLOR_DAY, day_mix)
+	env.ambient_light_sky_contribution = day_mix if in_lobby else 0.0
 	env.fog_light_color = (_FOG_BLOOD if bm else _FOG_NIGHT).lerp(_FOG_DAY, day_mix)
 	# Godot's ACES curve brightens midtones about 1.8x, so daylight needs a
 	# much lower exposure than night or snow and grass wash out to white.
@@ -332,6 +373,10 @@ func _apply_environment() -> void:
 		_moon.directional_shadow_mode = split
 	_quality_ambient_mult = float({"low": 0.85, "medium": 1.0, "high": 1.08, "ultra": 1.15}.get(q, 1.0))
 	_sky_key = -1.0
+	_sky_moved = Vector2i.ZERO
+	_sky.sky_material = _sky_mat if in_lobby else _world_sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY if in_lobby else Environment.AMBIENT_SOURCE_COLOR
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_BG if in_lobby else Environment.REFLECTION_SOURCE_DISABLED
 	if in_lobby:
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES
 		env.tonemap_exposure = 1.15 if settings.hdr else 1.00

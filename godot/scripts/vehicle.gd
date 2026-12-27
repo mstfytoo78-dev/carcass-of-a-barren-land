@@ -88,8 +88,8 @@ func _build_chassis() -> void:
 	col_cab.position = Vector3(0.0, 1.24, -0.15)
 	add_child(col_cab)
 
-	var mat_body := _mk_mat(Color(0.20, 0.27, 0.20), 0.52, 0.30) # Tactical Olive Drab
-	var mat_dark := _mk_mat(Color(0.11, 0.13, 0.15), 0.70, 0.45)
+	var mat_body := _mk_mat(Color(0.33, 0.41, 0.30), 0.52, 0.15) # Tactical Olive Drab
+	var mat_dark := _mk_mat(Color(0.20, 0.22, 0.25), 0.70, 0.20)
 	var mat_glass := _mk_mat(Color(0.10, 0.18, 0.24), 0.14, 0.75)
 	var mat_head := _mk_mat(Color(1.0, 0.96, 0.80), 0.2, 0.1, Color(1.0, 0.94, 0.75))
 
