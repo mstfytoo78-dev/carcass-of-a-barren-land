@@ -8,13 +8,13 @@ signal gained(id: String, n: int)
 
 const CELL := 100.0
 const LOAD_R := 135.0
+const PROP_CHUNK := 250.0
 
 var terrain: WorldTerrain
 var trees: Array = []
 var rocks: Array = []
 var bushes: Array = []
 var ores: Array = []
-var _mm := {}
 var _insts: Array[MultiMeshInstance3D] = []
 var _mat_plain: StandardMaterial3D
 var _cells := {}
@@ -244,7 +244,7 @@ static func bush_mesh() -> ArrayMesh:
 		g.sphere(b[3], 6, 4, 0x2f5e25 if i % 2 == 1 else 0x386b2b, {x = b[0], y = b[1], z = b[2], jit = 0.18, seed = 30 + i, vary = 0.3})
 	return g.to_mesh()
 
-func _mk_mm(name: String, mesh: Mesh, count: int) -> MultiMesh:
+func _mk_mm(mesh: Mesh, count: int, centre: Vector3) -> MultiMesh:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
@@ -253,10 +253,35 @@ func _mk_mm(name: String, mesh: Mesh, count: int) -> MultiMesh:
 	inst.multimesh = mm
 	inst.material_override = _mat_plain
 	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	inst.position = centre
 	add_child(inst)
-	_mm[name] = mm
 	_insts.append(inst)
 	return mm
+
+# One MultiMesh per map square, so squares behind the camera or past the far
+# plane are not drawn at all.
+func _add_props(list: Array, mesh: Mesh, type: int) -> void:
+	var squares := {}
+	for o in list:
+		if type >= 0 and o.type != type:
+			continue
+		var key := Vector2i(int(floor(o.x / PROP_CHUNK)), int(floor(o.z / PROP_CHUNK)))
+		if not squares.has(key):
+			squares[key] = []
+		squares[key].append(o)
+	for key in squares:
+		var part: Array = squares[key]
+		var centre := Vector3((key.x + 0.5) * PROP_CHUNK, 0.0, (key.y + 0.5) * PROP_CHUNK)
+		var mm := _mk_mm(mesh, part.size(), centre)
+		for k in part.size():
+			part[k]["mm"] = mm
+			part[k]["mmk"] = k
+			_place(part[k])
+
+func _place(o: Dictionary) -> void:
+	var xf := _xf(o)
+	xf.origin -= Vector3((floorf(o.x / PROP_CHUNK) + 0.5) * PROP_CHUNK, 0.0, (floorf(o.z / PROP_CHUNK) + 0.5) * PROP_CHUNK)
+	o.mm.set_instance_transform(o.mmk, xf)
 
 func set_shadows(on: bool) -> void:
 	var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -271,34 +296,11 @@ func _xf(o: Dictionary) -> Transform3D:
 
 func _build_instances() -> void:
 	for ty in 6:
-		var idxs: Array = []
-		for i in trees.size():
-			if trees[i].type == ty:
-				idxs.append(i)
-		var mm := _mk_mm("tree%d" % ty, tree_mesh(ty), idxs.size())
-		for k in idxs.size():
-			mm.set_instance_transform(k, _xf(trees[idxs[k]]))
-			trees[idxs[k]]["mmk"] = k
+		_add_props(trees, tree_mesh(ty), ty)
 	for ty in 3:
-		var idxs2: Array = []
-		for i in rocks.size():
-			if rocks[i].type == ty:
-				idxs2.append(i)
-		var mm2 := _mk_mm("rock%d" % ty, rock_mesh(ty), idxs2.size())
-		for k in idxs2.size():
-			mm2.set_instance_transform(k, _xf(rocks[idxs2[k]]))
-			rocks[idxs2[k]]["mmk"] = k
-		var idxs3: Array = []
-		for i in ores.size():
-			if ores[i].type == ty:
-				idxs3.append(i)
-		var mm3 := _mk_mm("ore%d" % ty, ore_mesh(ty), idxs3.size())
-		for k in idxs3.size():
-			mm3.set_instance_transform(k, _xf(ores[idxs3[k]]))
-			ores[idxs3[k]]["mmk"] = k
-	var mmb := _mk_mm("bush", bush_mesh(), bushes.size())
-	for i in bushes.size():
-		mmb.set_instance_transform(i, _xf(bushes[i]))
+		_add_props(rocks, rock_mesh(ty), ty)
+		_add_props(ores, ore_mesh(ty), ty)
+	_add_props(bushes, bush_mesh(), -1)
 
 func _body_for(kind: String, idx: int) -> StaticBody3D:
 	var o: Dictionary = _list(kind)[idx]
@@ -482,7 +484,7 @@ func hit(meta: Dictionary, dmg: float, melee: bool) -> String:
 			gained.emit(item, 2)
 	if o.hp <= 0.0:
 		o.alive = false
-		_mm[("tree%d" if kind == "tree" else ("rock%d" if kind == "rock" else "ore%d")) % o.type].set_instance_transform(o.mmk, _xf(o))
+		_place(o)
 		for key in _loaded:
 			for b in _loaded[key]:
 				if is_instance_valid(b) and b.has_meta("wobj") and b.get_meta("wobj").k == kind and b.get_meta("wobj").i == idx:

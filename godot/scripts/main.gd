@@ -321,6 +321,15 @@ func _apply_environment() -> void:
 	env.glow_bloom = 0.02 if q == "ultra" else 0.0
 	var shadow_px: int = int({"low": 512, "medium": 1024, "high": 2048, "ultra": 4096}.get(q, 1024))
 	RenderingServer.directional_shadow_atlas_set_size(shadow_px, true)
+	# Every cascade redraws every caster, so phones on low/medium use a single one.
+	var split := DirectionalLight3D.SHADOW_ORTHOGONAL
+	if not in_lobby and q == "high":
+		split = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	elif in_lobby or q == "ultra":
+		split = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	if _sun != null and _moon != null:
+		_sun.directional_shadow_mode = split
+		_moon.directional_shadow_mode = split
 	_quality_ambient_mult = float({"low": 0.85, "medium": 1.0, "high": 1.08, "ultra": 1.15}.get(q, 1.0))
 	_sky_key = -1.0
 	if in_lobby:

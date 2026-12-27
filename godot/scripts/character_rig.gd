@@ -72,6 +72,8 @@ func setup_full_body(outfit_id: String = "ranger", is_lobby: bool = false) -> vo
 	lobby_mode = is_lobby
 	_init_materials()
 	_build_full_body()
+	if not lobby_mode:
+		MeshMerge.merge(_roll_pivot, [_weapon_pivot])
 	apply_outfit(outfit_id)
 	equip_weapon(current_weapon_id)
 
@@ -80,6 +82,7 @@ func setup_fp_arms(outfit_id: String = "ranger") -> void:
 	lobby_mode = false
 	_init_materials()
 	_build_fp_arms()
+	MeshMerge.merge(self, [_weapon_pivot])
 	apply_outfit(outfit_id)
 	equip_weapon(current_weapon_id)
 

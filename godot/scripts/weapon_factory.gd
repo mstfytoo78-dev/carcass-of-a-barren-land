@@ -190,6 +190,7 @@ static func create_weapon_visual(wep_id: String, cast_shadows: bool = true) -> N
 			return root
 
 	var proc: Node3D = _build_procedural_weapon(wep_id, cast_shadows)
+	MeshMerge.merge(proc)
 	root.add_child(proc)
 	return root
 

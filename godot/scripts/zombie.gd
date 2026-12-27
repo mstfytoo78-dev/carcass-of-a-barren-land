@@ -164,6 +164,7 @@ func _build_body() -> void:
 	_leg_r = _mk_pivot(Vector3(0.14, 0.80, 0.0), Vector3(0.17, 0.78, 0.18), Vector3(0.0, -0.39, 0.0), mat_pants)
 	_rig.add_child(_leg_l)
 	_rig.add_child(_leg_r)
+	MeshMerge.merge(_rig)
 
 func _mk_box(sz: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
