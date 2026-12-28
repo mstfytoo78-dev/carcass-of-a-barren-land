@@ -54,7 +54,7 @@ class MinimapRadar extends Control:
 		# Dark circular radar background
 		draw_circle(c, r, Color(0.05, 0.09, 0.14, 0.90))
 
-		var ppos: Vector3 = game_ref.get_target_position()
+		var ppos: Vector3 = game_ref.map_position()
 		var pyaw: float = game_ref.player._yaw if not game_ref.in_vehicle else (game_ref.vehicle.rotation.y + PI)
 		var range_m: float = 135.0
 		var tex: ImageTexture = game_ref.world.get_world_map_texture()
@@ -102,7 +102,7 @@ class MinimapRadar extends Control:
 			draw_rect(Rect2(vp - Vector2(3.0, 3.0), Vector2(6, 6)), Color(0.22, 0.90, 1.0))
 
 		# Nearby Zombies as red threat blips
-		for z in game_ref._zombies:
+		for z in ([] if game_ref.in_cave else game_ref._zombies):
 			if is_instance_valid(z):
 				var zp: Vector3 = z.global_position
 				if Vector2(zp.x - ppos.x, zp.z - ppos.z).length() < range_m:
@@ -165,7 +165,7 @@ func open_map() -> void:
 	is_map_open = true
 	visible = true
 	if game != null and game.player != null:
-		var p: Vector3 = game.get_target_position()
+		var p: Vector3 = game.map_position()
 		_pan_world = Vector2(p.x, p.z)
 	_zoom = 1.0
 	_rebuild_ui()
@@ -263,7 +263,7 @@ func _rebuild_ui() -> void:
 		Color(0.88, 0.44, 0.10, 0.96), Color(1.0, 0.84, 0.34, 0.92), 16,
 		func():
 			if game != null and game.player != null:
-				var p: Vector3 = game.get_target_position()
+				var p: Vector3 = game.map_position()
 				_pan_world = Vector2(p.x, p.z)
 				if _map_canvas != null:
 					_map_canvas.queue_redraw(), 12)
@@ -338,7 +338,7 @@ func _rebuild_ui() -> void:
 		Color(0.86, 0.44, 0.10, 0.96), Color(1.0, 0.82, 0.32, 0.92), 15,
 		func():
 			if game != null and game.player != null:
-				var p: Vector3 = game.get_target_position()
+				var p: Vector3 = game.map_position()
 				_save_place_at(Vector2(p.x, p.z)), 10)
 	_add_btn(side, "wm_save_pin", "حفظ المحدد", "pin", [0.52, 0.0, 1.0, 0.0], [4, 148, -12, 194],
 		Color(0.14, 0.62, 0.30, 0.96), Color(0.50, 1.0, 0.65, 0.92), 15,
@@ -346,7 +346,7 @@ func _rebuild_ui() -> void:
 			if has_waypoint:
 				_save_place_at(waypoint_world)
 			elif game != null and game.player != null:
-				var p: Vector3 = game.get_target_position()
+				var p: Vector3 = game.map_position()
 				_save_place_at(Vector2(p.x, p.z)), 10)
 
 	var l_saved := Label.new()
@@ -410,7 +410,7 @@ func _refresh_hint() -> void:
 	if _lbl_hint == null:
 		return
 	if has_waypoint and game != null and game.player != null:
-		var p: Vector3 = game.get_target_position()
+		var p: Vector3 = game.map_position()
 		var dist_m: int = int(round(Vector2(p.x, p.z).distance_to(waypoint_world)))
 		_lbl_hint.text = "الوجهة محددة • المسافة: %d متر (%d، %d)" % [dist_m, int(waypoint_world.x), int(waypoint_world.y)]
 	else:
@@ -531,7 +531,7 @@ func _draw_full_map(canvas: Control) -> void:
 
 	# Draw Player + Waypoint Route Line
 	if game.player != null:
-		var p3: Vector3 = game.get_target_position()
+		var p3: Vector3 = game.map_position()
 		var pp: Vector2 = _world_to_canvas(Vector2(p3.x, p3.z), sz)
 		if has_waypoint:
 			var wp: Vector2 = _world_to_canvas(waypoint_world, sz)

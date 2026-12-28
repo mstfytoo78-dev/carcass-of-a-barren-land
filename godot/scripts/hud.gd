@@ -903,6 +903,14 @@ func show_pause(flag: bool) -> void:
 		_scope_overlay.visible = false
 		_release_all_touches()
 
+# Clears the controls for a cutscene; show_death still works on top of it.
+func hide_for_cinematic() -> void:
+	if _hud_group != null: _hud_group.visible = false
+	if _scope_overlay != null: _scope_overlay.visible = false
+	if _emote_bar != null: _emote_bar.visible = false
+	if _pause_overlay != null: _pause_overlay.visible = false
+	_release_all_touches()
+
 func show_death(flag: bool) -> void:
 	if _death_overlay != null: _death_overlay.visible = flag
 	if flag:
@@ -1143,9 +1151,11 @@ func _process(delta: float) -> void:
 	var hr_f: float = game.clock_hour()
 	var hr: int = int(floor(hr_f))
 	var mn: int = int(floor((hr_f - float(hr)) * 60.0))
-	var ppos: Vector3 = game.get_target_position()
+	var ppos: Vector3 = game.map_position()
 	var bio_id: String = game.world.get_biome_at(ppos.x, ppos.z) if game.world != null else "forest"
 	var bio_ar: String = game.world.get_biome_name_ar(ppos.x, ppos.z) if game.world != null else "الغابة"
+	if game.in_cave:
+		bio_ar = "الكهف"
 	_lbl_day_time.text = "اليوم %d • %02d:%02d" % [game.day_num, hr, mn]
 	_lbl_biome_fps.text = "FPS %d • %d • %s" % [int(Engine.get_frames_per_second()), game.kills, bio_ar]
 	_tex_time_ic.texture = IconGen.get_icon("moon" if game.is_night() else "sun")

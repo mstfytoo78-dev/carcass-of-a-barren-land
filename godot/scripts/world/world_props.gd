@@ -52,6 +52,7 @@ func setup(t: WorldTerrain, seed_v: int, saved: Dictionary) -> void:
 	for id in saved.get("ores", []):
 		if int(id) < ores.size():
 			ores[int(id)]["alive"] = false
+	_clear_cave_mouths()
 	_build_instances()
 	for kind in ["tree", "rock", "ore"]:
 		var arr: Array = _list(kind)
@@ -60,6 +61,15 @@ func setup(t: WorldTerrain, seed_v: int, saved: Dictionary) -> void:
 			if not _cells.has(key):
 				_cells[key] = []
 			_cells[key].append([kind, i])
+
+# Nothing grows in front of a cave: the mouth has to be seen and walked into.
+func _clear_cave_mouths() -> void:
+	for cs in terrain.cave_sites:
+		var front := Vector2(cs.x, cs.z) + Vector2(sin(cs.rot), cos(cs.rot)) * 5.0
+		for o in trees + rocks:
+			if Vector2(o.x, o.z).distance_to(front) < 11.0:
+				o.alive = false
+		bushes = bushes.filter(func(o): return Vector2(o.x, o.z).distance_to(front) >= 8.0)
 
 func save_state() -> Dictionary:
 	var ch := []

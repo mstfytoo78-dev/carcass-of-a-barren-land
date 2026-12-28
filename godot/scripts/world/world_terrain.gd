@@ -69,6 +69,10 @@ func height(x: float, z: float) -> float:
 		var d: float = sqrt(dx * dx + dz * dz)
 		if d < s.r + 10.0:
 			h = lerpf(s.h, h, smoothstep(s.r, s.r + 10.0, d))
+	for cs in cave_sites:
+		var front: float = Vector2(x - cs.x - sin(cs.rot) * 4.0, z - cs.z - cos(cs.rot) * 4.0).length()
+		if front < 14.0:
+			h = lerpf(cs.h - 0.05, h, smoothstep(6.5, 14.0, front))
 	return h
 
 func biome_weights(x: float, z: float) -> Vector2:
@@ -196,7 +200,22 @@ func _pick_caves() -> void:
 		if ok and h < WATER + 2.0:
 			ok = false
 		if ok:
-			cave_sites.append({"x": cx, "z": cz, "rot": rot, "h": h})
+			cave_sites.append({"x": cx, "z": cz, "rot": _open_side(cx, cz, h, rot), "h": h})
+
+# Turns a cave mouth toward whichever side the ground rises least.
+func _open_side(x: float, z: float, h: float, first: float) -> float:
+	var best: float = first
+	var least := 1e9
+	for i in 8:
+		var a: float = first + i * PI * 0.25
+		var cost := 0.0
+		for k in [4.0, 8.0, 12.0, 16.0]:
+			var d: float = height(x + sin(a) * k, z + cos(a) * k) - h
+			cost += d * 2.0 if d > 0.0 else -d
+		if cost < least:
+			least = cost
+			best = a
+	return best
 
 func get_height(x: float, z: float) -> float:
 	var fx: float = clampf((x + HALF) / cell, 0.0, N - 0.0001)

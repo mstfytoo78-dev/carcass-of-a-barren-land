@@ -40,6 +40,14 @@ var _sky_key: float = -1.0
 var _sky_moved := Vector2i.ZERO
 var _underwater: bool = false
 
+var cave: DeepCave
+var in_cave: bool = false
+var death_scene: DeathScene
+var _cave_return: Vector3 = Vector3.ZERO
+var _cave_mouth: Vector3 = Vector3.ZERO
+var _cave_busy: bool = false
+var _cave_lamp: OmniLight3D
+
 # Day/night window: day runs from _DAY_START to _DAY_END of the 0..1 time
 # cycle; the rest (wrapping past 1.0 back to 0.0) is night. _TWILIGHT is the
 # fade width around each boundary so the sun/moon crossfade smoothly instead
@@ -255,6 +263,8 @@ func _update_sky_and_lights(t: float) -> void:
 	var moon_el: float = 58.0 * sin(night_u * PI)
 	var sun_az: float = -35.0 + day_u * 180.0
 	var moon_az: float = -35.0 + night_u * 180.0
+	if in_cave and not in_lobby:
+		return
 	_sun.rotation_degrees = Vector3(-maxf(sun_el, 6.0), sun_az, 0.0)
 	_moon.rotation_degrees = Vector3(-maxf(moon_el, 14.0), moon_az, 0.0)
 
@@ -448,6 +458,7 @@ func enter_world(world_id: String) -> void:
 	day_num = maxi(1, int(active_world.get("day", 1)))
 	_time_of_day = float(active_world.get("time_of_day", 0.20))
 
+	_drop_cave()
 	_clear_entities()
 
 	var seed_val: int = int(active_world.get("seed", 12345))
@@ -543,7 +554,8 @@ func save_current_world() -> void:
 	if world_map != null:
 		active_world["saved_places"] = world_map.get_saved_places_data()
 	if player != null:
-		active_world["player_pos"] = [player.global_position.x, player.global_position.y, player.global_position.z]
+		var at: Vector3 = _cave_return if in_cave else player.global_position
+		active_world["player_pos"] = [at.x, at.y, at.z]
 		active_world["player_hp"] = player.hp
 		active_world["player_hunger"] = player.hunger
 		active_world["player_thirst"] = player.thirst
@@ -556,6 +568,11 @@ func save_current_world() -> void:
 		active_world["props_state"] = world.props.save_state()
 	if world != null and world.buildings != null:
 		active_world["buildings_state"] = world.buildings.save_state()
+	if is_instance_valid(cave):
+		var loot: Array = []
+		for c in cave.chest_crates:
+			loot.append({"looted": c.looted, "t": c.t})
+		active_world["cave_crates"] = loot
 	world_saves.save_world_state(str(active_world["id"]), active_world)
 
 func is_night() -> bool:
@@ -745,6 +762,9 @@ func resume_game() -> void:
 
 func return_to_lobby() -> void:
 	save_current_world()
+	_end_death_scene()
+	if in_cave:
+		_leave_cave(true)
 	is_playing = false
 	in_lobby = true
 	if world_map != null and world_map.is_map_open: world_map.close_map()
@@ -896,10 +916,14 @@ func action_spawn_barrels() -> void:
 	if world == null:
 		return
 	var anchor: Vector3 = get_target_position()
+	if in_cave:
+		return
 	world.spawn_extra_barrels_near(anchor)
 	hud.show_toast("تم إنزال براميل متفجرة وصناديق فيزيائية حولك!", 2.5)
 
 func action_spawn_wave() -> void:
+	if in_cave:
+		return
 	wave += 1
 	if profile != null and wave > profile.best_wave:
 		profile.best_wave = wave
@@ -910,12 +934,16 @@ func action_spawn_wave() -> void:
 		_zombies[i].alert_to(get_target_position()) # a summoned wave comes for you
 	hud.show_toast("موجة جديدة رقم %d — استعد!" % wave, 2.5)
 
+# Where the maps should show the player: the cave mouth while underground.
+func map_position() -> Vector3:
+	return _cave_mouth if in_cave else get_target_position()
+
 func get_target_position() -> Vector3:
 	if in_vehicle and vehicle != null:
 		return vehicle.global_position
 	return player.global_position
 
-func damage_player(amt: float) -> void:
+func damage_player(amt: float, by: ZombieAI = null) -> void:
 	if not is_playing or in_vehicle or player.hp <= 0.0 or _dmg_invuln_t > 0.0:
 		return
 	_dmg_invuln_t = 0.38
@@ -926,9 +954,15 @@ func damage_player(amt: float) -> void:
 	if player.hp <= 0.0:
 		is_playing = false
 		save_current_world()
-		hud.show_death(true)
+		if is_instance_valid(by):
+			_play_death_scene(by)
+		else:
+			hud.show_death(true)
 
 func respawn_player() -> void:
+	_end_death_scene()
+	if in_cave:
+		_leave_cave(true)
 	player.hp = player.max_hp
 	player.hunger = 90.0
 	player.thirst = 90.0
@@ -941,8 +975,7 @@ func respawn_player() -> void:
 	in_vehicle = false
 	vehicle.set_occupied(false)
 	player.set_in_vehicle(false)
-	player.global_position = world.spawn_pos
-	player.velocity = Vector3.ZERO
+	player.teleport_to(world.spawn_pos)
 	player.camera.current = true
 	is_playing = true
 	hud.show_death(false)
@@ -994,7 +1027,7 @@ func _zombie_pop_cap() -> int:
 	return 16 if is_night() else 6
 
 func _spawn_wave_batch(count: int) -> void:
-	if world == null:
+	if world == null or in_cave:
 		return
 	var bm: bool = world_events != null and world_events.blood_moon_active
 	var cap: int = _zombie_pop_cap()
@@ -1031,7 +1064,7 @@ func _process(delta: float) -> void:
 		world_events = WorldEvents.new()
 		add_child(world_events)
 		world_events.setup(self)
-	if world_events != null and is_playing and player != null:
+	if world_events != null and is_playing and player != null and not in_cave:
 		world_events.step(delta, day_num, _time_of_day, player.global_position)
 	if profile != null:
 		profile.tick_playtime(delta)
@@ -1043,10 +1076,15 @@ func _process(delta: float) -> void:
 	if _time_of_day < prev_t:
 		day_num += 1
 	_update_sky_and_lights(_time_of_day)
-	_update_underwater()
+	if in_cave:
+		if is_instance_valid(cave):
+			cave.set_lamp(player.global_position + Vector3(0.0, 2.0, 0.0))
+	else:
+		_update_underwater()
 
 	if not is_playing:
 		return
+	_update_cave()
 
 	if sfx != null:
 		sfx.update_engine(in_vehicle and vehicle != null, float(vehicle.get_speed_kmh()) if vehicle != null else 0.0)
@@ -1083,6 +1121,158 @@ func _process(delta: float) -> void:
 				profile.best_wave = wave
 				profile.save_profile()
 			_spawn_wave_batch((5 if (bm or night) else 2) + mini(wave, 4))
+
+func _cave_at(pos: Vector3) -> Dictionary:
+	for cs in world.cave_sites:
+		var local: Vector3 = Basis(Vector3.UP, -float(cs.rot)) * (pos - Vector3(float(cs.x), float(cs.h), float(cs.z)))
+		if absf(local.x) < 1.3 and local.z > 0.3 and local.z < 1.7 and absf(local.y) < 3.0:
+			return cs
+	return {}
+
+# Walking into a mouth leads down into the deep cave; walking back to the
+# daylight at its top leads out again.
+func _update_cave() -> void:
+	if _cave_busy or in_vehicle or player.hp <= 0.0 or world == null:
+		return
+	if in_cave:
+		if cave.at_exit(player.global_position):
+			_cave_transition(_leave_cave.bind(false))
+	else:
+		var cs: Dictionary = _cave_at(player.global_position)
+		if not cs.is_empty():
+			_cave_transition(_enter_cave.bind(cs))
+
+func _cave_transition(swap: Callable) -> void:
+	_cave_busy = true
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+	var black := ColorRect.new()
+	black.set_anchors_preset(Control.PRESET_FULL_RECT)
+	black.color = Color(0, 0, 0, 0)
+	black.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(black)
+	var tw := layer.create_tween()
+	tw.tween_property(black, "color:a", 1.0, 0.25)
+	tw.tween_callback(func():
+		if is_playing and player.hp > 0.0:
+			swap.call())
+	tw.tween_interval(0.25)
+	tw.tween_property(black, "color:a", 0.0, 0.45)
+	tw.tween_callback(func():
+		_cave_busy = false
+		layer.queue_free())
+
+func _enter_cave(cs: Dictionary) -> void:
+	var mouth := Vector3(float(cs.x), float(cs.h), float(cs.z))
+	var out := Basis(Vector3.UP, float(cs.rot)) * Vector3(0.0, 0.0, 4.6)
+	_cave_mouth = mouth
+	_cave_return = Vector3(mouth.x + out.x, 0.0, mouth.z + out.z)
+	_cave_return.y = world.get_terrain_height(_cave_return.x, _cave_return.z) + 0.35
+	if not is_instance_valid(cave):
+		cave = DeepCave.new()
+		world._world_root.add_child(cave)
+		cave.build(world._detail_texture(), world.buildings)
+		_restore_cave_loot()
+	cave.visible = true
+	cave.process_mode = Node.PROCESS_MODE_INHERIT
+	in_cave = true
+	_underwater = false
+	_clear_entities()
+	player.teleport_to(cave.entry_pos())
+	player._yaw = -PI * 0.5
+	player._pitch = 0.0
+	for spawn in cave.goblin_spawns():
+		var z := ZombieAI.new()
+		z.lair = cave
+		cave.add_child(z)
+		z.setup(self, spawn[1], false)
+		z.global_position = spawn[0]
+		_zombies.append(z)
+	_apply_cave_environment()
+	if hud != null:
+		hud.show_toast("دخلت الكهف العميق... العفاريت تسكن في أعماقه!", 3.2)
+
+func _leave_cave(at_once: bool) -> void:
+	in_cave = false
+	_clear_entities()
+	if is_instance_valid(cave):
+		cave.visible = false
+		cave.process_mode = Node.PROCESS_MODE_DISABLED
+	if _cave_lamp != null:
+		_cave_lamp.visible = false
+	player.teleport_to(_cave_return)
+	var away: Vector3 = _cave_return - _cave_mouth
+	player._yaw = atan2(-away.x, -away.z)
+	_env.environment.background_mode = Environment.BG_SKY
+	_apply_environment()
+	_animals = WildAnimal.spawn_pack(self, world, _cave_return, 12)
+	if not at_once and hud != null:
+		hud.show_toast("خرجت من الكهف", 1.8)
+
+func _apply_cave_environment() -> void:
+	var env: Environment = _env.environment
+	_sun.visible = false
+	_moon.visible = false
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.0, 0.0, 0.0)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.55, 0.50, 0.62)
+	env.ambient_light_energy = 1.05
+	env.fog_density = 0.012
+	env.fog_light_color = Color(0.035, 0.022, 0.030)
+	env.fog_sky_affect = 1.0
+	env.tonemap_exposure = 1.0
+	if _cave_lamp == null:
+		_cave_lamp = OmniLight3D.new()
+		_cave_lamp.light_color = Color(1.0, 0.80, 0.55)
+		_cave_lamp.light_energy = 1.3
+		_cave_lamp.omni_range = 15.0
+		_cave_lamp.position = Vector3(0.0, 2.1, 0.0)
+		player.add_child(_cave_lamp)
+	_cave_lamp.visible = true
+	cave.set_lamp(player.global_position + Vector3(0.0, 2.0, 0.0))
+
+func _restore_cave_loot() -> void:
+	var saved: Variant = active_world.get("cave_crates", [])
+	if not (saved is Array):
+		return
+	for i in mini((saved as Array).size(), cave.chest_crates.size()):
+		var c: Dictionary = cave.chest_crates[i]
+		if bool(saved[i].get("looted", false)):
+			world.buildings.loot_crate(c)
+			c.t = float(saved[i].get("t", 0.0))
+
+# The cave belongs to one save: it is thrown away before another world loads.
+func _drop_cave() -> void:
+	_end_death_scene()
+	in_cave = false
+	_cave_busy = false
+	if _cave_lamp != null:
+		_cave_lamp.visible = false
+	if _env != null:
+		_env.environment.background_mode = Environment.BG_SKY
+	if is_instance_valid(cave):
+		_clear_entities()
+		if world != null and world.buildings != null:
+			for c in cave.chest_crates:
+				world.buildings.crates.erase(c)
+		cave.queue_free()
+	cave = null
+
+func _play_death_scene(killer: ZombieAI) -> void:
+	_end_death_scene()
+	death_scene = DeathScene.new()
+	add_child(death_scene)
+	hud.hide_for_cinematic()
+	death_scene.begin(self, killer)
+
+func _end_death_scene() -> void:
+	if is_instance_valid(death_scene):
+		death_scene.finish()
+		if hud != null:
+			hud.set_hud_visible(true)
+	death_scene = null
 
 func _assert_test(cond: bool, msg: String) -> bool:
 	if not cond:

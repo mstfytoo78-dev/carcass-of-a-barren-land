@@ -50,10 +50,21 @@ func setup(t: WorldTerrain, seed_v: int) -> void:
 	_place_wrecks(brng)
 	_build_caves(t.cave_sites, brng)
 
-# A simple but real cave: a rocky entrance arch sunk into the hillside, a dark
-# tunnel leading a few meters in, and a small chamber with a loot crate.
+# The mouth of a cave: a rocky outcrop with a dark opening. Walking in leads down
+# into the DeepCave.
 func _build_caves(cave_sites: Array, brng: WorldNoise.Rng) -> void:
 	var rock_mat := WorldGeo.vc_material(0.95)
+	var fire_mat := StandardMaterial3D.new()
+	fire_mat.albedo_color = Color(1.0, 0.55, 0.10)
+	fire_mat.emission_enabled = true
+	fire_mat.emission = Color(1.0, 0.45, 0.05)
+	fire_mat.emission_energy_multiplier = 2.2
+	var flame := CylinderMesh.new()
+	flame.top_radius = 0.0
+	flame.bottom_radius = 0.22
+	flame.height = 0.6
+	flame.radial_segments = 5
+	flame.rings = 1
 	for cs in cave_sites:
 		var root := Node3D.new()
 		root.name = "Cave"
@@ -62,12 +73,33 @@ func _build_caves(cave_sites: Array, brng: WorldNoise.Rng) -> void:
 		add_child(root)
 
 		var g := WorldGeo.new()
-		g.box(7.0, 5.0, 3.0, 0x4a463f, {y = 2.5, z = -1.0, jit = 0.08, seed = int(cs.x), vary = 0.18})
-		g.box(2.6, 2.6, 0.1, 0x15120f, {y = 1.3, z = 0.55})
+		# x, y, z, radius: a rocky outcrop heaped around the opening
+		var rocks := [[-3.1, 0.8, 0.9, 1.7], [3.1, 0.9, 0.8, 1.7], [-2.6, 2.9, 0.2, 1.8], [2.7, 2.7, 0.1, 1.7],
+			[0.2, 4.4, -0.2, 2.0], [-4.6, 0.3, -0.6, 2.1], [4.5, 0.2, -0.5, 2.0], [0.0, 2.0, -2.6, 3.0],
+			[-2.2, 0.5, 3.0, 0.8], [2.2, 0.7, 3.0, 0.8], [-1.8, 3.2, 2.2, 0.95], [1.7, 3.3, 2.1, 0.9], [0.0, 3.7, 1.9, 1.0]]
+		for i in rocks.size():
+			var r: Array = rocks[i]
+			var tint: int = [0x7d7366, 0x6b6257, 0x8a8072][i % 3]
+			g.sphere(r[3], 7, 5, tint, {x = r[0], y = r[1], z = r[2], jit = r[3] * 0.22, seed = int(cs.x) + i * 7, vary = 0.22})
+		g.box(3.0, 3.0, 0.3, 0x0a0807, {y = 1.5, z = 0.4})
 		g.box(0.5, 2.8, 2.7, 0x3d3933, {x = -1.55, y = 1.4, z = 1.85, jit = 0.06, seed = int(cs.z), vary = 0.16})
 		g.box(0.5, 2.8, 2.7, 0x3d3933, {x = 1.55, y = 1.4, z = 1.85, jit = 0.06, seed = int(cs.z) + 1, vary = 0.16})
 		g.box(3.6, 0.6, 2.7, 0x46423b, {y = 3.0, z = 1.85, jit = 0.06, seed = int(cs.x) + 2, vary = 0.16})
-		g.box(2.6, 0.2, 2.7, 0x332e27, {y = 0.0, z = 1.85})
+		g.box(2.6, 0.2, 2.7, 0x332e27, {y = -0.1, z = 1.85})
+		# Goblin marks outside: two torches and skulls on stakes.
+		for side in [-1.0, 1.0]:
+			g.box(0.18, 2.2, 0.18, 0x4a2e16, {x = side * 2.5, y = 1.1, z = 3.9})
+			g.box(0.34, 0.14, 0.34, 0x2a1c10, {x = side * 2.5, y = 2.2, z = 3.9})
+			g.box(0.09, 1.3, 0.09, 0x4a2e16, {x = side * 3.6, y = 0.65, z = 4.8, rz = side * 0.18})
+			g.box(0.32, 0.28, 0.3, 0xcfc8ae, {x = side * 3.48, y = 1.4, z = 4.8})
+			g.box(0.08, 0.07, 0.04, 0x14100c, {x = side * 3.48 - 0.07, y = 1.43, z = 4.96})
+			g.box(0.08, 0.07, 0.04, 0x14100c, {x = side * 3.48 + 0.07, y = 1.43, z = 4.96})
+			var fire := MeshInstance3D.new()
+			fire.mesh = flame
+			fire.material_override = fire_mat
+			fire.position = Vector3(side * 2.5, 2.55, 3.9)
+			fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(fire)
 		var mi := MeshInstance3D.new()
 		mi.mesh = g.to_mesh()
 		mi.material_override = rock_mat
@@ -82,7 +114,7 @@ func _build_caves(cave_sites: Array, brng: WorldNoise.Rng) -> void:
 		_box_shape(body, 1.55, 1.85, 0.25, 1.35, 0.0, 2.8)
 		_box_shape(body, 0.0, 1.85, 1.8, 1.35, 2.7, 3.3)
 
-		_add_crate(root, 0.0, 0.1, 1.2, "red" if brng.next() < 0.5 else "green", 0.0)
+		_add_crate(root, -4.0, 0.0, 3.5, "red" if brng.next() < 0.5 else "green", 0.4)
 
 func _box_shape(body: StaticBody3D, cx: float, cz: float, hx: float, hz: float, y0: float, y1: float) -> void:
 	var cs := CollisionShape3D.new()

@@ -418,9 +418,18 @@ func crouch_down() -> void:
 func crouch_up() -> void:
 	swim_down_held = false
 
+# Moves without the landing check mistaking the jump in height for a fall.
+func teleport_to(pos: Vector3) -> void:
+	global_position = pos
+	velocity = Vector3.ZERO
+	_was_airborne = false
+	_air_start_y = pos.y
+	_air_peak_y = pos.y
+	_last_flat_pos = Vector2(pos.x, pos.z)
+
 func _update_swim_state() -> void:
 	var p: Vector3 = global_position
-	var depth: float = WorldBuilder.WATER_Y - game.world.terrain.get_height(p.x, p.z) if game.world != null and game.world.terrain != null else 0.0
+	var depth: float = WorldBuilder.WATER_Y - game.world.terrain.get_height(p.x, p.z) if game.world != null and game.world.terrain != null and not game.in_cave else 0.0
 	var sink: float = WorldBuilder.WATER_Y - p.y
 	var now: bool = (depth > 1.05 and sink > 0.6) if swimming else (depth > 1.3 and sink > 1.05)
 	if now != swimming:
@@ -875,7 +884,7 @@ func _physics_process(delta: float) -> void:
 		hp = maxf(1.0, hp - delta * 1.4)
 
 	# Jolt CharacterBody3D locomotion + Lake Swimming buoyancy
-	var in_water: bool = swimming or global_position.y < WorldBuilder.WATER_Y - 0.5
+	var in_water: bool = swimming or (global_position.y < WorldBuilder.WATER_Y - 0.5 and not game.in_cave)
 	if roll_u > 0.0:
 		velocity.x = _roll_dir.x * 5.2
 		velocity.z = _roll_dir.z * 5.2

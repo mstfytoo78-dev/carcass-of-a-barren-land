@@ -48,6 +48,9 @@ var _mat_skin: StandardMaterial3D
 var _mat_shirt: StandardMaterial3D
 var _base_skin_col: Color
 var _base_shirt_col: Color
+var lair: DeepCave # set for cave goblins; they follow its tunnels
+var cinematic: bool = false # posed by the death scene
+var _stab_t: float = 0.0
 
 func setup(g, kind: String = "walker", blood_moon: bool = false) -> void:
 	game = g
@@ -73,6 +76,28 @@ func setup(g, kind: String = "walker", blood_moon: bool = false) -> void:
 			"shirt": Color(0.18, 0.20, 0.23),
 			"pants": Color(0.13, 0.14, 0.16),
 			"eye": Color(1.0, 0.65, 0.08),
+		}
+	elif kind == "goblin":
+		max_hp = 70.0
+		move_speed = 4.5
+		damage_amt = 9.0
+		scale_mult = 0.80
+		colors = {
+			"skin": Color(0.36, 0.47, 0.20),
+			"shirt": Color(0.34, 0.20, 0.10),
+			"pants": Color(0.24, 0.13, 0.08),
+			"eye": Color(1.0, 0.82, 0.05),
+		}
+	elif kind == "goblin_chief":
+		max_hp = 520.0
+		move_speed = 3.8
+		damage_amt = 24.0
+		scale_mult = 1.45
+		colors = {
+			"skin": Color(0.56, 0.13, 0.09),
+			"shirt": Color(0.12, 0.10, 0.10),
+			"pants": Color(0.20, 0.08, 0.06),
+			"eye": Color(1.0, 0.95, 0.20),
 		}
 	else:
 		max_hp = 105.0
@@ -136,6 +161,11 @@ func _build_body() -> void:
 	_rig.scale = Vector3(scale_mult, scale_mult, scale_mult)
 	add_child(_rig)
 
+	if is_goblin():
+		_build_goblin(mat_pants, mat_eye)
+		MeshMerge.merge(_rig)
+		return
+
 	# Torso
 	var torso := _mk_box(Vector3(0.48, 0.62, 0.27), _mat_shirt)
 	torso.position = Vector3(0.0, 1.12, 0.0)
@@ -166,6 +196,92 @@ func _build_body() -> void:
 	_rig.add_child(_leg_r)
 	MeshMerge.merge(_rig)
 
+func is_goblin() -> bool:
+	return z_type.begins_with("goblin")
+
+func _part(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3, rot: Vector3 = Vector3.ZERO) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+
+func _bm(x: float, y: float, z: float) -> BoxMesh:
+	var m := BoxMesh.new()
+	m.size = Vector3(x, y, z)
+	return m
+
+func _cm(top: float, bottom: float, h: float) -> CylinderMesh:
+	var m := CylinderMesh.new()
+	m.top_radius = top
+	m.bottom_radius = bottom
+	m.height = h
+	m.radial_segments = 5
+	m.rings = 1
+	return m
+
+# Cave goblin (ifrit): hunched, long-armed, horned, big ears, carrying a spear.
+func _build_goblin(mat_cloth: StandardMaterial3D, mat_eye: StandardMaterial3D) -> void:
+	var bone := StandardMaterial3D.new()
+	bone.albedo_color = Color(0.85, 0.80, 0.62)
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.07, 0.02, 0.02)
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.32, 0.20, 0.09)
+	var iron := StandardMaterial3D.new()
+	iron.albedo_color = Color(0.62, 0.64, 0.68)
+	iron.roughness = 0.45
+
+	_part(_rig, _bm(0.46, 0.42, 0.28), _mat_skin, Vector3(0.0, 1.10, -0.03), Vector3(-0.28, 0.0, 0.0))
+	_part(_rig, _bm(0.36, 0.24, 0.24), _mat_skin, Vector3(0.0, 0.86, 0.02))
+	_part(_rig, _bm(0.42, 0.14, 0.30), _mat_shirt, Vector3(0.0, 0.76, 0.02))
+	_part(_rig, _bm(0.22, 0.30, 0.04), mat_cloth, Vector3(0.0, 0.60, -0.15), Vector3(0.12, 0.0, 0.0))
+	_part(_rig, _bm(0.07, 0.58, 0.31), _mat_shirt, Vector3(0.0, 1.07, -0.02), Vector3(-0.28, 0.0, 0.75))
+	for i in 3:
+		_part(_rig, _cm(0.0, 0.05, 0.16), bone, Vector3(0.0, 1.26 - i * 0.16, 0.20 - i * 0.02), Vector3(1.2, 0.0, 0.0))
+		_part(_rig, _bm(0.07 - i * 0.012, 0.07 - i * 0.012, 0.22), _mat_skin, Vector3(0.0, 0.74 - i * 0.10, 0.22 + i * 0.16), Vector3(-0.45, 0.0, 0.0))
+
+	_head = Node3D.new()
+	_head.position = Vector3(0.0, 1.34, -0.10)
+	_rig.add_child(_head)
+	_part(_head, _bm(0.36, 0.30, 0.32), _mat_skin, Vector3(0.0, 0.15, 0.0))
+	_part(_head, _bm(0.40, 0.07, 0.08), _mat_skin, Vector3(0.0, 0.23, -0.16))
+	_part(_head, _cm(0.0, 0.05, 0.18), _mat_skin, Vector3(0.0, 0.11, -0.21), Vector3(-1.75, 0.0, 0.0))
+	_part(_head, _bm(0.22, 0.07, 0.03), dark, Vector3(0.0, 0.035, -0.165))
+	for side in [-1.0, 1.0]:
+		_part(_head, _bm(0.085, 0.05, 0.03), mat_eye, Vector3(0.09 * side, 0.175, -0.168))
+		_part(_head, _cm(0.0, 0.085, 0.36), _mat_skin, Vector3(0.32 * side, 0.18, 0.02), Vector3(0.0, 0.0, -1.35 * side))
+		_part(_head, _cm(0.0, 0.055, 0.30), bone, Vector3(0.12 * side, 0.42, -0.02), Vector3(0.35, 0.0, -0.45 * side))
+		_part(_head, _cm(0.0, 0.018, 0.07), bone, Vector3(0.065 * side, 0.06, -0.175))
+	if z_type == "goblin_chief":
+		for i in 5:
+			_part(_head, _cm(0.0, 0.035, 0.20), iron, Vector3((i - 2) * 0.08, 0.38 - absf(i - 2) * 0.012, -0.12))
+		_part(_head, _bm(0.40, 0.06, 0.36), iron, Vector3(0.0, 0.30, 0.0))
+
+	_arm_l = Node3D.new()
+	_arm_l.position = Vector3(-0.30, 1.24, -0.05)
+	_arm_r = Node3D.new()
+	_arm_r.position = Vector3(0.30, 1.24, -0.05)
+	for arm in [_arm_l, _arm_r]:
+		_part(arm, _bm(0.11, 0.62, 0.11), _mat_skin, Vector3(0.0, -0.30, 0.0))
+		_part(arm, _bm(0.14, 0.14, 0.12), _mat_skin, Vector3(0.0, -0.66, 0.0))
+		for i in 3:
+			_part(arm, _cm(0.02, 0.0, 0.11), bone, Vector3((i - 1) * 0.045, -0.77, -0.02))
+		_rig.add_child(arm)
+	_part(_arm_r, _cm(0.028, 0.028, 1.55), wood, Vector3(0.0, -0.78, -0.02))
+	_part(_arm_r, _cm(0.075, 0.0, 0.30), iron, Vector3(0.0, -1.68, -0.02))
+
+	_leg_l = Node3D.new()
+	_leg_l.position = Vector3(-0.13, 0.76, 0.02)
+	_leg_r = Node3D.new()
+	_leg_r.position = Vector3(0.13, 0.76, 0.02)
+	for leg in [_leg_l, _leg_r]:
+		_part(leg, _bm(0.14, 0.42, 0.16), _mat_skin, Vector3(0.0, -0.19, -0.02), Vector3(-0.22, 0.0, 0.0))
+		_part(leg, _bm(0.11, 0.40, 0.12), _mat_skin, Vector3(0.0, -0.52, 0.0), Vector3(0.2, 0.0, 0.0))
+		_part(leg, _bm(0.17, 0.08, 0.30), _mat_skin, Vector3(0.0, -0.72, -0.07))
+		_rig.add_child(leg)
+
 func _mk_box(sz: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
@@ -184,7 +300,7 @@ func _mk_pivot(pos: Vector3, sz: Vector3, mesh_off: Vector3, mat: Material) -> N
 	return p
 
 func _physics_process(delta: float) -> void:
-	if _dead or game == null:
+	if _dead or game == null or cinematic:
 		return
 	if not game.is_playing:
 		return
@@ -209,7 +325,10 @@ func _physics_process(delta: float) -> void:
 		_sense_cd = 0.22
 		_update_perception(target_pos, dist_xz)
 
-	var chase_to: Vector3 = (_chase_pos if _alert else global_position) - global_position
+	var aim: Vector3 = _chase_pos
+	if _alert and lair != null:
+		aim = lair.step_toward(global_position, _chase_pos)
+	var chase_to: Vector3 = (aim if _alert else global_position) - global_position
 	var flat_dir: Vector3 = Vector3(chase_to.x, 0.0, chase_to.z)
 	var chase_dist: float = flat_dir.length()
 
@@ -265,7 +384,7 @@ func _physics_process(delta: float) -> void:
 				rb.apply_central_impulse(-c.get_normal() * 6.0)
 
 	# Despawn zombies left very far behind while exploring the 1000x1000m open world
-	if dist_xz > 135.0:
+	if dist_xz > 135.0 and lair == null:
 		game._zombies.erase(self)
 		queue_free()
 		return
@@ -282,9 +401,10 @@ func _physics_process(delta: float) -> void:
 			if not block.is_empty():
 				can_hit = false
 		if can_hit:
-			_atk_cd = 1.05 if z_type == "runner" else 1.35
+			_atk_cd = 1.05 if (z_type == "runner" or z_type == "goblin") else 1.35
+			_stab_t = 0.3
 			if game.has_method("damage_player"):
-				game.damage_player(damage_amt)
+				game.damage_player(damage_amt, self)
 		if game.sfx != null:
 			game.sfx.play_at("zombie", global_position + Vector3(0.0, 1.4, 0.0), -4.0, 0.14)
 
@@ -304,6 +424,13 @@ func _physics_process(delta: float) -> void:
 	_arm_l.rotation.x = 1.35 + sw * 0.25
 	_arm_r.rotation.x = 1.35 - sw * 0.25
 	_head.rotation.z = sin(_anim_t * 0.5) * 0.10
+	if is_goblin():
+		_stab_t = maxf(0.0, _stab_t - delta)
+		var jab: float = sin((1.0 - _stab_t / 0.3) * PI) if _stab_t > 0.0 else 0.0
+		_arm_l.rotation.x = 0.35 + sw * 0.7
+		_arm_r.rotation.x = 1.25 + sw * 0.12 + jab * 0.45
+		_arm_r.position.z = -0.05 - jab * 0.35
+		_head.rotation.y = sin(_anim_t * 0.31) * 0.25
 
 func _update_perception(target_pos: Vector3, dist_xz: float) -> void:
 	var detected: bool = false
