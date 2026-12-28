@@ -514,10 +514,14 @@ func _spit_attack(target_pos: Vector3) -> void:
 	var to: Vector3 = target_pos + Vector3(0.0, 0.85, 0.0)
 	if game.sfx != null:
 		game.sfx.play_at("spit", global_position + Vector3(0.0, 1.3, 0.0), -5.0, 0.12)
+	# The glob outlives its spitter, so the landing must not depend on this node.
+	var g = game
+	var dmg: float = SPIT_DMG
+	var shooter: WeakRef = weakref(self)
 	game.world.spawn_spit(mouth, to, func():
-		if is_instance_valid(game) and is_instance_valid(game.player) and game.player.hp > 0.0:
-			if game.player.global_position.distance_to(to) < 2.2:
-				game.damage_player(SPIT_DMG, self))
+		if is_instance_valid(g) and g.is_playing and is_instance_valid(g.player) and g.player.hp > 0.0:
+			if g.player.global_position.distance_to(to) < 2.2:
+				g.damage_player(dmg, shooter.get_ref()))
 
 # A screamer calls every zombie within earshot in on the player's position.
 func _scream() -> void:
