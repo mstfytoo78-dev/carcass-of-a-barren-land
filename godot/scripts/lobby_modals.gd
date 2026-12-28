@@ -650,11 +650,9 @@ func _build_settings_modal() -> void:
 
 		"graphics":
 			# Exact Screenshots 6, 7 & 8!
-			y = _add_choice_row(sc, y, "محرك الرسومات (تجريبي BETA)",
-				[["standard", "قياسي"], ["ultra_smooth", "فائق السلاسة (تجريبي)"]], s.render_engine,
-				func(v): s.render_engine = str(v); s.save_settings(); game.apply_settings(); open_modal("settings"),
-				"فائق السلاسة: يخفض دقة الرسم قليلاً ويوقف تنعيم الحواف لأداء أسرع.",
-				"BETA")
+			y = _add_slider_row(sc, y, "السطوع (اللوبي والعالم)", s.brightness, 0.5, 1.6,
+				func(v: float) -> String: return "%d%%" % int(round(v * 100.0)),
+				func(v: float): s.brightness = v; s.save_settings(); game.apply_brightness())
 
 			# RAM Relief card with live MB readout + Clean RAM button!
 			var ram_card := Panel.new()
@@ -708,7 +706,7 @@ func _build_settings_modal() -> void:
 			var vp_sz: Vector2 = get_viewport().get_visible_rect().size
 			y = _add_choice_row(sc, y, "دقة الصورة (Resolution)", res_opts, s.resolution,
 				func(v): s.resolution = str(v); s.save_settings(); game.apply_settings(); open_modal("settings"),
-				"كلما ارتفعت الدقة أصبحت الصورة أوضح، لكنها أثقل على الجهاز.",
+				"كلما ارتفعت الدقة صارت الصورة والظلال أوضح، لكنها أثقل على الجهاز.",
 				s.get_resolution_pixel_label(vp_sz))
 
 			# Quality Tier (Low / Medium / High / Ultra Ray Tracing)
@@ -717,15 +715,7 @@ func _build_settings_modal() -> void:
 				q_opts.append([str(q["id"]), str(q["label"])])
 			y = _add_choice_row(sc, y, "جودة الصورة", q_opts, s.quality,
 				func(v): s.quality = str(v); s.save_settings(); game.apply_settings(); open_modal("settings"),
-				"منخفض: أسرع أداء | متوسط: متوازن | عالي: ظلال للأشجار والصخور وتوهج | فائق: أدق ظلال وحواف أنعم (الحواف تتطلب محرك الرسومات «قياسي»)")
-
-			# 5-Level Shadows (إيقاف / أخف ظل / متوسط / عالي / أقوى ظل)
-			var sh_opts: Array = []
-			var sh_names: Array[String] = GameSettings.get_shadow_levels()
-			for si in range(sh_names.size()):
-				sh_opts.append([si, sh_names[si]])
-			y = _add_choice_row(sc, y, "الظلال", sh_opts, s.shadow_level,
-				func(v): s.shadow_level = int(v); s.shadows = (s.shadow_level > 0); s.save_settings(); game.apply_settings(); open_modal("settings"))
+				"منخفض: أسرع أداء | متوسط: متوازن | عالي: ظلال للأشجار والصخور وتوهج وحواف أنعم | فائق: أنعم الحواف")
 
 			# HDR Toggle
 			y = _add_dual_toggle_row(sc, y, "نطاق الألوان العالي (HDR)", s.hdr, "تفعيل", "إيقاف",

@@ -282,9 +282,8 @@ func _update_sky_and_lights(t: float) -> void:
 	# Strictly night only: the moon stays hidden for as long as the sun dominates.
 	_moon.visible = day_mix < 0.5
 
-	var sh_on: bool = settings != null and settings.shadow_level > 0
-	_sun.shadow_enabled = sh_on and day_mix >= 0.5
-	_moon.shadow_enabled = sh_on and day_mix < 0.5
+	_sun.shadow_enabled = day_mix >= 0.5
+	_moon.shadow_enabled = day_mix < 0.5
 
 	if not in_lobby:
 		var moved := Vector2i(roundi(sun_az * 2.0 + sun_el * 1000.0), roundi(moon_az * 2.0 + moon_el * 1000.0))
@@ -322,7 +321,7 @@ func _update_sky_and_lights(t: float) -> void:
 	# much lower exposure than night or snow and grass wash out to white.
 	if not in_lobby:
 		var hdr: bool = settings != null and settings.hdr
-		env.tonemap_exposure = lerpf(0.88, 0.58, day_mix) if hdr else lerpf(0.80, 0.76, day_mix)
+		env.tonemap_exposure = (lerpf(0.88, 0.58, day_mix) if hdr else lerpf(0.80, 0.76, day_mix)) * _brightness()
 
 func apply_settings() -> void:
 	if settings == null:
@@ -331,19 +330,14 @@ func apply_settings() -> void:
 
 	var vp: Viewport = get_viewport()
 	if vp != null:
-		var sc: float = settings.get_resolution_scale()
-		if settings.render_engine == "ultra_smooth":
-			sc *= 0.9 # relative, so every resolution choice still differs
-		vp.scaling_3d_scale = clampf(sc, 0.50, 1.35)
-		var msaa: Viewport.MSAA = Viewport.MSAA_4X if settings.quality == "ultra" else Viewport.MSAA_2X
-		vp.msaa_3d = Viewport.MSAA_DISABLED if (settings.render_engine == "ultra_smooth" or settings.quality == "low") else msaa
+		vp.scaling_3d_scale = clampf(settings.get_resolution_scale(), 0.50, 1.35)
+		var msaa: Dictionary = {"high": Viewport.MSAA_2X, "ultra": Viewport.MSAA_4X}
+		vp.msaa_3d = msaa.get(settings.quality, Viewport.MSAA_DISABLED)
 
 	if _sun != null and _moon != null:
-		var sh_lvl: int = settings.shadow_level
-		_sun.shadow_enabled = (sh_lvl > 0)
+		_sun.shadow_enabled = true
 		_moon.shadow_enabled = false
-		var sh_dists: Array[float] = [0.0, 38.0, 62.0, 92.0, 130.0]
-		_sun.directional_shadow_max_distance = sh_dists[clampi(sh_lvl, 0, 4)]
+		_sun.directional_shadow_max_distance = float(settings.get_shadow_tier()["dist"])
 		_moon.directional_shadow_max_distance = _sun.directional_shadow_max_distance
 
 	_apply_environment()
@@ -358,6 +352,23 @@ func apply_settings() -> void:
 		player._sync_camera_mode()
 	if vehicle != null:
 		vehicle.apply_camera_settings()
+
+const _LOBBY_EXPOSURE := 0.74
+
+func _brightness() -> float:
+	return settings.brightness if settings != null else 1.0
+
+# Cheap enough to call while the slider is being dragged.
+func apply_brightness() -> void:
+	if _env == null:
+		return
+	if in_cave:
+		_env.environment.tonemap_exposure = _brightness()
+	elif in_lobby:
+		_env.environment.tonemap_exposure = _LOBBY_EXPOSURE * _brightness()
+	else:
+		_sky_key = -1.0
+		_update_sky_and_lights(_time_of_day)
 
 # The lobby keeps its original fixed daylight; graphics tiers and the
 # day/night look only apply inside a world.
@@ -374,13 +385,12 @@ func _apply_environment() -> void:
 	env.glow_enabled = q == "high" or q == "ultra"
 	env.glow_intensity = 0.6 if q == "ultra" else 0.4
 	env.glow_bloom = 0.02 if q == "ultra" else 0.0
-	var shadow_px: int = int({"low": 512, "medium": 1024, "high": 2048, "ultra": 4096}.get(q, 1024))
-	RenderingServer.directional_shadow_atlas_set_size(shadow_px, true)
+	RenderingServer.directional_shadow_atlas_set_size(int(settings.get_shadow_tier()["atlas"]), true)
 	# Every cascade redraws every caster, so phones on low/medium use a single one.
 	var split := DirectionalLight3D.SHADOW_ORTHOGONAL
 	if not in_lobby and q == "high":
 		split = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	elif in_lobby or q == "ultra":
+	elif q == "ultra":
 		split = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	if _sun != null and _moon != null:
 		_sun.directional_shadow_mode = split
@@ -394,13 +404,13 @@ func _apply_environment() -> void:
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_BG if in_lobby else Environment.REFLECTION_SOURCE_DISABLED
 	if in_lobby:
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES
-		env.tonemap_exposure = 1.15 if settings.hdr else 1.00
+		env.tonemap_exposure = (_LOBBY_EXPOSURE if settings.hdr else _LOBBY_EXPOSURE * 0.92) * _brightness()
 		env.fog_sky_affect = 1.0
 		env.adjustment_enabled = false
 		_update_sky_and_lights(0.40)
 		_sun.rotation_degrees = Vector3(-46.0, -35.0, 0.0)
-		_sun.light_energy = 1.55
-		env.ambient_light_energy = 0.78
+		_sun.light_energy = 1.15
+		env.ambient_light_energy = 0.55
 	else:
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES if settings.hdr else Environment.TONE_MAPPER_LINEAR
 		env.fog_sky_affect = 0.0 # fog on the sky would hide the sun and moon discs
@@ -1245,7 +1255,7 @@ func _apply_cave_environment() -> void:
 	env.fog_density = 0.012
 	env.fog_light_color = Color(0.035, 0.022, 0.030)
 	env.fog_sky_affect = 1.0
-	env.tonemap_exposure = 1.0
+	env.tonemap_exposure = _brightness()
 	if _cave_lamp == null:
 		_cave_lamp = OmniLight3D.new()
 		_cave_lamp.light_color = Color(1.0, 0.80, 0.55)

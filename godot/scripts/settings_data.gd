@@ -15,14 +15,12 @@ const SAVE_PATH: String = "user://settings.cfg"
 var lang: String = "ar"
 
 # Graphics
-var render_engine: String = "ultra_smooth" # "standard" | "ultra_smooth"
 var ram_relief: bool = true
 var fps_cap: int = 60 # 30, 45, 60, 120, 144, 165, 0 (MAX)
 var render_dist: int = 75 # 50 | 75 | 100
 var resolution: String = "720p" # "480p" | "720p" | "1080p" | "1440p" | "4k"
 var quality: String = "medium" # "low" | "medium" | "high" | "ultra"
-var shadow_level: int = 2 # 0=Off, 1=Lightest, 2=Medium, 3=High, 4=Strongest
-var shadows: bool = true
+var brightness: float = 1.0 # exposure multiplier for lobby and world
 var hdr: bool = true
 
 # Audio
@@ -158,9 +156,6 @@ static func get_qualities() -> Array[Dictionary]:
 		{"id": "ultra",  "label": "فائق"},
 	]
 
-static func get_shadow_levels() -> Array[String]:
-	return ["إيقاف", "أخف ظل", "متوسط", "عالي", "أقوى ظل"]
-
 static func get_fps_options() -> Array[int]:
 	return [30, 45, 60, 120, 144, 165, 0]
 
@@ -175,17 +170,14 @@ func load_settings() -> void:
 	var err: int = cfg.load(SAVE_PATH)
 	if err == OK:
 		lang = str(cfg.get_value("general", "lang", "ar"))
-		render_engine = str(cfg.get_value("graphics", "render_engine", "ultra_smooth"))
 		ram_relief = bool(cfg.get_value("graphics", "ram_relief", true))
 		fps_cap = int(cfg.get_value("graphics", "fps_cap", 60))
 		render_dist = int(cfg.get_value("graphics", "render_dist", 75))
 		quality = str(cfg.get_value("graphics", "quality", "medium"))
 		if quality == "ultra_smooth":
 			quality = "medium"
-			render_engine = "ultra_smooth"
 		resolution = str(cfg.get_value("graphics", "resolution", "720p"))
-		shadow_level = clampi(int(cfg.get_value("graphics", "shadow_level", 2)), 0, 4)
-		shadows = shadow_level > 0
+		brightness = clampf(float(cfg.get_value("graphics", "brightness", 1.0)), 0.5, 1.6)
 		hdr = bool(cfg.get_value("graphics", "hdr", true))
 
 		master_vol = clampf(float(cfg.get_value("audio", "master_vol", 0.90)), 0.0, 1.0)
@@ -232,17 +224,14 @@ func _load_layout_section(cfg: ConfigFile, sec: String, defs: Dictionary) -> Dic
 	return out
 
 func save_settings() -> void:
-	shadows = shadow_level > 0
 	var cfg := ConfigFile.new()
 	cfg.set_value("general", "lang", lang)
-	cfg.set_value("graphics", "render_engine", render_engine)
+	cfg.set_value("graphics", "brightness", brightness)
 	cfg.set_value("graphics", "ram_relief", ram_relief)
 	cfg.set_value("graphics", "fps_cap", fps_cap)
 	cfg.set_value("graphics", "render_dist", render_dist)
 	cfg.set_value("graphics", "quality", quality)
 	cfg.set_value("graphics", "resolution", resolution)
-	cfg.set_value("graphics", "shadow_level", shadow_level)
-	cfg.set_value("graphics", "shadows", shadows)
 	cfg.set_value("graphics", "hdr", hdr)
 	cfg.set_value("audio", "master_vol", master_vol)
 	cfg.set_value("audio", "sfx_vol", sfx_vol)
@@ -292,6 +281,16 @@ func get_resolution_scale() -> float:
 		if str(r["id"]) == resolution:
 			return float(r["scale"])
 	return 0.78
+
+# Shadows follow the resolution: a sharper picture also gets a sharper,
+# longer-reaching shadow map.
+func get_shadow_tier() -> Dictionary:
+	match resolution:
+		"480p": return {"atlas": 1024, "dist": 34.0}
+		"1080p": return {"atlas": 2048, "dist": 56.0}
+		"1440p": return {"atlas": 4096, "dist": 64.0}
+		"4k": return {"atlas": 4096, "dist": 48.0}
+	return {"atlas": 1536, "dist": 44.0}
 
 func get_resolution_pixel_label(vp_size: Vector2) -> String:
 	var aspect: float = vp_size.x / maxf(1.0, vp_size.y)
