@@ -676,7 +676,7 @@ func fire_once() -> void:
 				var sc: float = float(z.get("scale_mult"))
 				var is_head: bool = hit_pos.y >= z.global_position.y + 1.36 * sc
 				var final_dmg: float = dmg * (2.5 if is_head else 1.0)
-				z.call("take_damage", final_dmg, is_head, ray_dir * imp_mag, hit_pos)
+				z.call("take_damage", final_dmg, is_head, ray_dir * imp_mag, hit_pos, wid)
 				any_hit = true
 				if is_head:
 					any_head = true

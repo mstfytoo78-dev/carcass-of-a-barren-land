@@ -534,6 +534,100 @@ func spawn_tracer(from_pos: Vector3, to_pos: Vector3, col: Color = Color(1.0, 0.
 	mi.look_at(to_pos, up_vec)
 	_vfx_nodes.append({"node": mi, "mat": m, "light": null, "t": 0.0, "dur": 0.08, "max_scale": 0.0})
 
+var _blood_pools: Array = [] # {"node": MeshInstance3D, "t": float, "max_r": float}
+const MAX_BLOOD_POOLS := 18
+
+# A lasting dark pool where a kill happened, not just the brief particle burst.
+func spawn_blood_pool(pos: Vector3, max_r: float = 1.0) -> void:
+	var q := PhysicsRayQueryParameters3D.create(pos + Vector3(0.0, 1.2, 0.0), pos - Vector3(0.0, 2.6, 0.0), 1)
+	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(q)
+	var at: Vector3 = (hit.position as Vector3) if not hit.is_empty() else pos
+	var disc := CylinderMesh.new()
+	disc.top_radius = 1.0
+	disc.bottom_radius = 1.0
+	disc.height = 0.01
+	disc.radial_segments = 10
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.26, 0.0, 0.0)
+	mat.roughness = 0.3
+	var mi := MeshInstance3D.new()
+	mi.mesh = disc
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	var up: Vector3 = (hit.normal as Vector3) if not hit.is_empty() else Vector3.UP
+	mi.global_position = at + up * 0.04
+	mi.quaternion = Quaternion(Vector3.UP, up) # lies flat on slopes too
+	mi.scale = Vector3(0.05, 1.0, 0.04)
+	_adopt_pool_node(mi, max_r, 0.0)
+
+# Takes over an already-grown pool (e.g. the one under a cinematic death scene)
+# so it keeps fading naturally instead of vanishing the moment the scene ends.
+func adopt_blood_pool(mi: MeshInstance3D, max_r: float) -> void:
+	if not is_instance_valid(mi):
+		return
+	var p: Node = mi.get_parent()
+	if p != self:
+		if p != null:
+			p.remove_child(mi)
+		add_child(mi)
+	_adopt_pool_node(mi, max_r, 1.4)
+
+func _adopt_pool_node(mi: MeshInstance3D, max_r: float, start_t: float) -> void:
+	while _blood_pools.size() >= MAX_BLOOD_POOLS:
+		var old: Dictionary = _blood_pools.pop_front()
+		if is_instance_valid(old.node):
+			old.node.queue_free()
+	_blood_pools.append({"node": mi, "t": start_t, "max_r": maxf(max_r, 0.1)})
+
+func _tick_blood_pools(delta: float) -> void:
+	for i in range(_blood_pools.size() - 1, -1, -1):
+		var b: Dictionary = _blood_pools[i]
+		var nd: MeshInstance3D = b.node
+		if not is_instance_valid(nd):
+			_blood_pools.remove_at(i)
+			continue
+		b.t += delta
+		var r: float = lerpf(0.05, float(b.max_r), clampf(float(b.t) / 1.4, 0.0, 1.0))
+		if b.t > 50.0:
+			var fade: float = clampf((float(b.t) - 50.0) / 4.0, 0.0, 1.0)
+			r = lerpf(r, 0.0, fade)
+			if fade >= 1.0:
+				nd.queue_free()
+				_blood_pools.remove_at(i)
+				continue
+		nd.scale = Vector3(r, 1.0, r * 0.84)
+
+# A slow lobbed glob of acid: travels from a spitter's mouth to the target spot,
+# then calls back so the caller can judge whether it actually lands a hit.
+func spawn_spit(from: Vector3, to: Vector3, on_arrive: Callable) -> void:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.13
+	sm.height = 0.26
+	sm.radial_segments = 8
+	sm.rings = 5
+	mi.mesh = sm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.42, 0.60, 0.10)
+	m.emission_enabled = true
+	m.emission = Color(0.55, 0.78, 0.08)
+	m.emission_energy_multiplier = 1.3
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.global_position = from
+	var dur: float = clampf(from.distance_to(to) / 15.0, 0.15, 1.2)
+	var tw := create_tween()
+	tw.tween_method(func(u: float):
+		if is_instance_valid(mi):
+			mi.global_position = from.lerp(to, u) + Vector3(0.0, sin(u * PI) * 1.05, 0.0), 0.0, 1.0, dur)
+	tw.tween_callback(func():
+		if is_instance_valid(mi):
+			spawn_impact_burst(mi.global_position, Color(0.45, 0.62, 0.10), 10)
+			mi.queue_free()
+		on_arrive.call())
+
 func spawn_impact_burst(pos: Vector3, col: Color, count: int = 6) -> void:
 	for i in range(count):
 		var mi := MeshInstance3D.new()
@@ -552,6 +646,7 @@ func spawn_impact_burst(pos: Vector3, col: Color, count: int = 6) -> void:
 		_vfx_nodes.append({"node": mi, "mat": m, "light": null, "t": 0.0, "dur": 0.36, "max_scale": -1.0, "vel": vel})
 
 func _process(delta: float) -> void:
+	_tick_blood_pools(delta)
 	if props != null:
 		props.stream(game.player.global_position if (game != null and game.player != null) else Vector3.ZERO)
 	if structures != null:

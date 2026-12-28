@@ -427,8 +427,11 @@ func _update_underwater() -> void:
 	_underwater = under
 
 func _trim_ragdolls(keep: int) -> void:
+	for i in range(_ragdolls.size() - 1, -1, -1):
+		if not is_instance_valid(_ragdolls[i]):
+			_ragdolls.remove_at(i)
 	while _ragdolls.size() > keep:
-		var rd: ZombieRagdoll = _ragdolls.pop_front()
+		var rd = _ragdolls.pop_front()
 		if is_instance_valid(rd):
 			rd.queue_free()
 
@@ -1010,7 +1013,7 @@ func on_explosion(center: Vector3, radius: float, force: float, max_dmg: float) 
 		if d < radius:
 			var falloff: float = 1.0 - (d / radius)
 			var dir: Vector3 = (diff / maxf(d, 0.1) + Vector3(0.0, 0.72, 0.0)).normalized()
-			z.take_damage(max_dmg * (0.45 + falloff * 0.85), false, dir * force * (0.6 + falloff * 0.9), z.global_position + Vector3(0.0, 1.0, 0.0))
+			z.take_damage(max_dmg * (0.45 + falloff * 0.85), false, dir * force * (0.6 + falloff * 0.9), z.global_position + Vector3(0.0, 1.0, 0.0), "explosion")
 
 	for rd in _ragdolls:
 		if is_instance_valid(rd): rd.apply_blast(center, radius, force * 0.85)
@@ -1045,8 +1048,10 @@ func _spawn_wave_batch(count: int) -> void:
 		sy += 0.35
 		var roll: float = randf()
 		var brute_at: float = 0.70 if bm else 0.84
-		var runner_at: float = 0.25 if bm else 0.52
-		var kind: String = "brute" if roll > brute_at else ("runner" if roll > runner_at else "walker")
+		var runner_at: float = 0.46 if bm else 0.64
+		var spitter_at: float = 0.34 if bm else 0.54
+		var screamer_at: float = 0.22 if bm else 0.44
+		var kind: String = "brute" if roll > brute_at else ("runner" if roll > runner_at else ("spitter" if roll > spitter_at else ("screamer" if roll > screamer_at else "walker")))
 		var z := ZombieAI.new()
 		world.add_child(z)
 		z.setup(self, kind, bm)

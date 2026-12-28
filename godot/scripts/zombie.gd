@@ -30,6 +30,10 @@ const SIGHT_RANGE := 20.0
 const BLOOD_SIGHT_MULT := 2.2
 const ALWAYS_NOTICE_DIST := 2.6
 const LOSE_TRACK_T := 6.0
+const SPIT_DMG := 14.0
+const SPIT_RANGE_MIN := 3.0
+const SPIT_RANGE_MAX := 15.0
+const SCREAM_RADIUS := 26.0
 var _alert: bool = false
 var _chase_pos: Vector3 = Vector3.ZERO
 var _lost_t: float = 0.0
@@ -37,6 +41,8 @@ var _sense_cd: float = 0.0
 var _hunter: bool = false # blood moon zombies see much farther
 var _wander_dir: Vector3 = Vector3.ZERO
 var _wander_t: float = 0.0
+var _spit_cd: float = 0.0
+var _scream_cd: float = 0.0
 
 var _rig: Node3D
 var _head: Node3D
@@ -98,6 +104,28 @@ func setup(g, kind: String = "walker", blood_moon: bool = false) -> void:
 			"shirt": Color(0.12, 0.10, 0.10),
 			"pants": Color(0.20, 0.08, 0.06),
 			"eye": Color(1.0, 0.95, 0.20),
+		}
+	elif kind == "spitter":
+		max_hp = 85.0
+		move_speed = 3.0
+		damage_amt = 9.0
+		scale_mult = 1.05
+		colors = {
+			"skin": Color(0.40, 0.52, 0.18),
+			"shirt": Color(0.30, 0.34, 0.20),
+			"pants": Color(0.20, 0.22, 0.18),
+			"eye": Color(0.65, 1.0, 0.25),
+		}
+	elif kind == "screamer":
+		max_hp = 55.0
+		move_speed = 3.9
+		damage_amt = 8.0
+		scale_mult = 0.97
+		colors = {
+			"skin": Color(0.62, 0.60, 0.56),
+			"shirt": Color(0.22, 0.22, 0.24),
+			"pants": Color(0.16, 0.16, 0.18),
+			"eye": Color(1.0, 0.95, 0.80),
 		}
 	else:
 		max_hp = 105.0
@@ -194,7 +222,29 @@ func _build_body() -> void:
 	_leg_r = _mk_pivot(Vector3(0.14, 0.80, 0.0), Vector3(0.17, 0.78, 0.18), Vector3(0.0, -0.39, 0.0), mat_pants)
 	_rig.add_child(_leg_l)
 	_rig.add_child(_leg_r)
+	if z_type == "spitter":
+		_build_spitter_features()
+	elif z_type == "screamer":
+		_build_screamer_features()
 	MeshMerge.merge(_rig)
+
+# A bloated, glowing belly reads at a glance as "keeps its distance and spits".
+func _build_spitter_features() -> void:
+	var bloat := StandardMaterial3D.new()
+	bloat.albedo_color = Color(0.46, 0.58, 0.16)
+	bloat.roughness = 0.6
+	bloat.emission_enabled = true
+	bloat.emission = Color(0.55, 0.75, 0.10)
+	bloat.emission_energy_multiplier = 0.6
+	_part(_rig, _bm(0.50, 0.46, 0.34), bloat, Vector3(0.0, 1.00, -0.16))
+	_part(_head, _bm(0.17, 0.10, 0.09), bloat, Vector3(0.0, -0.03, -0.185))
+
+# A wide, dark, always-open jaw reads as "screams to call the horde".
+func _build_screamer_features() -> void:
+	var maw := StandardMaterial3D.new()
+	maw.albedo_color = Color(0.10, 0.02, 0.02)
+	_part(_head, _bm(0.24, 0.17, 0.07), maw, Vector3(0.0, -0.035, -0.175))
+	_part(_head, _bm(0.26, 0.05, 0.08), _mat_skin, Vector3(0.0, -0.14, -0.17))
 
 func is_goblin() -> bool:
 	return z_type.begins_with("goblin")
@@ -314,6 +364,10 @@ func _physics_process(delta: float) -> void:
 		if _flash_t <= 0.0:
 			_mat_skin.albedo_color = _base_skin_col
 			_mat_shirt.albedo_color = _base_shirt_col
+	if _spit_cd > 0.0:
+		_spit_cd -= delta
+	if _scream_cd > 0.0:
+		_scream_cd -= delta
 
 	var target_pos: Vector3 = game.get_target_position()
 	var to_t: Vector3 = target_pos - global_position
@@ -324,6 +378,9 @@ func _physics_process(delta: float) -> void:
 	if _sense_cd <= 0.0:
 		_sense_cd = 0.22
 		_update_perception(target_pos, dist_xz)
+		if z_type == "screamer" and _alert and _scream_cd <= 0.0:
+			_scream_cd = 9.0
+			_scream()
 
 	var aim: Vector3 = _chase_pos
 	if _alert and lair != null:
@@ -331,6 +388,17 @@ func _physics_process(delta: float) -> void:
 	var chase_to: Vector3 = (aim if _alert else global_position) - global_position
 	var flat_dir: Vector3 = Vector3(chase_to.x, 0.0, chase_to.z)
 	var chase_dist: float = flat_dir.length()
+
+	# A spitter keeps its distance and lobs acid instead of closing in: it still
+	# faces the player (flat_dir, used for rotation below) but moves differently.
+	var vel_flat: Vector3 = flat_dir
+	var vel_dist: float = chase_dist
+	if _alert and z_type == "spitter":
+		if chase_dist < SPIT_RANGE_MIN:
+			vel_flat = -flat_dir
+		elif chase_dist < SPIT_RANGE_MIN * 1.7:
+			vel_flat = Vector3.ZERO
+			vel_dist = 0.0
 
 	# Idle zombies shamble around at random until they notice something.
 	if not _alert:
@@ -349,10 +417,10 @@ func _physics_process(delta: float) -> void:
 
 	# Horizontal chase velocity + knockback decay
 	_knock_vel = _knock_vel.lerp(Vector3.ZERO, minf(1.0, delta * 6.5))
-	var move_dir: Vector3 = flat_dir / maxf(chase_dist, 0.001)
-	var desired_spd: float = move_speed * 0.25 if chase_dist > 0.1 else 0.0
+	var move_dir: Vector3 = vel_flat / maxf(vel_dist, 0.001)
+	var desired_spd: float = move_speed * 0.25 if vel_dist > 0.1 else 0.0
 	if _alert:
-		desired_spd = move_speed if chase_dist > 1.45 else 0.0
+		desired_spd = move_speed if vel_dist > 1.45 else 0.0
 	velocity.x = move_dir.x * desired_spd + _knock_vel.x
 	velocity.z = move_dir.z * desired_spd + _knock_vel.z
 
@@ -388,6 +456,14 @@ func _physics_process(delta: float) -> void:
 		game._zombies.erase(self)
 		queue_free()
 		return
+
+	# The spitter keeps its distance and lobs acid instead of closing in.
+	if z_type == "spitter" and _alert and dist_xz > SPIT_RANGE_MIN and dist_xz < SPIT_RANGE_MAX and dist_y < 4.0 and _spit_cd <= 0.0:
+		var sp2: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+		var q2 := PhysicsRayQueryParameters3D.create(global_position + Vector3(0.0, 1.3, 0.0), target_pos + Vector3(0.0, 1.0, 0.0), 1)
+		if sp2.intersect_ray(q2).is_empty():
+			_spit_cd = 2.3
+			_spit_attack(target_pos)
 
 	# Melee attack player (same floor level + unobstructed line of sight, never through stairs/walls!)
 	if dist_xz < 1.75 * scale_mult and dist_y < 1.35 and _atk_cd <= 0.0:
@@ -432,6 +508,26 @@ func _physics_process(delta: float) -> void:
 		_arm_r.position.z = -0.05 - jab * 0.35
 		_head.rotation.y = sin(_anim_t * 0.31) * 0.25
 
+# A spitter lobs a slow glob of acid instead of closing to melee range.
+func _spit_attack(target_pos: Vector3) -> void:
+	var mouth: Vector3 = global_position + Vector3(0.0, 1.3 * scale_mult, 0.0) - transform.basis.z * 0.35
+	var to: Vector3 = target_pos + Vector3(0.0, 0.85, 0.0)
+	if game.sfx != null:
+		game.sfx.play_at("spit", global_position + Vector3(0.0, 1.3, 0.0), -5.0, 0.12)
+	game.world.spawn_spit(mouth, to, func():
+		if is_instance_valid(game) and is_instance_valid(game.player) and game.player.hp > 0.0:
+			if game.player.global_position.distance_to(to) < 2.2:
+				game.damage_player(SPIT_DMG, self))
+
+# A screamer calls every zombie within earshot in on the player's position.
+func _scream() -> void:
+	if game.sfx != null:
+		game.sfx.play_at("scream", global_position + Vector3(0.0, 1.5, 0.0), 1.0, 0.07)
+	for z in game._zombies:
+		if is_instance_valid(z) and z != self and not z._dead and not z.cinematic:
+			if z.global_position.distance_to(global_position) < SCREAM_RADIUS:
+				z.alert_to(_chase_pos)
+
 func _update_perception(target_pos: Vector3, dist_xz: float) -> void:
 	var detected: bool = false
 	if dist_xz <= ALWAYS_NOTICE_DIST:
@@ -463,7 +559,7 @@ func alert_to(pos: Vector3) -> void:
 	_chase_pos = pos
 	_lost_t = 0.0
 
-func take_damage(dmg: float, is_headshot: bool, impulse: Vector3, hit_pos: Vector3) -> bool:
+func take_damage(dmg: float, is_headshot: bool, impulse: Vector3, hit_pos: Vector3, wid: String = "") -> bool:
 	if game != null:
 		alert_to(game.get_target_position()) # being hit gives the shooter away
 	if _dead:
@@ -478,11 +574,29 @@ func take_damage(dmg: float, is_headshot: bool, impulse: Vector3, hit_pos: Vecto
 		game.world.spawn_impact_burst(hit_pos, Color(0.75, 0.04, 0.04), 8 if is_headshot else 5)
 
 	if hp <= 0.0:
-		_die(is_headshot, impulse, hit_pos)
+		_die(is_headshot, impulse, hit_pos, wid)
 		return true
 	return false
 
-func _die(is_headshot: bool, impulse: Vector3, hit_pos: Vector3) -> void:
+# A heavy melee swing, an explosion or a roadkill can sever a limb outright
+# instead of leaving it attached and flopping on the ragdoll.
+func _choose_sever(wid: String, is_headshot: bool) -> String:
+	var chance: float = 0.0
+	if wid == "vehicle":
+		chance = 0.85
+	elif wid == "explosion":
+		chance = 0.5
+	elif wid == "machete" or wid == "axe":
+		chance = 0.45
+	elif is_headshot:
+		chance = 0.12
+	if randf() >= chance:
+		return ""
+	if is_headshot or randf() < 0.4:
+		return "head"
+	return "arm_l" if randf() < 0.5 else "arm_r"
+
+func _die(is_headshot: bool, impulse: Vector3, hit_pos: Vector3, wid: String = "") -> void:
 	if _dead:
 		return
 	_dead = true
@@ -490,7 +604,10 @@ func _die(is_headshot: bool, impulse: Vector3, hit_pos: Vector3) -> void:
 	var offset: Vector3 = (hit_pos - (global_position + Vector3(0.0, 1.1 * scale_mult, 0.0))).limit_length(0.5)
 	var launch_imp: Vector3 = impulse + Vector3(0.0, 55.0 if not is_headshot else 75.0, 0.0)
 	if game != null:
-		var rd: ZombieRagdoll = ZombieRagdoll.spawn(game.world, global_position, rotation.y, scale_mult, colors, hit_part, launch_imp, offset)
+		var sever: String = _choose_sever(wid, is_headshot)
+		var rd: ZombieRagdoll = ZombieRagdoll.spawn(game.world, global_position, rotation.y, scale_mult, colors, hit_part, launch_imp, offset, sever)
+		if game.world != null:
+			game.world.spawn_blood_pool(global_position, 0.55 * scale_mult)
 		if game.has_method("on_zombie_killed"):
 			game.on_zombie_killed(self, is_headshot, rd)
 	queue_free()

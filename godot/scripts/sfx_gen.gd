@@ -107,6 +107,8 @@ func _build_all_sounds() -> void:
 	_streams["ui_click"] = _gen_tone(0.045, 760.0, 1080.0, 0.28)
 	_streams["reload"] = _gen_reload(0.22)
 	_streams["zombie"] = _gen_growl(0.45)
+	_streams["scream"] = _gen_scream(0.85)
+	_streams["spit"] = _gen_step(0.10, 0.52, 0.58)
 	_streams["flesh_blood"] = _gen_step(0.11, 0.28, 0.55)
 	_streams["flesh_tear"] = _gen_step(0.12, 0.42, 0.60)
 	_streams["flesh_bone"] = _gen_shot(0.09, 320.0, 90.0, 0.62)
@@ -257,6 +259,20 @@ func _gen_growl(dur: float) -> AudioStreamWAV:
 		phase += TAU * freq / float(MIX_RATE)
 		var grit: float = sin(phase) + 0.45 * sin(phase * 2.03) + 0.25 * _rng.randf_range(-1.0, 1.0)
 		buf[i] = clampf(grit * env * 0.6, -1.0, 1.0)
+	return _make_wav(buf)
+
+func _gen_scream(dur: float) -> AudioStreamWAV:
+	var n: int = int(dur * MIX_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var phase: float = 0.0
+	for i in range(n):
+		var u: float = float(i) / float(n)
+		var env: float = sin(clampf(u / 0.12, 0.0, 1.0) * PI * 0.5) * sin(clampf((1.0 - u) / 0.55, 0.0, 1.0) * PI * 0.5)
+		var freq: float = 340.0 + sin(u * TAU * 7.0) * 60.0 + u * 540.0
+		phase += TAU * freq / float(MIX_RATE)
+		var grit: float = sin(phase) + 0.5 * sin(phase * 2.01) + 0.35 * _rng.randf_range(-1.0, 1.0)
+		buf[i] = clampf(grit * env * 0.75, -1.0, 1.0)
 	return _make_wav(buf)
 
 func update_engine(active: bool, speed_kmh: float) -> void:

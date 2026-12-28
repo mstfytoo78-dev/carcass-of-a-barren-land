@@ -226,6 +226,8 @@ func finish() -> void:
 	_mobs.clear()
 	if is_instance_valid(_rig):
 		_rig.transform = _rig_home
+	if is_instance_valid(_pool) and game.world != null:
+		game.world.adopt_blood_pool(_pool, _pool.scale.x)
 	game.player.camera.current = true
 	game.player._sync_camera_mode()
 	game = null

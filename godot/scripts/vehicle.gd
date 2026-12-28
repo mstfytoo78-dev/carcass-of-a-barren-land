@@ -232,7 +232,7 @@ func _on_body_hit(body: Node3D) -> void:
 		return
 	if body.get_meta("is_zombie", false) and body.has_method("take_damage"):
 		var imp: Vector3 = linear_velocity * 22.0 + Vector3(0.0, 190.0 + spd * 15.0, 0.0)
-		body.call("take_damage", 999.0, false, imp, body.global_position + Vector3(0.0, 1.0, 0.0))
+		body.call("take_damage", 999.0, false, imp, body.global_position + Vector3(0.0, 1.0, 0.0), "vehicle")
 	elif body.get_meta("explosive_barrel", false) and spd > 7.5:
 		if game != null and game.world != null:
 			game.world.damage_barrel(body as RigidBody3D, 999.0)
