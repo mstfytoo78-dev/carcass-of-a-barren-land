@@ -1287,7 +1287,7 @@ func _assert_test(cond: bool, msg: String) -> bool:
 	return true
 
 func _run_selftest() -> void:
-	print("=== SELFTEST START (v1.8.2.D Stage B — 1000m Multi-Biome Open World, World Map, Survival, 6-Tab Settings & Jolt HeightMap) ===")
+	print("=== SELFTEST START (v1.8.2.F Stage B — 1000m Multi-Biome Open World, World Map, Survival, 6-Tab Settings & Jolt HeightMap) ===")
 	await get_tree().process_frame
 	await get_tree().process_frame
 

@@ -146,7 +146,7 @@ jobs:
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/hud.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/main.gd
 
-          echo "=== Running automated headless v1.8.2.B Stage B runtime self-test ==="
+          echo "=== Running automated headless runtime self-test ==="
           set -o pipefail
           /tmp/godot-cache/godot --headless --path godot --quit-after 900 -- --selftest 2>&1 | tee /tmp/selftest.log
           grep -q "SELFTEST PASS" /tmp/selftest.log
@@ -157,7 +157,7 @@ jobs:
 
       - name: Export signed Release Android APK (ARM64 + Jolt Physics)
         run: |
-          TAG_CLEAN="${GITHUB_REF_NAME:-v1.8.2.B}"
+          TAG_CLEAN="${GITHUB_REF_NAME:-v1.8.2.F}"
           APK_OUT="ZombieDayjur-${TAG_CLEAN}.apk"
           /tmp/godot-cache/godot --headless --path godot --export-release "Android" "${GITHUB_WORKSPACE}/${APK_OUT}"
           ls -lh "${APK_OUT}"
@@ -180,17 +180,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ env.APK_NAME }}
-          name: "Zombie Dayjur ${{ github.ref_name }} — Godot 4 + Jolt Physics (المرحلة B — العالم المفتوح الضخم)"
+          name: "Zombie Dayjur ${{ github.ref_name }} — Godot 4 + Jolt Physics"
           prerelease: true
           body: |
-            ## 🌍 Zombie Dayjur ${{ github.ref_name }} — المرحلة B (العالم المفتوح الضخم والإعدادات الكاملة)
+            ## Zombie Dayjur ${{ github.ref_name }}
 
-            نسخة أندرويد أصلية (Native ARM64 APK) بمحرك **Godot 4.4 + Jolt Physics**!
-            *(تُثبّت بجانب `v1.8.1` أثناء مراحل النقل `A → D` للحفاظ على عوالمك المحلية.)*
+            نسخة أندرويد أصلية (Native ARM64 APK) بمحرك **Godot 4.4 + Jolt Physics**.
 
-            ### 🔥 الجديد في `v1.8.2.B` (المرحلة B):
-            - **🏔️ عالم مفتوح ضخم `1000×1000م` متعدد البيئات:** جبال شاهقة، تلال متموجة، **غابة خضراء** بأشجار وعشب متمايل، **صحراء** بصبار ورمال، **منطقة ثلجية** بالشمال، **بحيرات زرقاء متحركة**، و**طرق إسفلتية متعرجة بخطوط صفراء متقطعة**!
-            - **⛽ معالم حية قابلة للدخول والتفاعل:** **محطة وقود كاملة** (مظلة، مضخات بنزين، متجر بزجاج وباب يُفتح ويُغلق)، **التاجر**، منازل وأطلال، **أبراج متعددة الطوابق** بصناديق نادرة حمراء، **معسكر عسكري**، **5 كهوف** بخامات حديد وذهب، و**حيوانات برية** للصيد!
-            - **🗺️ خريطة العالم التفاعلية + الخريطة الدائرية المصغّرة:** تكبير/تصغير، رسم المسار بالأمتار، حفظ الأماكن بـ **6 أيقونات مخصصة**!
-            - **🍖 نظام البقاء الكامل:** 4 أشرطة (صحة، جوع، عطش، طاقة)، متانة الأدوات (`45/45`)، قائمة **الصناعة والحقيبة والتاجر**، المصباح اليدوي `3D`، النوم، و**إشعارات الإنجازات الذهبية الحية**!
-            - **⚙️ الإعدادات الكاملة (6 تبويبات) + محرّرا التحكم:** تبويب **الكيبورد والكنترولر**، **تخفيف RAM وتنظيف الذاكرة**، **5 مستويات للظلال**، **الصوت المحيطي 3D وصوت المركبات**، محرّر المشاة + محرّر المركبة (بالشبكة والشفافية والحجم و`هجوم من النافذة` والمقاعد 1–5)، **التصنيف بـ 3 تبويبات**، ونافذة **Google / Discord / GitHub / JSON**!
+            ### الجديد
+            - كهف عميق تحت الأرض بقاعات ومشاعل وبركة ماء وصناديق، يسكنه العفاريت وزعيمهم.
+            - مشهد خاص عند موتك على يد العفاريت أو الزومبي.
+            - ماء حقيقي: سباحة فوق الماء وغوص تحته مع عداد النَّفَس.
+            - زومبي جديد: الباصق والصارخ، مع قطع الأطراف وبرك الدم.
+            - قمر يطلع عكس مغيب الشمس، وأرضية وشارع أوضح، وأداء أسرع.

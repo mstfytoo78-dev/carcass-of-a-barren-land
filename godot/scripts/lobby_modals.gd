@@ -778,7 +778,7 @@ func _build_settings_modal() -> void:
 			var pairs: Array[Array] = [
 				["اسم اللعبة:", "Zombie Dayjur"],
 				["المطور:", "مصطفى"],
-				["الإصدار:", "1.8.2.C (Godot 4 + Jolt Physics)"],
+				["الإصدار:", "1.8.2.F (Godot 4 + Jolt Physics)"],
 			]
 			var py: float = 12.0
 			for pr in pairs:
@@ -808,7 +808,7 @@ func _build_settings_modal() -> void:
 			y += 204.0
 
 			var log_l := Label.new()
-			log_l.text = "أبرز التحديثات في إصدار v1.8.2.C:\n• عالم مفتوح ضخم (1000×1000م): جبال شاهقة، تلال، غابة، صحراء، ثلوج، بحيرات، طرق إسفلتية بخطوط صفراء، محطة وقود، منازل، كهوف، وتاجر!\n• خريطة العالم التفاعلية + الخريطة الدائرية المصغّرة + رسم المسار بالأمتار وحفظ الأماكن.\n• نظام البقاء الكامل (4 أشرطة + المتانة + الصناعة + الحقيبة + التاجر + الصيد + إشعارات الإنجازات).\n• إعدادات 6 تبويبات كاملة + محرر تحكم المشاة والمركبات بالشبكة والشفافية والحجم + التصنيف بـ 3 تبويبات!"
+			log_l.text = "أبرز التحديثات في إصدار v1.8.2.F:\n• كهف عميق تحت الأرض بقاعات ومشاعل وبركة ماء وصناديق، يسكنه العفاريت وزعيمهم.\n• مشهد خاص عند موتك على يد العفاريت أو الزومبي.\n• ماء حقيقي: سباحة فوق الماء وغوص تحته مع عداد النَّفَس.\n• زومبي جديد: الباصق والصارخ، مع قطع الأطراف وبرك الدم.\n• قمر حقيقي يطلع عكس مغيب الشمس، وأرضية وشارع أوضح، وأداء أسرع."
 			log_l.anchor_left = 0.0; log_l.anchor_right = 1.0; log_l.offset_left = 10; log_l.offset_right = -10; log_l.offset_top = y; log_l.offset_bottom = y + 220
 			log_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; log_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			log_l.add_theme_font_size_override("font_size", 15)
