@@ -61,6 +61,15 @@ var _wep_pos_cur: Vector3 = Vector3.ZERO
 var _wep_rot_cur: Vector3 = Vector3.ZERO
 var _wep_pose_init: bool = false
 
+var stow: float = 0.0
+var pose_prone: bool = false
+var sprinting: bool = false
+var guard: bool = false
+var move_local: Vector2 = Vector2(0.0, 1.0) # x right, y forward
+var ext_phase: float = -1.0
+var _run_b: float = 0.0
+var _prone_b: float = 0.0
+
 # Active Emote state
 var active_emote_id: String = ""
 var _emote_t: float = 0.0
@@ -489,47 +498,55 @@ func update_full_body(
 	_weapon_pivot.visible = (current_weapon_id != "hands")
 
 	# 3. Legs & Torso locomotion / stance
+	_run_b = lerpf(_run_b, 1.0 if (sprinting and speed > 6.5) else 0.0, minf(1.0, delta * 7.0))
+	_prone_b = lerpf(_prone_b, 1.0 if pose_prone else 0.0, minf(1.0, delta * 8.0))
 	var breath: float = sin(_time * 2.2) * 0.010
-	var crouch_drop: float = _crouch_blend * 0.28
+	var crouch_drop: float = _crouch_blend * 0.36
 	var bob: float = 0.0
+	var twist: float = 0.0
+	var sway: float = 0.0
+	var moving: bool = speed > 0.25
+	if moving:
+		_walk_phase = ext_phase if ext_phase >= 0.0 else _walk_phase + delta * (4.6 + speed * 1.35)
 
 	if lobby_mode:
 		# Heroic bladed lobby stance: left foot slightly forward (-Z), right foot braced back (+Z)
-		_leg_l.position = Vector3(-0.135, 0.88, -0.04)
-		_leg_l.rotation = Vector3(0.16, -0.14, -0.05)
-		_shin_l.rotation = Vector3(-0.18, 0.0, 0.0)
-		_leg_r.position = Vector3(0.135, 0.88, 0.04)
-		_leg_r.rotation = Vector3(-0.14, 0.14, 0.05)
-		_shin_r.rotation = Vector3(-0.10, 0.0, 0.0)
+		_set_leg(_leg_l, _shin_l, Vector3(-0.135, 0.88, -0.04), Vector3(0.16, -0.14, -0.05), -0.18, 1.0)
+		_set_leg(_leg_r, _shin_r, Vector3(0.135, 0.88, 0.04), Vector3(-0.14, 0.14, 0.05), -0.10, 1.0)
+	elif pose_prone:
+		# Belly crawl: one knee at a time slides out to the side.
+		var s: float = sin(_walk_phase) if moving else 0.0
+		var pl: float = maxf(0.0, s)
+		var pr: float = maxf(0.0, -s)
+		_set_leg(_leg_l, _shin_l, Vector3(-0.135, 0.88, 0.0), Vector3(pl * 0.35, 0.0, -0.10 - pl * 0.62), -0.08 - pl * 0.55, k_fast)
+		_set_leg(_leg_r, _shin_r, Vector3(0.135, 0.88, 0.0), Vector3(pr * 0.35, 0.0, 0.10 + pr * 0.62), -0.08 - pr * 0.55, k_fast)
+		twist = s * 0.16
+		sway = -s * 0.07
+		bob = absf(s) * 0.02
 	elif not on_floor:
 		# Airborne / falling brace
-		_leg_l.position = Vector3(-0.135, 0.88, 0.0)
-		_leg_r.position = Vector3(0.135, 0.88, 0.0)
-		_leg_l.rotation = _leg_l.rotation.lerp(Vector3(0.42, 0.0, -0.06), k_fast)
-		_shin_l.rotation = _shin_l.rotation.lerp(Vector3(-0.68, 0.0, 0.0), k_fast)
-		_leg_r.rotation = _leg_r.rotation.lerp(Vector3(-0.22, 0.0, 0.06), k_fast)
-		_shin_r.rotation = _shin_r.rotation.lerp(Vector3(-0.45, 0.0, 0.0), k_fast)
-	elif speed > 0.25:
-		_walk_phase += delta * (4.6 + speed * 1.35)
-		var amp: float = clampf(speed / 7.5, 0.30, 1.0)
-		var sw_l: float = sin(_walk_phase)
-		var sw_r: float = -sw_l
-		var knee_l: float = -maxf(0.0, -cos(_walk_phase)) * 0.95 * amp - 0.12 - _crouch_blend * 0.55
-		var knee_r: float = -maxf(0.0, cos(_walk_phase)) * 0.95 * amp - 0.12 - _crouch_blend * 0.55
-		_leg_l.position = Vector3(-0.135, 0.88 - crouch_drop * 0.4, 0.0)
-		_leg_r.position = Vector3(0.135, 0.88 - crouch_drop * 0.4, 0.0)
-		_leg_l.rotation = Vector3(sw_l * 0.68 * amp + _crouch_blend * 0.52, 0.0, 0.0)
-		_shin_l.rotation = Vector3(knee_l, 0.0, 0.0)
-		_leg_r.rotation = Vector3(sw_r * 0.68 * amp + _crouch_blend * 0.52, 0.0, 0.0)
-		_shin_r.rotation = Vector3(knee_r, 0.0, 0.0)
-		bob = absf(sin(_walk_phase)) * 0.045 * amp
+		_set_leg(_leg_l, _shin_l, Vector3(-0.135, 0.88, 0.0), Vector3(0.55, 0.0, -0.06), -0.85, k_fast)
+		_set_leg(_leg_r, _shin_r, Vector3(0.135, 0.88, 0.0), Vector3(-0.22, 0.0, 0.06), -0.50, k_fast)
+	elif moving:
+		var fwd: float = move_local.y
+		var side: float = move_local.x
+		var amp: float = clampf(speed / 6.0, 0.35, 1.0)
+		var s: float = sin(_walk_phase)
+		var c: float = cos(_walk_phase) * (-1.0 if fwd < -0.35 else 1.0)
+		var stride: float = lerpf(0.60, 0.92, _run_b) * amp * (1.0 - _crouch_blend * 0.45)
+		var lift: float = lerpf(0.90, 1.60, _run_b) * amp * (1.0 - _crouch_blend * 0.55)
+		var lead: float = _crouch_blend * 1.05 + _run_b * 0.16
+		var knee_base: float = -0.08 - _crouch_blend * 1.77 - _run_b * 0.18
+		var hip_y: float = 0.88 - crouch_drop
+		_set_leg(_leg_l, _shin_l, Vector3(-0.135, hip_y, 0.0), Vector3(s * stride * fwd + lead, 0.0, s * stride * side * 0.42), knee_base - maxf(0.0, c) * lift, minf(1.0, delta * 22.0))
+		_set_leg(_leg_r, _shin_r, Vector3(0.135, hip_y, 0.0), Vector3(-s * stride * fwd + lead, 0.0, -s * stride * side * 0.42), knee_base - maxf(0.0, -c) * lift, minf(1.0, delta * 22.0))
+		bob = absf(cos(_walk_phase)) * lerpf(0.035, 0.085, _run_b) * amp
+		twist = s * lerpf(0.09, 0.06, _run_b) * amp
+		sway = s * 0.035 * amp
 	else:
-		_leg_l.position = Vector3(-0.135, 0.88 - crouch_drop * 0.4, 0.0)
-		_leg_r.position = Vector3(0.135, 0.88 - crouch_drop * 0.4, 0.0)
-		_leg_l.rotation = _leg_l.rotation.lerp(Vector3(_crouch_blend * 0.62, -0.06, -0.03), k_fast)
-		_shin_l.rotation = _shin_l.rotation.lerp(Vector3(-_crouch_blend * 1.12, 0.0, 0.0), k_fast)
-		_leg_r.rotation = _leg_r.rotation.lerp(Vector3(_crouch_blend * 0.56, 0.06, 0.03), k_fast)
-		_shin_r.rotation = _shin_r.rotation.lerp(Vector3(-_crouch_blend * 1.06, 0.0, 0.0), k_fast)
+		var hip_y: float = 0.88 - crouch_drop
+		_set_leg(_leg_l, _shin_l, Vector3(-0.135, hip_y, 0.0), Vector3(_crouch_blend * 1.12, -0.06, -0.035), -_crouch_blend * 1.92, k_fast)
+		_set_leg(_leg_r, _shin_r, Vector3(0.135, hip_y, 0.0), Vector3(_crouch_blend * 0.96, 0.06, 0.035), -_crouch_blend * 1.74, k_fast)
 
 	var hold: String = str(GameData.get_weapon(current_weapon_id)["hold"])
 	var torso_ry_target: float = 0.0
@@ -537,10 +554,15 @@ func update_full_body(
 		torso_ry_target = -0.12 if (hold == "sniper" or hold == "pistol") else -0.20
 	elif hold == "rifle" or hold == "lmg" or (hold == "sniper" and _sniper_aim_blend > 0.35):
 		torso_ry_target = -0.14
-	var torso_rx_target: float = -_crouch_blend * 0.18 - (0.08 if (not lobby_mode and speed > 6.5) else 0.0)
+	var torso_rx_target: float = lerpf(-_crouch_blend * 0.40 - _run_b * 0.30, 0.34, _prone_b)
+	if moving and not lobby_mode and not pose_prone:
+		torso_rx_target -= 0.05 * clampf(speed / 6.0, 0.0, 1.0)
+	torso_ry_target += twist
 
 	var head_rx_target: float = 0.02 if lobby_mode else clampf(aim_pitch * 0.65, -0.55, 0.55)
 	var head_ry_target: float = (0.14 + sin(_time * 0.7) * 0.10) if lobby_mode else -torso_ry_target * 0.7
+	if not lobby_mode:
+		head_rx_target = lerpf(head_rx_target - torso_rx_target * 0.7, 0.95, _prone_b)
 
 	# 4. Weapon Pose & 2-Bone Arm IK!
 	_apply_weapon_pose_3p(
@@ -549,6 +571,12 @@ func update_full_body(
 		torso_rx_target, torso_ry_target, head_rx_target, head_ry_target,
 		breath + bob - crouch_drop
 	)
+	_torso.rotation.z = lerpf(_torso.rotation.z, sway, k_fast)
+
+func _set_leg(hip: Node3D, shin: Node3D, pos: Vector3, rot: Vector3, knee: float, k: float) -> void:
+	hip.position = pos
+	hip.rotation = hip.rotation.lerp(rot, k)
+	shin.rotation = shin.rotation.lerp(Vector3(knee, 0.0, 0.0), k)
 
 func _apply_weapon_pose_3p(
 	delta: float,
@@ -574,10 +602,22 @@ func _apply_weapon_pose_3p(
 		_torso.position = Vector3(0.0, 0.88 + torso_y_off, 0.0)
 		_torso.rotation = _torso.rotation.lerp(Vector3(torso_rx, torso_ry, 0.0), k)
 		_head.rotation = _head.rotation.lerp(Vector3(head_rx, head_ry, 0.0), k)
-		var weave: float = sin(inspect_u * TAU) * sin(inspect_u * PI) * 0.12 if inspect_u > 0.0 else 0.0
 		var punch: float = sin(swing_t * PI) * 0.34 if swing_t > 0.0 else 0.0
-		var t_r := Vector3(0.18 + weave, 0.38, -0.34 - punch)
-		var t_l := Vector3(-0.18 + weave, 0.39, -0.36)
+		var t_r: Vector3
+		var t_l: Vector3
+		if guard or swing_t > 0.0:
+			t_r = Vector3(0.18, 0.38, -0.34 - punch)
+			t_l = Vector3(-0.18, 0.39, -0.36)
+		else:
+			# Relaxed open hands at the sides, swinging opposite to the legs.
+			var sw2: float = sin(_walk_phase) * clampf(speed / 7.0, 0.0, 1.0) * (0.30 if speed > 0.25 else 0.0) * move_local.y
+			var up: float = _run_b * 0.26
+			t_r = Vector3(0.34, -0.04 + up + absf(sw2) * 0.2, -0.04 + sw2 - _run_b * 0.10)
+			t_l = Vector3(-0.34, -0.04 + up + absf(sw2) * 0.2, -0.04 - sw2 - _run_b * 0.10)
+		if _prone_b > 0.5:
+			var crawl: float = sin(_walk_phase) * (0.16 if speed > 0.15 else 0.0)
+			t_r = Vector3(0.22, 0.62 + crawl, -0.16)
+			t_l = Vector3(-0.22, 0.62 - crawl, -0.16)
 		_solve_arm_ik(_shoulder_r, _forearm_r, t_r, Vector3(0.75, -0.55, 0.45), Vector3(-0.8, 0.1, -0.5).normalized(), ARM_L1, ARM_L2)
 		_solve_arm_ik(_shoulder_l, _forearm_l, t_l, Vector3(-0.75, -0.55, 0.45), Vector3(0.8, 0.1, -0.5).normalized(), ARM_L1, ARM_L2)
 		return
@@ -710,6 +750,26 @@ func _apply_weapon_pose_3p(
 				wrot.z += 0.18 * env
 				head_ry += 0.18 * env
 
+	# Sprinting carries the gun across the chest; crawling pushes it out ahead.
+	var run_carry: float = _run_b if (recoil < 0.01 and reload_u <= 0.0 and hold != "sniper") else 0.0
+	if run_carry > 0.001:
+		if hold == "melee" or hold == "pistol":
+			var pump: float = sin(_walk_phase) * 0.22 * run_carry
+			wpos += Vector3(0.05, -0.10, 0.10 - pump) * run_carry
+			wrot.x += 0.5 * run_carry + pump
+		else:
+			wpos += Vector3(-0.05, -0.08, -0.02) * run_carry
+			wrot += Vector3(0.34, 0.72, 0.10) * run_carry
+	if _prone_b > 0.001 and not lobby_mode:
+		var reach: float = sin(_walk_phase) * (0.07 if speed > 0.15 else 0.0)
+		wpos = wpos.lerp(Vector3(0.12, 0.60 + reach, -0.24), _prone_b)
+		wrot = wrot.lerp(Vector3(1.22, 0.0, 0.0), _prone_b)
+		aim_pitch = 0.0
+		use_left_ik = use_left_ik or hold != "pistol" and hold != "melee"
+	if stow > 0.001:
+		wpos += Vector3(0.06, -0.42, 0.20) * stow
+		wrot.x -= 1.3 * stow
+
 	# Recoil kickback
 	if recoil > 0.001 and not lobby_mode:
 		wpos.z += recoil * 0.55
@@ -780,8 +840,11 @@ func update_fp_arms(
 	_sniper_aim_blend = lerpf(_sniper_aim_blend, 1.0 if sniper_aiming else 0.0, minf(1.0, delta * 12.0))
 
 	var hold: String = str(GameData.get_weapon(current_weapon_id)["hold"])
-	var walk_sway_x: float = sin(_time * 8.0) * clampf(speed / 7.0, 0.0, 1.0) * 0.016
-	var walk_sway_y: float = absf(cos(_time * 8.0)) * clampf(speed / 7.0, 0.0, 1.0) * 0.014
+	_run_b = lerpf(_run_b, 1.0 if (sprinting and speed > 6.5) else 0.0, minf(1.0, delta * 7.0))
+	var ph: float = ext_phase if ext_phase >= 0.0 else _time * 8.0
+	var mv: float = clampf(speed / 7.0, 0.0, 1.0)
+	var walk_sway_x: float = sin(ph) * mv * lerpf(0.018, 0.038, _run_b)
+	var walk_sway_y: float = absf(sin(ph)) * mv * lerpf(0.018, 0.036, _run_b)
 	var breath_y: float = sin(_time * 2.0) * 0.005
 
 	if hold == "hands":
@@ -789,8 +852,9 @@ func update_fp_arms(
 		_shoulder_l.visible = true
 		_shoulder_r.visible = true
 		var punch: float = sin(swing_t * PI) * 0.26 if swing_t > 0.0 else 0.0
-		var t_r := Vector3(0.22 + walk_sway_x, -0.22 - walk_sway_y + breath_y, -0.40 - punch)
-		var t_l := Vector3(-0.22 + walk_sway_x, -0.23 - walk_sway_y + breath_y, -0.42)
+		var rest: float = 0.0 if (guard or swing_t > 0.0) else 0.10
+		var t_r := Vector3(0.22 + walk_sway_x + rest, -0.22 - walk_sway_y + breath_y - rest - stow * 0.3, -0.40 - punch - walk_sway_x * 2.5)
+		var t_l := Vector3(-0.22 + walk_sway_x - rest, -0.23 - walk_sway_y + breath_y - rest - stow * 0.3, -0.42 + walk_sway_x * 2.5)
 		_solve_arm_ik(_shoulder_r, _forearm_r, t_r, Vector3(0.75, -0.65, 0.35), Vector3(-0.7, 0.1, -0.7).normalized(), FP_ARM_L1, FP_ARM_L2)
 		_solve_arm_ik(_shoulder_l, _forearm_l, t_l, Vector3(-0.75, -0.65, 0.35), Vector3(0.7, 0.1, -0.7).normalized(), FP_ARM_L1, FP_ARM_L2)
 		return
@@ -856,6 +920,12 @@ func update_fp_arms(
 		wrot.z += osc * 0.36 * env
 		if inspect_style == 1:
 			wrot.x += 0.20 * env
+
+	if _run_b > 0.001 and recoil < 0.01 and reload_u <= 0.0:
+		wpos += Vector3(-0.05, -0.06, 0.04) * _run_b
+		wrot += Vector3(0.10, 0.45 if (hold != "melee" and hold != "pistol") else 0.0, 0.12) * _run_b
+	wpos.y -= 0.45 * stow
+	wrot.x -= 1.1 * stow
 
 	# Sway & recoil
 	wpos.x += walk_sway_x

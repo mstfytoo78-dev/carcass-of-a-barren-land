@@ -57,6 +57,9 @@ var _base_shirt_col: Color
 var lair: DeepCave # set for cave goblins; they follow its tunnels
 var cinematic: bool = false # posed by the death scene
 var _stab_t: float = 0.0
+var swimming: bool = false
+var _under_t: float = 0.0
+var _sink_t: float = 0.0
 
 func setup(g, kind: String = "walker", blood_moon: bool = false) -> void:
 	game = g
@@ -349,7 +352,15 @@ func _mk_pivot(pos: Vector3, sz: Vector3, mesh_off: Vector3, mat: Material) -> N
 	p.add_child(m)
 	return p
 
+# Heavy or bloated bodies cannot float; the rest swim.
+const SINKERS: Array[String] = ["brute", "spitter"]
+const DROWN_AFTER := 3.5
+const SINK_TIME := 1.8
+
 func _physics_process(delta: float) -> void:
+	if _sink_t > 0.0:
+		_sink(delta)
+		return
 	if _dead or game == null or cinematic:
 		return
 	if not game.is_playing:
@@ -426,7 +437,25 @@ func _physics_process(delta: float) -> void:
 
 	floor_max_angle = deg_to_rad(42.0)
 	floor_snap_length = 0.25
-	if not is_on_floor():
+	var surface: float = WorldBuilder.WATER_Y
+	var wading: bool = lair == null and game.world != null and global_position.y < surface - 0.45
+	var bed: float = game.world.get_terrain_height(global_position.x, global_position.z) if wading else 0.0
+	swimming = wading and not SINKERS.has(z_type) and bed < surface - 1.25 * scale_mult and global_position.y < surface - 1.05 * scale_mult
+	if wading:
+		velocity.x *= 0.55 if swimming else 0.45
+		velocity.z *= 0.55 if swimming else 0.45
+	if wading and SINKERS.has(z_type) and global_position.y + 1.55 * scale_mult < surface:
+		_under_t += delta
+		if _under_t >= DROWN_AFTER:
+			_start_drowning()
+			return
+	else:
+		_under_t = 0.0
+	if swimming:
+		var float_y: float = surface - 1.22 * scale_mult + sin(_anim_t * 0.6) * 0.07
+		velocity.y = clampf((float_y - global_position.y) * 4.0, -2.5, 2.5)
+		floor_snap_length = 0.0
+	elif not is_on_floor():
 		velocity.y -= 18.5 * delta
 	elif is_on_wall() and _jump_cd <= 0.0 and dist_xz > 2.2 and dist_y < 1.15:
 		# Gentle step over low curbs only (never climb vertical building walls/stairs!)
@@ -500,6 +529,17 @@ func _physics_process(delta: float) -> void:
 	_arm_l.rotation.x = 1.35 + sw * 0.25
 	_arm_r.rotation.x = 1.35 - sw * 0.25
 	_head.rotation.z = sin(_anim_t * 0.5) * 0.10
+	_rig.rotation.x = lerp_angle(_rig.rotation.x, -0.75 if swimming else 0.0, minf(1.0, delta * 5.0))
+	_rig.position.z = lerpf(_rig.position.z, 0.55 * scale_mult if swimming else 0.0, minf(1.0, delta * 5.0))
+	_head.rotation.x = 0.7 if swimming else 0.0
+	if swimming:
+		_arm_l.rotation.x = 2.2 + sw * 0.9
+		_arm_r.rotation.x = 2.2 - sw * 0.9
+		_leg_l.rotation.x = sw * 0.4
+		_leg_r.rotation.x = -sw * 0.4
+	elif _under_t > 0.0:
+		_arm_l.rotation.x = 2.6 + sin(_anim_t * 2.3) * 0.5
+		_arm_r.rotation.x = 2.6 + cos(_anim_t * 2.7) * 0.5
 	if is_goblin():
 		_stab_t = maxf(0.0, _stab_t - delta)
 		var jab: float = sin((1.0 - _stab_t / 0.3) * PI) if _stab_t > 0.0 else 0.0
@@ -507,6 +547,27 @@ func _physics_process(delta: float) -> void:
 		_arm_r.rotation.x = 1.25 + sw * 0.12 + jab * 0.45
 		_arm_r.position.z = -0.05 - jab * 0.35
 		_head.rotation.y = sin(_anim_t * 0.31) * 0.25
+
+func _start_drowning() -> void:
+	_dead = true
+	_sink_t = SINK_TIME
+	collision_layer = 0
+	collision_mask = 0
+	remove_meta("is_zombie")
+	if game != null:
+		game._zombies.erase(self)
+		if game.sfx != null:
+			game.sfx.play_at("zombie", global_position + Vector3(0.0, 1.4, 0.0), -6.0, 0.3)
+
+func _sink(delta: float) -> void:
+	_sink_t -= delta
+	var u: float = 1.0 - clampf(_sink_t / SINK_TIME, 0.0, 1.0)
+	_rig.rotation.x = -1.4 * u
+	_rig.position.y = -0.6 * u
+	if game != null and game.world != null and randf() < delta * 7.0:
+		game.world.spawn_impact_burst(Vector3(global_position.x, WorldBuilder.WATER_Y + 0.05, global_position.z), Color(0.85, 0.93, 1.0), 2)
+	if _sink_t <= 0.0:
+		queue_free()
 
 # A spitter lobs a slow glob of acid instead of closing to melee range.
 func _spit_attack(target_pos: Vector3) -> void:

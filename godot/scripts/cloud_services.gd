@@ -83,6 +83,10 @@ func join_squad_room(code: String) -> void:
 	if err != OK:
 		squad_status = "تعذّر فتح الاتصال (رمز %d) — الغرفة جاهزة محلياً" % int(err)
 
+# Someone besides me is in my room.
+func has_friends() -> bool:
+	return squad_connected and squad_members.size() > 1
+
 func leave_squad_room() -> void:
 	if _ws != null:
 		_ws.close()

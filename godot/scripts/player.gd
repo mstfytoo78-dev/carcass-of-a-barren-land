@@ -11,6 +11,7 @@ class_name PlayerController
 
 const ROLL_DUR: float = 0.62
 const INSPECT_DUR: float = 3.2
+const SWAP_DUR: float = 0.42
 const SWIM_DEPTH: float = 1.35 # feet below the surface when floating
 const BREATH_SECONDS: float = 35.0
 
@@ -51,7 +52,6 @@ var _shake_t: float = 0.0
 var _swing_t: float = 0.0
 var _swing_dur: float = 0.42
 var _sniper_aim_t: float = 0.0
-var _step_cd: float = 0.0
 var _dist_acc: float = 0.0
 var _last_flat_pos: Vector2 = Vector2.ZERO
 
@@ -73,7 +73,14 @@ var _active_grenades: Array[Dictionary] = []
 
 # Data-driven weapons loadout
 var weapons: Array[Dictionary] = []
-var cur_wep_idx: int = 0
+var cur_wep_idx: int = -1 # -1 = holstered, bare hands
+var _hands: Dictionary = {}
+var _swap_t: float = 0.0
+var _swap_pending: bool = false
+var _bob_phase: float = 0.0
+var _bob_amt: float = 0.0
+var _land_dip: float = 0.0
+var _guard_t: float = 0.0
 var current_outfit_id: String = "ranger"
 
 # Nodes
@@ -201,26 +208,53 @@ func _make_loadout_entry(def: Dictionary) -> Dictionary:
 
 func setup_loadout(preferred_wep_id: String = "m4") -> void:
 	weapons.clear()
-	var pref_id: String = str(GameData.get_weapon(preferred_wep_id)["id"])
-	var pref_added: bool = false
-	for def in GameData.get_weapons():
-		if bool(def["ingame"]):
-			weapons.append(_make_loadout_entry(def))
-			if str(def["id"]) == pref_id:
-				pref_added = true
-	if not pref_added:
-		weapons.insert(0, _make_loadout_entry(GameData.get_weapon(pref_id)))
+	cur_wep_idx = -1
+	_swap_t = 0.0
+	_swap_pending = false
+	sync_loadout(false)
+	var target: int = weapon_index(str(GameData.get_weapon(preferred_wep_id)["id"]))
+	if target < 0:
+		target = weapon_index("axe")
+	if target < 0 and not weapons.is_empty():
+		target = 0
+	_equip(target)
 
-	var target_idx: int = 0
-	var want_id: String = pref_id
-	# Don't drop player into zombie combat holding only flare/hands/grenade by default
-	if want_id in ["flare", "hands", "grenade"]:
-		want_id = "m4"
+func weapon_index(id: String) -> int:
 	for i in range(weapons.size()):
-		if str(weapons[i]["id"]) == want_id:
-			target_idx = i
-			break
-	select_weapon(target_idx)
+		if str(weapons[i]["id"]) == id:
+			return i
+	return -1
+
+# The hotbar holds exactly what the inventory holds. Entries already there keep
+# their ammo; returns true when the set of weapons changed.
+func sync_loadout(in_game: bool = true) -> bool:
+	if game == null or game.inventory == null:
+		return false
+	var cur_id: String = str(weapons[cur_wep_idx]["id"]) if cur_wep_idx >= 0 and cur_wep_idx < weapons.size() else ""
+	var old: Dictionary = {}
+	for w in weapons:
+		old[str(w["id"])] = w
+	var next: Array[Dictionary] = []
+	var changed: bool = false
+	for def in GameData.get_weapons():
+		var id: String = str(def["id"])
+		if id == "hands" or not game.inventory.has(id):
+			continue
+		if old.has(id):
+			next.append(old[id])
+			continue
+		var e: Dictionary = _make_loadout_entry(def)
+		if in_game and int(e["res"]) > 0:
+			e["res"] = int(e["mag"]) * 3
+		next.append(e)
+		changed = true
+	if next.size() != old.size():
+		changed = true
+	weapons = next
+	cur_wep_idx = weapon_index(cur_id)
+	if changed and cur_id != "" and cur_wep_idx < 0:
+		_equip(-1)
+	return changed
 
 func apply_outfit(outfit_id: String) -> void:
 	current_outfit_id = str(GameData.get_outfit(outfit_id)["id"])
@@ -235,16 +269,36 @@ func get_tp_jacket_color() -> Color:
 func get_fp_jacket_color() -> Color:
 	return _fp_rig.get_jacket_color() if _fp_rig != null else Color.WHITE
 
-func select_weapon(idx: int) -> void:
-	if weapons.is_empty():
+# Picking the slot already in hand puts it away and shows bare hands.
+func select_weapon(idx: int, toggle: bool = true) -> void:
+	var target: int = clampi(idx, -1, weapons.size() - 1)
+	if toggle and target == cur_wep_idx:
+		target = -1
+	if game == null or not game.is_playing:
+		_equip(target)
 		return
-	cur_wep_idx = clampi(idx, 0, weapons.size() - 1)
+	cur_wep_idx = target
+	_reload_t = 0.0
+	_swing_t = 0.0
+	_sniper_aim_t = 0.0
+	_swap_t = SWAP_DUR
+	_swap_pending = true
+	stop_emote()
+	reset_idle()
+	if game.sfx != null:
+		game.sfx.play("ui_click", -10.0)
+
+func _equip(idx: int) -> void:
+	cur_wep_idx = clampi(idx, -1, weapons.size() - 1)
+	_swap_pending = false
 	_reload_t = 0.0
 	_swing_t = 0.0
 	_sniper_aim_t = 0.0
 	reset_idle()
-	var w: Dictionary = weapons[cur_wep_idx]
-	var wid: String = str(w["id"])
+	_show_current_weapon()
+
+func _show_current_weapon() -> void:
+	var wid: String = str(current_weapon()["id"])
 	if scoped and GameData.is_melee_weapon(wid):
 		toggle_scope(false)
 	if _tp_rig != null:
@@ -254,8 +308,10 @@ func select_weapon(idx: int) -> void:
 	_sync_camera_mode()
 
 func current_weapon() -> Dictionary:
-	if weapons.is_empty():
-		return _make_loadout_entry(GameData.get_weapon("m4"))
+	if cur_wep_idx < 0 or cur_wep_idx >= weapons.size():
+		if _hands.is_empty():
+			_hands = _make_loadout_entry(GameData.get_weapon("hands"))
+		return _hands
 	return weapons[cur_wep_idx]
 
 func reset_idle() -> void:
@@ -346,21 +402,27 @@ func visibility_factor() -> float:
 		return 0.0
 	return 0.45
 
+# Build mode is simply "the hammer is in hand".
 func toggle_build_mode() -> void:
-	stop_emote()
-	reset_idle()
-	if build_mode:
-		_exit_build_mode()
-	else:
+	var i: int = weapon_index("hammer")
+	if i >= 0:
+		select_weapon(i)
+
+func _exit_build_mode() -> void:
+	build_mode = false
+	if game != null and game.world != null and game.world.structures != null:
+		game.world.structures.set_active(false)
+
+func _refresh_build_mode() -> void:
+	var want: bool = str(current_weapon()["id"]) == "hammer" and not in_vehicle and not swimming and not is_emoting() and _swap_t <= 0.0
+	if want == build_mode:
+		return
+	if want:
 		build_mode = true
 		if game != null and game.world != null and game.world.structures != null:
 			game.world.structures.set_active(true)
-
-func _exit_build_mode() -> void:
-	if build_mode:
-		build_mode = false
-		if game != null and game.world != null and game.world.structures != null:
-			game.world.structures.set_active(false)
+	else:
+		_exit_build_mode()
 
 func _sync_camera_mode() -> void:
 	if _spring_arm == null or camera == null:
@@ -608,6 +670,9 @@ func fire_once() -> void:
 		return
 	stop_emote()
 	reset_idle()
+	if _swap_t > 0.0:
+		return
+	_refresh_build_mode()
 	if build_mode:
 		_place_build_piece()
 		return
@@ -623,6 +688,8 @@ func fire_once() -> void:
 		w["cur"] = int(w["cur"]) - 1
 
 	_fire_cd = float(w["rate"])
+	if wid == "hands":
+		_guard_t = 2.5
 	if wid == "sniper":
 		_sniper_aim_t = 1.40
 	if is_melee:
@@ -747,6 +814,33 @@ func fire_once() -> void:
 	if not is_melee and int(w["cur"]) <= 0:
 		start_reload()
 
+# Head bob, strafe lean, landing dip, sprint FOV and screen shake.
+func _update_camera_motion(delta: float) -> void:
+	var h_spd: float = Vector2(velocity.x, velocity.z).length()
+	var running: float = clampf((h_spd - 6.0) / 2.6, 0.0, 1.0)
+	var amp: float = lerpf(0.045, 0.095, running)
+	if crouching:
+		amp = 0.030
+	elif prone:
+		amp = 0.040
+	if scoped:
+		amp *= 0.15
+	_land_dip = lerpf(_land_dip, 0.0, minf(1.0, delta * 6.0))
+	var sx: float = sin(_bob_phase) * amp * 0.75 * _bob_amt
+	var sy: float = (absf(sin(_bob_phase)) - 0.6) * amp * _bob_amt - _land_dip
+	if _shake_t > 0.0:
+		_shake_t = maxf(0.0, _shake_t - delta * 2.4)
+		sx += randf_range(-1.0, 1.0) * _shake_t * 0.22
+		sy += randf_range(-1.0, 1.0) * _shake_t * 0.22
+	camera.h_offset = sx
+	camera.v_offset = sy
+	var strafe: float = (global_transform.basis.inverse() * velocity).x
+	var lean: float = sin(_bob_phase) * lerpf(0.006, 0.014, running) * _bob_amt - clampf(strafe / 8.0, -1.0, 1.0) * 0.022
+	camera.rotation.z = lerpf(camera.rotation.z, 0.0 if scoped else lean, minf(1.0, delta * 12.0))
+	if not scoped:
+		var base_fov: float = game.settings.fov if game.settings != null else 72.0
+		camera.fov = lerpf(camera.fov, base_fov + 8.0 * running, minf(1.0, delta * 5.0))
+
 func _update_build_preview() -> void:
 	if game == null or game.world == null or game.world.structures == null:
 		return
@@ -813,6 +907,14 @@ func _physics_process(delta: float) -> void:
 			w["cur"] = int(w["cur"]) + take
 			w["res"] = int(w["res"]) - take
 
+	if _swap_t > 0.0:
+		_swap_t = maxf(0.0, _swap_t - delta)
+		if _swap_pending and _swap_t <= SWAP_DUR * 0.5:
+			_swap_pending = false
+			_show_current_weapon()
+	_guard_t = maxf(0.0, _guard_t - delta)
+	_refresh_build_mode()
+
 	if fire_held and not build_mode and not is_rolling():
 		var w: Dictionary = current_weapon()
 		if bool(w["auto"]) and _fire_cd <= 0.0 and _reload_t <= 0.0:
@@ -844,13 +946,7 @@ func _physics_process(delta: float) -> void:
 	_cam_pivot.position.y = lerpf(_cam_pivot.position.y, target_eye_y, minf(1.0, delta * 14.0))
 	_cam_pivot.rotation.x = _pitch
 
-	if _shake_t > 0.0:
-		_shake_t = maxf(0.0, _shake_t - delta * 2.4)
-		camera.h_offset = randf_range(-1.0, 1.0) * _shake_t * 0.22
-		camera.v_offset = randf_range(-1.0, 1.0) * _shake_t * 0.22
-	else:
-		camera.h_offset = 0.0
-		camera.v_offset = 0.0
+	_update_camera_motion(delta)
 
 	_recoil_kick = lerpf(_recoil_kick, 0.0, minf(1.0, delta * 14.0))
 
@@ -908,6 +1004,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y = lerpf(velocity.y, _swim_vertical(eff_move, 4.6 if want_sprint else 3.0), minf(1.0, delta * 6.0))
 	elif is_on_floor():
 		if _was_airborne:
+			_land_dip = clampf((_air_peak_y - global_position.y) * 0.09, 0.03, 0.30)
 			evaluate_landing(_air_start_y, global_position.y)
 			_was_airborne = false
 		_air_start_y = global_position.y
@@ -953,23 +1050,25 @@ func _physics_process(delta: float) -> void:
 	if want_sprint and h_spd > 6.0 and is_on_floor() and _noise_cd <= 0.0:
 		_noise_cd = 0.4
 		game.emit_noise(global_position, 16.0)
-	if is_on_floor() and h_spd > 1.0 and not is_rolling() and not prone:
-		_step_cd -= delta
-		if _step_cd <= 0.0:
-			_step_cd = clampf(0.56 - h_spd * 0.032, 0.25, 0.52)
-			if game != null and game.sfx != null and game.world != null:
-				var step_snd: String = "step_grass"
-				if game.world.road_dist(global_position.x, global_position.z) < 5.5:
-					step_snd = "step_concrete"
-				else:
-					var bio: String = game.world.get_biome_at(global_position.x, global_position.z)
-					if bio == "snow":
-						step_snd = "step_snow"
-					elif bio == "desert":
-						step_snd = "step_sand"
-				game.sfx.play(step_snd, -12.0 if crouching else -8.0, 0.14)
-	else:
-		_step_cd = 0.08
+	var prev_phase: float = _bob_phase
+	var grounded_move: bool = is_on_floor() and h_spd > 0.5 and not swimming and not is_rolling()
+	if grounded_move:
+		var rate: float = (3.0 + h_spd * 2.0) if prone else (4.6 + h_spd * 1.35)
+		_bob_phase = fposmod(_bob_phase + delta * rate, TAU)
+	_bob_amt = lerpf(_bob_amt, 1.0 if grounded_move else 0.0, minf(1.0, delta * 8.0))
+	# A footstep lands every half stride, in time with the legs and the camera.
+	if grounded_move and h_spd > 1.0 and not prone and int(prev_phase / PI) != int(_bob_phase / PI):
+		if game != null and game.sfx != null and game.world != null:
+			var step_snd: String = "step_grass"
+			if game.world.road_dist(global_position.x, global_position.z) < 5.5:
+				step_snd = "step_concrete"
+			else:
+				var bio: String = game.world.get_biome_at(global_position.x, global_position.z)
+				if bio == "snow":
+					step_snd = "step_snow"
+				elif bio == "desert":
+					step_snd = "step_sand"
+			game.sfx.play(step_snd, -12.0 if crouching else -8.0, 0.14)
 	var inspect_u: float = 0.0
 	var is_still: bool = is_on_floor() and h_spd < 0.25 and not fire_held and _reload_t <= 0.0 and not scoped and not is_rolling() and not is_emoting() and _swing_t <= 0.0
 	if is_still:
@@ -990,6 +1089,18 @@ func _physics_process(delta: float) -> void:
 	var swing_u: float = clampf(_swing_t / _swing_dur, 0.0, 1.0) if _swing_t > 0.0 else 0.0
 	var reload_u: float = clampf(1.0 - (_reload_t / _reload_total), 0.0, 1.0) if _reload_t > 0.0 else 0.0
 	var sniper_aiming: bool = scoped or (_sniper_aim_t > 0.0) or crouching or fire_held
+	var stow: float = sin((1.0 - _swap_t / SWAP_DUR) * PI) if _swap_t > 0.0 else 0.0
+	var local_v: Vector3 = global_transform.basis.inverse() * velocity
+	var move_local := Vector2(local_v.x, -local_v.z)
+	move_local = move_local.normalized() if move_local.length() > 0.3 else Vector2(0.0, 1.0)
+	for rig in [_tp_rig, _fp_rig]:
+		if rig != null:
+			rig.stow = stow
+			rig.sprinting = want_sprint and not fire_held and not scoped
+			rig.ext_phase = _bob_phase
+			rig.move_local = move_local
+			rig.guard = _guard_t > 0.0
+			rig.pose_prone = prone
 
 	if _tp_rig != null:
 		# Prone or swimming: lay the whole body face-down, centred over the capsule.

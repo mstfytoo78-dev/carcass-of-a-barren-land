@@ -101,6 +101,8 @@ var in_lobby: bool = true
 var is_playing: bool = false
 var in_vehicle: bool = false
 var kills: int = 0
+var deaths: int = 0 # times the zombies got me, per world
+var voice = null
 var wave: int = 1
 var day_num: int = 1
 var physics_engine_name: String = "Jolt Physics"
@@ -123,6 +125,7 @@ func _ready() -> void:
 	profile = PlayerProfile.new()
 	world_saves = WorldSaveManager.new()
 	inventory = SurvivalInventory.new()
+	inventory.changed.connect(_queue_loadout_sync)
 	inv = Inventory.new(inventory)
 
 	cloud = CloudServices.new()
@@ -457,6 +460,7 @@ func enter_world(world_id: String) -> void:
 		wdata = world_saves.create_world(world_saves.next_default_name(), "", true)
 	active_world = wdata
 	kills = int(active_world.get("kills", 0))
+	deaths = int(active_world.get("deaths", 0))
 	wave = maxi(1, int(active_world.get("wave", 1)))
 	day_num = maxi(1, int(active_world.get("day", 1)))
 	_time_of_day = float(active_world.get("time_of_day", 0.20))
@@ -478,6 +482,13 @@ func enter_world(world_id: String) -> void:
 		inventory.load_dict(inv_saved)
 	else:
 		inventory.reset_starter_kit()
+		active_world["loadout_v"] = 2
+	if int(active_world.get("loadout_v", 1)) < 2:
+		# Worlds from before 1.8.2.G carried every gun for free; keep them.
+		for id in ["m4", "rifle", "sniper", "shotgun", "m60", "pistol", "machete", "axe"]:
+			if not inventory.has(id):
+				inventory.add(id, 1)
+		active_world["loadout_v"] = 2
 	if world_map != null:
 		world_map.has_waypoint = false
 		world_map.load_saved_places(active_world.get("saved_places", []))
@@ -550,6 +561,7 @@ func save_current_world() -> void:
 	if active_world.is_empty() or world_saves == null:
 		return
 	active_world["kills"] = kills
+	active_world["deaths"] = deaths
 	active_world["wave"] = wave
 	active_world["day"] = day_num
 	active_world["time_of_day"] = _time_of_day
@@ -642,6 +654,21 @@ func start_game() -> void:
 		hud.show_pause(false)
 		hud.show_death(false)
 
+var _loadout_dirty: bool = false
+
+func _queue_loadout_sync() -> void:
+	if not _loadout_dirty:
+		_loadout_dirty = true
+		_sync_loadout.call_deferred()
+
+func _sync_loadout() -> void:
+	_loadout_dirty = false
+	if player != null and player.sync_loadout() and hud != null:
+		hud.rebuild_hotbar()
+
+func open_chat() -> void:
+	pass
+
 func open_world_map() -> void:
 	if in_lobby or world_map == null:
 		return
@@ -707,16 +734,10 @@ func consume_item(item_id: String) -> bool:
 func equip_survival_weapon(wep_id: String) -> void:
 	if player == null:
 		return
-	for i in range(player.weapons.size()):
-		if str(player.weapons[i]["id"]) == wep_id:
-			player.select_weapon(i)
-			return
-	var gdef: Dictionary = GameData.get_weapon(wep_id)
-	if str(gdef["id"]) == wep_id:
-		player.weapons.append(player._make_loadout_entry(gdef))
-		player.select_weapon(player.weapons.size() - 1)
-		if hud != null:
-			hud.rebuild_hotbar()
+	_sync_loadout()
+	var i: int = player.weapon_index(wep_id)
+	if i >= 0:
+		player.select_weapon(i, false)
 
 func trade_offer(off: Dictionary) -> bool:
 	var mode: String = str(off["mode"])
@@ -807,10 +828,6 @@ func action_toggle_build() -> void:
 	if player == null or in_vehicle:
 		return
 	player.toggle_build_mode()
-	if player.build_mode:
-		hud.show_toast("وضع البناء — اختر قطعة ومادة ثم اضغط زر الإطلاق للتثبيت!", 2.4)
-	else:
-		hud.show_toast("عدت لوضع القتال")
 
 func action_build_cycle_piece(dir: int = 1) -> void:
 	if world == null or world.structures == null:
@@ -956,6 +973,7 @@ func damage_player(amt: float, by: ZombieAI = null) -> void:
 	if sfx != null: sfx.play("hurt", -4.0)
 	if player.hp <= 0.0:
 		is_playing = false
+		deaths += 1
 		save_current_world()
 		if is_instance_valid(by):
 			_play_death_scene(by)
