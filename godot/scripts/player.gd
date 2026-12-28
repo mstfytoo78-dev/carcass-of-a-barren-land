@@ -11,6 +11,8 @@ class_name PlayerController
 
 const ROLL_DUR: float = 0.62
 const INSPECT_DUR: float = 3.2
+const SWIM_DEPTH: float = 1.35 # feet below the surface when floating
+const BREATH_SECONDS: float = 35.0
 
 var game = null
 
@@ -28,6 +30,12 @@ var fire_held: bool = false
 var crouching: bool = false
 var prone: bool = false
 var _noise_cd: float = 0.0
+var swimming: bool = false
+var head_under: bool = false
+var breath: float = 100.0
+var swim_up_held: bool = false
+var swim_down_held: bool = false
+var _drown_t: float = 0.0
 var third_person: bool = true
 var scoped: bool = false
 var in_vehicle: bool = false
@@ -296,6 +304,8 @@ func toggle_view() -> void:
 	_sync_camera_mode()
 
 func toggle_scope(force_val: Variant = null) -> void:
+	if swimming:
+		return
 	var want: bool = (not scoped) if force_val == null else bool(force_val)
 	var wid: String = str(current_weapon()["id"])
 	if want and GameData.is_melee_weapon(wid):
@@ -314,6 +324,8 @@ func toggle_crouch() -> void:
 	_apply_stance()
 
 func toggle_prone() -> void:
+	if swimming:
+		return
 	if in_vehicle or hp <= 0.0 or is_rolling():
 		return
 	stop_emote()
@@ -388,8 +400,90 @@ func look_delta(dx: float, dy: float) -> void:
 	_yaw -= dx * sens
 	_pitch = clampf(_pitch - dy * sens, -1.32, 1.32)
 
+func jump_down() -> void:
+	if swimming:
+		swim_up_held = true
+	else:
+		jump()
+
+func jump_up() -> void:
+	swim_up_held = false
+
+func crouch_down() -> void:
+	if swimming:
+		swim_down_held = true
+	else:
+		toggle_crouch()
+
+func crouch_up() -> void:
+	swim_down_held = false
+
+# Moves without the landing check mistaking the jump in height for a fall.
+func teleport_to(pos: Vector3) -> void:
+	global_position = pos
+	velocity = Vector3.ZERO
+	_was_airborne = false
+	_air_start_y = pos.y
+	_air_peak_y = pos.y
+	_last_flat_pos = Vector2(pos.x, pos.z)
+
+func _update_swim_state() -> void:
+	var p: Vector3 = global_position
+	var depth: float = WorldBuilder.WATER_Y - game.world.terrain.get_height(p.x, p.z) if game.world != null and game.world.terrain != null and not game.in_cave else 0.0
+	var sink: float = WorldBuilder.WATER_Y - p.y
+	var now: bool = (depth > 1.05 and sink > 0.6) if swimming else (depth > 1.3 and sink > 1.05)
+	if now != swimming:
+		swimming = now
+		if swimming:
+			if prone:
+				toggle_prone()
+			if crouching:
+				toggle_crouch()
+			scoped = false
+			_sync_camera_mode()
+			if velocity.y < -3.0:
+				velocity.y *= 0.3
+		else:
+			swim_up_held = false
+			swim_down_held = false
+	head_under = swimming and p.y + 1.55 < WorldBuilder.WATER_Y
+
+func _swim_vertical(move: Vector2, spd: float) -> float:
+	var y: float = global_position.y
+	var float_y: float = WorldBuilder.WATER_Y - SWIM_DEPTH
+	var kb: Dictionary = game.settings.keybinds if game.settings != null else {}
+	var up: bool = swim_up_held or Input.is_physical_key_pressed(int(kb.get("jump", KEY_SPACE)))
+	var down: bool = swim_down_held or Input.is_physical_key_pressed(int(kb.get("crouch", KEY_C)))
+	var vy: float
+	if up:
+		vy = 2.8
+	elif down:
+		vy = -2.6
+	elif -move.y > 0.2 and (head_under or _pitch < -0.45):
+		# Swim where the camera looks.
+		vy = sin(_pitch) * spd * -move.y
+	elif y < float_y - 0.5:
+		vy = 0.7
+	else:
+		vy = (float_y - y) * 4.0
+	if y >= float_y and vy > 0.0:
+		vy = (float_y - y) * 4.0
+	return vy
+
+func _update_breath(delta: float) -> void:
+	if not head_under:
+		breath = minf(100.0, breath + delta * 40.0)
+		_drown_t = 0.0
+		return
+	breath = maxf(0.0, breath - delta * 100.0 / BREATH_SECONDS)
+	if breath <= 0.0:
+		_drown_t -= delta
+		if _drown_t <= 0.0:
+			_drown_t = 1.0
+			game.damage_player(9.0)
+
 func jump() -> void:
-	if in_vehicle or hp <= 0.0 or is_rolling():
+	if in_vehicle or hp <= 0.0 or is_rolling() or swimming:
 		return
 	stop_emote()
 	reset_idle()
@@ -420,6 +514,8 @@ func start_reload() -> void:
 		game.sfx.play("reload", -3.0)
 
 func throw_grenade() -> void:
+	if swimming:
+		return
 	if in_vehicle or hp <= 0.0 or _grenades <= 0 or game == null:
 		return
 	stop_emote()
@@ -506,6 +602,8 @@ func trigger_roll() -> void:
 		game.sfx.play("roll", -3.0, 0.08)
 
 func fire_once() -> void:
+	if swimming:
+		return
 	if in_vehicle or hp <= 0.0 or is_rolling():
 		return
 	stop_emote()
@@ -578,7 +676,7 @@ func fire_once() -> void:
 				var sc: float = float(z.get("scale_mult"))
 				var is_head: bool = hit_pos.y >= z.global_position.y + 1.36 * sc
 				var final_dmg: float = dmg * (2.5 if is_head else 1.0)
-				z.call("take_damage", final_dmg, is_head, ray_dir * imp_mag, hit_pos)
+				z.call("take_damage", final_dmg, is_head, ray_dir * imp_mag, hit_pos, wid)
 				any_hit = true
 				if is_head:
 					any_head = true
@@ -773,6 +871,8 @@ func _physics_process(delta: float) -> void:
 	var eff_move: Vector2 = move_input
 	if auto_run and eff_move.length() < 0.15:
 		eff_move = Vector2(0.0, -1.0)
+	_update_swim_state()
+	_update_breath(delta)
 	var want_sprint: bool = (sprint_pressed or auto_run) and eff_move.y < -0.2 and not crouching and not prone and stamina > 4.0
 	if want_sprint and Vector2(velocity.x, velocity.z).length() > 2.5:
 		stamina = maxf(0.0, stamina - delta * 11.5)
@@ -784,12 +884,14 @@ func _physics_process(delta: float) -> void:
 		hp = maxf(1.0, hp - delta * 1.4)
 
 	# Jolt CharacterBody3D locomotion + Lake Swimming buoyancy
-	var in_water: bool = global_position.y < WorldBuilder.WATER_Y - 0.5
+	var in_water: bool = swimming or (global_position.y < WorldBuilder.WATER_Y - 0.5 and not game.in_cave)
 	if roll_u > 0.0:
 		velocity.x = _roll_dir.x * 5.2
 		velocity.z = _roll_dir.z * 5.2
 	else:
 		var spd: float = 3.2 if (crouching or in_water) else (8.6 if want_sprint else 5.8)
+		if swimming:
+			spd = 4.6 if want_sprint else 3.0
 		if prone:
 			spd = 1.3
 		var fwd_vec := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
@@ -801,9 +903,9 @@ func _physics_process(delta: float) -> void:
 		velocity.x = lerpf(velocity.x, wish.x * spd, minf(1.0, delta * accel))
 		velocity.z = lerpf(velocity.z, wish.z * spd, minf(1.0, delta * accel))
 
-	if in_water:
+	if swimming:
 		_was_airborne = false
-		velocity.y = lerpf(velocity.y, (WorldBuilder.WATER_Y - 0.85 - global_position.y) * 5.5, minf(1.0, delta * 8.0))
+		velocity.y = lerpf(velocity.y, _swim_vertical(eff_move, 4.6 if want_sprint else 3.0), minf(1.0, delta * 6.0))
 	elif is_on_floor():
 		if _was_airborne:
 			evaluate_landing(_air_start_y, global_position.y)
@@ -890,14 +992,30 @@ func _physics_process(delta: float) -> void:
 	var sniper_aiming: bool = scoped or (_sniper_aim_t > 0.0) or crouching or fire_held
 
 	if _tp_rig != null:
-		# Prone: lay the whole body face-down, centred over the capsule.
-		var lay: float = minf(1.0, delta * 10.0)
-		_tp_rig.rotation.x = lerpf(_tp_rig.rotation.x, -PI * 0.5 if prone else 0.0, lay)
-		_tp_rig.position = _tp_rig.position.lerp(Vector3(0.0, 0.22, 0.85) if prone else Vector3.ZERO, lay)
-		_tp_rig.update_full_body(
-			delta, h_spd * (0.6 if prone else 1.0), is_on_floor(), crouching, 0.0 if prone else _pitch, _recoil_kick,
-			swing_u, sniper_aiming, roll_u, inspect_u, _inspect_style, reload_u
-		)
+		# Prone or swimming: lay the whole body face-down, centred over the capsule.
+		var lay: float = minf(1.0, delta * 8.0)
+		var flat: float = -PI * 0.5 if prone else 0.0
+		var off: Vector3 = Vector3(0.0, 0.22, 0.85) if prone else Vector3.ZERO
+		if swimming:
+			# Upright treading when still; stretched out along the stroke when
+			# moving, tipping up or down with the dive.
+			var stroke: float = clampf(velocity.length() / 1.6, 0.0, 1.0)
+			var tilt: float = clampf(atan2(velocity.y, maxf(0.5, h_spd)), -1.2, 1.2) if head_under else 0.0
+			flat = (-PI * 0.47 + tilt) * stroke
+			# At the surface the stretched body rides on top of the water.
+			var ride: float = 1.05 if head_under else lerpf(1.05, 1.36, stroke)
+			off = Vector3(0.0, ride, 0.0) - Basis(Vector3.RIGHT, flat) * Vector3(0.0, 1.05, 0.0)
+		_tp_rig.rotation.x = lerpf(_tp_rig.rotation.x, flat, lay)
+		_tp_rig.position = _tp_rig.position.lerp(off, lay)
+		if swimming:
+			_tp_rig.update_swim(delta, clampf(velocity.length() / 1.6, 0.0, 1.0))
+		else:
+			_tp_rig.update_full_body(
+				delta, h_spd * (0.6 if prone else 1.0), is_on_floor(), crouching, 0.0 if prone else _pitch, _recoil_kick,
+				swing_u, sniper_aiming, roll_u, inspect_u, _inspect_style, reload_u
+			)
+	if _fp_rig != null:
+		_fp_rig.position.y = lerpf(_fp_rig.position.y, -0.7 if swimming else 0.0, minf(1.0, delta * 8.0))
 	if _fp_rig != null and _fp_rig.visible:
 		_fp_rig.update_fp_arms(
 			delta, h_spd, _recoil_kick, swing_u, sniper_aiming, inspect_u, _inspect_style, reload_u

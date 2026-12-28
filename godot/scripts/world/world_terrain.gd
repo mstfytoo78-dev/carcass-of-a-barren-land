@@ -69,6 +69,10 @@ func height(x: float, z: float) -> float:
 		var d: float = sqrt(dx * dx + dz * dz)
 		if d < s.r + 10.0:
 			h = lerpf(s.h, h, smoothstep(s.r, s.r + 10.0, d))
+	for cs in cave_sites:
+		var front: float = Vector2(x - cs.x - sin(cs.rot) * 4.0, z - cs.z - cos(cs.rot) * 4.0).length()
+		if front < 14.0:
+			h = lerpf(cs.h - 0.05, h, smoothstep(6.5, 14.0, front))
 	return h
 
 func biome_weights(x: float, z: float) -> Vector2:
@@ -196,7 +200,22 @@ func _pick_caves() -> void:
 		if ok and h < WATER + 2.0:
 			ok = false
 		if ok:
-			cave_sites.append({"x": cx, "z": cz, "rot": rot, "h": h})
+			cave_sites.append({"x": cx, "z": cz, "rot": _open_side(cx, cz, h, rot), "h": h})
+
+# Turns a cave mouth toward whichever side the ground rises least.
+func _open_side(x: float, z: float, h: float, first: float) -> float:
+	var best: float = first
+	var least := 1e9
+	for i in 8:
+		var a: float = first + i * PI * 0.25
+		var cost := 0.0
+		for k in [4.0, 8.0, 12.0, 16.0]:
+			var d: float = height(x + sin(a) * k, z + cos(a) * k) - h
+			cost += d * 2.0 if d > 0.0 else -d
+		if cost < least:
+			least = cost
+			best = a
+	return best
 
 func get_height(x: float, z: float) -> float:
 	var fx: float = clampf((x + HALF) / cell, 0.0, N - 0.0001)
@@ -245,7 +264,7 @@ func vertex_color(x: float, z: float, h: float, slope_v: float) -> Color:
 	if desert > 0.01:
 		tmp = tmp.lerp(Color.html("#dcc17e").lerp(Color.html("#c89f58"), nv), desert)
 	if snow > 0.01:
-		tmp = tmp.lerp(Color.html("#c3d1e0"), snow * 0.96)
+		tmp = tmp.lerp(Color.html("#d2d8e0"), snow * 0.96)
 	var dirt := Color.html("#6b5236")
 	var rd: float = road_dist(x, z)
 	tmp = tmp.lerp(dirt, (1.0 - smoothstep(5.0, 8.0, rd)) * (1.0 - snow * 0.5))
@@ -261,7 +280,7 @@ func vertex_color(x: float, z: float, h: float, slope_v: float) -> Color:
 		rock = Color.html("#b27345")
 	tmp = tmp.lerp(rock, smoothstep(0.5, 0.85, slope_v))
 	tmp = tmp.lerp(rock, smoothstep(38.0, 50.0, h) * 0.75)
-	tmp = tmp.lerp(Color.html("#c9d6e4"), smoothstep(58.0, 70.0, h))
+	tmp = tmp.lerp(Color.html("#e4e9ef"), smoothstep(58.0, 70.0, h))
 	tmp = tmp.lerp(Color.html("#c2b280"), (1.0 - smoothstep(WATER + 0.8, WATER + 2.0, h)) * (1.0 - snow * 0.5))
 	tmp = tmp.lerp(Color.html("#4d4433"), 1.0 - smoothstep(WATER - 2.0, WATER, h))
 	return tmp
@@ -309,7 +328,10 @@ func build_road_meshes() -> Array:
 		var lift: float = 0.12 if axis == "A" else 0.14
 		var verts := PackedVector3Array()
 		var idx := PackedInt32Array()
+		var uvs := PackedVector2Array()
 		var k := 0
+		var run := 0.0
+		var last := Vector2.ZERO
 		var t := -HALF
 		while t <= HALF:
 			var x: float
@@ -337,6 +359,11 @@ func build_road_meshes() -> Array:
 				var pz: float = z + nz * off
 				verts.append(Vector3(px, get_height(px, pz) + lift, pz))
 			if k > 0:
+				run += last.distance_to(Vector2(x, z))
+			last = Vector2(x, z)
+			for s in 3:
+				uvs.append(Vector2(s * 0.5, run))
+			if k > 0:
 				var b: int = (k - 1) * 3
 				var c: int = k * 3
 				for s in 2:
@@ -348,6 +375,7 @@ func build_road_meshes() -> Array:
 		var arr := []
 		arr.resize(Mesh.ARRAY_MAX)
 		arr[Mesh.ARRAY_VERTEX] = verts
+		arr[Mesh.ARRAY_TEX_UV] = uvs
 		arr[Mesh.ARRAY_INDEX] = idx
 		var m := ArrayMesh.new()
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
@@ -356,3 +384,12 @@ func build_road_meshes() -> Array:
 		st.generate_normals()
 		out.append(st.commit())
 	return out
+
+# How deep the ground lies under the water line, for colouring the water.
+func water_depth_texture() -> ImageTexture:
+	var img := Image.create(N + 1, N + 1, false, Image.FORMAT_R8)
+	for j in N + 1:
+		for i in N + 1:
+			var d: float = clampf((WATER - heights[j * (N + 1) + i]) / 7.0, 0.0, 1.0)
+			img.set_pixel(i, j, Color(d, 0.0, 0.0))
+	return ImageTexture.create_from_image(img)

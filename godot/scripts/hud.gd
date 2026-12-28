@@ -489,11 +489,11 @@ func _build_gameplay_hud() -> void:
 	_reg_foot("scope", b_scope, 68.0, 68.0)
 
 	var b_jump := _add_touch_btn(_foot_group, "jump", "", "jump", [0.78, 0.84, 0.78, 0.84], [-34, -34, 34, 34],
-		Color(0.10, 0.14, 0.22, 0.72), Color(0.75, 0.88, 1.0, 0.65), 14, func(): game.player.jump(), Callable(), 34)
+		Color(0.10, 0.14, 0.22, 0.72), Color(0.75, 0.88, 1.0, 0.65), 14, func(): game.player.jump_down(), func(): game.player.jump_up(), 34)
 	_reg_foot("jump", b_jump, 68.0, 68.0)
 
 	var b_crouch := _add_touch_btn(_foot_group, "crouch", "", "crouch", [0.66, 0.56, 0.66, 0.56], [-30, -30, 30, 30],
-		Color(0.10, 0.14, 0.22, 0.72), Color(0.95, 0.76, 0.28, 0.65), 14, func(): game.player.toggle_crouch(), Callable(), 30)
+		Color(0.10, 0.14, 0.22, 0.72), Color(0.95, 0.76, 0.28, 0.65), 14, func(): game.player.crouch_down(), func(): game.player.crouch_up(), 30)
 	_reg_foot("crouch", b_crouch, 60.0, 60.0)
 
 	var b_prone := _add_touch_btn(_foot_group, "prone", "", "prone", [0.67, 0.72, 0.67, 0.72], [-30, -30, 30, 30],
@@ -903,6 +903,14 @@ func show_pause(flag: bool) -> void:
 		_scope_overlay.visible = false
 		_release_all_touches()
 
+# Clears the controls for a cutscene; show_death still works on top of it.
+func hide_for_cinematic() -> void:
+	if _hud_group != null: _hud_group.visible = false
+	if _scope_overlay != null: _scope_overlay.visible = false
+	if _emote_bar != null: _emote_bar.visible = false
+	if _pause_overlay != null: _pause_overlay.visible = false
+	_release_all_touches()
+
 func show_death(flag: bool) -> void:
 	if _death_overlay != null: _death_overlay.visible = flag
 	if flag:
@@ -1139,12 +1147,15 @@ func _process(delta: float) -> void:
 		_tex_squad_av.texture = IconGen.get_icon(game.profile.avatar_icon)
 
 	# 2. Update Day/Clock/Biome/FPS + Circular Minimap redraw (15 Hz smooth)
-	var hr_f: float = fmod(game._time_of_day * 24.0 + 4.0, 24.0)
+	_update_breath_label()
+	var hr_f: float = game.clock_hour()
 	var hr: int = int(floor(hr_f))
 	var mn: int = int(floor((hr_f - float(hr)) * 60.0))
-	var ppos: Vector3 = game.get_target_position()
+	var ppos: Vector3 = game.map_position()
 	var bio_id: String = game.world.get_biome_at(ppos.x, ppos.z) if game.world != null else "forest"
 	var bio_ar: String = game.world.get_biome_name_ar(ppos.x, ppos.z) if game.world != null else "الغابة"
+	if game.in_cave:
+		bio_ar = "الكهف"
 	_lbl_day_time.text = "اليوم %d • %02d:%02d" % [game.day_num, hr, mn]
 	_lbl_biome_fps.text = "FPS %d • %d • %s" % [int(Engine.get_frames_per_second()), game.kills, bio_ar]
 	_tex_time_ic.texture = IconGen.get_icon("moon" if game.is_night() else "sun")
@@ -1218,3 +1229,29 @@ func _process(delta: float) -> void:
 				pnl.add_theme_stylebox_override("panel", _sb_hotbar_active)
 			elif not bool(hb["pressed"]):
 				pnl.add_theme_stylebox_override("panel", hb["sb_idle"])
+
+var _lbl_breath: Label
+
+func _update_breath_label() -> void:
+	var p: PlayerController = game.player
+	var show: bool = p.swimming and (p.head_under or p.breath < 99.0)
+	if _lbl_breath == null:
+		if not show:
+			return
+		_lbl_breath = Label.new()
+		_lbl_breath.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		_lbl_breath.offset_left = -160.0
+		_lbl_breath.offset_right = 160.0
+		_lbl_breath.offset_top = 128.0
+		_lbl_breath.offset_bottom = 160.0
+		_lbl_breath.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_lbl_breath.add_theme_font_size_override("font_size", 22)
+		_lbl_breath.add_theme_constant_override("outline_size", 6)
+		_lbl_breath.add_theme_color_override("font_outline_color", Color.BLACK)
+		_lbl_breath.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_root.add_child(_lbl_breath)
+	_lbl_breath.visible = show
+	if show:
+		var n: int = int(ceil(p.breath / 10.0))
+		_lbl_breath.text = "النَّفَس  %d%%" % int(ceil(p.breath))
+		_lbl_breath.add_theme_color_override("font_color", Color(1.0, 0.35, 0.3) if n <= 3 else Color(0.55, 0.85, 1.0))

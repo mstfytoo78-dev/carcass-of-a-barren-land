@@ -88,8 +88,8 @@ func _build_chassis() -> void:
 	col_cab.position = Vector3(0.0, 1.24, -0.15)
 	add_child(col_cab)
 
-	var mat_body := _mk_mat(Color(0.20, 0.27, 0.20), 0.52, 0.30) # Tactical Olive Drab
-	var mat_dark := _mk_mat(Color(0.11, 0.13, 0.15), 0.70, 0.45)
+	var mat_body := _mk_mat(Color(0.33, 0.41, 0.30), 0.52, 0.15) # Tactical Olive Drab
+	var mat_dark := _mk_mat(Color(0.20, 0.22, 0.25), 0.70, 0.20)
 	var mat_glass := _mk_mat(Color(0.10, 0.18, 0.24), 0.14, 0.75)
 	var mat_head := _mk_mat(Color(1.0, 0.96, 0.80), 0.2, 0.1, Color(1.0, 0.94, 0.75))
 
@@ -232,7 +232,7 @@ func _on_body_hit(body: Node3D) -> void:
 		return
 	if body.get_meta("is_zombie", false) and body.has_method("take_damage"):
 		var imp: Vector3 = linear_velocity * 22.0 + Vector3(0.0, 190.0 + spd * 15.0, 0.0)
-		body.call("take_damage", 999.0, false, imp, body.global_position + Vector3(0.0, 1.0, 0.0))
+		body.call("take_damage", 999.0, false, imp, body.global_position + Vector3(0.0, 1.0, 0.0), "vehicle")
 	elif body.get_meta("explosive_barrel", false) and spd > 7.5:
 		if game != null and game.world != null:
 			game.world.damage_barrel(body as RigidBody3D, 999.0)

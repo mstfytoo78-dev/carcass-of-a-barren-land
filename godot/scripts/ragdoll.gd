@@ -10,16 +10,16 @@ const MAX_RAGDOLLS: int = 10
 var _life: float = 18.0
 var _bodies: Dictionary = {}
 
-static func spawn(parent: Node, origin: Vector3, yaw: float, scale_mult: float, colors: Dictionary, hit_part: String, impulse: Vector3, hit_offset: Vector3 = Vector3.ZERO) -> ZombieRagdoll:
+static func spawn(parent: Node, origin: Vector3, yaw: float, scale_mult: float, colors: Dictionary, hit_part: String, impulse: Vector3, hit_offset: Vector3 = Vector3.ZERO, sever: String = "") -> ZombieRagdoll:
 	# Prune oldest ragdolls to stay locked at 60 FPS on mobile
 	while _active_ragdolls.size() >= MAX_RAGDOLLS:
-		var old: ZombieRagdoll = _active_ragdolls.pop_front()
+		var old = _active_ragdolls.pop_front()
 		if is_instance_valid(old):
 			old.queue_free()
 
 	var rd := ZombieRagdoll.new()
 	parent.add_child(rd)
-	rd._build(origin, yaw, scale_mult, colors, hit_part, impulse, hit_offset)
+	rd._build(origin, yaw, scale_mult, colors, hit_part, impulse, hit_offset, sever)
 	_active_ragdolls.append(rd)
 	return rd
 
@@ -75,7 +75,7 @@ func _add_joint(body_a: RigidBody3D, body_b: RigidBody3D, world_anchor: Vector3,
 	j.node_a = j.get_path_to(body_a)
 	j.node_b = j.get_path_to(body_b)
 
-func _build(origin: Vector3, yaw: float, sc: float, colors: Dictionary, hit_part: String, impulse: Vector3, hit_offset: Vector3) -> void:
+func _build(origin: Vector3, yaw: float, sc: float, colors: Dictionary, hit_part: String, impulse: Vector3, hit_offset: Vector3, sever: String = "") -> void:
 	var rot := Basis(Vector3.UP, yaw)
 	var mat_skin := _make_mat(colors.get("skin", Color(0.36, 0.48, 0.34)), 0.78)
 	var mat_shirt := _make_mat(colors.get("shirt", Color(0.24, 0.28, 0.25)), 0.88)
@@ -88,9 +88,14 @@ func _build(origin: Vector3, yaw: float, sc: float, colors: Dictionary, hit_part
 	var leg_l := _add_limb("leg_l", Vector3(-0.14 * sc, 0.42 * sc, 0.0), Vector3(0.17, 0.76, 0.18) * sc, 9.5 * sc, mat_pants, rot, origin)
 	var leg_r := _add_limb("leg_r", Vector3(0.14 * sc, 0.42 * sc, 0.0), Vector3(0.17, 0.76, 0.18) * sc, 9.5 * sc, mat_pants, rot, origin)
 
-	_add_joint(torso, head, origin + rot * Vector3(0.0, 1.43 * sc, 0.0), 42.0, 35.0)
-	_add_joint(torso, arm_l, origin + rot * Vector3(-0.27 * sc, 1.36 * sc, 0.0), 85.0, 50.0)
-	_add_joint(torso, arm_r, origin + rot * Vector3(0.27 * sc, 1.36 * sc, 0.0), 85.0, 50.0)
+	# A severed limb (from a heavy melee swing, an explosion or a roadkill) is left
+	# without its joint, so it flies free of the body instead of staying attached.
+	if sever != "head":
+		_add_joint(torso, head, origin + rot * Vector3(0.0, 1.43 * sc, 0.0), 42.0, 35.0)
+	if sever != "arm_l":
+		_add_joint(torso, arm_l, origin + rot * Vector3(-0.27 * sc, 1.36 * sc, 0.0), 85.0, 50.0)
+	if sever != "arm_r":
+		_add_joint(torso, arm_r, origin + rot * Vector3(0.27 * sc, 1.36 * sc, 0.0), 85.0, 50.0)
 	_add_joint(torso, leg_l, origin + rot * Vector3(-0.14 * sc, 0.80 * sc, 0.0), 75.0, 30.0)
 	_add_joint(torso, leg_r, origin + rot * Vector3(0.14 * sc, 0.80 * sc, 0.0), 75.0, 30.0)
 
@@ -107,6 +112,17 @@ func _build(origin: Vector3, yaw: float, sc: float, colors: Dictionary, hit_part
 		arm_l.apply_impulse(imp * 0.05)
 		arm_r.apply_impulse(imp * 0.05)
 
+	if sever != "" and _bodies.has(sever):
+		var limb: RigidBody3D = _bodies[sever]
+		var away: Vector3 = (limb.global_position - torso.global_position)
+		away = (away if away.length() > 0.01 else Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0))).normalized()
+		limb.apply_central_impulse(away * 260.0 * sc + Vector3(0.0, 95.0 * sc, 0.0))
+		var owner: Node = get_parent()
+		if owner != null and owner.has_method("spawn_blood_pool"):
+			owner.spawn_blood_pool(limb.global_position, 0.55 * sc)
+		if owner != null and owner.has_method("spawn_impact_burst"):
+			owner.spawn_impact_burst(limb.global_position, Color(0.70, 0.02, 0.02), 9)
+
 func apply_blast(center: Vector3, radius: float, force: float) -> void:
 	for k in _bodies.keys():
 		var rb: RigidBody3D = _bodies[k]
@@ -122,5 +138,8 @@ func apply_blast(center: Vector3, radius: float, force: float) -> void:
 func _process(delta: float) -> void:
 	_life -= delta
 	if _life <= 0.0:
-		_active_ragdolls.erase(self)
 		queue_free()
+
+# However a body is removed, it must leave the list or the next kill trips on it.
+func _exit_tree() -> void:
+	_active_ragdolls.erase(self)

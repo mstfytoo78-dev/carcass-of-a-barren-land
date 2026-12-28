@@ -30,6 +30,10 @@ const SIGHT_RANGE := 20.0
 const BLOOD_SIGHT_MULT := 2.2
 const ALWAYS_NOTICE_DIST := 2.6
 const LOSE_TRACK_T := 6.0
+const SPIT_DMG := 14.0
+const SPIT_RANGE_MIN := 3.0
+const SPIT_RANGE_MAX := 15.0
+const SCREAM_RADIUS := 26.0
 var _alert: bool = false
 var _chase_pos: Vector3 = Vector3.ZERO
 var _lost_t: float = 0.0
@@ -37,6 +41,8 @@ var _sense_cd: float = 0.0
 var _hunter: bool = false # blood moon zombies see much farther
 var _wander_dir: Vector3 = Vector3.ZERO
 var _wander_t: float = 0.0
+var _spit_cd: float = 0.0
+var _scream_cd: float = 0.0
 
 var _rig: Node3D
 var _head: Node3D
@@ -48,6 +54,9 @@ var _mat_skin: StandardMaterial3D
 var _mat_shirt: StandardMaterial3D
 var _base_skin_col: Color
 var _base_shirt_col: Color
+var lair: DeepCave # set for cave goblins; they follow its tunnels
+var cinematic: bool = false # posed by the death scene
+var _stab_t: float = 0.0
 
 func setup(g, kind: String = "walker", blood_moon: bool = false) -> void:
 	game = g
@@ -73,6 +82,50 @@ func setup(g, kind: String = "walker", blood_moon: bool = false) -> void:
 			"shirt": Color(0.18, 0.20, 0.23),
 			"pants": Color(0.13, 0.14, 0.16),
 			"eye": Color(1.0, 0.65, 0.08),
+		}
+	elif kind == "goblin":
+		max_hp = 70.0
+		move_speed = 4.5
+		damage_amt = 9.0
+		scale_mult = 0.80
+		colors = {
+			"skin": Color(0.36, 0.47, 0.20),
+			"shirt": Color(0.34, 0.20, 0.10),
+			"pants": Color(0.24, 0.13, 0.08),
+			"eye": Color(1.0, 0.82, 0.05),
+		}
+	elif kind == "goblin_chief":
+		max_hp = 520.0
+		move_speed = 3.8
+		damage_amt = 24.0
+		scale_mult = 1.45
+		colors = {
+			"skin": Color(0.56, 0.13, 0.09),
+			"shirt": Color(0.12, 0.10, 0.10),
+			"pants": Color(0.20, 0.08, 0.06),
+			"eye": Color(1.0, 0.95, 0.20),
+		}
+	elif kind == "spitter":
+		max_hp = 85.0
+		move_speed = 3.0
+		damage_amt = 9.0
+		scale_mult = 1.05
+		colors = {
+			"skin": Color(0.40, 0.52, 0.18),
+			"shirt": Color(0.30, 0.34, 0.20),
+			"pants": Color(0.20, 0.22, 0.18),
+			"eye": Color(0.65, 1.0, 0.25),
+		}
+	elif kind == "screamer":
+		max_hp = 55.0
+		move_speed = 3.9
+		damage_amt = 8.0
+		scale_mult = 0.97
+		colors = {
+			"skin": Color(0.62, 0.60, 0.56),
+			"shirt": Color(0.22, 0.22, 0.24),
+			"pants": Color(0.16, 0.16, 0.18),
+			"eye": Color(1.0, 0.95, 0.80),
 		}
 	else:
 		max_hp = 105.0
@@ -136,6 +189,11 @@ func _build_body() -> void:
 	_rig.scale = Vector3(scale_mult, scale_mult, scale_mult)
 	add_child(_rig)
 
+	if is_goblin():
+		_build_goblin(mat_pants, mat_eye)
+		MeshMerge.merge(_rig)
+		return
+
 	# Torso
 	var torso := _mk_box(Vector3(0.48, 0.62, 0.27), _mat_shirt)
 	torso.position = Vector3(0.0, 1.12, 0.0)
@@ -164,6 +222,115 @@ func _build_body() -> void:
 	_leg_r = _mk_pivot(Vector3(0.14, 0.80, 0.0), Vector3(0.17, 0.78, 0.18), Vector3(0.0, -0.39, 0.0), mat_pants)
 	_rig.add_child(_leg_l)
 	_rig.add_child(_leg_r)
+	if z_type == "spitter":
+		_build_spitter_features()
+	elif z_type == "screamer":
+		_build_screamer_features()
+	MeshMerge.merge(_rig)
+
+# A bloated, glowing belly reads at a glance as "keeps its distance and spits".
+func _build_spitter_features() -> void:
+	var bloat := StandardMaterial3D.new()
+	bloat.albedo_color = Color(0.46, 0.58, 0.16)
+	bloat.roughness = 0.6
+	bloat.emission_enabled = true
+	bloat.emission = Color(0.55, 0.75, 0.10)
+	bloat.emission_energy_multiplier = 0.6
+	_part(_rig, _bm(0.50, 0.46, 0.34), bloat, Vector3(0.0, 1.00, -0.16))
+	_part(_head, _bm(0.17, 0.10, 0.09), bloat, Vector3(0.0, -0.03, -0.185))
+
+# A wide, dark, always-open jaw reads as "screams to call the horde".
+func _build_screamer_features() -> void:
+	var maw := StandardMaterial3D.new()
+	maw.albedo_color = Color(0.10, 0.02, 0.02)
+	_part(_head, _bm(0.24, 0.17, 0.07), maw, Vector3(0.0, -0.035, -0.175))
+	_part(_head, _bm(0.26, 0.05, 0.08), _mat_skin, Vector3(0.0, -0.14, -0.17))
+
+func is_goblin() -> bool:
+	return z_type.begins_with("goblin")
+
+func _part(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3, rot: Vector3 = Vector3.ZERO) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+
+func _bm(x: float, y: float, z: float) -> BoxMesh:
+	var m := BoxMesh.new()
+	m.size = Vector3(x, y, z)
+	return m
+
+func _cm(top: float, bottom: float, h: float) -> CylinderMesh:
+	var m := CylinderMesh.new()
+	m.top_radius = top
+	m.bottom_radius = bottom
+	m.height = h
+	m.radial_segments = 5
+	m.rings = 1
+	return m
+
+# Cave goblin (ifrit): hunched, long-armed, horned, big ears, carrying a spear.
+func _build_goblin(mat_cloth: StandardMaterial3D, mat_eye: StandardMaterial3D) -> void:
+	var bone := StandardMaterial3D.new()
+	bone.albedo_color = Color(0.85, 0.80, 0.62)
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.07, 0.02, 0.02)
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.32, 0.20, 0.09)
+	var iron := StandardMaterial3D.new()
+	iron.albedo_color = Color(0.62, 0.64, 0.68)
+	iron.roughness = 0.45
+
+	_part(_rig, _bm(0.46, 0.42, 0.28), _mat_skin, Vector3(0.0, 1.10, -0.03), Vector3(-0.28, 0.0, 0.0))
+	_part(_rig, _bm(0.36, 0.24, 0.24), _mat_skin, Vector3(0.0, 0.86, 0.02))
+	_part(_rig, _bm(0.42, 0.14, 0.30), _mat_shirt, Vector3(0.0, 0.76, 0.02))
+	_part(_rig, _bm(0.22, 0.30, 0.04), mat_cloth, Vector3(0.0, 0.60, -0.15), Vector3(0.12, 0.0, 0.0))
+	_part(_rig, _bm(0.07, 0.58, 0.31), _mat_shirt, Vector3(0.0, 1.07, -0.02), Vector3(-0.28, 0.0, 0.75))
+	for i in 3:
+		_part(_rig, _cm(0.0, 0.05, 0.16), bone, Vector3(0.0, 1.26 - i * 0.16, 0.20 - i * 0.02), Vector3(1.2, 0.0, 0.0))
+		_part(_rig, _bm(0.07 - i * 0.012, 0.07 - i * 0.012, 0.22), _mat_skin, Vector3(0.0, 0.74 - i * 0.10, 0.22 + i * 0.16), Vector3(-0.45, 0.0, 0.0))
+
+	_head = Node3D.new()
+	_head.position = Vector3(0.0, 1.34, -0.10)
+	_rig.add_child(_head)
+	_part(_head, _bm(0.36, 0.30, 0.32), _mat_skin, Vector3(0.0, 0.15, 0.0))
+	_part(_head, _bm(0.40, 0.07, 0.08), _mat_skin, Vector3(0.0, 0.23, -0.16))
+	_part(_head, _cm(0.0, 0.05, 0.18), _mat_skin, Vector3(0.0, 0.11, -0.21), Vector3(-1.75, 0.0, 0.0))
+	_part(_head, _bm(0.22, 0.07, 0.03), dark, Vector3(0.0, 0.035, -0.165))
+	for side in [-1.0, 1.0]:
+		_part(_head, _bm(0.085, 0.05, 0.03), mat_eye, Vector3(0.09 * side, 0.175, -0.168))
+		_part(_head, _cm(0.0, 0.085, 0.36), _mat_skin, Vector3(0.32 * side, 0.18, 0.02), Vector3(0.0, 0.0, -1.35 * side))
+		_part(_head, _cm(0.0, 0.055, 0.30), bone, Vector3(0.12 * side, 0.42, -0.02), Vector3(0.35, 0.0, -0.45 * side))
+		_part(_head, _cm(0.0, 0.018, 0.07), bone, Vector3(0.065 * side, 0.06, -0.175))
+	if z_type == "goblin_chief":
+		for i in 5:
+			_part(_head, _cm(0.0, 0.035, 0.20), iron, Vector3((i - 2) * 0.08, 0.38 - absf(i - 2) * 0.012, -0.12))
+		_part(_head, _bm(0.40, 0.06, 0.36), iron, Vector3(0.0, 0.30, 0.0))
+
+	_arm_l = Node3D.new()
+	_arm_l.position = Vector3(-0.30, 1.24, -0.05)
+	_arm_r = Node3D.new()
+	_arm_r.position = Vector3(0.30, 1.24, -0.05)
+	for arm in [_arm_l, _arm_r]:
+		_part(arm, _bm(0.11, 0.62, 0.11), _mat_skin, Vector3(0.0, -0.30, 0.0))
+		_part(arm, _bm(0.14, 0.14, 0.12), _mat_skin, Vector3(0.0, -0.66, 0.0))
+		for i in 3:
+			_part(arm, _cm(0.02, 0.0, 0.11), bone, Vector3((i - 1) * 0.045, -0.77, -0.02))
+		_rig.add_child(arm)
+	_part(_arm_r, _cm(0.028, 0.028, 1.55), wood, Vector3(0.0, -0.78, -0.02))
+	_part(_arm_r, _cm(0.075, 0.0, 0.30), iron, Vector3(0.0, -1.68, -0.02))
+
+	_leg_l = Node3D.new()
+	_leg_l.position = Vector3(-0.13, 0.76, 0.02)
+	_leg_r = Node3D.new()
+	_leg_r.position = Vector3(0.13, 0.76, 0.02)
+	for leg in [_leg_l, _leg_r]:
+		_part(leg, _bm(0.14, 0.42, 0.16), _mat_skin, Vector3(0.0, -0.19, -0.02), Vector3(-0.22, 0.0, 0.0))
+		_part(leg, _bm(0.11, 0.40, 0.12), _mat_skin, Vector3(0.0, -0.52, 0.0), Vector3(0.2, 0.0, 0.0))
+		_part(leg, _bm(0.17, 0.08, 0.30), _mat_skin, Vector3(0.0, -0.72, -0.07))
+		_rig.add_child(leg)
 
 func _mk_box(sz: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -183,7 +350,7 @@ func _mk_pivot(pos: Vector3, sz: Vector3, mesh_off: Vector3, mat: Material) -> N
 	return p
 
 func _physics_process(delta: float) -> void:
-	if _dead or game == null:
+	if _dead or game == null or cinematic:
 		return
 	if not game.is_playing:
 		return
@@ -197,6 +364,10 @@ func _physics_process(delta: float) -> void:
 		if _flash_t <= 0.0:
 			_mat_skin.albedo_color = _base_skin_col
 			_mat_shirt.albedo_color = _base_shirt_col
+	if _spit_cd > 0.0:
+		_spit_cd -= delta
+	if _scream_cd > 0.0:
+		_scream_cd -= delta
 
 	var target_pos: Vector3 = game.get_target_position()
 	var to_t: Vector3 = target_pos - global_position
@@ -207,10 +378,27 @@ func _physics_process(delta: float) -> void:
 	if _sense_cd <= 0.0:
 		_sense_cd = 0.22
 		_update_perception(target_pos, dist_xz)
+		if z_type == "screamer" and _alert and _scream_cd <= 0.0:
+			_scream_cd = 9.0
+			_scream()
 
-	var chase_to: Vector3 = (_chase_pos if _alert else global_position) - global_position
+	var aim: Vector3 = _chase_pos
+	if _alert and lair != null:
+		aim = lair.step_toward(global_position, _chase_pos)
+	var chase_to: Vector3 = (aim if _alert else global_position) - global_position
 	var flat_dir: Vector3 = Vector3(chase_to.x, 0.0, chase_to.z)
 	var chase_dist: float = flat_dir.length()
+
+	# A spitter keeps its distance and lobs acid instead of closing in: it still
+	# faces the player (flat_dir, used for rotation below) but moves differently.
+	var vel_flat: Vector3 = flat_dir
+	var vel_dist: float = chase_dist
+	if _alert and z_type == "spitter":
+		if chase_dist < SPIT_RANGE_MIN:
+			vel_flat = -flat_dir
+		elif chase_dist < SPIT_RANGE_MIN * 1.7:
+			vel_flat = Vector3.ZERO
+			vel_dist = 0.0
 
 	# Idle zombies shamble around at random until they notice something.
 	if not _alert:
@@ -229,10 +417,10 @@ func _physics_process(delta: float) -> void:
 
 	# Horizontal chase velocity + knockback decay
 	_knock_vel = _knock_vel.lerp(Vector3.ZERO, minf(1.0, delta * 6.5))
-	var move_dir: Vector3 = flat_dir / maxf(chase_dist, 0.001)
-	var desired_spd: float = move_speed * 0.25 if chase_dist > 0.1 else 0.0
+	var move_dir: Vector3 = vel_flat / maxf(vel_dist, 0.001)
+	var desired_spd: float = move_speed * 0.25 if vel_dist > 0.1 else 0.0
 	if _alert:
-		desired_spd = move_speed if chase_dist > 1.45 else 0.0
+		desired_spd = move_speed if vel_dist > 1.45 else 0.0
 	velocity.x = move_dir.x * desired_spd + _knock_vel.x
 	velocity.z = move_dir.z * desired_spd + _knock_vel.z
 
@@ -264,10 +452,18 @@ func _physics_process(delta: float) -> void:
 				rb.apply_central_impulse(-c.get_normal() * 6.0)
 
 	# Despawn zombies left very far behind while exploring the 1000x1000m open world
-	if dist_xz > 135.0:
+	if dist_xz > 135.0 and lair == null:
 		game._zombies.erase(self)
 		queue_free()
 		return
+
+	# The spitter keeps its distance and lobs acid instead of closing in.
+	if z_type == "spitter" and _alert and dist_xz > SPIT_RANGE_MIN and dist_xz < SPIT_RANGE_MAX and dist_y < 4.0 and _spit_cd <= 0.0:
+		var sp2: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+		var q2 := PhysicsRayQueryParameters3D.create(global_position + Vector3(0.0, 1.3, 0.0), target_pos + Vector3(0.0, 1.0, 0.0), 1)
+		if sp2.intersect_ray(q2).is_empty():
+			_spit_cd = 2.3
+			_spit_attack(target_pos)
 
 	# Melee attack player (same floor level + unobstructed line of sight, never through stairs/walls!)
 	if dist_xz < 1.75 * scale_mult and dist_y < 1.35 and _atk_cd <= 0.0:
@@ -281,9 +477,10 @@ func _physics_process(delta: float) -> void:
 			if not block.is_empty():
 				can_hit = false
 		if can_hit:
-			_atk_cd = 1.05 if z_type == "runner" else 1.35
+			_atk_cd = 1.05 if (z_type == "runner" or z_type == "goblin") else 1.35
+			_stab_t = 0.3
 			if game.has_method("damage_player"):
-				game.damage_player(damage_amt)
+				game.damage_player(damage_amt, self)
 		if game.sfx != null:
 			game.sfx.play_at("zombie", global_position + Vector3(0.0, 1.4, 0.0), -4.0, 0.14)
 
@@ -303,6 +500,37 @@ func _physics_process(delta: float) -> void:
 	_arm_l.rotation.x = 1.35 + sw * 0.25
 	_arm_r.rotation.x = 1.35 - sw * 0.25
 	_head.rotation.z = sin(_anim_t * 0.5) * 0.10
+	if is_goblin():
+		_stab_t = maxf(0.0, _stab_t - delta)
+		var jab: float = sin((1.0 - _stab_t / 0.3) * PI) if _stab_t > 0.0 else 0.0
+		_arm_l.rotation.x = 0.35 + sw * 0.7
+		_arm_r.rotation.x = 1.25 + sw * 0.12 + jab * 0.45
+		_arm_r.position.z = -0.05 - jab * 0.35
+		_head.rotation.y = sin(_anim_t * 0.31) * 0.25
+
+# A spitter lobs a slow glob of acid instead of closing to melee range.
+func _spit_attack(target_pos: Vector3) -> void:
+	var mouth: Vector3 = global_position + Vector3(0.0, 1.3 * scale_mult, 0.0) - transform.basis.z * 0.35
+	var to: Vector3 = target_pos + Vector3(0.0, 0.85, 0.0)
+	if game.sfx != null:
+		game.sfx.play_at("spit", global_position + Vector3(0.0, 1.3, 0.0), -5.0, 0.12)
+	# The glob outlives its spitter, so the landing must not depend on this node.
+	var g = game
+	var dmg: float = SPIT_DMG
+	var shooter: WeakRef = weakref(self)
+	game.world.spawn_spit(mouth, to, func():
+		if is_instance_valid(g) and g.is_playing and is_instance_valid(g.player) and g.player.hp > 0.0:
+			if g.player.global_position.distance_to(to) < 2.2:
+				g.damage_player(dmg, shooter.get_ref()))
+
+# A screamer calls every zombie within earshot in on the player's position.
+func _scream() -> void:
+	if game.sfx != null:
+		game.sfx.play_at("scream", global_position + Vector3(0.0, 1.5, 0.0), 1.0, 0.07)
+	for z in game._zombies:
+		if is_instance_valid(z) and z != self and not z._dead and not z.cinematic:
+			if z.global_position.distance_to(global_position) < SCREAM_RADIUS:
+				z.alert_to(_chase_pos)
 
 func _update_perception(target_pos: Vector3, dist_xz: float) -> void:
 	var detected: bool = false
@@ -335,7 +563,7 @@ func alert_to(pos: Vector3) -> void:
 	_chase_pos = pos
 	_lost_t = 0.0
 
-func take_damage(dmg: float, is_headshot: bool, impulse: Vector3, hit_pos: Vector3) -> bool:
+func take_damage(dmg: float, is_headshot: bool, impulse: Vector3, hit_pos: Vector3, wid: String = "") -> bool:
 	if game != null:
 		alert_to(game.get_target_position()) # being hit gives the shooter away
 	if _dead:
@@ -350,11 +578,29 @@ func take_damage(dmg: float, is_headshot: bool, impulse: Vector3, hit_pos: Vecto
 		game.world.spawn_impact_burst(hit_pos, Color(0.75, 0.04, 0.04), 8 if is_headshot else 5)
 
 	if hp <= 0.0:
-		_die(is_headshot, impulse, hit_pos)
+		_die(is_headshot, impulse, hit_pos, wid)
 		return true
 	return false
 
-func _die(is_headshot: bool, impulse: Vector3, hit_pos: Vector3) -> void:
+# A heavy melee swing, an explosion or a roadkill can sever a limb outright
+# instead of leaving it attached and flopping on the ragdoll.
+func _choose_sever(wid: String, is_headshot: bool) -> String:
+	var chance: float = 0.0
+	if wid == "vehicle":
+		chance = 0.85
+	elif wid == "explosion":
+		chance = 0.5
+	elif wid == "machete" or wid == "axe":
+		chance = 0.45
+	elif is_headshot:
+		chance = 0.12
+	if randf() >= chance:
+		return ""
+	if is_headshot or randf() < 0.4:
+		return "head"
+	return "arm_l" if randf() < 0.5 else "arm_r"
+
+func _die(is_headshot: bool, impulse: Vector3, hit_pos: Vector3, wid: String = "") -> void:
 	if _dead:
 		return
 	_dead = true
@@ -362,7 +608,10 @@ func _die(is_headshot: bool, impulse: Vector3, hit_pos: Vector3) -> void:
 	var offset: Vector3 = (hit_pos - (global_position + Vector3(0.0, 1.1 * scale_mult, 0.0))).limit_length(0.5)
 	var launch_imp: Vector3 = impulse + Vector3(0.0, 55.0 if not is_headshot else 75.0, 0.0)
 	if game != null:
-		var rd: ZombieRagdoll = ZombieRagdoll.spawn(game.world, global_position, rotation.y, scale_mult, colors, hit_part, launch_imp, offset)
+		var sever: String = _choose_sever(wid, is_headshot)
+		var rd: ZombieRagdoll = ZombieRagdoll.spawn(game.world, global_position, rotation.y, scale_mult, colors, hit_part, launch_imp, offset, sever)
+		if game.world != null:
+			game.world.spawn_blood_pool(global_position, 0.55 * scale_mult)
 		if game.has_method("on_zombie_killed"):
 			game.on_zombie_killed(self, is_headshot, rd)
 	queue_free()

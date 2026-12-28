@@ -72,6 +72,8 @@ func setup_full_body(outfit_id: String = "ranger", is_lobby: bool = false) -> vo
 	lobby_mode = is_lobby
 	_init_materials()
 	_build_full_body()
+	if not lobby_mode:
+		MeshMerge.merge(_roll_pivot, [_weapon_pivot])
 	apply_outfit(outfit_id)
 	equip_weapon(current_weapon_id)
 
@@ -80,15 +82,21 @@ func setup_fp_arms(outfit_id: String = "ranger") -> void:
 	lobby_mode = false
 	_init_materials()
 	_build_fp_arms()
+	MeshMerge.merge(self, [_weapon_pivot])
 	apply_outfit(outfit_id)
 	equip_weapon(current_weapon_id)
 
 func _mk_mat(col: Color, rough: float = 0.80, metal: float = 0.05) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.albedo_color = col
+	m.albedo_color = _tone(col)
 	m.roughness = rough
-	m.metallic = metal
+	m.metallic = metal if lobby_mode else minf(metal, 0.2)
 	return m
+
+# The world has no reflections or fill lights, so dark gear reads as a black
+# cut-out there. Lift it a little; the lobby keeps the exact outfit colours.
+func _tone(col: Color) -> Color:
+	return col if lobby_mode else col.lightened(0.16)
 
 func _init_materials() -> void:
 	_mat_skin = _mk_mat(Color.html("#d2a37e"), 0.72, 0.0)
@@ -294,13 +302,13 @@ func apply_outfit(outfit_id: String) -> void:
 	current_outfit_id = str(o["id"])
 	if _mat_jacket == null:
 		return
-	_mat_jacket.albedo_color = o["jacket"] as Color
-	_mat_vest.albedo_color = o["vest"] as Color
-	_mat_pants.albedo_color = o["pants"] as Color
-	_mat_boots.albedo_color = o["boots"] as Color
-	_mat_pack.albedo_color = o["pack"] as Color
-	_mat_hair.albedo_color = o["hair"] as Color
-	_mat_skin.albedo_color = o["skin"] as Color
+	_mat_jacket.albedo_color = _tone(o["jacket"] as Color)
+	_mat_vest.albedo_color = _tone(o["vest"] as Color)
+	_mat_pants.albedo_color = _tone(o["pants"] as Color)
+	_mat_boots.albedo_color = _tone(o["boots"] as Color)
+	_mat_pack.albedo_color = _tone(o["pack"] as Color)
+	_mat_hair.albedo_color = _tone(o["hair"] as Color)
+	_mat_skin.albedo_color = _tone(o["skin"] as Color)
 
 func get_jacket_color() -> Color:
 	return _mat_jacket.albedo_color if _mat_jacket != null else Color.WHITE
@@ -390,6 +398,35 @@ func _solve_arm_ik(shoulder: Node3D, forearm: Node3D, target_pos: Vector3, pole_
 	bz2 = bx2.cross(by2).normalized()
 	var q2: Quaternion = Basis(bx2, by2, bz2).orthonormalized().get_rotation_quaternion()
 	forearm.quaternion = q1.inverse() * q2
+
+# Crawl stroke and flutter kick while moving, a slow tread when still.
+func update_swim(delta: float, stroke: float) -> void:
+	if fp_mode:
+		return
+	_time += delta
+	stop_emote()
+	_walk_phase += delta * lerpf(2.6, 5.2, stroke)
+	_weapon_pivot.visible = false
+	_roll_pivot.position = Vector3(0.0, 0.90, 0.0)
+	_roll_pivot.rotation = Vector3.ZERO
+	_torso.position = Vector3(0.0, 0.88, 0.0)
+	_torso.rotation = Vector3(0.0, sin(_walk_phase) * 0.22 * stroke, 0.0)
+	_head.rotation = Vector3(0.75 * stroke, 0.0, 0.0)
+	var kick: float = sin(_walk_phase * 2.4)
+	var tread: float = sin(_walk_phase * 1.6)
+	_leg_l.position = Vector3(-0.135, 0.88, 0.0)
+	_leg_r.position = Vector3(0.135, 0.88, 0.0)
+	_leg_l.rotation = Vector3(lerpf(0.35 + tread * 0.45, kick * 0.38, stroke), 0.0, -0.08)
+	_leg_r.rotation = Vector3(lerpf(0.35 - tread * 0.45, -kick * 0.38, stroke), 0.0, 0.08)
+	_shin_l.rotation = Vector3(lerpf(-0.8, -0.25 - maxf(0.0, -kick) * 0.4, stroke), 0.0, 0.0)
+	_shin_r.rotation = Vector3(lerpf(-0.8, -0.25 - maxf(0.0, kick) * 0.4, stroke), 0.0, 0.0)
+	var turn: float = fposmod(_walk_phase * 0.55, TAU)
+	var idle_l := Vector3(0.55 + tread * 0.2, 0.0, -0.85 - tread * 0.25)
+	var idle_r := Vector3(0.55 + tread * 0.2, 0.0, 0.85 + tread * 0.25)
+	_shoulder_l.quaternion = Quaternion.from_euler(idle_l).slerp(Quaternion(Vector3.RIGHT, turn), stroke)
+	_shoulder_r.quaternion = Quaternion.from_euler(idle_r).slerp(Quaternion(Vector3.RIGHT, turn + PI), stroke)
+	_forearm_l.rotation = Vector3(lerpf(0.9, 0.25 + maxf(0.0, sin(turn)) * 0.8, stroke), 0.0, 0.0)
+	_forearm_r.rotation = Vector3(lerpf(0.9, 0.25 + maxf(0.0, -sin(turn)) * 0.8, stroke), 0.0, 0.0)
 
 func update_full_body(
 	delta: float,
