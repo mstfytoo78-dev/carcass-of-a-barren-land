@@ -55,6 +55,9 @@ var _track_last: Array[Vector3] = []
 var _seats: Array[Vector3] = []
 var _rider: CharacterRig = null
 var _shadow: MeshInstance3D = null
+var remote_driver: String = "" # player id steering this car from another phone
+var _remote_xf := Transform3D.IDENTITY
+var _mates: Dictionary = {} # player id -> {"rig", "seat"}
 var _surface: String = "grass"
 var _surface_cd: float = 0.0
 
@@ -405,8 +408,47 @@ func toggle_window_attack() -> void:
 	window_attack = not window_attack
 
 func select_seat(idx: int) -> void:
-	seat_idx = clampi(idx, 1, seat_count)
+	var want: int = clampi(idx, 1, seat_count)
+	if seat_taken(want):
+		return
+	seat_idx = want
 	_place_rider()
+
+func seat_taken(n: int) -> bool:
+	for id in _mates:
+		if int(_mates[id]["seat"]) == n:
+			return true
+	return false
+
+# 0 when the car is full of squad mates.
+func first_free_seat() -> int:
+	for n in range(1, seat_count + 1):
+		if not seat_taken(n):
+			return n
+	return 0
+
+func net_seat(id: String, seat: int, outfit: String) -> void:
+	if not _mates.has(id):
+		var rig := CharacterRig.new()
+		add_child(rig)
+		rig.setup_full_body(outfit, false)
+		_mates[id] = {"rig": rig, "seat": 0}
+	if int(_mates[id]["seat"]) != seat:
+		_mates[id]["seat"] = seat
+		_sit(_mates[id]["rig"], seat)
+	if seat != 1 and remote_driver == id:
+		remote_driver = ""
+
+func net_drive(id: String, xf: Transform3D) -> void:
+	remote_driver = id
+	_remote_xf = xf
+
+func net_unseat(id: String) -> void:
+	if _mates.has(id):
+		(_mates[id]["rig"] as Node).queue_free()
+		_mates.erase(id)
+	if remote_driver == id:
+		remote_driver = ""
 
 func refuel(amount: float = 50.0) -> void:
 	fuel = clampf(fuel + amount, 0.0, 100.0)
@@ -445,7 +487,7 @@ func set_occupied(flag: bool) -> void:
 		cam.current = flag
 	if flag:
 		freeze = false
-		seat_idx = 1
+		seat_idx = maxi(1, first_free_seat())
 		apply_camera_settings()
 		_seat_rider()
 	else:
@@ -466,12 +508,14 @@ func _seat_rider() -> void:
 	_place_rider()
 
 func _place_rider() -> void:
-	if _rider == null:
-		return
-	var p: Vector3 = _seats[seat_idx - 1]
-	_rider.position = Vector3(p.x, p.y - 0.86, p.z - 0.04)
-	_rider.rotation = Vector3(0.0, PI, 0.0)
-	_rider.sit(seat_idx == 1)
+	if _rider != null:
+		_sit(_rider, seat_idx)
+
+func _sit(rig: CharacterRig, seat: int) -> void:
+	var p: Vector3 = _seats[seat - 1]
+	rig.position = Vector3(p.x, p.y - 0.86, p.z - 0.04)
+	rig.rotation = Vector3(0.0, PI, 0.0)
+	rig.sit(seat == 1)
 
 # Teleports the car. A moving body would otherwise have its old physics state
 # written back over the new transform on the next step.
@@ -498,6 +542,15 @@ func _physics_process(delta: float) -> void:
 	if game == null or game.world == null or game.world.terrain == null:
 		freeze = true
 		return
+	if not remote_driver.is_empty():
+		# Someone else is driving: follow their car instead of simulating it.
+		freeze = true
+		global_transform = global_transform.interpolate_with(_remote_xf, minf(1.0, delta * 12.0))
+		PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, global_transform)
+		_track_last.fill(Vector3.INF)
+		_update_shadow()
+		_update_camera(delta)
+		return
 	# Parked cars far from the player cost nothing.
 	var near: bool = occupied or (game.player != null and game.player.global_position.distance_squared_to(global_position) < 3600.0)
 	if freeze == near:
@@ -506,9 +559,7 @@ func _physics_process(delta: float) -> void:
 	if not near:
 		return
 
-	if occupied and is_instance_valid(cam_pivot):
-		_cam_yaw = lerp_angle(_cam_yaw, 0.0, minf(1.0, delta * 2.2))
-		cam_pivot.rotation = Vector3(_cam_pitch, PI + _cam_yaw, 0.0)
+	_update_camera(delta)
 
 	var spd: float = linear_velocity.length()
 	_surface_cd -= delta
@@ -565,6 +616,11 @@ func _physics_process(delta: float) -> void:
 	var braking_now: bool = occupied and (input_brake > 0.5 or input_throttle < -0.1)
 	for bm in _brake_mats:
 		bm.emission_energy_multiplier = 4.2 if braking_now else 0.7
+
+func _update_camera(delta: float) -> void:
+	if occupied and is_instance_valid(cam_pivot):
+		_cam_yaw = lerp_angle(_cam_yaw, 0.0, minf(1.0, delta * 2.2))
+		cam_pivot.rotation = Vector3(_cam_pitch, PI + _cam_yaw, 0.0)
 
 # Thrown sand or snow and tyre tracks.
 func _update_effects(spd: float) -> void:

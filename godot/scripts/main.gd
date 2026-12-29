@@ -103,7 +103,8 @@ var is_playing: bool = false
 var in_vehicle: bool = false
 var kills: int = 0
 var deaths: int = 0 # times the zombies got me, per world
-var voice = null
+var voice: VoiceChat = null
+var squad: SquadPlay = null
 var wave: int = 1
 var day_num: int = 1
 var physics_engine_name: String = "Jolt Physics"
@@ -165,6 +166,14 @@ func _ready() -> void:
 	hud = GameHUD.new()
 	add_child(hud)
 	hud.setup(self)
+
+	voice = VoiceChat.new()
+	add_child(voice)
+	voice.setup(self)
+	voice.mic_denied.connect(hud._set_mic.bind(false))
+	squad = SquadPlay.new()
+	add_child(squad)
+	squad.setup(self)
 
 	lobby = LobbyManager.new()
 	add_child(lobby)
@@ -717,7 +726,12 @@ func _sync_loadout() -> void:
 		hud.rebuild_hotbar()
 
 func open_chat() -> void:
-	pass
+	if hud != null:
+		hud.toggle_chat()
+
+func send_chat(text: String) -> void:
+	cloud.send_room({"t": "ch", "id": cloud.my_id(), "n": cloud.my_name(), "msg": text})
+	hud.show_chat(cloud.my_name(), text)
 
 func open_world_map() -> void:
 	if in_lobby or world_map == null:
@@ -934,7 +948,7 @@ func toggle_vehicle() -> void:
 		hud.show_toast("نزلت من المركبة")
 	else:
 		var car: TacticalVehicle = nearest_vehicle()
-		if car != null:
+		if car != null and car.first_free_seat() > 0:
 			vehicle = car
 			in_vehicle = true
 			player.set_in_vehicle(true)

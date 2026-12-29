@@ -531,17 +531,17 @@ func _build_gameplay_hud() -> void:
 	_reg_foot("interact", _btn_interact, 156.0, 52.0, true)
 
 	# Mic, Speaker & Chat buttons (customizable!)
-	var b_mic := _add_touch_btn(_foot_group, "mic", "", "mic", [0.80, 0.24, 0.80, 0.24], [-22, -22, 22, 22],
+	var b_mic := _add_touch_btn(_hud_group, "mic", "", "mic", [0.52, 0.08, 0.52, 0.08], [-22, -22, 22, 22],
 		Color(0.10, 0.24, 0.36, 0.84), Color(0.42, 0.85, 1.0, 0.72), 14,
 		func(): _set_mic(not _mic_on), Callable(), 12)
 	_reg_foot("mic", b_mic, 44.0, 44.0, true)
 
-	var b_spk := _add_touch_btn(_foot_group, "speaker", "", "speaker", [0.85, 0.24, 0.85, 0.24], [-22, -22, 22, 22],
+	var b_spk := _add_touch_btn(_hud_group, "speaker", "", "speaker", [0.47, 0.08, 0.47, 0.08], [-22, -22, 22, 22],
 		Color(0.10, 0.24, 0.36, 0.84), Color(0.42, 0.85, 1.0, 0.72), 14,
 		func(): _set_speaker(not _spk_on), Callable(), 12)
 	_reg_foot("speaker", b_spk, 44.0, 44.0, true)
 
-	var b_chat := _add_touch_btn(_foot_group, "chat", "", "chat", [0.75, 0.24, 0.75, 0.24], [-22, -22, 22, 22],
+	var b_chat := _add_touch_btn(_hud_group, "chat", "", "chat", [0.42, 0.08, 0.42, 0.08], [-22, -22, 22, 22],
 		Color(0.10, 0.24, 0.36, 0.84), Color(0.42, 0.85, 1.0, 0.72), 14,
 		func(): game.open_chat(), Callable(), 12)
 	_reg_foot("chat", b_chat, 44.0, 44.0, true)
@@ -549,6 +549,7 @@ func _build_gameplay_hud() -> void:
 	_set_btn_icon(b_mic, "mic_off")
 	for vb in _voice_btns:
 		(vb["node"] as Control).visible = false
+	_build_chat()
 
 	# 6. DURABILITY / AMMO PILL ABOVE HOTBAR (Exact Screenshots 14 & 15: "45 / 45 🪓"!)
 	_pill_dur = Panel.new()
@@ -961,6 +962,52 @@ func _set_speaker(on: bool) -> void:
 	if game.voice != null:
 		game.voice.set_speaker(on)
 
+const CHAT_PHRASES: Array[String] = ["تعال هنا", "انتبه! زومبي", "اركب السيارة", "أحتاج مساعدة", "يلا نمشي", "تمام"]
+
+var _chat_panel: Control
+var _chat_log: Label
+var _chat_lines: Array = [] # [text, seconds left]
+
+func _build_chat() -> void:
+	_chat_log = Label.new()
+	_chat_log.position = Vector2(14, 160)
+	_chat_log.size = Vector2(300, 100)
+	_chat_log.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chat_log.add_theme_font_size_override("font_size", 14)
+	_chat_log.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.85))
+	_chat_log.add_theme_constant_override("outline_size", 4)
+	_hud_group.add_child(_chat_log)
+	_chat_panel = Control.new()
+	_chat_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_chat_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chat_panel.visible = false
+	_hud_group.add_child(_chat_panel)
+	for i in CHAT_PHRASES.size():
+		var text: String = CHAT_PHRASES[i]
+		var x: float = -158.0 + float(i % 2) * 160.0
+		var y: float = -90.0 + float(i / 2) * 52.0
+		_add_touch_btn(_chat_panel, "say_%d" % i, text, "", [0.5, 0.45, 0.5, 0.45], [x, y, x + 156.0, y + 46.0],
+			Color(0.07, 0.11, 0.18, 0.94), Color(0.42, 0.85, 1.0, 0.72), 15,
+			func():
+				_chat_panel.visible = false
+				game.send_chat(text), Callable(), 12)
+
+func toggle_chat() -> void:
+	_chat_panel.visible = not _chat_panel.visible
+
+func show_chat(who: String, text: String) -> void:
+	_chat_lines.append([who + ": " + text, 6.0])
+	while _chat_lines.size() > 4:
+		_chat_lines.pop_front()
+
+func _update_chat(delta: float, friends: bool) -> void:
+	for line in _chat_lines:
+		line[1] -= delta
+	_chat_lines = _chat_lines.filter(func(l): return l[1] > 0.0)
+	_chat_log.text = "\n".join(_chat_lines.map(func(l): return l[0]))
+	if not friends:
+		_chat_panel.visible = false
+
 func _set_btn_icon(entry: Dictionary, icon: String) -> void:
 	for c in (entry["node"] as Control).get_children():
 		if c is TextureRect:
@@ -1175,6 +1222,9 @@ func _process(delta: float) -> void:
 	var friends: bool = game.cloud != null and game.cloud.has_friends()
 	for vb in _voice_btns:
 		(vb["node"] as Control).visible = friends
+	_update_chat(delta, friends)
+	if not friends and _mic_on:
+		_set_mic(false)
 	_drive_group.visible = game.in_vehicle
 
 	if game.in_vehicle and game.vehicle != null:

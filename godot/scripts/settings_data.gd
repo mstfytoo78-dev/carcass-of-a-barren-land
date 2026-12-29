@@ -108,9 +108,9 @@ static func default_btn_layout() -> Dictionary:
 		"sprint":       {"x": 0.94, "y": 0.37, "s": 0.96, "a": 0.88},
 		"prone":        {"x": 0.67, "y": 0.72, "s": 0.95, "a": 0.86},
 		"interact":     {"x": 0.75, "y": 0.44, "s": 1.00, "a": 0.94},
-		"mic":          {"x": 0.80, "y": 0.24, "s": 0.92, "a": 0.90},
-		"speaker":      {"x": 0.85, "y": 0.24, "s": 0.92, "a": 0.90},
-		"chat":         {"x": 0.75, "y": 0.24, "s": 0.92, "a": 0.90},
+		"mic":          {"x": 0.52, "y": 0.08, "s": 0.92, "a": 0.90},
+		"speaker":      {"x": 0.47, "y": 0.08, "s": 0.92, "a": 0.90},
+		"chat":         {"x": 0.42, "y": 0.08, "s": 0.92, "a": 0.90},
 	}
 
 static func default_veh_layout() -> Dictionary:
@@ -205,6 +205,12 @@ func load_settings() -> void:
 
 		btn_layout = _load_layout_section(cfg, "layout", default_btn_layout())
 		veh_layout = _load_layout_section(cfg, "veh_layout", default_veh_layout())
+		# The voice buttons used to sit on top of the craft button.
+		var old_x: Dictionary = {"mic": 0.80, "speaker": 0.85, "chat": 0.75}
+		for k in old_x:
+			var lay: Dictionary = btn_layout.get(k, {})
+			if is_equal_approx(float(lay.get("x", 0.0)), float(old_x[k])) and is_equal_approx(float(lay.get("y", 0.0)), 0.24):
+				btn_layout[k] = default_btn_layout()[k]
 	else:
 		btn_layout = default_btn_layout()
 		veh_layout = default_veh_layout()
