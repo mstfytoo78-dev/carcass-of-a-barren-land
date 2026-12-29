@@ -632,7 +632,7 @@ func _build_gameplay_hud() -> void:
 
 	# 5-Seat Selector in bottom right (Exact Screenshot 4!)
 	_seat_btns.clear()
-	for s_i in range(5):
+	for s_i in range(6):
 		var seat_no: int = s_i + 1
 		var col_x: float = -46.0 if (s_i % 2 == 0) else -94.0
 		var row_y: float = -132.0 + float(s_i / 2) * 44.0
@@ -1183,6 +1183,7 @@ func _process(delta: float) -> void:
 		for si in range(_seat_btns.size()):
 			var sb_e: Dictionary = _seat_btns[si]
 			var pnl: Panel = sb_e["node"]
+			pnl.visible = si < game.vehicle.seat_count
 			var active: bool = (si + 1 == game.vehicle.seat_idx)
 			pnl.add_theme_stylebox_override("panel", _sb_hotbar_active if active else sb_e["sb_idle"])
 	else:
@@ -1216,11 +1217,11 @@ func _process(delta: float) -> void:
 		_crosshair.visible = not show_scope
 
 		# Context Interact button (Vehicle OR nearest Loot Crate / Door / Gas Pump / Ore / Trader!)
-		var near_car: bool = game.vehicle != null and game.player.global_position.distance_to(game.vehicle.global_position) < 5.0
+		var car: TacticalVehicle = game.nearest_vehicle()
 		var near_it: Dictionary = game.world.find_nearest_interactable(game.player.global_position, 4.2) if game.world != null else {}
-		if near_car:
+		if car != null:
 			(_btn_interact["node"] as Control).visible = true
-			if _btn_interact["label"] != null: (_btn_interact["label"] as Label).text = "ركوب السيارة"
+			if _btn_interact["label"] != null: (_btn_interact["label"] as Label).text = "ركوب %s (%d)" % [str(car.spec["name"]), car.seat_count]
 		elif not near_it.is_empty():
 			(_btn_interact["node"] as Control).visible = true
 			if _btn_interact["label"] != null: (_btn_interact["label"] as Label).text = str(near_it.get("label", "تفاعل"))

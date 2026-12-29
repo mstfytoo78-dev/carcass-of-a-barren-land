@@ -1069,6 +1069,10 @@ func _physics_process(delta: float) -> void:
 				elif bio == "desert":
 					step_snd = "step_sand"
 			game.sfx.play(step_snd, -12.0 if crouching else -8.0, 0.14)
+		if game != null and game.world != null and game.world.tracks != null:
+			var ground: String = game.world.surface_at(global_position.x, global_position.z)
+			if ground == "sand" or ground == "snow":
+				game.world.tracks.add_foot(global_position, atan2(velocity.x, velocity.z), ground == "snow")
 	var inspect_u: float = 0.0
 	var is_still: bool = is_on_floor() and h_spd < 0.25 and not fire_held and _reload_t <= 0.0 and not scoped and not is_rolling() and not is_emoting() and _swing_t <= 0.0
 	if is_still:

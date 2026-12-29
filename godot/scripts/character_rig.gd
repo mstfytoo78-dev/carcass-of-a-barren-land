@@ -86,6 +86,21 @@ func setup_full_body(outfit_id: String = "ranger", is_lobby: bool = false) -> vo
 	apply_outfit(outfit_id)
 	equip_weapon(current_weapon_id)
 
+# Static driving or riding pose for the character shown inside a vehicle.
+func sit(driver: bool) -> void:
+	_weapon_pivot.visible = false
+	for leg in [[_leg_l, _shin_l, -0.135], [_leg_r, _shin_r, 0.135]]:
+		var hip: Node3D = leg[0]
+		hip.position = Vector3(leg[2], 0.88, 0.0)
+		hip.rotation = Vector3(1.50, 0.0, leg[2] * 0.5)
+		(leg[1] as Node3D).rotation = Vector3(-1.45, 0.0, 0.0)
+	_torso.position = Vector3(0.0, 0.88, 0.0)
+	_torso.rotation = Vector3(0.08, 0.0, 0.0)
+	_head.rotation = Vector3(-0.05, 0.0, 0.0)
+	var hand := Vector3(0.17, 0.34, -0.45) if driver else Vector3(0.18, 0.06, -0.30)
+	_solve_arm_ik(_shoulder_r, _forearm_r, hand, Vector3(0.75, -0.6, 0.45), Vector3(-0.6, -0.3, -0.7).normalized(), ARM_L1, ARM_L2)
+	_solve_arm_ik(_shoulder_l, _forearm_l, hand * Vector3(-1.0, 1.0, 1.0), Vector3(-0.75, -0.6, 0.45), Vector3(0.6, -0.3, -0.7).normalized(), ARM_L1, ARM_L2)
+
 func setup_fp_arms(outfit_id: String = "ranger") -> void:
 	fp_mode = true
 	lobby_mode = false
