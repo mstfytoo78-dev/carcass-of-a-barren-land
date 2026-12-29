@@ -233,7 +233,7 @@ func update_ghost(cam: Camera3D, player: Node3D) -> void:
 		return
 	var p: Vector3 = hit.position
 	var n: Vector3 = hit.normal
-	var s: Variant = (hit.collider as Node).get_meta("struct", null) if hit.collider is Node else null
+	var s: Variant = (hit.collider as Node).get_meta("struct") if hit.collider is Node and (hit.collider as Node).has_meta("struct") else null
 	var yaw: float
 	var pos := p
 	var mesh: ArrayMesh

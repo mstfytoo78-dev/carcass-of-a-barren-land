@@ -22,7 +22,12 @@ var cave_sites: Array = []
 var clear_zones: Array = []
 var road_points: Array = []
 
-func _init(sd: int) -> void:
+# A level parking pad around the spawn, for the vehicle fleet.
+const PAD_AT := Vector2(1.5, 9.0)
+var pad := false
+var pad_h := 0.0
+
+func _init(sd: int, with_pad: bool = false) -> void:
 	seed_v = sd
 	var r := WorldNoise.Rng.new(sd)
 	n1 = WorldNoise.Simplex.new(r)
@@ -31,6 +36,13 @@ func _init(sd: int) -> void:
 	n4 = WorldNoise.Simplex.new(r)
 	_pick_sites()
 	_pick_caves()
+	if with_pad:
+		var sum := 0.0
+		for k in 16:
+			var a: float = TAU * k / 16.0
+			sum += height(PAD_AT.x + sin(a) * 22.0, PAD_AT.y + cos(a) * 22.0)
+		pad_h = clampf(sum / 16.0, WATER + 2.2, 30.0)
+		pad = true
 	heights.resize((N + 1) * (N + 1))
 	for j in N + 1:
 		for i in N + 1:
@@ -69,6 +81,10 @@ func height(x: float, z: float) -> float:
 		var d: float = sqrt(dx * dx + dz * dz)
 		if d < s.r + 10.0:
 			h = lerpf(s.h, h, smoothstep(s.r, s.r + 10.0, d))
+	if pad:
+		var pd: float = Vector2(x, z).distance_to(PAD_AT)
+		if pd < 46.0:
+			h = lerpf(pad_h, h, smoothstep(17.0, 46.0, pd))
 	for cs in cave_sites:
 		var front: float = Vector2(x - cs.x - sin(cs.rot) * 4.0, z - cs.z - cos(cs.rot) * 4.0).length()
 		if front < 14.0:
@@ -168,6 +184,7 @@ func _pick_sites() -> void:
 				break
 		if found:
 			break
+	clear_zones.append({"x": 0.0, "z": 10.0, "r": 17.0})
 
 # Five fixed cave-mouth candidates (mirrors js/terrain.js's caveTargets),
 # accepted when clear of other sites/roads and not underwater. Interior
@@ -277,7 +294,7 @@ func vertex_color(x: float, z: float, h: float, slope_v: float) -> Color:
 	if snow > 0.5:
 		rock = Color.html("#8ea3b5")
 	elif desert > 0.5:
-		rock = Color.html("#b27345")
+		rock = Color.html("#a8916c")
 	tmp = tmp.lerp(rock, smoothstep(0.5, 0.85, slope_v))
 	tmp = tmp.lerp(rock, smoothstep(38.0, 50.0, h) * 0.75)
 	tmp = tmp.lerp(Color.html("#e4e9ef"), smoothstep(58.0, 70.0, h))
@@ -289,8 +306,10 @@ func build_mesh() -> ArrayMesh:
 	var w: int = N + 1
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
+	var sand := PackedVector2Array() # x = how much the shader paints pure sand
 	verts.resize(w * w)
 	cols.resize(w * w)
+	sand.resize(w * w)
 	for j in w:
 		for i in w:
 			var k: int = j * w + i
@@ -302,6 +321,7 @@ func build_mesh() -> ArrayMesh:
 			var sl: float = sqrt(hx * hx + hz * hz) / (2.0 * cell)
 			verts[k] = Vector3(x, h, z)
 			cols[k] = vertex_color(x, z, h, sl)
+			sand[k] = Vector2(biome_weights(x, z).y * smoothstep(5.5, 9.0, road_dist(x, z)) * smoothstep(WATER - 0.5, WATER + 0.3, h) * (1.0 - smoothstep(48.0, 62.0, h)), 0.0)
 	var idx := PackedInt32Array()
 	for j in N:
 		for i in N:
@@ -314,6 +334,7 @@ func build_mesh() -> ArrayMesh:
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts
 	arr[Mesh.ARRAY_COLOR] = cols
+	arr[Mesh.ARRAY_TEX_UV] = sand
 	arr[Mesh.ARRAY_INDEX] = idx
 	var tmp := ArrayMesh.new()
 	tmp.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)

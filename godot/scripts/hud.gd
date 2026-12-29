@@ -41,7 +41,6 @@ var _minimap_ctrl: Control
 var _pill_dur: Panel
 var _lbl_dur: Label
 var _tex_dur_ic: TextureRect
-var _lbl_toast: Label
 var _ach_banner: Panel
 var _lbl_ach_sub: Label
 var _lbl_ach_xp: Label
@@ -50,7 +49,6 @@ var _ach_t: float = 0.0
 var _crosshair: Control
 var _hitmarker: Label
 var _hit_t: float = 0.0
-var _toast_t: float = 0.0
 
 # Virtual Joystick
 var _joy_ring: Panel
@@ -64,6 +62,7 @@ var _mouse_captured: bool = false
 # Voice/Chat states
 var _mic_on: bool = false
 var _spk_on: bool = true
+var _voice_btns: Array[Dictionary] = []
 
 # Multi-touch button registries
 var _touch_btns: Array[Dictionary] = []
@@ -71,7 +70,7 @@ var _customizable_foot: Dictionary = {}
 var _customizable_veh: Dictionary = {}
 var _finger_to_btn: Dictionary = {}
 var _btn_interact: Dictionary = {}
-var _btn_build_ref: Dictionary = {}
+var _btn_piece_ref: Dictionary = {}
 var _btn_rotate_ref: Dictionary = {}
 var _btn_mat_ref: Dictionary = {}
 var _btn_dismantle_ref: Dictionary = {}
@@ -297,14 +296,14 @@ func _build_gameplay_hud() -> void:
 	_hud_group.add_child(sq_pnl)
 
 	_tex_squad_av = TextureRect.new()
-	_tex_squad_av.texture = IconGen.get_icon("avatar_flame")
+	_tex_squad_av.texture = IconGen.get_icon("skull")
 	_tex_squad_av.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; _tex_squad_av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_tex_squad_av.position = Vector2(162, 6); _tex_squad_av.size = Vector2(22, 22)
 	_tex_squad_av.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sq_pnl.add_child(_tex_squad_av)
 
 	_lbl_squad = Label.new()
-	_lbl_squad.text = "0  •  Mustafa"
+	_lbl_squad.text = ""
 	_lbl_squad.position = Vector2(10, 4); _lbl_squad.size = Vector2(148, 26)
 	_lbl_squad.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_lbl_squad.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -414,14 +413,6 @@ func _build_gameplay_hud() -> void:
 	_lbl_ach_xp.add_theme_color_override("font_color", Color(1.0, 0.86, 0.28))
 	xp_pill.add_child(_lbl_ach_xp)
 
-	_lbl_toast = Label.new()
-	_lbl_toast.anchor_left = 0.5; _lbl_toast.anchor_right = 0.5; _lbl_toast.anchor_top = 0.0
-	_lbl_toast.offset_left = -280; _lbl_toast.offset_right = 280; _lbl_toast.offset_top = 92; _lbl_toast.offset_bottom = 124
-	_lbl_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_lbl_toast.add_theme_font_size_override("font_size", 16)
-	_lbl_toast.add_theme_color_override("font_color", Color(0.45, 0.98, 0.62))
-	_lbl_toast.visible = false
-	_hud_group.add_child(_lbl_toast)
 
 	# 4. TOP ACTION BUTTONS (View Eye, Pause, Emotes)
 	var b_view := _add_touch_btn(_hud_group, "view", "", "eye", [0.62, 0.08, 0.62, 0.08], [-25, -25, 25, 25],
@@ -508,10 +499,6 @@ func _build_gameplay_hud() -> void:
 		Color(0.45, 0.18, 0.08, 0.78), Color(1.0, 0.62, 0.25, 0.75), 14, func(): game.player.throw_grenade(), Callable(), 28)
 	_reg_foot("grenade", b_gren, 56.0, 56.0)
 
-	_btn_build_ref = _add_touch_btn(_foot_group, "build", "بناء", "build", [0.88, 0.87, 0.88, 0.87], [-46, -24, 46, 24],
-		Color(0.32, 0.22, 0.10, 0.82), Color(0.95, 0.70, 0.28, 0.75), 14, func(): game.action_toggle_build(), Callable(), 14)
-	_reg_foot("build", _btn_build_ref, 92.0, 48.0, true)
-
 	var b_craft := _add_touch_btn(_foot_group, "craft", "صناعة", "backpack", [0.85, 0.24, 0.85, 0.24], [-54, -22, 54, 22],
 		Color(0.10, 0.14, 0.22, 0.86), Color(0.95, 0.54, 0.22, 0.72), 15, func(): game.open_crafting("craft"), Callable(), 14)
 	_reg_foot("craft", b_craft, 108.0, 44.0, true)
@@ -519,6 +506,9 @@ func _build_gameplay_hud() -> void:
 	_btn_rotate_ref = _add_touch_btn(_foot_group, "build_rotate", "⟲", "", [0.74, 0.16, 0.74, 0.16], [-24, -24, 24, 24],
 		Color(0.14, 0.14, 0.20, 0.86), Color(0.7, 0.7, 0.9, 0.7), 18, func(): game.action_build_rotate(), Callable(), 20)
 	_btn_rotate_ref["node"].visible = false
+	_btn_piece_ref = _add_touch_btn(_foot_group, "build_piece", "قطعة", "", [0.74, 0.49, 0.74, 0.49], [-30, -22, 30, 22],
+		Color(0.14, 0.14, 0.20, 0.86), Color(0.95, 0.70, 0.28, 0.78), 13, func(): game.action_build_cycle_piece(1), Callable(), 18)
+	_btn_piece_ref["node"].visible = false
 	_btn_mat_ref = _add_touch_btn(_foot_group, "build_mat", "مادة", "", [0.74, 0.27, 0.74, 0.27], [-26, -22, 26, 22],
 		Color(0.14, 0.14, 0.20, 0.86), Color(0.7, 0.7, 0.9, 0.7), 13, func(): game.action_build_cycle_mat(), Callable(), 18)
 	_btn_mat_ref["node"].visible = false
@@ -541,20 +531,25 @@ func _build_gameplay_hud() -> void:
 	_reg_foot("interact", _btn_interact, 156.0, 52.0, true)
 
 	# Mic, Speaker & Chat buttons (customizable!)
-	var b_mic := _add_touch_btn(_foot_group, "mic", "", "mic", [0.80, 0.24, 0.80, 0.24], [-22, -22, 22, 22],
+	var b_mic := _add_touch_btn(_hud_group, "mic", "", "mic", [0.52, 0.08, 0.52, 0.08], [-22, -22, 22, 22],
 		Color(0.10, 0.24, 0.36, 0.84), Color(0.42, 0.85, 1.0, 0.72), 14,
-		func(): _mic_on = not _mic_on; show_toast("المايك: تشغيل (جاهز للأونلاين D)" if _mic_on else "المايك: كتم", 1.8), Callable(), 12)
+		func(): _set_mic(not _mic_on), Callable(), 12)
 	_reg_foot("mic", b_mic, 44.0, 44.0, true)
 
-	var b_spk := _add_touch_btn(_foot_group, "speaker", "", "speaker", [0.85, 0.24, 0.85, 0.24], [-22, -22, 22, 22],
+	var b_spk := _add_touch_btn(_hud_group, "speaker", "", "speaker", [0.47, 0.08, 0.47, 0.08], [-22, -22, 22, 22],
 		Color(0.10, 0.24, 0.36, 0.84), Color(0.42, 0.85, 1.0, 0.72), 14,
-		func(): _spk_on = not _spk_on; show_toast("صوت الفريق: تشغيل" if _spk_on else "صوت الفريق: كتم", 1.8), Callable(), 12)
+		func(): _set_speaker(not _spk_on), Callable(), 12)
 	_reg_foot("speaker", b_spk, 44.0, 44.0, true)
 
-	var b_chat := _add_touch_btn(_foot_group, "chat", "", "chat", [0.75, 0.24, 0.75, 0.24], [-22, -22, 22, 22],
+	var b_chat := _add_touch_btn(_hud_group, "chat", "", "chat", [0.42, 0.08, 0.42, 0.08], [-22, -22, 22, 22],
 		Color(0.10, 0.24, 0.36, 0.84), Color(0.42, 0.85, 1.0, 0.72), 14,
-		func(): show_toast("الدردشة المباشرة تتفعّل بالكامل مع الأصدقاء في المرحلة D", 2.0), Callable(), 12)
+		func(): game.open_chat(), Callable(), 12)
 	_reg_foot("chat", b_chat, 44.0, 44.0, true)
+	_voice_btns = [b_mic, b_spk, b_chat]
+	_set_btn_icon(b_mic, "mic_off")
+	for vb in _voice_btns:
+		(vb["node"] as Control).visible = false
+	_build_chat()
 
 	# 6. DURABILITY / AMMO PILL ABOVE HOTBAR (Exact Screenshots 14 & 15: "45 / 45 🪓"!)
 	_pill_dur = Panel.new()
@@ -638,7 +633,7 @@ func _build_gameplay_hud() -> void:
 
 	# 5-Seat Selector in bottom right (Exact Screenshot 4!)
 	_seat_btns.clear()
-	for s_i in range(5):
+	for s_i in range(6):
 		var seat_no: int = s_i + 1
 		var col_x: float = -46.0 if (s_i % 2 == 0) else -94.0
 		var row_y: float = -132.0 + float(s_i / 2) * 44.0
@@ -683,11 +678,11 @@ func rebuild_hotbar() -> void:
 	_hotbar_btns.clear()
 
 	var weps: Array[Dictionary] = game.player.weapons
-	var n: int = mini(weps.size(), 9)
+	var n: int = weps.size()
 	if n <= 0:
 		return
-	var slot_w: float = 64.0
 	var gap: float = 6.0
+	var slot_w: float = minf(64.0, (660.0 - float(n - 1) * gap) / float(n))
 	var total_w: float = float(n) * slot_w + float(n - 1) * gap
 	var start_x: float = 310.0 - total_w * 0.5
 	for i in range(n):
@@ -918,12 +913,10 @@ func show_death(flag: bool) -> void:
 		_scope_overlay.visible = false
 		_release_all_touches()
 
-func show_toast(msg: String, dur: float = 2.4) -> void:
-	if _lbl_toast == null:
-		return
-	_lbl_toast.text = msg
-	_lbl_toast.visible = true
-	_toast_t = dur
+# In-game text popups were removed; callers stay so the messages can be routed
+# elsewhere without touching them.
+func show_toast(_msg: String, _dur: float = 2.4) -> void:
+	pass
 
 func show_achievement_toast(subtitle: String, xp_reward: int) -> void:
 	if _ach_banner == null:
@@ -956,6 +949,69 @@ func _release_all_touches() -> void:
 	if game != null and game.player != null:
 		game.player.move_input = Vector2.ZERO
 		game.player.fire_held = false
+
+func _set_mic(on: bool) -> void:
+	_mic_on = on
+	_set_btn_icon(_voice_btns[0], "mic" if on else "mic_off")
+	if game.voice != null:
+		game.voice.set_mic(on)
+
+func _set_speaker(on: bool) -> void:
+	_spk_on = on
+	_set_btn_icon(_voice_btns[1], "speaker" if on else "speaker_off")
+	if game.voice != null:
+		game.voice.set_speaker(on)
+
+const CHAT_PHRASES: Array[String] = ["تعال هنا", "انتبه! زومبي", "اركب السيارة", "أحتاج مساعدة", "يلا نمشي", "تمام"]
+
+var _chat_panel: Control
+var _chat_log: Label
+var _chat_lines: Array = [] # [text, seconds left]
+
+func _build_chat() -> void:
+	_chat_log = Label.new()
+	_chat_log.position = Vector2(14, 160)
+	_chat_log.size = Vector2(300, 100)
+	_chat_log.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chat_log.add_theme_font_size_override("font_size", 14)
+	_chat_log.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.85))
+	_chat_log.add_theme_constant_override("outline_size", 4)
+	_hud_group.add_child(_chat_log)
+	_chat_panel = Control.new()
+	_chat_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_chat_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chat_panel.visible = false
+	_hud_group.add_child(_chat_panel)
+	for i in CHAT_PHRASES.size():
+		var text: String = CHAT_PHRASES[i]
+		var x: float = -158.0 + float(i % 2) * 160.0
+		var y: float = -90.0 + float(i / 2) * 52.0
+		_add_touch_btn(_chat_panel, "say_%d" % i, text, "", [0.5, 0.45, 0.5, 0.45], [x, y, x + 156.0, y + 46.0],
+			Color(0.07, 0.11, 0.18, 0.94), Color(0.42, 0.85, 1.0, 0.72), 15,
+			func():
+				_chat_panel.visible = false
+				game.send_chat(text), Callable(), 12)
+
+func toggle_chat() -> void:
+	_chat_panel.visible = not _chat_panel.visible
+
+func show_chat(who: String, text: String) -> void:
+	_chat_lines.append([who + ": " + text, 6.0])
+	while _chat_lines.size() > 4:
+		_chat_lines.pop_front()
+
+func _update_chat(delta: float, friends: bool) -> void:
+	for line in _chat_lines:
+		line[1] -= delta
+	_chat_lines = _chat_lines.filter(func(l): return l[1] > 0.0)
+	_chat_log.text = "\n".join(_chat_lines.map(func(l): return l[0]))
+	if not friends:
+		_chat_panel.visible = false
+
+func _set_btn_icon(entry: Dictionary, icon: String) -> void:
+	for c in (entry["node"] as Control).get_children():
+		if c is TextureRect:
+			(c as TextureRect).texture = IconGen.get_icon(icon)
 
 func _hit_test_btn(pos: Vector2) -> Dictionary:
 	for i in range(_touch_btns.size() - 1, -1, -1):
@@ -1108,9 +1164,6 @@ func _process(delta: float) -> void:
 	if _hit_t > 0.0:
 		_hit_t -= delta
 		if _hit_t <= 0.0: _hitmarker.visible = false
-	if _toast_t > 0.0:
-		_toast_t -= delta
-		if _toast_t <= 0.0: _lbl_toast.visible = false
 	if _ach_t > 0.0:
 		_ach_t -= delta
 		if _ach_t <= 0.0: _ach_banner.visible = false
@@ -1143,8 +1196,7 @@ func _process(delta: float) -> void:
 	_thirst_fill.size.x = 146.0 * clampf(game.player.thirst / 100.0, 0.0, 1.0)
 	_stamina_fill.size.x = 146.0 * clampf(game.player.stamina / 100.0, 0.0, 1.0)
 	if game.profile != null:
-		_lbl_squad.text = "%d  •  %s" % [game.kills, game.profile.player_name]
-		_tex_squad_av.texture = IconGen.get_icon(game.profile.avatar_icon)
+		_lbl_squad.text = "زومبي: %d   موتي: %d" % [game.kills, game.deaths]
 
 	# 2. Update Day/Clock/Biome/FPS + Circular Minimap redraw (15 Hz smooth)
 	_update_breath_label()
@@ -1157,7 +1209,7 @@ func _process(delta: float) -> void:
 	if game.in_cave:
 		bio_ar = "الكهف"
 	_lbl_day_time.text = "اليوم %d • %02d:%02d" % [game.day_num, hr, mn]
-	_lbl_biome_fps.text = "FPS %d • %d • %s" % [int(Engine.get_frames_per_second()), game.kills, bio_ar]
+	_lbl_biome_fps.text = "FPS %d • %s" % [int(Engine.get_frames_per_second()), bio_ar]
 	_tex_time_ic.texture = IconGen.get_icon("moon" if game.is_night() else "sun")
 	_tex_biome_ic.texture = IconGen.get_icon("snow" if bio_id == "snow" else ("cactus" if bio_id == "desert" else "tree"))
 
@@ -1167,6 +1219,12 @@ func _process(delta: float) -> void:
 		_minimap_ctrl.queue_redraw()
 
 	_foot_group.visible = not game.in_vehicle
+	var friends: bool = game.cloud != null and game.cloud.has_friends()
+	for vb in _voice_btns:
+		(vb["node"] as Control).visible = friends
+	_update_chat(delta, friends)
+	if not friends and _mic_on:
+		_set_mic(false)
 	_drive_group.visible = game.in_vehicle
 
 	if game.in_vehicle and game.vehicle != null:
@@ -1175,6 +1233,7 @@ func _process(delta: float) -> void:
 		for si in range(_seat_btns.size()):
 			var sb_e: Dictionary = _seat_btns[si]
 			var pnl: Panel = sb_e["node"]
+			pnl.visible = si < game.vehicle.seat_count
 			var active: bool = (si + 1 == game.vehicle.seat_idx)
 			pnl.add_theme_stylebox_override("panel", _sb_hotbar_active if active else sb_e["sb_idle"])
 	else:
@@ -1185,14 +1244,12 @@ func _process(delta: float) -> void:
 		if game.player.build_mode:
 			var s: Structures = game.world.structures if game.world != null else null
 			_lbl_dur.text = s.ghost_info if s != null else "وضع البناء"
-			if _btn_build_ref["label"] != null:
-				(_btn_build_ref["label"] as Label).text = "إنهاء"
+			_btn_piece_ref["node"].visible = true
 			_btn_rotate_ref["node"].visible = true
 			_btn_mat_ref["node"].visible = s != null and s.sel_place == ""
 			_btn_dismantle_ref["node"].visible = true
 		else:
-			if _btn_build_ref["label"] != null:
-				(_btn_build_ref["label"] as Label).text = "بناء"
+			_btn_piece_ref["node"].visible = false
 			_btn_rotate_ref["node"].visible = false
 			_btn_mat_ref["node"].visible = false
 			_btn_dismantle_ref["node"].visible = false
@@ -1210,11 +1267,11 @@ func _process(delta: float) -> void:
 		_crosshair.visible = not show_scope
 
 		# Context Interact button (Vehicle OR nearest Loot Crate / Door / Gas Pump / Ore / Trader!)
-		var near_car: bool = game.vehicle != null and game.player.global_position.distance_to(game.vehicle.global_position) < 5.0
+		var car: TacticalVehicle = game.nearest_vehicle()
 		var near_it: Dictionary = game.world.find_nearest_interactable(game.player.global_position, 4.2) if game.world != null else {}
-		if near_car:
+		if car != null:
 			(_btn_interact["node"] as Control).visible = true
-			if _btn_interact["label"] != null: (_btn_interact["label"] as Label).text = "ركوب السيارة"
+			if _btn_interact["label"] != null: (_btn_interact["label"] as Label).text = "ركوب %s (%d)" % [str(car.spec["name"]), car.seat_count]
 		elif not near_it.is_empty():
 			(_btn_interact["node"] as Control).visible = true
 			if _btn_interact["label"] != null: (_btn_interact["label"] as Label).text = str(near_it.get("label", "تفاعل"))

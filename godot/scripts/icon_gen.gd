@@ -284,6 +284,23 @@ static func _draw_icon(img: Image, n: String) -> void:
 			_rect(img, 25, 12, 14, 24, cyan, 7.0)
 			_seg(img, Vector2(32, 43), Vector2(32, 52), 4.0, white)
 			_seg(img, Vector2(22, 52), Vector2(42, 52), 4.0, white)
+		"mic_off":
+			var grey := Color(0.62, 0.68, 0.76)
+			_rect(img, 25, 12, 14, 24, grey, 7.0)
+			_seg(img, Vector2(32, 43), Vector2(32, 52), 4.0, grey)
+			_seg(img, Vector2(22, 52), Vector2(42, 52), 4.0, grey)
+			_seg(img, Vector2(20, 26), Vector2(23, 38), 3.4, grey)
+			_seg(img, Vector2(23, 38), Vector2(41, 38), 3.4, grey)
+			_seg(img, Vector2(41, 38), Vector2(44, 26), 3.4, grey)
+			_seg(img, Vector2(14, 10), Vector2(52, 54), 8.0, dark)
+			_seg(img, Vector2(14, 10), Vector2(52, 54), 4.5, red)
+		"speaker_off":
+			var grey2 := Color(0.62, 0.68, 0.76)
+			_rect(img, 12, 25, 11, 14, grey2, 2.0)
+			_tri(img, Vector2(21, 25), Vector2(35, 14), Vector2(35, 50), grey2)
+			_tri(img, Vector2(21, 39), Vector2(35, 14), Vector2(35, 50), grey2)
+			_seg(img, Vector2(14, 10), Vector2(52, 54), 8.0, dark)
+			_seg(img, Vector2(14, 10), Vector2(52, 54), 4.5, red)
 		"speaker":
 			_rect(img, 12, 25, 11, 14, white, 2.0)
 			_tri(img, Vector2(21, 25), Vector2(35, 14), Vector2(35, 50), white)

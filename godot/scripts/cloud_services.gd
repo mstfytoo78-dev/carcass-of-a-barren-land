@@ -9,12 +9,17 @@ class_name CloudServices
 const RANKINGS_ARCHIVE_URL: String = "https://raw.githubusercontent.com/mstfytoo78-dev/carcass-of-a-barren-land/rankings-data/leaderboard.json"
 const CLOUD_VAULT_BASE: String = "https://carcass-of-a-barren-land.mstfytoo78.workers.dev/vault/"
 const RELAY_WSS_URL: String = "wss://carcass-of-a-barren-land.mstfytoo78.workers.dev"
-const RELEASES_API_URL: String = "https://api.github.com/repos/mstfytoo78-dev/carcass-of-a-barren-land/releases"
+const RELEASES_API_URL: String = "https://api.github.com/repos/mstfytoo78-dev/carcass-of-a-barren-land/releases?per_page=20"
+const GAME_VERSION: String = "1.8.2.G"
+const ROOM_LIMIT: int = 6
+const PEER_TIMEOUT: float = 9.0
 const ONLINE_WINDOW_SEC: int = 180
 
 signal rankings_updated(players: Array)
 signal cloud_restore_finished(ok: bool, msg: String)
 signal update_check_finished(ok: bool, msg: String, tag: String)
+signal squad_packet(pkt: Dictionary)
+signal squad_changed
 
 var rankings: Array[Dictionary] = []
 var rankings_loading: bool = false
@@ -24,8 +29,14 @@ var squad_room_code: String = ""
 var squad_connected: bool = false
 var squad_status: String = "غير متصل بغرفة"
 var squad_members: Array[String] = []
+var peers: Dictionary = {} # player id -> {"name", "seen"}
 var _ws: WebSocketPeer = null
+var _opened: bool = false
+var _retry_t: float = 0.0
+var _hi_t: float = 0.0
 var update_status: String = ""
+var update_url: String = "" # APK of a newer release, empty when up to date
+var update_tag: String = ""
 
 var _http_ranks: HTTPRequest
 var _http_vault: HTTPRequest
@@ -35,6 +46,7 @@ var _profile: PlayerProfile = null
 func setup(prof: PlayerProfile) -> void:
 	_profile = prof
 	name = "CloudServices"
+	process_mode = Node.PROCESS_MODE_ALWAYS # the room stays up while paused
 
 	_http_ranks = HTTPRequest.new()
 	_http_ranks.timeout = 12.0
@@ -61,68 +73,152 @@ func create_squad_room() -> String:
 	join_squad_room(code)
 	return code
 
+func my_id() -> String:
+	return _profile.player_id if _profile != null else "player"
+
+func my_name() -> String:
+	return _profile.player_name if _profile != null else "لاعب"
+
 func join_squad_room(code: String) -> void:
 	var clean: String = code.strip_edges().to_upper()
-	if clean.is_empty():
+	if clean.length() < 3 or clean.length() > 20:
+		squad_status = "رمز الغرفة غير صحيح"
+		squad_changed.emit()
 		return
+	if not clean.begins_with("SQ-"):
+		clean = "SQ-" + clean
+	leave_squad_room()
 	squad_room_code = clean
-	squad_connected = false
 	squad_status = "جاري الاتصال بسيرفر الأونلاين..."
-	squad_members.clear()
-	if _profile != null:
-		squad_members.append("%s (أنت)" % _profile.display_name)
+	_refresh_members()
 	if OS.get_cmdline_user_args().has("--selftest"):
 		squad_connected = true
 		squad_status = "متصل بالغرفة %s (وضع الاختبار)" % clean
 		return
-	if _ws != null:
-		_ws.close()
+	_open_socket()
+
+func _open_socket() -> void:
+	_opened = false
 	_ws = WebSocketPeer.new()
-	var url: String = "%s/room/%s" % [RELAY_WSS_URL, clean]
-	var err: Error = _ws.connect_to_url(url)
+	_ws.inbound_buffer_size = 1 << 19
+	var err: Error = _ws.connect_to_url(RELAY_WSS_URL)
 	if err != OK:
-		squad_status = "تعذّر فتح الاتصال (رمز %d) — الغرفة جاهزة محلياً" % int(err)
+		_ws = null
+		_retry_t = 4.0
+		squad_status = "تعذّر فتح الاتصال (رمز %d)" % int(err)
+		squad_changed.emit()
+
+# Someone besides me is in my room.
+func has_friends() -> bool:
+	return squad_connected and not peers.is_empty()
 
 func leave_squad_room() -> void:
 	if _ws != null:
+		if squad_connected:
+			send_room({"type": "leave", "fromId": my_id()})
+			_transmit({"op": "leave_room"})
 		_ws.close()
 		_ws = null
 	squad_room_code = ""
 	squad_connected = false
+	_retry_t = 0.0
+	peers.clear()
 	squad_members.clear()
 	squad_status = "غير متصل بغرفة"
+	squad_changed.emit()
 
-func _process(_delta: float) -> void:
-	if _ws == null:
-		return
-	_ws.poll()
-	var st: int = _ws.get_ready_state()
-	if st == WebSocketPeer.STATE_OPEN:
-		if not squad_connected:
+# The relay speaks {op}: hello first, then join_room, then send to "room".
+func _transmit(msg: Dictionary) -> void:
+	if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_ws.send_text(JSON.stringify(msg))
+
+func send_room(pkt: Dictionary) -> void:
+	if squad_connected:
+		_transmit({"op": "send", "to": "room", "pkt": pkt})
+
+func _on_socket_open() -> void:
+	_transmit({"op": "hello", "id": my_id(), "name": my_name()})
+
+func _on_message(msg: Dictionary) -> void:
+	match str(msg.get("op", "")):
+		"hello_ack":
+			_transmit({"op": "join_room", "room": squad_room_code})
 			squad_connected = true
-			squad_status = "متصل بسيرفر الأونلاين — غرفة %s" % squad_room_code
-			var hello: Dictionary = {
-				"type": "join",
-				"room": squad_room_code,
-				"id": _profile.player_id if _profile != null else "player",
-				"name": _profile.display_name if _profile != null else "لاعب",
-				"version": "1.8.2.F"
-			}
-			_ws.send_text(JSON.stringify(hello))
-		while _ws.get_available_packet_count() > 0:
-			var raw: String = _ws.get_packet().get_string_from_utf8()
-			var parsed = JSON.parse_string(raw)
-			if parsed is Dictionary:
-				var p_arr = parsed.get("players", [])
-				if p_arr is Array:
-					squad_members.clear()
-					for p in p_arr:
-						if p is Dictionary:
-							squad_members.append(str(p.get("name", "لاعب")))
-	elif st == WebSocketPeer.STATE_CLOSED:
-		squad_connected = false
-		if not squad_room_code.is_empty():
-			squad_status = "انقطع الاتصال — أعد إنشاء أو دخول الغرفة"
+			squad_status = "متصل — غرفة %s" % squad_room_code
+			_hi_t = 0.0
+			squad_changed.emit()
+		"pkt":
+			var pkt: Variant = msg.get("pkt")
+			if pkt is Dictionary:
+				_on_packet(pkt)
+
+func _on_packet(pkt: Dictionary) -> void:
+	if str(pkt.get("type", "")) == "leave":
+		if peers.erase(str(pkt.get("fromId", ""))):
+			_refresh_members()
+		return
+	var id: String = str(pkt.get("id", ""))
+	if not pkt.has("t") or id.is_empty() or id == my_id():
+		return
+	if not peers.has(id):
+		if peers.size() >= ROOM_LIMIT - 1:
+			return
+		peers[id] = {"name": str(pkt.get("n", "لاعب")).left(24), "seen": 0.0}
+		_refresh_members()
+		_hi_t = 0.0 # answer at once so the newcomer sees me
+	var peer: Dictionary = peers[id]
+	peer["seen"] = 0.0
+	squad_packet.emit(pkt)
+
+func _refresh_members() -> void:
+	squad_members.clear()
+	if not squad_room_code.is_empty():
+		squad_members.append("%s (أنت)" % my_name())
+	for id in peers:
+		squad_members.append(str(peers[id]["name"]))
+	squad_changed.emit()
+
+func _process(delta: float) -> void:
+	if squad_room_code.is_empty():
+		return
+	if _ws == null:
+		if _retry_t > 0.0:
+			_retry_t -= delta
+			if _retry_t <= 0.0:
+				_open_socket()
+	else:
+		_ws.poll()
+		var st: int = _ws.get_ready_state()
+		if st == WebSocketPeer.STATE_OPEN:
+			if not _opened:
+				_opened = true
+				_on_socket_open()
+			while _ws != null and _ws.get_available_packet_count() > 0:
+				var parsed: Variant = JSON.parse_string(_ws.get_packet().get_string_from_utf8())
+				if parsed is Dictionary:
+					_on_message(parsed)
+		elif st == WebSocketPeer.STATE_CLOSED:
+			_ws = null
+			squad_connected = false
+			_retry_t = 4.0
+			squad_status = "انقطع الاتصال — إعادة المحاولة..."
+			peers.clear()
+			_refresh_members()
+	if not squad_connected:
+		return
+	_hi_t -= delta
+	if _hi_t <= 0.0:
+		_hi_t = 2.0
+		send_room({"t": "hi", "id": my_id(), "n": my_name()})
+	var gone: Array = []
+	for id in peers:
+		peers[id]["seen"] += delta
+		if float(peers[id]["seen"]) > PEER_TIMEOUT:
+			gone.append(id)
+	for id in gone:
+		peers.erase(id)
+	if not gone.is_empty():
+		_refresh_members()
 
 static func format_last_seen_ar(last_seen_sec: int, now_sec: int) -> String:
 	var diff: int = maxi(0, now_sec - last_seen_sec)
@@ -145,7 +241,7 @@ func fetch_rankings() -> void:
 		return
 	rankings_loading = true
 	rankings_status = "جاري جلب التصنيف العالمي الحقيقي..."
-	var err: int = _http_ranks.request(RANKINGS_ARCHIVE_URL, PackedStringArray(["User-Agent: ZombieDayjur-Godot-1.8.2.F"]))
+	var err: int = _http_ranks.request(RANKINGS_ARCHIVE_URL, PackedStringArray(["User-Agent: ZombieDayjur-Godot"]))
 	if err != OK:
 		rankings_loading = false
 		rankings_status = "تعذّر الاتصال بالسيرفر حالياً"
@@ -255,34 +351,65 @@ func count_online_players(rows: Array[Dictionary]) -> int:
 			cnt += 1
 	return maxi(1, cnt)
 
+# "v1.8.2.G" -> a comparable number; a trailing letter counts as a build.
+static func version_key(tag: String) -> int:
+	var parts: PackedStringArray = tag.strip_edges().to_lower().trim_prefix("v").split(".")
+	var key: int = 0
+	for i in 4:
+		var v: int = 0
+		if i < parts.size():
+			var part: String = parts[i]
+			if part.is_valid_int():
+				v = part.to_int()
+			elif part.length() == 1:
+				v = part.unicode_at(0) - 96
+		key = key * 100 + v
+	return key
+
 func check_for_updates() -> void:
 	if _http_update == null:
 		return
 	if OS.get_cmdline_user_args().has("--selftest"):
-		update_status = "أنت على أحدث إصدار (v1.8.2.F)"
-		update_check_finished.emit(true, update_status, "v1.8.2")
+		update_status = "أنت على أحدث إصدار (v%s)" % GAME_VERSION
+		update_check_finished.emit(true, update_status, "v" + GAME_VERSION)
 		return
 	update_status = "جاري التحقق من التحديثات..."
-	var err: int = _http_update.request(RELEASES_API_URL, PackedStringArray(["User-Agent: ZombieDayjur-Godot-1.8.2.F", "Accept: application/vnd.github+json"]))
-	if err != OK:
+	var err: int = _http_update.request(RELEASES_API_URL, PackedStringArray(["User-Agent: ZombieDayjur-Godot", "Accept: application/vnd.github+json"]))
+	if err != OK and err != ERR_BUSY:
 		update_status = "تعذّر الاتصال بـ GitHub حالياً"
 		update_check_finished.emit(false, update_status, "")
 
 func _on_update_done(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-	if result != HTTPRequest.RESULT_SUCCESS or code < 200 or code >= 300:
+	var parsed: Variant = null
+	if result == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300:
+		parsed = JSON.parse_string(body.get_string_from_utf8())
+	if not (parsed is Array):
 		update_status = "تعذّر فحص التحديثات — تحقق من الإنترنت"
 		update_check_finished.emit(false, update_status, "")
 		return
-	var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
-	if parsed is Array and (parsed as Array).size() > 0:
-		var rel: Dictionary = (parsed as Array)[0]
-		var tag: String = str(rel.get("tag_name", "v1.8.2"))
-		var rname: String = str(rel.get("name", tag))
-		update_status = "أحدث نسخة على السيرفر: %s" % rname
-		update_check_finished.emit(true, update_status, tag)
-		return
-	update_status = "أنت تستخدم أحدث إصدار (1.8.2.F)"
-	update_check_finished.emit(true, update_status, "v1.8.2")
+	_read_releases(parsed)
+	update_check_finished.emit(true, update_status, update_tag)
+
+# Newest published release that carries an APK (pre-releases count too).
+func _read_releases(list: Array) -> void:
+	var best: int = version_key(GAME_VERSION)
+	update_url = ""
+	update_tag = ""
+	for rel in list:
+		if not (rel is Dictionary) or bool(rel.get("draft", false)):
+			continue
+		var tag: String = str(rel.get("tag_name", ""))
+		if version_key(tag) <= best:
+			continue
+		for asset in rel.get("assets", []):
+			if asset is Dictionary and str(asset.get("name", "")).ends_with(".apk"):
+				best = version_key(tag)
+				update_tag = tag
+				update_url = str(asset.get("browser_download_url", ""))
+	if update_url.is_empty():
+		update_status = "أنت على أحدث إصدار (v%s)" % GAME_VERSION
+	else:
+		update_status = "يتوفر تحديث جديد: %s" % update_tag
 
 static func _compute_vault_key(provider: String, identifier: String) -> String:
 	var clean: String = identifier.strip_edges().to_lower()
@@ -310,7 +437,7 @@ func restore_cloud_account(provider: String, identifier: String) -> void:
 		return
 	var key: String = _compute_vault_key(provider, clean)
 	var url: String = CLOUD_VAULT_BASE + key
-	var err: int = _http_vault.request(url, PackedStringArray(["User-Agent: ZombieDayjur-Godot-1.8.2.F"]))
+	var err: int = _http_vault.request(url, PackedStringArray(["User-Agent: ZombieDayjur-Godot"]))
 	if err != OK:
 		cloud_restore_finished.emit(false, "تعذّر الاتصال بالخزنة السحابية")
 

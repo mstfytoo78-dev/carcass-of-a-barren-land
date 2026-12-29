@@ -1,7 +1,7 @@
 extends Node3D
 class_name ZombieGame
 
-# Zombie Dayjur v1.8.2.C (Stage B) — Main Coordinator (Godot 4.4 + Native Jolt Physics)
+# Zombie Dayjur v1.8.2.G — Main Coordinator (Godot 4.4 + Native Jolt Physics)
 # Orchestrates:
 # - Huge 1000x1000m Multi-Biome Open World (Mountains, Hills, Forest, Snow, Desert, Lakes, Highways,
 #   Gas Station, Trader, Enterable Houses, Mega Towers, Military Camp, 5 Underground Caves, Wildlife)
@@ -20,7 +20,8 @@ var world: WorldBuilder
 var world_events: WorldEvents = null
 var _dmg_invuln_t: float = 0.0
 var player: PlayerController
-var vehicle: TacticalVehicle
+var vehicle: TacticalVehicle # the one being driven, or driven last
+var vehicles: Array[TacticalVehicle] = []
 var world_map: WorldMapUI
 var crafting_ui: CraftingUI
 var lobby: LobbyManager
@@ -101,6 +102,9 @@ var in_lobby: bool = true
 var is_playing: bool = false
 var in_vehicle: bool = false
 var kills: int = 0
+var deaths: int = 0 # times the zombies got me, per world
+var voice: VoiceChat = null
+var squad: SquadPlay = null
 var wave: int = 1
 var day_num: int = 1
 var physics_engine_name: String = "Jolt Physics"
@@ -123,6 +127,7 @@ func _ready() -> void:
 	profile = PlayerProfile.new()
 	world_saves = WorldSaveManager.new()
 	inventory = SurvivalInventory.new()
+	inventory.changed.connect(_queue_loadout_sync)
 	inv = Inventory.new(inventory)
 
 	cloud = CloudServices.new()
@@ -141,9 +146,14 @@ func _ready() -> void:
 	add_child(player)
 	player.setup(self, world.spawn_pos, profile.outfit_id, profile.lobby_weapon_id)
 
-	vehicle = TacticalVehicle.new()
-	add_child(vehicle)
-	vehicle.setup(self, world.vehicle_spawn_pos)
+	for spec in TacticalVehicle.SPECS:
+		var car := TacticalVehicle.new()
+		add_child(car)
+		car.setup(self, world.vehicle_spawn_pos, str(spec["id"]))
+		car.visible = false # parked by _place_fleet once a world exists
+		vehicles.append(car)
+		if str(spec["id"]) == "jeep":
+			vehicle = car
 
 	world_map = WorldMapUI.new()
 	add_child(world_map)
@@ -156,6 +166,14 @@ func _ready() -> void:
 	hud = GameHUD.new()
 	add_child(hud)
 	hud.setup(self)
+
+	voice = VoiceChat.new()
+	add_child(voice)
+	voice.setup(self)
+	voice.mic_denied.connect(hud._set_mic.bind(false))
+	squad = SquadPlay.new()
+	add_child(squad)
+	squad.setup(self)
 
 	lobby = LobbyManager.new()
 	add_child(lobby)
@@ -235,6 +253,31 @@ func _setup_lighting_and_sky() -> void:
 
 # Progress through a day or night window; slightly below 0 just before it starts
 # and above 1 after it ends.
+# Daylight from sunrise (u = 0) through noon to sunset (u = 1). "expo" scales
+# the ACES exposure so low sun stays readable and noon does not wash out.
+const _DAY_LOOK: Array[Dictionary] = [
+	{"u": 0.0, "sun": Color(1.0, 0.55, 0.34), "top": Color(0.22, 0.27, 0.55), "hor": Color(0.98, 0.62, 0.54), "gnd": Color(0.52, 0.40, 0.43), "fog": Color(0.76, 0.56, 0.56), "amb": Color(0.80, 0.64, 0.72), "energy": 0.66, "expo": 1.16},
+	{"u": 0.17, "sun": Color(1.0, 0.85, 0.64), "top": Color(0.24, 0.47, 0.79), "hor": Color(0.87, 0.82, 0.75), "gnd": Color(0.69, 0.66, 0.66), "fog": Color(0.73, 0.73, 0.75), "amb": Color(0.79, 0.78, 0.86), "energy": 0.80, "expo": 1.06},
+	{"u": 0.5, "sun": Color(1.0, 0.96, 0.86), "top": Color(0.15, 0.40, 0.81), "hor": Color(0.68, 0.77, 0.89), "gnd": Color(0.62, 0.70, 0.81), "fog": Color(0.60, 0.69, 0.80), "amb": Color(0.72, 0.79, 0.93), "energy": 0.88, "expo": 0.98},
+	{"u": 0.75, "sun": Color(1.0, 0.86, 0.60), "top": Color(0.20, 0.41, 0.73), "hor": Color(0.88, 0.77, 0.62), "gnd": Color(0.69, 0.62, 0.55), "fog": Color(0.76, 0.69, 0.59), "amb": Color(0.84, 0.76, 0.73), "energy": 0.84, "expo": 1.05},
+	{"u": 1.0, "sun": Color(1.0, 0.42, 0.17), "top": Color(0.20, 0.17, 0.43), "hor": Color(1.0, 0.45, 0.20), "gnd": Color(0.47, 0.27, 0.24), "fog": Color(0.75, 0.39, 0.27), "amb": Color(0.82, 0.56, 0.52), "energy": 0.66, "expo": 1.18},
+]
+# The lobby keeps the fixed daylight it always had.
+const _LOBBY_LOOK := {"sun": _SUN_COLOR_DAY, "top": _SKY_TOP_DAY, "hor": _SKY_HORIZON_DAY, "gnd": _GROUND_HORIZON_DAY, "fog": _FOG_DAY, "amb": _AMBIENT_COLOR_DAY, "energy": _SUN_ENERGY, "expo": 1.0}
+
+func _day_look(u: float) -> Dictionary:
+	u = clampf(u, 0.0, 1.0)
+	for i in range(1, _DAY_LOOK.size()):
+		var b: Dictionary = _DAY_LOOK[i]
+		if u <= float(b["u"]):
+			var a: Dictionary = _DAY_LOOK[i - 1]
+			var f: float = smoothstep(float(a["u"]), float(b["u"]), u)
+			var out: Dictionary = {}
+			for k in a:
+				out[k] = lerp(a[k], b[k], f)
+			return out
+	return _DAY_LOOK[_DAY_LOOK.size() - 1]
+
 func _window_u(t: float, start: float, span: float) -> float:
 	var d: float = fposmod(t - start, 1.0)
 	if d > span + (1.0 - span) * 0.5:
@@ -270,8 +313,9 @@ func _update_sky_and_lights(t: float) -> void:
 
 	var day_mix: float = smoothstep(_DAY_START - _TWILIGHT, _DAY_START + _TWILIGHT, t) * (1.0 - smoothstep(_DAY_END - _TWILIGHT, _DAY_END + _TWILIGHT, t))
 
-	_sun.light_energy = _SUN_ENERGY * day_mix
-	_sun.light_color = _SUN_COLOR_DUSK.lerp(_SUN_COLOR_DAY, day_mix)
+	var look: Dictionary = _LOBBY_LOOK if in_lobby else _day_look(day_u)
+	_sun.light_energy = float(look["energy"]) * day_mix
+	_sun.light_color = look["sun"]
 	_sun.visible = day_mix > 0.003
 
 	_moon.light_energy = (_MOON_ENERGY_BLOOD if bm else _MOON_ENERGY) * (1.0 - day_mix)
@@ -279,9 +323,8 @@ func _update_sky_and_lights(t: float) -> void:
 	# Strictly night only: the moon stays hidden for as long as the sun dominates.
 	_moon.visible = day_mix < 0.5
 
-	var sh_on: bool = settings != null and settings.shadow_level > 0
-	_sun.shadow_enabled = sh_on and day_mix >= 0.5
-	_moon.shadow_enabled = sh_on and day_mix < 0.5
+	_sun.shadow_enabled = day_mix >= 0.5
+	_moon.shadow_enabled = day_mix < 0.5
 
 	if not in_lobby:
 		var moved := Vector2i(roundi(sun_az * 2.0 + sun_el * 1000.0), roundi(moon_az * 2.0 + moon_el * 1000.0))
@@ -291,16 +334,16 @@ func _update_sky_and_lights(t: float) -> void:
 			_world_sky.set_shader_parameter("moon_dir", _sky_dir(moon_el, moon_az))
 
 	# Repainting the sky rebuilds its ambient radiance, so only do it on change.
-	var key: float = snappedf(day_mix, 0.02) + (10.0 if bm else 0.0) + _quality_ambient_mult * 100.0
-	if is_equal_approx(key, _sky_key):
+	var key: float = snappedf(day_mix, 0.02) + (10.0 if bm else 0.0) + _quality_ambient_mult * 100.0 + roundf(clampf(day_u, 0.0, 1.0) * 60.0) * 1000.0
+	if key == _sky_key:
 		return
 	_sky_key = key
-	_sky_mat.sky_top_color = (_SKY_TOP_BLOOD if bm else _SKY_TOP_NIGHT).lerp(_SKY_TOP_DAY, day_mix)
-	_sky_mat.sky_horizon_color = (_SKY_HORIZON_BLOOD if bm else _SKY_HORIZON_NIGHT).lerp(_SKY_HORIZON_DAY, day_mix)
+	_sky_mat.sky_top_color = (_SKY_TOP_BLOOD if bm else _SKY_TOP_NIGHT).lerp(look["top"], day_mix)
+	_sky_mat.sky_horizon_color = (_SKY_HORIZON_BLOOD if bm else _SKY_HORIZON_NIGHT).lerp(look["hor"], day_mix)
 	_sky_mat.ground_bottom_color = (_GROUND_BOTTOM_BLOOD if bm else _GROUND_BOTTOM_NIGHT).lerp(_GROUND_BOTTOM_DAY, day_mix)
-	_sky_mat.ground_horizon_color = (_GROUND_HORIZON_BLOOD if bm else _GROUND_HORIZON_NIGHT).lerp(_GROUND_HORIZON_DAY, day_mix)
+	_sky_mat.ground_horizon_color = (_GROUND_HORIZON_BLOOD if bm else _GROUND_HORIZON_NIGHT).lerp(look["gnd"], day_mix)
 
-	var top: Color = (_SKY_TOP_BLOOD if bm else _SKY_TOP_NIGHT).lerp(_SKY_TOP_DAY, day_mix)
+	var top: Color = _sky_mat.sky_top_color
 	_world_sky.set_shader_parameter("top_color", top)
 	_world_sky.set_shader_parameter("horizon_color", _sky_mat.sky_horizon_color)
 	_world_sky.set_shader_parameter("ground_horizon", _sky_mat.ground_horizon_color)
@@ -312,14 +355,15 @@ func _update_sky_and_lights(t: float) -> void:
 	var env: Environment = _env.environment
 	env.ambient_light_energy = lerpf(_AMBIENT_BLOOD if bm else _AMBIENT_NIGHT, _AMBIENT_DAY, day_mix) * _quality_ambient_mult
 	# A dark sky gives almost no ambient light, so nights blend in a flat moonlight tint.
-	env.ambient_light_color = (_AMBIENT_COLOR_BLOOD if bm else _AMBIENT_COLOR_NIGHT).lerp(_AMBIENT_COLOR_DAY, day_mix)
+	env.ambient_light_color = (_AMBIENT_COLOR_BLOOD if bm else _AMBIENT_COLOR_NIGHT).lerp(look["amb"], day_mix)
 	env.ambient_light_sky_contribution = day_mix if in_lobby else 0.0
-	env.fog_light_color = (_FOG_BLOOD if bm else _FOG_NIGHT).lerp(_FOG_DAY, day_mix)
+	env.fog_light_color = (_FOG_BLOOD if bm else _FOG_NIGHT).lerp(look["fog"], day_mix)
 	# Godot's ACES curve brightens midtones about 1.8x, so daylight needs a
 	# much lower exposure than night or snow and grass wash out to white.
 	if not in_lobby:
 		var hdr: bool = settings != null and settings.hdr
-		env.tonemap_exposure = lerpf(0.88, 0.58, day_mix) if hdr else lerpf(0.80, 0.76, day_mix)
+		var expo: float = float(look["expo"])
+		env.tonemap_exposure = (lerpf(0.88, 0.58 * expo, day_mix) if hdr else lerpf(0.80, 0.76 * lerpf(1.0, expo, 0.5), day_mix)) * _brightness()
 
 func apply_settings() -> void:
 	if settings == null:
@@ -328,19 +372,14 @@ func apply_settings() -> void:
 
 	var vp: Viewport = get_viewport()
 	if vp != null:
-		var sc: float = settings.get_resolution_scale()
-		if settings.render_engine == "ultra_smooth":
-			sc *= 0.9 # relative, so every resolution choice still differs
-		vp.scaling_3d_scale = clampf(sc, 0.50, 1.35)
-		var msaa: Viewport.MSAA = Viewport.MSAA_4X if settings.quality == "ultra" else Viewport.MSAA_2X
-		vp.msaa_3d = Viewport.MSAA_DISABLED if (settings.render_engine == "ultra_smooth" or settings.quality == "low") else msaa
+		vp.scaling_3d_scale = clampf(settings.get_resolution_scale(), 0.50, 1.35)
+		var msaa: Dictionary = {"high": Viewport.MSAA_2X, "ultra": Viewport.MSAA_4X}
+		vp.msaa_3d = msaa.get(settings.quality, Viewport.MSAA_DISABLED)
 
 	if _sun != null and _moon != null:
-		var sh_lvl: int = settings.shadow_level
-		_sun.shadow_enabled = (sh_lvl > 0)
+		_sun.shadow_enabled = true
 		_moon.shadow_enabled = false
-		var sh_dists: Array[float] = [0.0, 38.0, 62.0, 92.0, 130.0]
-		_sun.directional_shadow_max_distance = sh_dists[clampi(sh_lvl, 0, 4)]
+		_sun.directional_shadow_max_distance = float(settings.get_shadow_tier()["dist"])
 		_moon.directional_shadow_max_distance = _sun.directional_shadow_max_distance
 
 	_apply_environment()
@@ -353,8 +392,25 @@ func apply_settings() -> void:
 		hud.apply_custom_layout()
 	if player != null:
 		player._sync_camera_mode()
-	if vehicle != null:
-		vehicle.apply_camera_settings()
+	for car in vehicles:
+		car.apply_camera_settings()
+
+const _LOBBY_EXPOSURE := 0.74
+
+func _brightness() -> float:
+	return settings.brightness if settings != null else 1.0
+
+# Cheap enough to call while the slider is being dragged.
+func apply_brightness() -> void:
+	if _env == null:
+		return
+	if in_cave:
+		_env.environment.tonemap_exposure = _brightness()
+	elif in_lobby:
+		_env.environment.tonemap_exposure = _LOBBY_EXPOSURE * _brightness()
+	else:
+		_sky_key = -1.0
+		_update_sky_and_lights(_time_of_day)
 
 # The lobby keeps its original fixed daylight; graphics tiers and the
 # day/night look only apply inside a world.
@@ -368,16 +424,17 @@ func _apply_environment() -> void:
 	# un-fogged color right up to a hard clip (the old, too-low densities
 	# left a visible seam where the sky's ground color showed through).
 	env.fog_density = 0.0088 if settings.render_dist <= 50 else (0.0060 if settings.render_dist <= 75 else 0.0043)
-	env.glow_enabled = q == "high" or q == "ultra"
+	# Sharper resolutions also get richer colour, and bloom from 1440p up.
+	var res_rank: int = 1 if in_lobby else int({"480p": 0, "720p": 1, "1080p": 2, "1440p": 3, "4k": 4}.get(settings.resolution, 1))
+	env.glow_enabled = q == "high" or q == "ultra" or res_rank >= 3
 	env.glow_intensity = 0.6 if q == "ultra" else 0.4
 	env.glow_bloom = 0.02 if q == "ultra" else 0.0
-	var shadow_px: int = int({"low": 512, "medium": 1024, "high": 2048, "ultra": 4096}.get(q, 1024))
-	RenderingServer.directional_shadow_atlas_set_size(shadow_px, true)
+	RenderingServer.directional_shadow_atlas_set_size(int(settings.get_shadow_tier()["atlas"]), true)
 	# Every cascade redraws every caster, so phones on low/medium use a single one.
 	var split := DirectionalLight3D.SHADOW_ORTHOGONAL
 	if not in_lobby and q == "high":
 		split = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	elif in_lobby or q == "ultra":
+	elif q == "ultra":
 		split = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	if _sun != null and _moon != null:
 		_sun.directional_shadow_mode = split
@@ -391,13 +448,13 @@ func _apply_environment() -> void:
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_BG if in_lobby else Environment.REFLECTION_SOURCE_DISABLED
 	if in_lobby:
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES
-		env.tonemap_exposure = 1.15 if settings.hdr else 1.00
+		env.tonemap_exposure = (_LOBBY_EXPOSURE if settings.hdr else _LOBBY_EXPOSURE * 0.92) * _brightness()
 		env.fog_sky_affect = 1.0
 		env.adjustment_enabled = false
 		_update_sky_and_lights(0.40)
 		_sun.rotation_degrees = Vector3(-46.0, -35.0, 0.0)
-		_sun.light_energy = 1.55
-		env.ambient_light_energy = 0.78
+		_sun.light_energy = 1.15
+		env.ambient_light_energy = 0.55
 	else:
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES if settings.hdr else Environment.TONE_MAPPER_LINEAR
 		env.fog_sky_affect = 0.0 # fog on the sky would hide the sun and moon discs
@@ -406,8 +463,8 @@ func _apply_environment() -> void:
 		# washed out without the overexposed highlights needing that light.
 		env.adjustment_enabled = true
 		env.adjustment_brightness = 0.97
-		env.adjustment_contrast = 1.10
-		env.adjustment_saturation = 1.08
+		env.adjustment_contrast = 1.08 + 0.012 * res_rank
+		env.adjustment_saturation = 1.05 + 0.028 * res_rank
 		_update_sky_and_lights(_time_of_day)
 
 # Dense blue murk while the camera is below the water line.
@@ -457,6 +514,7 @@ func enter_world(world_id: String) -> void:
 		wdata = world_saves.create_world(world_saves.next_default_name(), "", true)
 	active_world = wdata
 	kills = int(active_world.get("kills", 0))
+	deaths = int(active_world.get("deaths", 0))
 	wave = maxi(1, int(active_world.get("wave", 1)))
 	day_num = maxi(1, int(active_world.get("day", 1)))
 	_time_of_day = float(active_world.get("time_of_day", 0.20))
@@ -467,7 +525,12 @@ func enter_world(world_id: String) -> void:
 	var seed_val: int = int(active_world.get("seed", 12345))
 	var props_state: Variant = active_world.get("props_state", {})
 	var buildings_state: Variant = active_world.get("buildings_state", {})
-	world.generate_world(seed_val, inv, props_state if props_state is Dictionary else {}, buildings_state if buildings_state is Dictionary else {})
+	# Worlds with nothing built yet get level ground for the fleet at the spawn;
+	# levelling under an existing base would bury or float it.
+	if not active_world.has("pad"):
+		var built: Variant = active_world.get("built_pieces", [])
+		active_world["pad"] = not (built is Array and not (built as Array).is_empty())
+	world.generate_world(seed_val, inv, props_state if props_state is Dictionary else {}, buildings_state if buildings_state is Dictionary else {}, bool(active_world["pad"]))
 	world.apply_graphics_quality(settings.quality)
 
 	# One shared inventory; flat id->count saves get wrapped into its format.
@@ -478,6 +541,13 @@ func enter_world(world_id: String) -> void:
 		inventory.load_dict(inv_saved)
 	else:
 		inventory.reset_starter_kit()
+		active_world["loadout_v"] = 2
+	if int(active_world.get("loadout_v", 1)) < 2:
+		# Worlds from before 1.8.2.G carried every gun for free; keep them.
+		for id in ["m4", "rifle", "sniper", "shotgun", "m60", "pistol", "machete", "axe"]:
+			if not inventory.has(id):
+				inventory.add(id, 1)
+		active_world["loadout_v"] = 2
 	if world_map != null:
 		world_map.has_waypoint = false
 		world_map.load_saved_places(active_world.get("saved_places", []))
@@ -509,12 +579,7 @@ func enter_world(world_id: String) -> void:
 		player.thirst = clampf(float(active_world.get("player_thirst", 100.0)), 15.0, 100.0)
 		player.stamina = clampf(float(active_world.get("player_stamina", 100.0)), 20.0, 100.0)
 
-	if vehicle != null:
-		var veh_y: float = world.get_terrain_height(use_spawn.x + 4.0, use_spawn.z + 2.0) + 0.5
-		vehicle.global_position = Vector3(use_spawn.x + 4.0, veh_y, use_spawn.z + 2.0)
-		vehicle.linear_velocity = Vector3.ZERO
-		vehicle.angular_velocity = Vector3.ZERO
-		vehicle.fuel = float(active_world.get("vehicle_fuel", 100.0))
+	_place_fleet(use_spawn)
 
 	_animals = WildAnimal.spawn_pack(self, world, use_spawn, 12)
 	_spawn_wave_batch(2 if is_night() else 1)
@@ -550,6 +615,7 @@ func save_current_world() -> void:
 	if active_world.is_empty() or world_saves == null:
 		return
 	active_world["kills"] = kills
+	active_world["deaths"] = deaths
 	active_world["wave"] = wave
 	active_world["day"] = day_num
 	active_world["time_of_day"] = _time_of_day
@@ -563,8 +629,13 @@ func save_current_world() -> void:
 		active_world["player_hunger"] = player.hunger
 		active_world["player_thirst"] = player.thirst
 		active_world["player_stamina"] = player.stamina
-	if vehicle != null:
-		active_world["vehicle_fuel"] = vehicle.fuel
+	var fleet: Dictionary = {}
+	for car in vehicles:
+		fleet[car.variant] = {
+			"x": car.global_position.x, "y": car.global_position.y, "z": car.global_position.z,
+			"yaw": car.global_rotation.y, "fuel": car.fuel, "hp": car.hp,
+		}
+	active_world["fleet"] = fleet
 	if world != null and world.structures != null:
 		active_world["built_pieces"] = world.structures.save_list()
 	if world != null and world.props != null:
@@ -642,6 +713,26 @@ func start_game() -> void:
 		hud.show_pause(false)
 		hud.show_death(false)
 
+var _loadout_dirty: bool = false
+
+func _queue_loadout_sync() -> void:
+	if not _loadout_dirty:
+		_loadout_dirty = true
+		_sync_loadout.call_deferred()
+
+func _sync_loadout() -> void:
+	_loadout_dirty = false
+	if player != null and player.sync_loadout() and hud != null:
+		hud.rebuild_hotbar()
+
+func open_chat() -> void:
+	if hud != null:
+		hud.toggle_chat()
+
+func send_chat(text: String) -> void:
+	cloud.send_room({"t": "ch", "id": cloud.my_id(), "n": cloud.my_name(), "msg": text})
+	hud.show_chat(cloud.my_name(), text)
+
 func open_world_map() -> void:
 	if in_lobby or world_map == null:
 		return
@@ -707,16 +798,10 @@ func consume_item(item_id: String) -> bool:
 func equip_survival_weapon(wep_id: String) -> void:
 	if player == null:
 		return
-	for i in range(player.weapons.size()):
-		if str(player.weapons[i]["id"]) == wep_id:
-			player.select_weapon(i)
-			return
-	var gdef: Dictionary = GameData.get_weapon(wep_id)
-	if str(gdef["id"]) == wep_id:
-		player.weapons.append(player._make_loadout_entry(gdef))
-		player.select_weapon(player.weapons.size() - 1)
-		if hud != null:
-			hud.rebuild_hotbar()
+	_sync_loadout()
+	var i: int = player.weapon_index(wep_id)
+	if i >= 0:
+		player.select_weapon(i, false)
 
 func trade_offer(off: Dictionary) -> bool:
 	var mode: String = str(off["mode"])
@@ -781,9 +866,74 @@ func return_to_lobby() -> void:
 		player.fire_held = false
 		player.move_input = Vector2.ZERO
 		player.stop_emote()
+	for car in vehicles:
+		car.visible = false
 	if hud != null: hud.set_hud_visible(false)
 	if lobby != null: lobby.set_active(true)
 	_apply_environment()
+
+# Parks the saved fleet where it was left; unknown cars line up by the spawn.
+func _place_fleet(near: Vector3) -> void:
+	var saved: Variant = active_world.get("fleet", {})
+	var lot: Array[float] = [-9.0, -5.0, 4.5, 8.5, 12.5]
+	for i in vehicles.size():
+		var car: TacticalVehicle = vehicles[i]
+		var pos := Vector3(world.spawn_pos.x + lot[i], 0.0, world.spawn_pos.z + 7.0)
+		if car.variant == "jeep":
+			pos = Vector3(near.x + 4.5, 0.0, near.z + 2.0)
+		var yaw: float = 0.0
+		pos = _level_spot(pos, i)
+		car.fuel = float(active_world.get("vehicle_fuel", 100.0)) if car.variant == "jeep" else 100.0
+		car.hp = car.max_hp
+		if saved is Dictionary and (saved as Dictionary).has(car.variant):
+			var d: Dictionary = saved[car.variant]
+			pos = Vector3(float(d["x"]), float(d["y"]) + 0.15, float(d["z"]))
+			yaw = float(d.get("yaw", 0.0))
+			car.fuel = float(d.get("fuel", 100.0))
+			car.hp = float(d.get("hp", car.max_hp))
+		car.park(Transform3D(Basis(Vector3.UP, yaw), pos))
+		car.visible = true
+
+# Nearest dry, level patch to where a car wants to park, clear of the others.
+func _level_spot(want: Vector3, placed: int) -> Vector3:
+	var fallback := Vector3(want.x, world.get_terrain_height(want.x, want.z) + 0.6, want.z)
+	var best: Vector3 = fallback
+	var best_slope := 1e9
+	for ring in 16:
+		for k in (1 if ring == 0 else 12):
+			var a: float = TAU * k / 12.0
+			var x: float = want.x + sin(a) * ring * 2.5
+			var z: float = want.z + cos(a) * ring * 2.5
+			var h: float = world.get_terrain_height(x, z)
+			if h < WorldBuilder.WATER_Y + 0.8:
+				continue
+			var crowded := false
+			for j in placed:
+				if Vector2(x - vehicles[j].global_position.x, z - vehicles[j].global_position.z).length() < 3.8:
+					crowded = true
+					break
+			if crowded:
+				continue
+			var s: float = world.terrain.slope(x, z)
+			if s < 0.18:
+				return Vector3(x, h + 0.6, z)
+			if s < best_slope:
+				best_slope = s
+				best = Vector3(x, h + 0.6, z)
+	return best
+
+# The closest car within climbing reach of the player on foot.
+func nearest_vehicle() -> TacticalVehicle:
+	var best: TacticalVehicle = null
+	var best_d := 1e9
+	if player == null:
+		return null
+	for car in vehicles:
+		var d: float = player.global_position.distance_to(car.global_position)
+		if d < car.reach() and d < best_d:
+			best = car
+			best_d = d
+	return best
 
 func toggle_vehicle() -> void:
 	if not is_playing or vehicle == null or player == null:
@@ -797,20 +947,17 @@ func toggle_vehicle() -> void:
 		player.set_in_vehicle(false)
 		hud.show_toast("نزلت من المركبة")
 	else:
-		if player.global_position.distance_to(vehicle.global_position) < 5.4:
+		var car: TacticalVehicle = nearest_vehicle()
+		if car != null and car.first_free_seat() > 0:
+			vehicle = car
 			in_vehicle = true
 			player.set_in_vehicle(true)
 			vehicle.set_occupied(true)
-			hud.show_toast("تقود المركبة — الوقود: %d%%" % int(vehicle.fuel), 2.5)
 
 func action_toggle_build() -> void:
 	if player == null or in_vehicle:
 		return
 	player.toggle_build_mode()
-	if player.build_mode:
-		hud.show_toast("وضع البناء — اختر قطعة ومادة ثم اضغط زر الإطلاق للتثبيت!", 2.4)
-	else:
-		hud.show_toast("عدت لوضع القتال")
 
 func action_build_cycle_piece(dir: int = 1) -> void:
 	if world == null or world.structures == null:
@@ -859,7 +1006,7 @@ func _grant_loot(loot: Dictionary, title: String) -> void:
 func action_interact() -> void:
 	if player == null or world == null:
 		return
-	if in_vehicle or (vehicle != null and player.global_position.distance_to(vehicle.global_position) < 5.0):
+	if in_vehicle or nearest_vehicle() != null:
 		toggle_vehicle()
 		return
 	if world.trader != null and not world.trader.is_closed() and world.trader.in_range(player.global_position):
@@ -894,8 +1041,9 @@ func action_interact() -> void:
 			return
 		pump["t"] = WorldBuildings.CRATE_RESPAWN
 		inventory.add("fuel", 2)
-		if vehicle != null and vehicle.global_position.distance_to(player.global_position) < 18.0:
-			vehicle.refuel(100.0)
+		for car in vehicles:
+			if car.global_position.distance_to(player.global_position) < 18.0:
+				car.refuel(100.0)
 		if sfx != null:
 			sfx.play("pickup", -3.0)
 		hud.show_toast("تمت تعبئة الوقود +2 جالون بنزين!", 2.2)
@@ -956,6 +1104,7 @@ func damage_player(amt: float, by: ZombieAI = null) -> void:
 	if sfx != null: sfx.play("hurt", -4.0)
 	if player.hp <= 0.0:
 		is_playing = false
+		deaths += 1
 		save_current_world()
 		if is_instance_valid(by):
 			_play_death_scene(by)
@@ -1017,11 +1166,12 @@ func on_explosion(center: Vector3, radius: float, force: float, max_dmg: float) 
 
 	for rd in _ragdolls:
 		if is_instance_valid(rd): rd.apply_blast(center, radius, force * 0.85)
-	if vehicle != null:
-		var vd: Vector3 = vehicle.global_position - center
+	for car in vehicles:
+		var vd: Vector3 = car.global_position - center
 		var dist_v: float = vd.length()
 		if dist_v < radius and dist_v > 0.1:
-			vehicle.apply_central_impulse(((vd / dist_v) + Vector3(0.0, 0.45, 0.0)).normalized() * 3400.0 * (1.0 - dist_v / radius))
+			car.freeze = false
+			car.apply_central_impulse(((vd / dist_v) + Vector3(0.0, 0.45, 0.0)).normalized() * 3400.0 * (1.0 - dist_v / radius))
 
 func _zombie_pop_cap() -> int:
 	var bm: bool = world_events != null and world_events.blood_moon_active
@@ -1227,7 +1377,7 @@ func _apply_cave_environment() -> void:
 	env.fog_density = 0.012
 	env.fog_light_color = Color(0.035, 0.022, 0.030)
 	env.fog_sky_affect = 1.0
-	env.tonemap_exposure = 1.0
+	env.tonemap_exposure = _brightness()
 	if _cave_lamp == null:
 		_cave_lamp = OmniLight3D.new()
 		_cave_lamp.light_color = Color(1.0, 0.80, 0.55)
@@ -1287,7 +1437,7 @@ func _assert_test(cond: bool, msg: String) -> bool:
 	return true
 
 func _run_selftest() -> void:
-	print("=== SELFTEST START (v1.8.2.F Stage B — 1000m Multi-Biome Open World, World Map, Survival, 6-Tab Settings & Jolt HeightMap) ===")
+	print("=== SELFTEST START (v1.8.2.G Stage B — 1000m Multi-Biome Open World, World Map, Survival, 6-Tab Settings & Jolt HeightMap) ===")
 	await get_tree().process_frame
 	await get_tree().process_frame
 

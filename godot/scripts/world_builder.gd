@@ -11,6 +11,7 @@ const WORLD_HALF := 500.0
 const PLAYABLE_LIMIT := 475.0
 const WORLD_SIZE := 1000.0
 const WATER_Y := -3.0
+const OBSTACLE_LAYER := 32
 
 var game = null
 var current_seed: int = -1
@@ -58,7 +59,7 @@ func _mk_mat(col: Color, rough: float = 0.85, metal: float = 0.0) -> StandardMat
 # Builds (or rebuilds, for a different seed) the whole world: terrain, roads,
 # scattered props, every building site and the trader camp. Call once per
 # entered save, keyed on that save's stored seed.
-func generate_world(seed_val: int, inv: Inventory, saved_props: Dictionary = {}, saved_buildings: Dictionary = {}) -> void:
+func generate_world(seed_val: int, inv: Inventory, saved_props: Dictionary = {}, saved_buildings: Dictionary = {}, parking_pad: bool = false) -> void:
 	if current_seed == seed_val and _world_root != null and is_instance_valid(_world_root):
 		return
 	_clear_world()
@@ -71,7 +72,7 @@ func generate_world(seed_val: int, inv: Inventory, saved_props: Dictionary = {},
 
 	_map_texture = null
 	interactables.clear()
-	terrain = WorldTerrain.new(seed_val)
+	terrain = WorldTerrain.new(seed_val, parking_pad)
 	sites = terrain.sites
 	cave_sites = terrain.cave_sites
 	spawn_pos = Vector3(0.0, terrain.get_height(0.0, 4.5) + 0.35, 4.5)
@@ -138,6 +139,13 @@ func generate_world(seed_val: int, inv: Inventory, saved_props: Dictionary = {},
 	if not saved_buildings.is_empty():
 		buildings.load_state(saved_buildings)
 
+	tracks = GroundTracks.new()
+	tracks.name = "Tracks"
+	_world_root.add_child(tracks)
+	tracks.setup(terrain)
+
+	_scatter_obstacles(seed_val)
+
 	structures = Structures.new()
 	structures.name = "Structures"
 	_world_root.add_child(structures)
@@ -147,6 +155,113 @@ func generate_world(seed_val: int, inv: Inventory, saved_props: Dictionary = {},
 	trader.name = "Trader"
 	_world_root.add_child(trader)
 	trader.setup(game, terrain, seed_val)
+
+var tracks: GroundTracks = null
+
+# What a tyre or a boot is standing on.
+func surface_at(x: float, z: float) -> String:
+	if terrain == null:
+		return "grass"
+	if terrain.road_dist(x, z) < 5.5:
+		return "road"
+	var bio: String = terrain.biome_at(x, z)
+	if bio == "desert":
+		return "sand"
+	if bio == "snow":
+		return "snow"
+	if terrain.get_height(x, z) < WorldTerrain.WATER + 1.4:
+		return "sand"
+	return "grass"
+
+# Fallen trunks and half buried stones. They sit on their own layer: tyres ride
+# over them on the suspension while people on foot step straight across.
+func _scatter_obstacles(seed_val: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val + 4141
+	var body := StaticBody3D.new()
+	body.name = "TrailObstacles"
+	body.collision_layer = OBSTACLE_LAYER
+	body.collision_mask = 0
+	_world_root.add_child(body)
+
+	var log_mesh := CylinderMesh.new()
+	log_mesh.top_radius = 0.19
+	log_mesh.bottom_radius = 0.23
+	log_mesh.height = 3.2
+	log_mesh.radial_segments = 8
+	log_mesh.rings = 1
+	var stone_mesh := SphereMesh.new()
+	stone_mesh.radius = 0.5
+	stone_mesh.height = 1.0
+	stone_mesh.radial_segments = 7
+	stone_mesh.rings = 3
+
+	var logs: Array[Transform3D] = []
+	var stones: Array[Transform3D] = []
+	var tries := 0
+	while (logs.size() < 170 or stones.size() < 260) and tries < 6000:
+		tries += 1
+		var x: float = rng.randf_range(-440.0, 440.0)
+		var z: float = rng.randf_range(-440.0, 440.0)
+		var h: float = terrain.get_height(x, z)
+		if h < WorldTerrain.WATER + 0.8 or h > 40.0 or terrain.road_dist(x, z) < 8.0 or not terrain.is_clear(x, z, 3.0) or Vector2(x, z).length() < 22.0:
+			continue
+		var as_log: bool = logs.size() < 170 and terrain.biome_at(x, z) == "forest" and rng.randf() < 0.6
+		var yaw: float = rng.randf() * TAU
+		var shape := CollisionShape3D.new()
+		if as_log:
+			var dir := Vector3(sin(yaw), 0.0, cos(yaw))
+			var tilt: float = atan2(terrain.get_height(x + dir.x * 1.6, z + dir.z * 1.6) - terrain.get_height(x - dir.x * 1.6, z - dir.z * 1.6), 3.2)
+			var basis := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, PI * 0.5 - tilt)
+			var t := Transform3D(basis, Vector3(x, h + 0.14, z))
+			logs.append(t)
+			var cyl := CylinderShape3D.new()
+			cyl.radius = 0.21
+			cyl.height = 3.2
+			shape.shape = cyl
+			shape.transform = t
+		elif stones.size() < 260:
+			var sc := Vector3(rng.randf_range(0.7, 1.5), rng.randf_range(0.35, 0.62), rng.randf_range(0.7, 1.4))
+			var t2 := Transform3D(Basis(Vector3.UP, yaw) * Basis.from_scale(sc), Vector3(x, h + 0.02, z))
+			stones.append(t2)
+			var ball := SphereShape3D.new()
+			ball.radius = minf(sc.x, sc.z) * 0.5
+			shape.shape = ball
+			shape.position = Vector3(x, h + sc.y * 0.5 - ball.radius + 0.02, z)
+		else:
+			continue
+		body.add_child(shape)
+
+	var bark := StandardMaterial3D.new()
+	bark.albedo_color = Color(0.30, 0.20, 0.12)
+	bark.roughness = 1.0
+	var grey := StandardMaterial3D.new()
+	grey.albedo_color = Color(0.42, 0.40, 0.37)
+	grey.roughness = 1.0
+	_add_instances(log_mesh, bark, logs)
+	_add_instances(stone_mesh, grey, stones)
+
+# Grouped by map square so off-screen scatter is culled.
+func _add_instances(mesh: Mesh, mat: Material, list: Array[Transform3D]) -> void:
+	var cells: Dictionary = {}
+	for t in list:
+		var key := Vector2i(floori(t.origin.x / 125.0), floori(t.origin.z / 125.0))
+		if not cells.has(key):
+			cells[key] = []
+		(cells[key] as Array).append(t)
+	for key in cells:
+		var group: Array = cells[key]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = group.size()
+		for i in group.size():
+			mm.set_instance_transform(i, group[i])
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = mm
+		node.material_override = mat
+		node.visibility_range_end = 220.0
+		_world_root.add_child(node)
 
 var _detail: ImageTexture
 
@@ -177,6 +292,7 @@ func _clear_world() -> void:
 		_world_root.queue_free()
 	_world_root = null
 	terrain = null
+	tracks = null
 	props = null
 	buildings = null
 	structures = null

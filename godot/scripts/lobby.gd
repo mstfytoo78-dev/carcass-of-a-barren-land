@@ -797,7 +797,7 @@ func _build_ui() -> void:
 	_tex_prof_avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	av_ring.add_child(_tex_prof_avatar)
 
-	# 2. Top-Center Version Pill (Zombie Dayjur 3D • v1.8.2.F)
+	# 2. Top-Center Version Pill (Zombie Dayjur 3D • v1.8.2.G)
 	var ver_bar := Panel.new()
 	ver_bar.anchor_left = 0.5; ver_bar.anchor_right = 0.5; ver_bar.anchor_top = 0.0; ver_bar.anchor_bottom = 0.0
 	ver_bar.offset_left = -142; ver_bar.offset_right = 142; ver_bar.offset_top = 14; ver_bar.offset_bottom = 48
@@ -805,7 +805,7 @@ func _build_ui() -> void:
 	ver_bar.add_theme_stylebox_override("panel", _mk_style(Color(0.14, 0.10, 0.08, 0.82), Color(0.86, 0.46, 0.16, 0.72), 16, 2))
 	_main_ui.add_child(ver_bar)
 	var ver_lbl := Label.new()
-	ver_lbl.text = "Zombie Dayjur 3D • v1.8.2.F"
+	ver_lbl.text = "Zombie Dayjur 3D • v1.8.2.G"
 	ver_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
 	ver_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ver_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -813,13 +813,23 @@ func _build_ui() -> void:
 	ver_lbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.80))
 	ver_bar.add_child(ver_lbl)
 
-	# 3. Top-Right Update Info Pill (معلومات التحديث • v1.8.2.F)
-	_add_btn(_main_ui, "update_info", "معلومات التحديث • v1.8.2.F", "info", [1.0, 0.0, 1.0, 0.0], [-280, 16, -18, 66],
+	# 3. Top-Right Update Info Pill (معلومات التحديث • v1.8.2.G)
+	var up_btn := _add_btn(_main_ui, "update_info", "معلومات التحديث • v1.8.2.G", "info", [1.0, 0.0, 1.0, 0.0], [-280, 16, -18, 66],
 		Color(0.06, 0.11, 0.18, 0.88), Color(0.32, 0.52, 0.74, 0.72), 15,
 		func():
 			_play_click()
 			if game != null and game.modals != null:
 				game.modals.open_modal("update_info"), 22)
+	# A newer release turns the pill orange.
+	game.cloud.update_check_finished.connect(func(_ok: bool, _msg: String, _tag: String):
+		if game.cloud.update_url.is_empty():
+			return
+		for c in (up_btn["node"] as Control).get_children():
+			if c is Label:
+				(c as Label).text = "تحديث جديد • " + game.cloud.update_tag
+		(up_btn["node"] as Control).modulate = Color(1.6, 1.05, 0.45))
+	if not OS.get_cmdline_user_args().has("--selftest"):
+		game.cloud.check_for_updates.call_deferred()
 
 	# 4. Right Vertical Menu Stack (EXACT Screenshot 3: التصنيف / الإعدادات / خزنة / الإنجازات / أونلاين / خروج!)
 	var rx0: float = -184.0
@@ -845,7 +855,7 @@ func _build_ui() -> void:
 		func(): _play_click(); game.modals.open_modal("online"), 16)
 	# Green "تجريبي" pill inside Online button (matching Screenshot 3!)
 	var beta_p := Panel.new()
-	beta_p.position = Vector2(10, 16); beta_p.size = Vector2(56, 30)
+	beta_p.position = Vector2(-10, -9); beta_p.size = Vector2(48, 22)
 	beta_p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	beta_p.add_theme_stylebox_override("panel", _mk_style(Color(0.08, 0.36, 0.22, 0.95), Color(0.32, 0.92, 0.56, 0.90), 12, 1))
 	(on_btn["node"] as Panel).add_child(beta_p)
@@ -854,7 +864,7 @@ func _build_ui() -> void:
 	beta_l.set_anchors_preset(Control.PRESET_FULL_RECT)
 	beta_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	beta_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	beta_l.add_theme_font_size_override("font_size", 12)
+	beta_l.add_theme_font_size_override("font_size", 11)
 	beta_l.add_theme_color_override("font_color", Color(0.55, 1.0, 0.72))
 	beta_p.add_child(beta_l)
 

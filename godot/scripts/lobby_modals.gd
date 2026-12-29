@@ -94,6 +94,9 @@ func setup(g) -> void:
 		game.cloud.rankings_updated.connect(_on_rankings_updated)
 		game.cloud.cloud_restore_finished.connect(_on_cloud_restore_done)
 		game.cloud.update_check_finished.connect(_on_update_check_done)
+		game.cloud.squad_changed.connect(func():
+			if active_modal == "online":
+				open_modal("online"))
 
 func is_open() -> bool:
 	return not active_modal.is_empty()
@@ -650,11 +653,9 @@ func _build_settings_modal() -> void:
 
 		"graphics":
 			# Exact Screenshots 6, 7 & 8!
-			y = _add_choice_row(sc, y, "محرك الرسومات (تجريبي BETA)",
-				[["standard", "قياسي"], ["ultra_smooth", "فائق السلاسة (تجريبي)"]], s.render_engine,
-				func(v): s.render_engine = str(v); s.save_settings(); game.apply_settings(); open_modal("settings"),
-				"فائق السلاسة: يخفض دقة الرسم قليلاً ويوقف تنعيم الحواف لأداء أسرع.",
-				"BETA")
+			y = _add_slider_row(sc, y, "السطوع (اللوبي والعالم)", s.brightness, 0.5, 1.6,
+				func(v: float) -> String: return "%d%%" % int(round(v * 100.0)),
+				func(v: float): s.brightness = v; s.save_settings(); game.apply_brightness())
 
 			# RAM Relief card with live MB readout + Clean RAM button!
 			var ram_card := Panel.new()
@@ -708,7 +709,7 @@ func _build_settings_modal() -> void:
 			var vp_sz: Vector2 = get_viewport().get_visible_rect().size
 			y = _add_choice_row(sc, y, "دقة الصورة (Resolution)", res_opts, s.resolution,
 				func(v): s.resolution = str(v); s.save_settings(); game.apply_settings(); open_modal("settings"),
-				"كلما ارتفعت الدقة أصبحت الصورة أوضح، لكنها أثقل على الجهاز.",
+				"كلما ارتفعت الدقة صارت الصورة والظلال أوضح، لكنها أثقل على الجهاز.",
 				s.get_resolution_pixel_label(vp_sz))
 
 			# Quality Tier (Low / Medium / High / Ultra Ray Tracing)
@@ -717,15 +718,7 @@ func _build_settings_modal() -> void:
 				q_opts.append([str(q["id"]), str(q["label"])])
 			y = _add_choice_row(sc, y, "جودة الصورة", q_opts, s.quality,
 				func(v): s.quality = str(v); s.save_settings(); game.apply_settings(); open_modal("settings"),
-				"منخفض: أسرع أداء | متوسط: متوازن | عالي: ظلال للأشجار والصخور وتوهج | فائق: أدق ظلال وحواف أنعم (الحواف تتطلب محرك الرسومات «قياسي»)")
-
-			# 5-Level Shadows (إيقاف / أخف ظل / متوسط / عالي / أقوى ظل)
-			var sh_opts: Array = []
-			var sh_names: Array[String] = GameSettings.get_shadow_levels()
-			for si in range(sh_names.size()):
-				sh_opts.append([si, sh_names[si]])
-			y = _add_choice_row(sc, y, "الظلال", sh_opts, s.shadow_level,
-				func(v): s.shadow_level = int(v); s.shadows = (s.shadow_level > 0); s.save_settings(); game.apply_settings(); open_modal("settings"))
+				"منخفض: أسرع أداء | متوسط: متوازن | عالي: ظلال للأشجار والصخور وتوهج وحواف أنعم | فائق: أنعم الحواف")
 
 			# HDR Toggle
 			y = _add_dual_toggle_row(sc, y, "نطاق الألوان العالي (HDR)", s.hdr, "تفعيل", "إيقاف",
@@ -778,7 +771,7 @@ func _build_settings_modal() -> void:
 			var pairs: Array[Array] = [
 				["اسم اللعبة:", "Zombie Dayjur"],
 				["المطور:", "مصطفى"],
-				["الإصدار:", "1.8.2.F (Godot 4 + Jolt Physics)"],
+				["الإصدار:", "1.8.2.G (Godot 4 + Jolt Physics)"],
 			]
 			var py: float = 12.0
 			for pr in pairs:
@@ -808,7 +801,7 @@ func _build_settings_modal() -> void:
 			y += 204.0
 
 			var log_l := Label.new()
-			log_l.text = "أبرز التحديثات في إصدار v1.8.2.F:\n• كهف عميق تحت الأرض بقاعات ومشاعل وبركة ماء وصناديق، يسكنه العفاريت وزعيمهم.\n• مشهد خاص عند موتك على يد العفاريت أو الزومبي.\n• ماء حقيقي: سباحة فوق الماء وغوص تحته مع عداد النَّفَس.\n• زومبي جديد: الباصق والصارخ، مع قطع الأطراف وبرك الدم.\n• قمر حقيقي يطلع عكس مغيب الشمس، وأرضية وشارع أوضح، وأداء أسرع."
+			log_l.text = "أبرز التحديثات في إصدار v1.8.2.G:\n• 5 سيارات مجوفة من نفرين إلى 6، تغوص بالرمل وتترك أثر وغبار.\n• أونلاين تجريبي: نفس العالم ونفس السيارة ومايك ودردشة.\n• تحديث اللعبة من داخلها.\n• تبدأ بفأس فقط، وتصنع مطرقتك للبناء.\n• حركة وكاميرا أحسن، وصحراء حقيقية وإضاءة لكل وقت، وشريط سطوع."
 			log_l.anchor_left = 0.0; log_l.anchor_right = 1.0; log_l.offset_left = 10; log_l.offset_right = -10; log_l.offset_top = y; log_l.offset_bottom = y + 220
 			log_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; log_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			log_l.add_theme_font_size_override("font_size", 15)
@@ -833,6 +826,8 @@ func _add_action_row(parent: Control, y: float, title: String, btn_txt: String, 
 	return y + 78.0
 
 func _on_update_check_done(_ok: bool, msg: String, _tag: String) -> void:
+	if active_modal == "update_info":
+		open_modal("update_info")
 	if _about_update_lbl != null and is_instance_valid(_about_update_lbl):
 		_about_update_lbl.text = msg
 
@@ -1331,7 +1326,7 @@ func _build_online_modal() -> void:
 	_add_btn(box, "on_close", "رجوع", "close", [0.0, 0.0, 0.0, 0.0], [24, 16, 140, 66],
 		Color(0.14, 0.18, 0.24, 0.95), Color(0.45, 0.55, 0.68, 0.55), 17, func(): _play_click(); close_modal(), 12)
 	var ttl := Label.new()
-	ttl.text = "الأصدقاء واللعب الجماعي (أونلاين + LAN)"
+	ttl.text = "اللعب الجماعي — أونلاين تجريبي"
 	ttl.anchor_left = 1.0; ttl.anchor_right = 1.0; ttl.offset_left = -520; ttl.offset_right = -24; ttl.offset_top = 18; ttl.offset_bottom = 64
 	ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; ttl.add_theme_font_size_override("font_size", 23)
 	ttl.add_theme_color_override("font_color", Color(0.38, 0.88, 1.0))
@@ -1339,40 +1334,77 @@ func _build_online_modal() -> void:
 
 	var card := Panel.new()
 	card.anchor_left = 0.0; card.anchor_right = 1.0; card.anchor_top = 0.0; card.anchor_bottom = 1.0
-	card.offset_left = 30; card.offset_right = -30; card.offset_top = 90; card.offset_bottom = -24
+	card.offset_left = 30; card.offset_right = -30; card.offset_top = 80; card.offset_bottom = -16
 	card.add_theme_stylebox_override("panel", _mk_style(Color(0.08, 0.12, 0.19, 0.95), Color(0.28, 0.72, 0.98, 0.65), 18, 2))
 	box.add_child(card)
-	var code_txt: String = game.cloud.squad_room_code if (game != null and game.cloud != null and not game.cloud.squad_room_code.is_empty()) else "لم يتم إنشاء غرفة بعد"
-	var st_txt: String = game.cloud.squad_status if (game != null and game.cloud != null) else "غير متصل"
-	var mem_txt: String = "، ".join(game.cloud.squad_members) if (game != null and game.cloud != null and not game.cloud.squad_members.is_empty()) else "لا يوجد أعضاء بعد"
+	var cloud: CloudServices = game.cloud
+	var in_room: bool = not cloud.squad_room_code.is_empty()
+	var members: String = "، ".join(cloud.squad_members) if in_room else "—"
 	var body := Label.new()
-	body.text = "معرّفك الخاص (Player ID):  %s\nرمز غرفة الفريق الحالية (حتى 6 لاعبين):  %s\nحالة الاتصال:  %s\nالأعضاء بالغرفة:  %s\nسيرفر الأونلاين:  carcass-of-a-barren-land.mstfytoo78.workers.dev" % [prof.player_id, code_txt, st_txt, mem_txt]
-	body.anchor_left = 0.0; body.anchor_right = 1.0; body.offset_left = 24; body.offset_right = -24; body.offset_top = 22; body.offset_bottom = 260
+	body.text = "رمز الغرفة:  %s\nالحالة:  %s\nالأعضاء (حتى 6):  %s\n\nنسخة تجريبية: يدخل الكل نفس العالم، تشوفون بعضكم وتركبون نفس السيارة وتحچون بالمايك. الزومبي والأغراض لكل لاعب وحده." % [cloud.squad_room_code if in_room else "—", cloud.squad_status, members]
+	body.anchor_left = 0.0; body.anchor_right = 1.0; body.offset_left = 24; body.offset_right = -24; body.offset_top = 16; body.offset_bottom = 240
 	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_theme_font_size_override("font_size", 18)
 	card.add_child(body)
-	_add_btn(card, "on_mkroom", "إنشاء رمز غرفة فريق (6 لاعبين)", "online", [0.5, 1.0, 0.5, 1.0], [-190, -84, 190, -24],
+	if in_room:
+		_add_btn(card, "on_play", "ادخل عالم الفريق", "play", [0.5, 1.0, 0.5, 1.0], [-330, -80, -10, -20],
+			Color(0.95, 0.48, 0.06, 0.98), Color(1.0, 0.86, 0.34, 1.0), 20,
+			func():
+				_play_click()
+				close_modal()
+				game.squad.enter_room_world(), 16)
+		_add_btn(card, "on_leave", "مغادرة الغرفة", "exit", [0.5, 1.0, 0.5, 1.0], [10, -80, 330, -20],
+			Color(0.28, 0.09, 0.11, 0.95), Color(0.86, 0.30, 0.28, 0.85), 18,
+			func():
+				_play_click()
+				cloud.leave_squad_room()
+				open_modal("online"), 16)
+		return
+	var code_edit := _add_line_edit(card, "", "اكتب رمز صديقك هنا  SQ-", [0.5, 1.0, 0.5, 1.0], [-330, -152, 130, -96])
+	_add_btn(card, "on_join", "انضمام", "online", [0.5, 1.0, 0.5, 1.0], [142, -152, 330, -96],
+		Color(0.16, 0.66, 0.34, 0.96), Color(0.50, 1.0, 0.66, 0.95), 18,
+		func():
+			_play_click()
+			DisplayServer.virtual_keyboard_hide()
+			cloud.join_squad_room(code_edit.text), 16)
+	_add_btn(card, "on_mkroom", "إنشاء غرفة جديدة", "online", [0.5, 1.0, 0.5, 1.0], [-190, -80, 190, -20],
 		Color(0.14, 0.56, 0.86, 0.96), Color(0.50, 0.90, 1.0, 0.95), 18,
 		func():
 			_play_click()
-			if game != null and game.cloud != null:
-				game.cloud.create_squad_room()
-			open_modal("online"), 14)
+			cloud.create_squad_room(), 16)
 
 func _build_update_info_modal() -> void:
 	var box: Control = _mk_backdrop(0.96)
 	_add_btn(box, "up_close", "إغلاق", "close", [0.0, 0.0, 0.0, 0.0], [24, 16, 140, 66],
 		Color(0.14, 0.18, 0.24, 0.95), Color(0.45, 0.55, 0.68, 0.55), 17, func(): _play_click(); close_modal(), 12)
 	var ttl := Label.new()
-	ttl.text = "معلومات التحديث • Zombie Dayjur v1.8.2.C"
+	ttl.text = "معلومات التحديث • Zombie Dayjur v%s" % CloudServices.GAME_VERSION
 	ttl.anchor_left = 1.0; ttl.anchor_right = 1.0; ttl.offset_left = -540; ttl.offset_right = -24; ttl.offset_top = 18; ttl.offset_bottom = 64
 	ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; ttl.add_theme_font_size_override("font_size", 23)
 	ttl.add_theme_color_override("font_color", Color(1.0, 0.84, 0.30))
 	box.add_child(ttl)
 
-	var sc: Control = _make_scroll_area(box, 88.0)
+	# In-game update: check GitHub, then download the newer APK.
+	var found: bool = not game.cloud.update_url.is_empty()
+	_add_btn(box, "up_get", "تنزيل التحديث %s" % game.cloud.update_tag if found else "التحقق من التحديث", "reload", [0.0, 0.0, 0.0, 0.0], [24, 82, 320, 138],
+		Color(0.95, 0.48, 0.06, 0.98) if found else Color(0.16, 0.66, 0.34, 0.96), Color(1.0, 0.86, 0.34, 1.0), 18,
+		func():
+			_play_click()
+			if game.cloud.update_url.is_empty():
+				game.cloud.check_for_updates()
+				open_modal("update_info")
+			else:
+				OS.shell_open(game.cloud.update_url), 14)
+	var upd := Label.new()
+	upd.text = game.cloud.update_status
+	upd.anchor_left = 0.0; upd.anchor_right = 1.0; upd.offset_left = 336; upd.offset_right = -24; upd.offset_top = 94; upd.offset_bottom = 130
+	upd.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; upd.add_theme_font_size_override("font_size", 17)
+	upd.add_theme_color_override("font_color", Color(0.50, 0.92, 1.0))
+	box.add_child(upd)
+
+	var sc: Control = _make_scroll_area(box, 150.0)
 	var notes := Label.new()
-	notes.text = "المرحلة C (v1.8.2.C) — إصلاح مشاكل المرحلة B وتكافؤ المحرك القديم v1.8.1 (Godot 4 + Jolt Physics):\n\n• إصلاح التضاريس والطرق والمباني: رفع دقة التضاريس (240×240)، تسوية أوسع تحت الطرق والبيوت والتاجر، إزالة حواف الطرق الطائرة، وإضافة أساسات ونوافذ زجاجية للمباني.\n• إصلاح كراش متجر التاجر والصناعة بتأمين فتح الواجهة ومنع أي تعارض لمس على الأندرويد.\n• إخفاء واجهة اللوبي تماماً داخل محرر تخصيص التحكم والمركبة + تحسين ترتيب شريط الأدوات.\n• تصحيح مسكة المسدس ومسدس الإشارة + السباون على أرض آمنة مع اختيار السلاح الناري افتراضياً.\n• منع الزومبي من اختراق الدرج والجدران وموازنة الضرر + فترة حماية قصيرة بين الضربات.\n• نظام البناء الكامل من v1.8.1 (أسقف وطابق ثاني وثالث وفوق أسطح المباني الموجودة + حفظ البناء).\n• المركبات (أنواع، أضرار وإصلاح، مصابيح أمامية) + أحداث العالم (قمر الدم، طائرة الإمدادات ومسدس الإشارة، المطر والضباب) + ربط غرفة الأونلاين الحي بسيرفر Cloudflare!\n\n--- ملخص المرحلة B ---\nالمرحلة B — العالم المفتوح الضخم والإعدادات الكاملة (Godot 4 + Jolt Physics):\n\n• إعادة تصميم كاملة لعالم مفتوح ضخم (1000×1000م): جبال شاهقة وتلال متموجة، غابة خضراء، صحراء بصبار، ثلوج بالشمال، بحيرات زرقاء، وطرق إسفلتية متعرجة بخطوط صفراء!\n• معالم كاملة: محطة وقود (مظلة، مضخات بنزين، متجر بباب وزجاج)، التاجر، منازل قابلة للدخول، أبراج متعددة الطوابق، معسكر عسكري، 5 كهوف بخامات حديد وذهب، وحيوانات برية للصيد.\n• خريطة العالم التفاعلية (تكبير/تصغير، رسم المسار بالأمتار، حفظ الأماكن بـ 6 أيقونات) + الخريطة الدائرية المصغّرة باللعب!\n• 4 أشرطة بقاء (صحة، جوع، عطش، طاقة) + المتانة (45/45) + نظام الصناعة والحقيبة والتاجر + المصباح 3D + إشعارات الإنجازات الذهبية!\n• جميع الإعدادات (6 تبويبات تشمل الكيبورد والكنترولر وتخفيف RAM وتنظيف الذاكرة و5 مستويات للظلال والصوت 3D) + محرّرا التحكم للمشاة والمركبات بالشبكة والشفافية والحجم + التصنيف بـ 3 تبويبات + نافذة Google/Discord/GitHub/JSON!"
+	notes.text = "الإصدار 1.8.2.G:\n\n• العالم الجديد يبدأ بفأس فقط، والضغط على نفس السلاح يضمّه وتظهر اليدين. المطرقة تصنعها بنفسك وبيدك يشتغل البناء.\n• بعض الزومبي يسبح وبعضها يغرق.\n• حركة مشي وركض وانحناء وانبطاح أحسن، والكاميرا تتحرك وياها.\n• 5 سيارات مجوفة من نفرين إلى 6، تغوص بالرمل والثلج وتترك أثر وغبار، وتصعد التلال.\n• صحراء رملية حقيقية، وإضاءة مختلفة للفجر والصبح والظهر والعصر والغروب.\n• الظلال صارت ويا الدقة، وشريط سطوع جديد.\n• الأونلاين التجريبي: غرف ودخول نفس العالم ومايك ودردشة سريعة.\n• التحديث من داخل اللعبة."
 	notes.anchor_left = 0.0; notes.anchor_right = 1.0; notes.offset_left = 16; notes.offset_right = -16; notes.offset_top = 10; notes.offset_bottom = 440
 	notes.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; notes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	notes.add_theme_font_size_override("font_size", 17)
