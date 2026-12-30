@@ -35,7 +35,7 @@ var occupied: bool = false
 var fuel: float = 100.0
 var hp: float = 100.0
 var max_hp: float = 100.0
-var window_attack: bool = false
+var _arm_len: float = 7.8
 var headlights_on: bool = false
 
 var input_steer: float = 0.0
@@ -394,7 +394,8 @@ func apply_camera_settings() -> void:
 	if game == null or game.settings == null:
 		return
 	if cam_arm != null:
-		cam_arm.spring_length = clampf(game.settings.vehicle_cam_dist, 4.5, 12.0) + float(spec["len"]) - 4.3
+		_arm_len = clampf(game.settings.vehicle_cam_dist, 4.5, 12.0) + float(spec["len"]) - 4.3
+		cam_arm.spring_length = _arm_len
 	if cam != null:
 		cam.fov = game.settings.fov
 		cam.far = 260.0 if game.settings.render_dist <= 50 else (380.0 if game.settings.render_dist <= 75 else 540.0)
@@ -404,14 +405,15 @@ func toggle_headlights() -> void:
 	_headlight_spot.visible = headlights_on
 	_headlight_spot.light_energy = 6.5 if headlights_on else 0.0
 
-func toggle_window_attack() -> void:
-	window_attack = not window_attack
-
 func select_seat(idx: int) -> void:
 	var want: int = clampi(idx, 1, seat_count)
 	if seat_taken(want):
 		return
 	seat_idx = want
+	if seat_idx != 1:
+		input_steer = 0.0
+		input_throttle = 0.0
+		input_brake = 0.0
 	_place_rider()
 
 func seat_taken(n: int) -> bool:
@@ -491,7 +493,6 @@ func set_occupied(flag: bool) -> void:
 		apply_camera_settings()
 		_seat_rider()
 	else:
-		window_attack = false
 		input_steer = 0.0
 		input_throttle = 0.0
 		input_brake = 0.0
@@ -619,8 +620,19 @@ func _physics_process(delta: float) -> void:
 
 func _update_camera(delta: float) -> void:
 	if occupied and is_instance_valid(cam_pivot):
-		_cam_yaw = lerp_angle(_cam_yaw, 0.0, minf(1.0, delta * 2.2))
+		# The driver's view swings back behind the car. A passenger looks around
+		# freely, from closer in and over their own seat.
+		var riding: bool = seat_idx > 1
+		if not riding:
+			_cam_yaw = lerp_angle(_cam_yaw, 0.0, minf(1.0, delta * 2.2))
 		cam_pivot.rotation = Vector3(_cam_pitch, PI + _cam_yaw, 0.0)
+		var at := Vector3(0.0, 2.05, 0.0)
+		if riding:
+			var seat: Vector3 = _seats[seat_idx - 1]
+			at = Vector3(seat.x * 1.5, 1.85, seat.z)
+		var w: float = minf(1.0, delta * 6.0)
+		cam_pivot.position = cam_pivot.position.lerp(at, w)
+		cam_arm.spring_length = lerpf(cam_arm.spring_length, _arm_len * (0.55 if riding else 1.0), w)
 
 # Thrown sand or snow and tyre tracks.
 func _update_effects(spd: float) -> void:

@@ -852,7 +852,6 @@ func _build_controls_editor(is_vehicle: bool) -> void:
 		specs = [
 			{"k": "steer_l",    "icon": "arrow_left",   "bw": 80.0,  "bh": 80.0, "pill": false, "col": Color(0.12, 0.16, 0.24, 0.85), "name": "يسار"},
 			{"k": "steer_r",    "icon": "arrow_right",  "bw": 80.0,  "bh": 80.0, "pill": false, "col": Color(0.12, 0.16, 0.24, 0.85), "name": "يمين"},
-			{"k": "window_atk", "icon": "window_shoot", "bw": 170.0, "bh": 48.0, "pill": true,  "col": Color(0.42, 0.24, 0.10, 0.88), "name": "هجوم من النافذة"},
 			{"k": "brake",      "icon": "brake",        "bw": 64.0,  "bh": 64.0, "pill": false, "col": Color(0.18, 0.14, 0.18, 0.85), "name": "فرامل"},
 			{"k": "reverse",    "icon": "arrow_down",   "bw": 72.0,  "bh": 72.0, "pill": false, "col": Color(0.12, 0.16, 0.24, 0.85), "name": "رجوع"},
 			{"k": "gas",        "icon": "fire",         "bw": 88.0,  "bh": 88.0, "pill": false, "col": Color(0.74, 0.20, 0.12, 0.86), "name": "بنزين / تسارع"},
