@@ -60,10 +60,12 @@ class MinimapRadar extends Control:
 		var tex: ImageTexture = game_ref.world.get_world_map_texture()
 		if tex != null:
 			# Draw local cropped biome/road terrain patch inside radar!
-			var u0: float = clampf((ppos.x - range_m + WorldBuilder.WORLD_HALF) / WorldBuilder.WORLD_SIZE, 0.0, 1.0)
-			var u1: float = clampf((ppos.x + range_m + WorldBuilder.WORLD_HALF) / WorldBuilder.WORLD_SIZE, 0.0, 1.0)
-			var v0: float = clampf((ppos.z - range_m + WorldBuilder.WORLD_HALF) / WorldBuilder.WORLD_SIZE, 0.0, 1.0)
-			var v1: float = clampf((ppos.z + range_m + WorldBuilder.WORLD_HALF) / WorldBuilder.WORLD_SIZE, 0.0, 1.0)
+			var lo: Vector2 = WorldBuilder.MAP_CENTER - Vector2.ONE * WorldBuilder.MAP_HALF
+			var span: float = WorldBuilder.MAP_HALF * 2.0
+			var u0: float = clampf((ppos.x - range_m - lo.x) / span, 0.0, 1.0)
+			var u1: float = clampf((ppos.x + range_m - lo.x) / span, 0.0, 1.0)
+			var v0: float = clampf((ppos.z - range_m - lo.y) / span, 0.0, 1.0)
+			var v1: float = clampf((ppos.z + range_m - lo.y) / span, 0.0, 1.0)
 			var tw: float = float(tex.get_width())
 			var th: float = float(tex.get_height())
 			var src := Rect2(u0 * tw, v0 * th, maxf(1.0, (u1 - u0) * tw), maxf(1.0, (v1 - v0) * th))
@@ -96,6 +98,11 @@ class MinimapRadar extends Control:
 		for cs in game_ref.world.cave_sites:
 			var pt: Vector2 = world_to_radar.call(float(cs["x"]), float(cs["z"]))
 			draw_circle(pt, 3.5, Color(0.32, 0.78, 1.0))
+
+		var keep: Vector2 = world_to_radar.call(WorldTerrain.CASTLE_X, WorldTerrain.CASTLE_Z)
+		draw_rect(Rect2(keep - Vector2(5.0, 3.0), Vector2(10, 7)), Color(0.86, 0.10, 0.12))
+		for t in [-5.0, -1.0, 3.0]:
+			draw_rect(Rect2(keep + Vector2(t, -6.0), Vector2(2, 3)), Color(0.86, 0.10, 0.12))
 
 		if game_ref.vehicle != null:
 			var vp: Vector2 = world_to_radar.call(game_ref.vehicle.global_position.x, game_ref.vehicle.global_position.z)
@@ -467,16 +474,17 @@ func _populate_saved_places_list() -> void:
 		y += 46.0
 
 func _world_to_canvas(w: Vector2, csize: Vector2) -> Vector2:
-	var half_span: float = (WorldBuilder.WORLD_HALF / _zoom)
+	var half_span: float = (WorldBuilder.MAP_HALF / _zoom)
 	var nx: float = (w.x - _pan_world.x) / (half_span * 2.0) + 0.5
 	var ny: float = (w.y - _pan_world.y) / (half_span * 2.0) + 0.5
 	return Vector2(nx * csize.x, ny * csize.y)
 
 func _canvas_to_world(local_p: Vector2, csize: Vector2) -> Vector2:
-	var half_span: float = (WorldBuilder.WORLD_HALF / _zoom)
+	var half_span: float = (WorldBuilder.MAP_HALF / _zoom)
 	var wx: float = _pan_world.x + (local_p.x / maxf(1.0, csize.x) - 0.5) * (half_span * 2.0)
 	var wz: float = _pan_world.y + (local_p.y / maxf(1.0, csize.y) - 0.5) * (half_span * 2.0)
-	return Vector2(clampf(wx, -WorldBuilder.PLAYABLE_LIMIT, WorldBuilder.PLAYABLE_LIMIT), clampf(wz, -WorldBuilder.PLAYABLE_LIMIT, WorldBuilder.PLAYABLE_LIMIT))
+	var inside := WorldTerrain.clamp_playable(Vector3(wx, 0.0, wz))
+	return Vector2(inside.x, inside.z)
 
 func _draw_full_map(canvas: Control) -> void:
 	if game == null or game.world == null:
@@ -484,8 +492,8 @@ func _draw_full_map(canvas: Control) -> void:
 	var sz: Vector2 = canvas.size
 	var tex: ImageTexture = game.world.get_world_map_texture()
 	if tex != null:
-		var tl: Vector2 = _world_to_canvas(Vector2(-WorldBuilder.WORLD_HALF, -WorldBuilder.WORLD_HALF), sz)
-		var br: Vector2 = _world_to_canvas(Vector2(WorldBuilder.WORLD_HALF, WorldBuilder.WORLD_HALF), sz)
+		var tl: Vector2 = _world_to_canvas(WorldBuilder.MAP_CENTER - Vector2.ONE * WorldBuilder.MAP_HALF, sz)
+		var br: Vector2 = _world_to_canvas(WorldBuilder.MAP_CENTER + Vector2.ONE * WorldBuilder.MAP_HALF, sz)
 		canvas.draw_texture_rect(tex, Rect2(tl, br - tl), false)
 
 	# Subtle tactical grid
@@ -515,6 +523,18 @@ func _draw_full_map(canvas: Control) -> void:
 		var pt: Vector2 = _world_to_canvas(Vector2(float(cs["x"]), float(cs["z"])), sz)
 		var dpts := PackedVector2Array([pt + Vector2(0, -7), pt + Vector2(8, 0), pt + Vector2(0, 7), pt + Vector2(-8, 0)])
 		canvas.draw_colored_polygon(dpts, Color(0.32, 0.78, 1.0))
+
+	# The castle beyond the northern mountains
+	var keep: Vector2 = _world_to_canvas(Vector2(WorldTerrain.CASTLE_X, WorldTerrain.CASTLE_Z), sz)
+	keep = keep.clamp(Vector2(64.0, 14.0), sz - Vector2(64.0, 32.0))
+	var crimson := Color(0.82, 0.08, 0.10)
+	canvas.draw_rect(Rect2(keep - Vector2(11, 5), Vector2(22, 14)), crimson)
+	for t in [-11.0, -2.5, 6.0]:
+		canvas.draw_rect(Rect2(keep + Vector2(t, -11.0), Vector2(5, 6)), crimson)
+	canvas.draw_rect(Rect2(keep - Vector2(11, 5), Vector2(22, 14)), Color.WHITE, false, 1.5)
+	if canvas.get_theme_default_font() != null:
+		canvas.draw_string_outline(canvas.get_theme_default_font(), keep + Vector2(-60.0, 27.0), "قلعة سانتا", HORIZONTAL_ALIGNMENT_CENTER, 120.0, 15, 5, Color.BLACK)
+		canvas.draw_string(canvas.get_theme_default_font(), keep + Vector2(-60.0, 27.0), "قلعة سانتا", HORIZONTAL_ALIGNMENT_CENTER, 120.0, 15, Color.WHITE)
 
 	# Draw Vehicle
 	if game.vehicle != null:
@@ -578,9 +598,9 @@ func _move(idx: int, pos: Vector2) -> void:
 		var rel: Vector2 = pos - _drag_last
 		_drag_last = pos
 		_drag_moved += rel.length()
-		var span: float = WorldBuilder.WORLD_SIZE / _zoom
+		var span: float = WorldBuilder.MAP_HALF * 2.0 / _zoom
 		_pan_world.x = clampf(_pan_world.x - rel.x / maxf(1.0, _map_canvas.size.x) * span, -WorldBuilder.WORLD_HALF, WorldBuilder.WORLD_HALF)
-		_pan_world.y = clampf(_pan_world.y - rel.y / maxf(1.0, _map_canvas.size.y) * span, -WorldBuilder.WORLD_HALF, WorldBuilder.WORLD_HALF)
+		_pan_world.y = clampf(_pan_world.y - rel.y / maxf(1.0, _map_canvas.size.y) * span, -720.0, WorldBuilder.WORLD_HALF)
 		_map_canvas.queue_redraw()
 
 func _end(idx: int, pos: Vector2) -> void:

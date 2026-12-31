@@ -11,6 +11,7 @@ var crates: Array = []
 var fuel_pumps: Array = []
 var doors: Array = []
 var sleep_spots: Array = []
+var stair_buildings: Array = [] # {"xf": Transform3D} of every two-storey block
 var _mat: StandardMaterial3D
 var _glass_mat: StandardMaterial3D
 var _crate_meshes := {}
@@ -148,6 +149,8 @@ func _place(s: Dictionary, lay: Dictionary) -> void:
 		_box_shape(body, f.x, f.z, f.hx, f.hz, f.y - 0.45, f.y)
 	for st in lay.get("stairs", []):
 		_ramp(body, st[0], st[1], st[2], st[3], float(lay.fh))
+	if not (lay.get("stairs", []) as Array).is_empty():
+		stair_buildings.append({"xf": root.transform})
 	for wn in lay.get("windows", []):
 		_glass(root, wn)
 	var ci := 0
@@ -205,6 +208,81 @@ func _ramp(body: StaticBody3D, sx: float, base_y: float, start_z: float, dir_z: 
 	var by := bz.cross(bx).normalized()
 	cs.transform = Transform3D(Basis(bx, by, bz), mid)
 	body.add_child(cs)
+
+# Walking routes through the two-storey block, in its local space: the front
+# door, the two flights and the way round their guard rails.
+const NAV_W := 16.0
+const NAV_D := 12.0
+const NAV_FH := 3.6
+
+func _nav_inside(l: Vector3) -> bool:
+	return absf(l.x) < NAV_W * 0.5 + 0.2 and absf(l.z) < NAV_D * 0.5 + 0.2 and l.y > -1.0 and l.y < NAV_FH * 2.0 + 2.5
+
+static func _nav_level(y: float) -> int:
+	return 0 if y < NAV_FH * 0.6 else (1 if y < NAV_FH * 1.6 else 2)
+
+static func _near(a: Vector3, x: float, z: float, r: float = 0.9) -> bool:
+	return Vector2(a.x - x, a.z - z).length() < r
+
+func _nav_local(f: Vector3, t: Vector3) -> Variant:
+	var f_in: bool = _nav_inside(f)
+	var t_in: bool = _nav_inside(t)
+	if not f_in and not t_in:
+		return null
+	var tl: int = _nav_level(t.y) if t_in else 0
+	# Halfway up a flight: carry on to the end that leads where we are going.
+	if absf(f.x - 6.1) < 1.8 and f.z > -3.3 and f.z < 4.4 and f.y > 0.25 and f.y < NAV_FH - 0.2:
+		return Vector3(6.1, NAV_FH, -4.6) if tl >= 1 else Vector3(6.1, 0.2, 5.0)
+	if absf(f.x + 6.1) < 1.8 and f.z > -4.4 and f.z < 3.3 and f.y > NAV_FH + 0.25 and f.y < NAV_FH * 2.0 - 0.2:
+		return Vector3(-6.1, NAV_FH * 2.0, 4.6) if tl >= 2 else Vector3(-6.1, NAV_FH, -4.6)
+	if not f_in:
+		# Come round to the front of the building, then walk in.
+		if f.z > NAV_D * 0.5 - 0.2 and absf(f.x) < 2.0:
+			return Vector3(0.0, 0.2, NAV_D * 0.5 - 1.6)
+		if f.z < NAV_D * 0.5 and absf(f.x) < NAV_W * 0.5 + 1.0:
+			return Vector3(signf(f.x + 0.01) * (NAV_W * 0.5 + 1.8), 0.2, NAV_D * 0.5 + 1.8)
+		return Vector3(0.0, 0.2, NAV_D * 0.5 + 1.6)
+	var fl: int = _nav_level(f.y)
+	if fl < tl:
+		if fl == 0:
+			return Vector3(6.1, NAV_FH, -4.6) if absf(f.x - 6.1) < 1.4 and f.z > 3.3 and f.z < 5.5 else Vector3(6.1, 0.2, 5.0)
+		if f.x > 3.4:
+			# Off the top step: square up on the landing before turning in.
+			return Vector3(6.1, NAV_FH, -4.6) if f.z > -3.9 else Vector3(2.5, NAV_FH, -4.6)
+		return Vector3(-6.1, NAV_FH * 2.0, 4.6) if absf(f.x + 6.1) < 1.4 and f.z > -5.5 and f.z < -3.3 else Vector3(-6.1, NAV_FH, -4.6)
+	if fl > tl:
+		if fl == 2:
+			if f.x > -3.4 and not _near(f, -2.5, 4.6):
+				return Vector3(-2.5, NAV_FH * 2.0, 4.6)
+			return Vector3(-6.1, NAV_FH, -4.6) if absf(f.x + 6.1) < 0.9 and f.z < 5.4 else Vector3(-6.1, NAV_FH * 2.0, 4.6)
+		if f.x < 2.0:
+			return Vector3(2.5, NAV_FH, -4.6)
+		return Vector3(6.1, 0.2, 5.0) if absf(f.x - 6.1) < 0.9 and f.z < -2.0 else Vector3(6.1, NAV_FH, -4.6)
+	if not t_in:
+		if _near(f, 0.0, NAV_D * 0.5 - 1.6, 1.0) or f.z > NAV_D * 0.5 - 1.0:
+			return Vector3(0.0, 0.2, NAV_D * 0.5 + 1.8)
+		return Vector3(0.0, 0.2, NAV_D * 0.5 - 1.6)
+	return null
+
+func nav_toward(from: Vector3, to: Vector3) -> Vector3:
+	for b in stair_buildings:
+		var xf: Transform3D = b.xf
+		if from.distance_squared_to(xf.origin) > 1600.0 and to.distance_squared_to(xf.origin) > 1600.0:
+			continue
+		var inv: Transform3D = xf.affine_inverse()
+		var next: Variant = _nav_local(inv * from, inv * to)
+		if next != null:
+			return xf * (next as Vector3)
+	return to
+
+# For someone standing upstairs: the spot outside the door. Otherwise null.
+func way_down(from: Vector3) -> Variant:
+	for b in stair_buildings:
+		var xf: Transform3D = b.xf
+		var l: Vector3 = xf.affine_inverse() * from
+		if _nav_inside(l) and l.y > 1.5:
+			return xf * Vector3(randf_range(-6.0, 6.0), 0.2, NAV_D * 0.5 + 7.0)
+	return null
 
 func _glass(root: Node3D, wn: Dictionary) -> void:
 	var gb := StaticBody3D.new()

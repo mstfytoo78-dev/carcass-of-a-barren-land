@@ -10,6 +10,9 @@ class_name WorldBuilder
 const WORLD_HALF := 500.0
 const PLAYABLE_LIMIT := 475.0
 const WORLD_SIZE := 1000.0
+# The maps cover a wider square than the old land, to take in the castle.
+const MAP_CENTER := Vector2(0.0, -150.0)
+const MAP_HALF := 650.0
 const WATER_Y := -3.0
 const OBSTACLE_LAYER := 32
 
@@ -99,6 +102,16 @@ func generate_world(seed_val: int, inv: Inventory, saved_props: Dictionary = {},
 	tcol.shape = tmi.mesh.create_trimesh_shape()
 	tbody.add_child(tcol)
 	_world_root.add_child(tbody)
+
+	var cmi := MeshInstance3D.new()
+	cmi.name = "CastleTerrainMesh"
+	cmi.mesh = terrain.build_castle_mesh()
+	cmi.material_override = tmat
+	cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_world_root.add_child(cmi)
+	var ccol := CollisionShape3D.new()
+	ccol.shape = cmi.mesh.create_trimesh_shape()
+	tbody.add_child(ccol)
 
 	var roads := terrain.build_road_meshes()
 	var road_mat := ShaderMaterial.new()
@@ -393,8 +406,8 @@ func get_world_map_texture() -> ImageTexture:
 		return _map_texture
 	if terrain == null:
 		return null
-	var res: int = 256
-	var world_size: float = WORLD_HALF * 2.0
+	var res: int = 320
+	var world_size: float = MAP_HALF * 2.0
 	var water_y: float = WorldTerrain.WATER
 	var img := Image.create(res, res, false, Image.FORMAT_RGBA8)
 	var c_forest := Color(0.24, 0.45, 0.19)
@@ -405,9 +418,12 @@ func get_world_map_texture() -> ImageTexture:
 	var c_water_shallow := Color(0.14, 0.38, 0.64)
 	var c_road := Color(0.84, 0.80, 0.72)
 	for py in range(res):
-		var wz: float = -WORLD_HALF + (float(py) + 0.5) / float(res) * world_size
+		var wz: float = MAP_CENTER.y - MAP_HALF + (float(py) + 0.5) / float(res) * world_size
 		for px in range(res):
-			var wx: float = -WORLD_HALF + (float(px) + 0.5) / float(res) * world_size
+			var wx: float = MAP_CENTER.x - MAP_HALF + (float(px) + 0.5) / float(res) * world_size
+			if absf(wx) > WORLD_HALF or (wz < -WORLD_HALF and (wx < terrain.ext_x0 or wx > terrain.ext_x0 + terrain.EXT_NX * terrain.cell)):
+				img.set_pixel(px, py, Color(0.20, 0.23, 0.29))
+				continue
 			var h: float = get_terrain_height(wx, wz)
 			var col: Color
 			if h < water_y:

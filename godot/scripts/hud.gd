@@ -77,7 +77,8 @@ var _btn_dismantle_ref: Dictionary = {}
 var _trader_overlay: Control
 var _trader_list: VBoxContainer
 var _trader_info: Label
-var _btn_win_atk: Dictionary = {}
+var _drive_only: Array[Dictionary] = []
+var _sb_seat_taken: StyleBoxFlat
 var _seat_btns: Array[Dictionary] = []
 var _hotbar_btns: Array[Dictionary] = []
 var _active_interact: Dictionary = {}
@@ -601,11 +602,6 @@ func _build_gameplay_hud() -> void:
 		func(): game.vehicle.input_steer = -1.0, func(): game.vehicle.input_steer = 0.0, 40)
 	_reg_veh("steer_r", v_sr, 80.0, 80.0)
 
-	_btn_win_atk = _add_touch_btn(_drive_group, "window_atk", "هجوم من النافذة", "window_shoot", [0.17, 0.72, 0.17, 0.72], [-88, -24, 88, 24],
-		Color(0.42, 0.24, 0.10, 0.88), Color(1.0, 0.72, 0.28, 0.85), 14,
-		func(): game.vehicle.toggle_window_attack(), Callable(), 22)
-	_reg_veh("window_atk", _btn_win_atk, 176.0, 48.0, true)
-
 	var v_brk := _add_touch_btn(_drive_group, "brake", "", "brake", [0.66, 0.83, 0.66, 0.83], [-32, -32, 32, 32],
 		Color(0.16, 0.14, 0.18, 0.84), Color(0.95, 0.34, 0.28, 0.82), 16,
 		func(): game.vehicle.input_brake = 1.0, func(): game.vehicle.input_brake = 0.0, 32)
@@ -620,6 +616,7 @@ func _build_gameplay_hud() -> void:
 		Color(0.74, 0.20, 0.12, 0.86), Color(1.0, 0.66, 0.32, 0.92), 18,
 		func(): game.vehicle.input_throttle = 1.0, func(): game.vehicle.input_throttle = 0.0, 44)
 	_reg_veh("gas", v_gas, 88.0, 88.0)
+	_drive_only = [v_sl, v_sr, v_brk, v_rev, v_gas]
 
 	var v_ex := _add_touch_btn(_drive_group, "veh_exit", "نزول", "exit", [0.76, 0.55, 0.76, 0.55], [-52, -24, 52, 24],
 		Color(0.56, 0.14, 0.14, 0.90), Color(1.0, 0.48, 0.42, 0.88), 16,
@@ -631,7 +628,8 @@ func _build_gameplay_hud() -> void:
 		func(): game.vehicle.toggle_headlights(), Callable(), 28)
 	_reg_veh("veh_lights", v_lt, 56.0, 56.0)
 
-	# 5-Seat Selector in bottom right (Exact Screenshot 4!)
+	# Seat selector, bottom right
+	_sb_seat_taken = _mk_style(Color(0.02, 0.02, 0.03, 0.96), Color(0.30, 0.30, 0.33, 0.90), 10, 2)
 	_seat_btns.clear()
 	for s_i in range(6):
 		var seat_no: int = s_i + 1
@@ -1235,7 +1233,13 @@ func _process(delta: float) -> void:
 			var pnl: Panel = sb_e["node"]
 			pnl.visible = si < game.vehicle.seat_count
 			var active: bool = (si + 1 == game.vehicle.seat_idx)
-			pnl.add_theme_stylebox_override("panel", _sb_hotbar_active if active else sb_e["sb_idle"])
+			var taken: bool = game.vehicle.seat_taken(si + 1)
+			pnl.add_theme_stylebox_override("panel", _sb_seat_taken if taken else (_sb_hotbar_active if active else sb_e["sb_idle"]))
+			(sb_e["label"] as Label).modulate = Color(0.40, 0.40, 0.42) if taken else Color.WHITE
+		# A passenger has no wheel, pedals or brake.
+		var steering: bool = game.vehicle.seat_idx == 1 and (game.settings == null or game.settings.touch_controls)
+		for e in _drive_only:
+			(e["node"] as Panel).visible = steering
 	else:
 		# Durability / Ammo Pill above Hotbar (Exact Screenshots 14 & 15!)
 		var w: Dictionary = game.player.current_weapon()

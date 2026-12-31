@@ -771,7 +771,7 @@ func _build_settings_modal() -> void:
 			var pairs: Array[Array] = [
 				["اسم اللعبة:", "Zombie Dayjur"],
 				["المطور:", "مصطفى"],
-				["الإصدار:", "1.8.2.G (Godot 4 + Jolt Physics)"],
+				["الإصدار:", "1.8.2.H (Godot 4 + Jolt Physics)"],
 			]
 			var py: float = 12.0
 			for pr in pairs:
@@ -801,7 +801,7 @@ func _build_settings_modal() -> void:
 			y += 204.0
 
 			var log_l := Label.new()
-			log_l.text = "أبرز التحديثات في إصدار v1.8.2.G:\n• 5 سيارات مجوفة من نفرين إلى 6، تغوص بالرمل وتترك أثر وغبار.\n• أونلاين تجريبي: نفس العالم ونفس السيارة ومايك ودردشة.\n• تحديث اللعبة من داخلها.\n• تبدأ بفأس فقط، وتصنع مطرقتك للبناء.\n• حركة وكاميرا أحسن، وصحراء حقيقية وإضاءة لكل وقت، وشريط سطوع."
+			log_l.text = "أبرز التحديثات في إصدار v1.8.2.H:\n• زعيم رأس السنة: سانتا كلوز وقلعته شمال الخارطة، يوم 1/1 فقط.\n• الخارطة صارت أكبر من جهة الشمال.\n• مقاعد السيارة: المحجوز يبين غامق، وتكدر تختار مقعد الراكب.\n• الفأس يوصل للزومبي بالمنظور الثالث.\n• الزومبي يطلعون من تحت الأرض وبعيد، قليلين بالنهار، ويفتشون عنك ويصعدون الدرج."
 			log_l.anchor_left = 0.0; log_l.anchor_right = 1.0; log_l.offset_left = 10; log_l.offset_right = -10; log_l.offset_top = y; log_l.offset_bottom = y + 220
 			log_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; log_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			log_l.add_theme_font_size_override("font_size", 15)
@@ -852,7 +852,6 @@ func _build_controls_editor(is_vehicle: bool) -> void:
 		specs = [
 			{"k": "steer_l",    "icon": "arrow_left",   "bw": 80.0,  "bh": 80.0, "pill": false, "col": Color(0.12, 0.16, 0.24, 0.85), "name": "يسار"},
 			{"k": "steer_r",    "icon": "arrow_right",  "bw": 80.0,  "bh": 80.0, "pill": false, "col": Color(0.12, 0.16, 0.24, 0.85), "name": "يمين"},
-			{"k": "window_atk", "icon": "window_shoot", "bw": 170.0, "bh": 48.0, "pill": true,  "col": Color(0.42, 0.24, 0.10, 0.88), "name": "هجوم من النافذة"},
 			{"k": "brake",      "icon": "brake",        "bw": 64.0,  "bh": 64.0, "pill": false, "col": Color(0.18, 0.14, 0.18, 0.85), "name": "فرامل"},
 			{"k": "reverse",    "icon": "arrow_down",   "bw": 72.0,  "bh": 72.0, "pill": false, "col": Color(0.12, 0.16, 0.24, 0.85), "name": "رجوع"},
 			{"k": "gas",        "icon": "fire",         "bw": 88.0,  "bh": 88.0, "pill": false, "col": Color(0.74, 0.20, 0.12, 0.86), "name": "بنزين / تسارع"},
@@ -1404,7 +1403,7 @@ func _build_update_info_modal() -> void:
 
 	var sc: Control = _make_scroll_area(box, 150.0)
 	var notes := Label.new()
-	notes.text = "الإصدار 1.8.2.G:\n\n• العالم الجديد يبدأ بفأس فقط، والضغط على نفس السلاح يضمّه وتظهر اليدين. المطرقة تصنعها بنفسك وبيدك يشتغل البناء.\n• بعض الزومبي يسبح وبعضها يغرق.\n• حركة مشي وركض وانحناء وانبطاح أحسن، والكاميرا تتحرك وياها.\n• 5 سيارات مجوفة من نفرين إلى 6، تغوص بالرمل والثلج وتترك أثر وغبار، وتصعد التلال.\n• صحراء رملية حقيقية، وإضاءة مختلفة للفجر والصبح والظهر والعصر والغروب.\n• الظلال صارت ويا الدقة، وشريط سطوع جديد.\n• الأونلاين التجريبي: غرف ودخول نفس العالم ومايك ودردشة سريعة.\n• التحديث من داخل اللعبة."
+	notes.text = "الإصدار 1.8.2.H:\n\n• حدث رأس السنة (يوم 1/1 فقط): القمر الأزرق يطلع وسانتا كلوز يوصل على زلاجته لقلعته شمال الخارطة. روحله وواجهه وخذ الهدية.\n• الخارطة توسعت: ممر جبلي وقلعة عملاقة، وعلامتها على الخارطة.\n• مقاعد السيارة: المكان المحجوز يبين غامق، واختيار مقعد الراكب صار يشتغل.\n• انحذف زر الهجوم اللي ما يسوي شي داخل السيارة.\n• صلحنا: الفأس والأسلحة اليدوية ما كانت توصل بالمنظور الثالث.\n• الزومبي يطلعون من تحت الأرض وبعيد عنك: قليلين بالنهار، أكثر بالليل، وهجوم كبير بالقمر الأحمر.\n• بالنهار ما يشوفونك إلا من قريب، وإذا سمعوا إطلاق يجون يفتشون، ويصعدون الدرج، وإذا ما لگوك يرجعون."
 	notes.anchor_left = 0.0; notes.anchor_right = 1.0; notes.offset_left = 16; notes.offset_right = -16; notes.offset_top = 10; notes.offset_bottom = 440
 	notes.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; notes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	notes.add_theme_font_size_override("font_size", 17)

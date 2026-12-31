@@ -119,10 +119,10 @@ jobs:
           sed -i "s|^keystore/release_user=.*|keystore/release_user=\"${KS_ALIAS}\"|" godot/export_presets.cfg
           sed -i "s|^keystore/release_password=.*|keystore/release_password=\"${KS_PASS}\"|" godot/export_presets.cfg
 
-      - name: Import Godot project assets, verify all 22 scripts & run headless self-test
+      - name: Import Godot project assets, verify all 26 scripts & run headless self-test
         run: |
           /tmp/godot-cache/godot --headless --path godot --import
-          echo "=== Verifying script compilation (22 GDScript modules) ==="
+          echo "=== Verifying script compilation (26 GDScript modules) ==="
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/game_data.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/icon_gen.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/settings_data.gd
@@ -145,6 +145,10 @@ jobs:
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/lobby_modals.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/hud.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/main.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/santa/santa_castle.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/santa/santa_boss.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/santa/santa_sleigh.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/santa/santa_event.gd
 
           echo "=== Running automated headless runtime self-test ==="
           set -o pipefail
@@ -157,7 +161,7 @@ jobs:
 
       - name: Export signed Release Android APK (ARM64 + Jolt Physics)
         run: |
-          TAG_CLEAN="${GITHUB_REF_NAME:-v1.8.2.G}"
+          TAG_CLEAN="${GITHUB_REF_NAME:-v1.8.2.H}"
           APK_OUT="ZombieDayjur-${TAG_CLEAN}.apk"
           /tmp/godot-cache/godot --headless --path godot --export-release "Android" "${GITHUB_WORKSPACE}/${APK_OUT}"
           ls -lh "${APK_OUT}"
@@ -188,10 +192,8 @@ jobs:
             نسخة أندرويد أصلية (Native ARM64 APK) بمحرك **Godot 4.4 + Jolt Physics**.
 
             ### الجديد
-            - 5 سيارات مجوفة من نفرين إلى ستة، تغوص بالرمل والثلج وتترك أثر العجلات والغبار وتصعد التلال.
-            - أونلاين تجريبي: غرفة برمز، نفس العالم، تشوفون بعضكم وتركبون نفس السيارة، مع مايك ودردشة سريعة.
-            - تحديث اللعبة من داخلها.
-            - العالم الجديد يبدأ بفأس فقط، والمطرقة تصنعها بنفسك للبناء، والضغط على نفس السلاح يضمّه.
-            - بعض الزومبي يسبح وبعضها يغرق، وعداد القتل والموت.
-            - حركة مشي وركض وانحناء وانبطاح أحسن، وكاميرا تتحرك وياها.
-            - صحراء رملية حقيقية، إضاءة لكل وقت باليوم، شريط سطوع، والظلال ويا الدقة.
+            - حدث رأس السنة (يوم 1/1 فقط): القمر الأزرق، وسانتا كلوز يوصل على زلاجته لقلعته شمال الخارطة، وقتال بالسيف وهدية.
+            - توسيع الخارطة: ممر جبلي وقلعة عملاقة.
+            - مقاعد السيارة: المحجوز يبين غامق، واختيار مقعد الراكب صار يشتغل، وانحذف زر الهجوم الزايد.
+            - إصلاح الفأس والأسلحة اليدوية بالمنظور الثالث.
+            - الزومبي: يطلعون من تحت الأرض وبعيد، قليلين بالنهار، ويفتشون عنك ويصعدون الدرج.

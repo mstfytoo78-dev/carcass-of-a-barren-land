@@ -9,6 +9,7 @@ uniform vec3 sun_color : source_color = vec3(1.0, 0.93, 0.70);
 uniform vec3 moon_dir = vec3(0.0, -1.0, 0.0);
 uniform vec3 moon_color : source_color = vec3(0.83, 0.86, 0.92);
 uniform float night = 0.0;
+uniform float moon_scale = 1.0;
 
 const float SUN_R = 0.040;
 const float MOON_R = 0.036;
@@ -62,12 +63,13 @@ void sky() {
 		}
 
 		if (night > 0.0 && moon_dir.y > -0.08) {
+			float moon_r = MOON_R * moon_scale;
 			float ma = acos(clamp(dot(dir, moon_dir), -1.0, 1.0));
-			col += moon_color * exp(-ma * 16.0) * 0.14 * night * above;
-			if (ma < MOON_R) {
+			col += moon_color * exp(-ma * 16.0 / moon_scale) * 0.14 * moon_scale * night * above;
+			if (ma < moon_r) {
 				vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), moon_dir));
 				vec3 up = cross(moon_dir, right);
-				vec2 uv = vec2(dot(dir, right), dot(dir, up)) / MOON_R;
+				vec2 uv = vec2(dot(dir, right), dot(dir, up)) / moon_r;
 				float r = length(uv);
 				float z = sqrt(max(0.0, 1.0 - r * r));
 				float shade = 0.72 + 0.28 * z;
