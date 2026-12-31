@@ -536,10 +536,11 @@ func _draw_full_map(canvas: Control) -> void:
 		canvas.draw_string_outline(canvas.get_theme_default_font(), keep + Vector2(-60.0, 27.0), "قلعة سانتا", HORIZONTAL_ALIGNMENT_CENTER, 120.0, 15, 5, Color.BLACK)
 		canvas.draw_string(canvas.get_theme_default_font(), keep + Vector2(-60.0, 27.0), "قلعة سانتا", HORIZONTAL_ALIGNMENT_CENTER, 120.0, 15, Color.WHITE)
 
-	# Draw Vehicle
-	if game.vehicle != null:
-		var vp: Vector2 = _world_to_canvas(Vector2(game.vehicle.global_position.x, game.vehicle.global_position.z), sz)
+	# Draw the cars: they are scattered along the roads
+	for car in game.vehicles:
+		var vp: Vector2 = _world_to_canvas(Vector2(car.global_position.x, car.global_position.z), sz)
 		canvas.draw_rect(Rect2(vp - Vector2(6, 4), Vector2(12, 8)), Color(0.18, 0.88, 1.0))
+		canvas.draw_rect(Rect2(vp - Vector2(6, 4), Vector2(12, 8)), Color(0.02, 0.12, 0.18), false, 1.0)
 
 	# Draw Saved Places
 	for pl in saved_places:

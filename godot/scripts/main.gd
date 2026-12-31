@@ -895,6 +895,12 @@ func return_to_lobby() -> void:
 func _place_fleet(near: Vector3) -> void:
 	var saved: Variant = active_world.get("fleet", {})
 	var lot: Array[float] = [-9.0, -5.0, 4.5, 8.5, 12.5]
+	# Cars sit at random places along the roads. Seeded by the world, so every
+	# phone in a squad room finds them in the same spots.
+	var scatter: bool = not bool(active_world.get("fleet_scattered", false))
+	var road_rng := RandomNumberGenerator.new()
+	road_rng.seed = int(active_world.get("seed", 0)) + 4271
+	var taken: Array = []
 	for i in vehicles.size():
 		var car: TacticalVehicle = vehicles[i]
 		var pos := Vector3(world.spawn_pos.x + lot[i], 0.0, world.spawn_pos.z + 7.0)
@@ -904,14 +910,73 @@ func _place_fleet(near: Vector3) -> void:
 		pos = _level_spot(pos, i)
 		car.fuel = float(active_world.get("vehicle_fuel", 100.0)) if car.variant == "jeep" else 100.0
 		car.hp = car.max_hp
+		var spot: Variant = random_road_spot(road_rng, taken, 90.0) if scatter else null
+		if spot != null:
+			pos = spot.pos
+			yaw = spot.yaw
 		if saved is Dictionary and (saved as Dictionary).has(car.variant):
 			var d: Dictionary = saved[car.variant]
-			pos = Vector3(float(d["x"]), float(d["y"]) + 0.15, float(d["z"]))
-			yaw = float(d.get("yaw", 0.0))
+			if not scatter:
+				pos = Vector3(float(d["x"]), float(d["y"]) + 0.15, float(d["z"]))
+				yaw = float(d.get("yaw", 0.0))
 			car.fuel = float(d.get("fuel", 100.0))
 			car.hp = float(d.get("hp", car.max_hp))
+		taken.append(Vector2(pos.x, pos.z))
 		car.park(Transform3D(Basis(Vector3.UP, yaw), pos))
 		car.visible = true
+	active_world["fleet_scattered"] = true
+
+# A dry, gentle spot on one of the roads, at least min_sep from each point in
+# taken. Returns {"pos", "yaw"} or null.
+func random_road_spot(rng: RandomNumberGenerator, taken: Array, min_sep: float) -> Variant:
+	var pts: Array = world.terrain.road_points
+	if pts.is_empty():
+		return null
+	for attempt in 80:
+		var rp: Dictionary = pts[rng.randi() % pts.size()]
+		var side: float = 2.3 if rng.randf() < 0.5 else -2.3
+		var x: float = float(rp.x) + float(rp.nx) * side
+		var z: float = float(rp.z) + float(rp.nz) * side
+		var h: float = world.get_terrain_height(x, z)
+		if h < WorldBuilder.WATER_Y + 0.8 or world.terrain.slope(x, z) > 0.22:
+			continue
+		var free := true
+		for t in taken:
+			if Vector2(x, z).distance_to(t) < min_sep:
+				free = false
+				break
+		if free:
+			return {"pos": Vector3(x, h + 0.7, z), "yaw": float(rp.yaw) + (PI if side > 0.0 else 0.0)}
+	return null
+
+# Somewhere new to wake up: beside a road, dry, level and with nothing hungry
+# close by. Dying at the castle during the event puts you back at its gate.
+func _respawn_spot(died_at: Vector3) -> Vector3:
+	if santa != null and santa.blue_moon and santa.is_castle_ground(died_at):
+		var gate: Vector3 = SantaCastle.world_origin() + Vector3(0.0, 0.0, SantaCastle.GATE_Z + 14.0)
+		gate.y = world.get_terrain_height(gate.x, gate.z) + 0.5
+		return gate
+	var pts: Array = world.terrain.road_points
+	for attempt in 80:
+		if pts.is_empty():
+			break
+		var rp: Dictionary = pts[randi() % pts.size()]
+		var side: float = (1.0 if randf() < 0.5 else -1.0) * randf_range(8.0, 16.0)
+		var x: float = float(rp.x) + float(rp.nx) * side
+		var z: float = float(rp.z) + float(rp.nz) * side
+		var h: float = world.get_terrain_height(x, z)
+		if h < WorldBuilder.WATER_Y + 0.8 or world.terrain.slope(x, z) > 0.25:
+			continue
+		if Vector2(x - died_at.x, z - died_at.z).length() < 80.0:
+			continue
+		var blocked := false
+		for site in world.sites:
+			if Vector2(x - float(site.x), z - float(site.z)).length() < 15.0:
+				blocked = true
+				break
+		if not blocked:
+			return Vector3(x, h + 0.5, z)
+	return world.spawn_pos
 
 # Nearest dry, level patch to where a car wants to park, clear of the others.
 func _level_spot(want: Vector3, placed: int) -> Vector3:
@@ -1132,6 +1197,7 @@ func damage_player(amt: float, by: ZombieAI = null) -> void:
 
 func respawn_player() -> void:
 	_end_death_scene()
+	var died_at: Vector3 = map_position()
 	if in_cave:
 		_leave_cave(true)
 	player.hp = player.max_hp
@@ -1146,7 +1212,13 @@ func respawn_player() -> void:
 	in_vehicle = false
 	vehicle.set_occupied(false)
 	player.set_in_vehicle(false)
-	player.teleport_to(world.spawn_pos)
+	var wake: Vector3 = _respawn_spot(died_at)
+	player.teleport_to(wake)
+	for i in range(_zombies.size() - 1, -1, -1):
+		var z: ZombieAI = _zombies[i]
+		if is_instance_valid(z) and z.global_position.distance_to(wake) < 40.0:
+			_zombies.remove_at(i)
+			z.queue_free()
 	player.camera.current = true
 	is_playing = true
 	hud.show_death(false)

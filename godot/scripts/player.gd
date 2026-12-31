@@ -629,27 +629,28 @@ func throw_grenade() -> void:
 func add_shake(amount: float) -> void:
 	_shake_t = maxf(_shake_t, amount)
 
-# Deterministic Fall-Damage & Landing Roll evaluator (exact Phase 1 rule!)
-# - Net drop < 2.0m (same-level jumps, uphill jumps, gentle slopes): 0 damage, no roll
-# - Net drop 2.0..3.5m: smooth forward landing roll (شقلبة), 0 damage
-# - Net drop > 3.5m: landing roll + scaled fall damage
+# Landing rules:
+# - drop under 2.2m (level or uphill jumps, gentle slopes): nothing
+# - drop 2.2..8m: a harmless roll
+# - over 8m, a really high place: roll and damage
+const ROLL_DROP := 2.2
+const HURT_DROP := 8.0
+const TRIP_CHANCE := 0.001 # per jump landing, and per second of running, on a hill
+
 func evaluate_landing(takeoff_y: float, landing_y: float) -> Dictionary:
 	var drop: float = takeoff_y - landing_y
-	if drop < 2.0:
+	if drop < ROLL_DROP:
 		return {"roll": false, "damage": 0.0, "drop": drop}
-	elif drop <= 3.5:
-		trigger_roll()
-		if game != null and game.hud != null:
-			game.hud.show_toast("🤸 شقلبة هبوط!", 1.4)
+	trigger_roll()
+	if drop <= HURT_DROP:
 		return {"roll": true, "damage": 0.0, "drop": drop}
-	else:
-		var fall_dmg: float = clampf((drop - 3.5) * 14.0, 6.0, 85.0)
-		trigger_roll()
-		if game != null:
-			game.damage_player(fall_dmg)
-			if game.hud != null:
-				game.hud.show_toast("🤸 شقلبة هبوط قوية (-%d HP)" % int(round(fall_dmg)), 1.8)
-		return {"roll": true, "damage": fall_dmg, "drop": drop}
+	var fall_dmg: float = clampf(8.0 + (drop - HURT_DROP) * 12.0, 8.0, 90.0)
+	if game != null:
+		game.damage_player(fall_dmg)
+	return {"roll": true, "damage": fall_dmg, "drop": drop}
+
+func _on_hill() -> bool:
+	return is_on_floor() and get_floor_normal().y < 0.94
 
 func trigger_roll() -> void:
 	if _roll_t > 0.0:
@@ -1013,7 +1014,9 @@ func _physics_process(delta: float) -> void:
 	elif is_on_floor():
 		if _was_airborne:
 			_land_dip = clampf((_air_peak_y - global_position.y) * 0.09, 0.03, 0.30)
-			evaluate_landing(_air_start_y, global_position.y)
+			var landed: Dictionary = evaluate_landing(_air_start_y, global_position.y)
+			if not landed.roll and _air_peak_y - _air_start_y > 0.5 and _on_hill() and randf() < TRIP_CHANCE:
+				trigger_roll()
 			_was_airborne = false
 		_air_start_y = global_position.y
 		_air_peak_y = global_position.y
@@ -1055,6 +1058,8 @@ func _physics_process(delta: float) -> void:
 	# 10-Second Idle Weapon Inspection Timer In-Game + Biome Surface Footsteps!
 	var h_spd: float = Vector2(velocity.x, velocity.z).length()
 	_noise_cd -= delta
+	if want_sprint and h_spd > 6.0 and _on_hill() and randf() < TRIP_CHANCE * delta:
+		trigger_roll() # caught a foot on the slope
 	if want_sprint and h_spd > 6.0 and is_on_floor() and _noise_cd <= 0.0:
 		_noise_cd = 0.4
 		game.emit_noise(global_position, 16.0)
