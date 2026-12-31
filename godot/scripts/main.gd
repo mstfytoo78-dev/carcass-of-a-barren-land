@@ -686,10 +686,10 @@ func _age_noise_events(delta: float) -> void:
 			_noise_events.remove_at(i)
 
 # Returns the position of the latest noise within earshot of pos, or null.
-func hear_noise_near(pos: Vector3) -> Variant:
+func hear_noise_near(pos: Vector3, hearing: float = 1.0) -> Variant:
 	for i in range(_noise_events.size() - 1, -1, -1):
 		var ev: Dictionary = _noise_events[i]
-		if pos.distance_to(ev["pos"]) <= float(ev["r"]):
+		if pos.distance_to(ev["pos"]) <= float(ev["r"]) * hearing:
 			return ev["pos"]
 	return null
 
@@ -1196,11 +1196,43 @@ func on_explosion(center: Vector3, radius: float, force: float, max_dmg: float) 
 			car.freeze = false
 			car.apply_central_impulse(((vd / dist_v) + Vector3(0.0, 0.45, 0.0)).normalized() * 3400.0 * (1.0 - dist_v / radius))
 
+# Few by day, more at night, a real horde only under the blood moon.
 func _zombie_pop_cap() -> int:
 	var bm: bool = world_events != null and world_events.blood_moon_active
 	if bm:
-		return 24
-	return 16 if is_night() else 6
+		return 30
+	return 12 if is_night() and not (santa != null and santa.blue_moon) else 4
+
+# A random patch of ground well away from the player and out of their view.
+# Returns null when no try finds one.
+func _zombie_spawn_point(anchor: Vector3) -> Variant:
+	var look := Vector3.ZERO
+	if player != null and player.camera != null:
+		look = -player.camera.global_transform.basis.z
+		if in_vehicle and vehicle != null:
+			look = -vehicle.cam.global_transform.basis.z
+		look = Vector3(look.x, 0.0, look.z).normalized()
+	for attempt in 14:
+		var ang: float = randf_range(0.0, TAU)
+		var dist: float = randf_range(45.0, 90.0)
+		var dir := Vector3(cos(ang), 0.0, sin(ang))
+		if dir.dot(look) > 0.3:
+			continue
+		var x: float = clampf(anchor.x + dir.x * dist, -WorldTerrain.LIMIT, WorldTerrain.LIMIT)
+		var z: float = clampf(anchor.z + dir.z * dist, -WorldTerrain.LIMIT, WorldTerrain.LIMIT)
+		if Vector2(x - anchor.x, z - anchor.z).length() < 40.0:
+			continue
+		var y: float = world.get_terrain_height(x, z)
+		if y < WorldTerrain.WATER + 0.5:
+			continue
+		var blocked: bool = false
+		for site in world.sites:
+			if Vector2(x - float(site.x), z - float(site.z)).length() < 15.0:
+				blocked = true
+				break
+		if not blocked:
+			return Vector3(x, y, z)
+	return null
 
 func _spawn_wave_batch(count: int) -> void:
 	if world == null or in_cave:
@@ -1213,14 +1245,9 @@ func _spawn_wave_batch(count: int) -> void:
 	for _i in range(int(ceil(count * 1.6)) if bm else count):
 		if _zombies.size() >= cap:
 			break
-		var ang: float = randf_range(0.0, TAU)
-		var dist: float = randf_range(20.0, 36.0)
-		var sx: float = clampf(anchor.x + cos(ang) * dist, -WorldTerrain.LIMIT, WorldTerrain.LIMIT)
-		var sz: float = clampf(anchor.z + sin(ang) * dist, -WorldTerrain.LIMIT, WorldTerrain.LIMIT)
-		var sy: float = world.get_terrain_height(sx, sz)
-		if sy < WorldTerrain.WATER + 0.5:
+		var at: Variant = _zombie_spawn_point(anchor)
+		if at == null:
 			continue
-		sy += 0.35
 		var roll: float = randf()
 		var brute_at: float = 0.70 if bm else 0.84
 		var runner_at: float = 0.46 if bm else 0.64
@@ -1230,8 +1257,23 @@ func _spawn_wave_batch(count: int) -> void:
 		var z := ZombieAI.new()
 		world.add_child(z)
 		z.setup(self, kind, bm)
-		z.global_position = Vector3(sx, sy + 0.35, sz)
+		z.global_position = (at as Vector3) + Vector3(0.0, 0.08, 0.0)
+		z.rotation.y = randf_range(0.0, TAU)
+		z.rise_from_ground()
 		_zombies.append(z)
+
+# Daylight thins out what the night left behind, only where nobody is looking.
+func _thin_day_zombies() -> void:
+	var extra: int = _zombies.size() - _zombie_pop_cap()
+	var here: Vector3 = get_target_position()
+	for i in range(_zombies.size() - 1, -1, -1):
+		if extra <= 0:
+			return
+		var z: ZombieAI = _zombies[i]
+		if is_instance_valid(z) and z.lair == null and not z._alert and z.global_position.distance_to(here) > 45.0:
+			_zombies.remove_at(i)
+			z.queue_free()
+			extra -= 1
 
 func trigger_flare_supply_drop(pos: Vector3) -> void:
 	if world_events != null:
@@ -1290,17 +1332,16 @@ func _process(delta: float) -> void:
 	_age_noise_events(delta)
 	_spawn_timer -= delta
 	if _spawn_timer <= 0.0:
-		_spawn_timer = 4.0 if bm else (7.5 if night else 14.0)
-		# Zombies thin out sharply during the day (problem: too many zombies
-		# in daylight) and build back up to the old night-time numbers once
-		# the sun goes down, with Blood Moon nights heaviest of all.
-		var trigger: int = 14 if bm else (7 if night else 3)
-		if _zombies.size() < trigger:
+		_spawn_timer = 3.5 if bm else (10.0 if night else 24.0)
+		if not night and not bm and not in_cave:
+			_thin_day_zombies()
+		var trigger: int = 22 if bm else (8 if night else 2)
+		if _zombies.size() < trigger and not in_cave:
 			wave += 1
 			if profile != null and wave > profile.best_wave:
 				profile.best_wave = wave
 				profile.save_profile()
-			_spawn_wave_batch((5 if (bm or night) else 2) + mini(wave, 4))
+			_spawn_wave_batch(5 + mini(wave, 4) if bm else (3 if night else 1))
 
 func _cave_at(pos: Vector3) -> Dictionary:
 	for cs in world.cave_sites:
