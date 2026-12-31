@@ -1,7 +1,7 @@
 extends Node3D
 class_name ZombieGame
 
-# Zombie Dayjur v1.8.2.G — Main Coordinator (Godot 4.4 + Native Jolt Physics)
+# Zombie Dayjur v1.8.2.H — Main Coordinator (Godot 4.4 + Native Jolt Physics)
 # Orchestrates:
 # - Huge 1000x1000m Multi-Biome Open World (Mountains, Hills, Forest, Snow, Desert, Lakes, Highways,
 #   Gas Station, Trader, Enterable Houses, Mega Towers, Military Camp, 5 Underground Caves, Wildlife)
@@ -1462,7 +1462,7 @@ func _assert_test(cond: bool, msg: String) -> bool:
 	return true
 
 func _run_selftest() -> void:
-	print("=== SELFTEST START (v1.8.2.G Stage B — 1000m Multi-Biome Open World, World Map, Survival, 6-Tab Settings & Jolt HeightMap) ===")
+	print("=== SELFTEST START (v1.8.2.H Stage B — 1000m Multi-Biome Open World, World Map, Survival, 6-Tab Settings & Jolt HeightMap) ===")
 	await get_tree().process_frame
 	await get_tree().process_frame
 

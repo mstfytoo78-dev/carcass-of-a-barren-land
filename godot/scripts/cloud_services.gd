@@ -10,7 +10,7 @@ const RANKINGS_ARCHIVE_URL: String = "https://raw.githubusercontent.com/mstfytoo
 const CLOUD_VAULT_BASE: String = "https://carcass-of-a-barren-land.mstfytoo78.workers.dev/vault/"
 const RELAY_WSS_URL: String = "wss://carcass-of-a-barren-land.mstfytoo78.workers.dev"
 const RELEASES_API_URL: String = "https://api.github.com/repos/mstfytoo78-dev/carcass-of-a-barren-land/releases?per_page=20"
-const GAME_VERSION: String = "1.8.2.G"
+const GAME_VERSION: String = "1.8.2.H"
 const ROOM_LIMIT: int = 6
 const PEER_TIMEOUT: float = 9.0
 const ONLINE_WINDOW_SEC: int = 180
