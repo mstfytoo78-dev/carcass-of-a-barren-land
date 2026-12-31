@@ -10,6 +10,18 @@ const WATER := -3.0
 const LIMIT := 475.0
 const N := 220
 
+# The castle valley beyond the northern mountains, reached up road B.
+const CASTLE_X := -37.545 # fb(-HALF)
+const CASTLE_Z := -660.0
+const CASTLE_H := 22.0
+const EXT_I0 := 69
+const EXT_NX := 65
+const EXT_NZ := 66
+var ext_heights := PackedFloat32Array()
+var ext_x0 := 0.0
+var ext_z0 := 0.0
+var pass_h0 := 0.0
+
 var seed_v: int
 var n1: WorldNoise.Simplex
 var n2: WorldNoise.Simplex
@@ -34,6 +46,8 @@ func _init(sd: int, with_pad: bool = false) -> void:
 	n2 = WorldNoise.Simplex.new(r)
 	n3 = WorldNoise.Simplex.new(r)
 	n4 = WorldNoise.Simplex.new(r)
+	var cm0 := _components(fb(-350.0), -350.0)
+	pass_h0 = maxf(cm0.y, WATER + 1.5)
 	_pick_sites()
 	_pick_caves()
 	if with_pad:
@@ -47,6 +61,12 @@ func _init(sd: int, with_pad: bool = false) -> void:
 	for j in N + 1:
 		for i in N + 1:
 			heights[j * (N + 1) + i] = height(-HALF + i * cell, -HALF + j * cell)
+	ext_x0 = -HALF + EXT_I0 * cell
+	ext_z0 = -HALF - EXT_NZ * cell
+	ext_heights.resize((EXT_NX + 1) * (EXT_NZ + 1))
+	for j in EXT_NZ + 1:
+		for i in EXT_NX + 1:
+			ext_heights[j * (EXT_NX + 1) + i] = height(ext_x0 + i * cell, ext_z0 + j * cell)
 
 static func fa(x: float) -> float:
 	return 110.0 * sin(x * 0.006 + 0.5) + 35.0 * sin(x * 0.017 + 1.3)
@@ -59,8 +79,33 @@ static func dfb(z: float) -> float:
 
 func road_dist(x: float, z: float) -> float:
 	var a: float = absf(z - fa(x)) / sqrt(1.0 + dfa(x) * dfa(x))
-	var b: float = absf(x - fb(z)) / sqrt(1.0 + dfb(z) * dfb(z))
+	var bz: float = maxf(z, -HALF)
+	var b: float = absf(x - fb(bz)) / sqrt(1.0 + dfb(bz) * dfb(bz))
+	if z < CASTLE_Z + 48.0:
+		b = 9999.0
 	return minf(a, b)
+
+# The pass up to the castle and the level ground it stands on.
+func _castle_shape(x: float, z: float, h: float) -> float:
+	if z > -340.0:
+		return h
+	var cx: float = fb(maxf(z, -HALF))
+	var t: float = smoothstep(0.0, 1.0, clampf((-350.0 - z) / 230.0, 0.0, 1.0))
+	var k: float = (1.0 - smoothstep(12.0, 36.0, absf(x - cx))) * smoothstep(-340.0, -380.0, z) * smoothstep(-640.0, -600.0, z)
+	h = lerpf(h, lerpf(pass_h0, CASTLE_H, t), k)
+	var dx: float = maxf(absf(x - CASTLE_X) - 52.0, 0.0)
+	var dz: float = maxf(maxf(-722.0 - z, z + 592.0), 0.0)
+	return lerpf(h, CASTLE_H, 1.0 - smoothstep(0.0, 40.0, sqrt(dx * dx + dz * dz)))
+
+# The walkable land: the old square plus the castle valley on its north side.
+static func clamp_playable(p: Vector3) -> Vector3:
+	if absf(p.x) <= LIMIT and absf(p.z) <= LIMIT:
+		return p
+	if absf(p.x - CASTLE_X) <= 52.0 and p.z >= -722.0 and p.z <= -440.0:
+		return p
+	var a := Vector3(clampf(p.x, -LIMIT, LIMIT), p.y, clampf(p.z, -LIMIT, LIMIT))
+	var b := Vector3(clampf(p.x, CASTLE_X - 52.0, CASTLE_X + 52.0), p.y, clampf(p.z, -722.0, -440.0))
+	return a if a.distance_squared_to(p) <= b.distance_squared_to(p) else b
 
 func _components(x: float, z: float) -> Vector2:
 	var c: float = n1.fbm(x * 0.0022, z * 0.0022)
@@ -75,6 +120,7 @@ func height(x: float, z: float) -> float:
 	var cm := _components(x, z)
 	var rd: float = road_dist(x, z)
 	var h: float = lerpf(maxf(cm.y, WATER + 1.3), cm.x, smoothstep(5.0, 15.0, rd))
+	h = _castle_shape(x, z, h)
 	for s in sites:
 		var dx: float = x - s.x
 		var dz: float = z - s.z
@@ -115,7 +161,7 @@ func _try_add(px: float, pz: float, rot: float, type: String, r: float) -> bool:
 		return false
 	var cm := _components(px, pz)
 	var rd: float = road_dist(px, pz)
-	var h: float = lerpf(maxf(cm.y, WATER + 1.3), cm.x, smoothstep(5.0, 15.0, rd))
+	var h: float = _castle_shape(px, pz, lerpf(maxf(cm.y, WATER + 1.3), cm.x, smoothstep(5.0, 15.0, rd)))
 	if h < WATER + 2.2 or h > 42.0:
 		return false
 	sites.append({"x": px, "z": pz, "rot": rot, "type": type, "r": r, "h": h + 0.15})
@@ -235,17 +281,22 @@ func _open_side(x: float, z: float, h: float, first: float) -> float:
 	return best
 
 func get_height(x: float, z: float) -> float:
-	var fx: float = clampf((x + HALF) / cell, 0.0, N - 0.0001)
-	var fz: float = clampf((z + HALF) / cell, 0.0, N - 0.0001)
+	if z < -HALF and not ext_heights.is_empty():
+		return _sample(ext_heights, EXT_NX, EXT_NZ, (x - ext_x0) / cell, (z - ext_z0) / cell)
+	return _sample(heights, N, N, (x + HALF) / cell, (z + HALF) / cell)
+
+static func _sample(hs: PackedFloat32Array, nx: int, nz: int, gx: float, gz: float) -> float:
+	var fx: float = clampf(gx, 0.0, nx - 0.0001)
+	var fz: float = clampf(gz, 0.0, nz - 0.0001)
 	var i: int = int(fx)
 	var j: int = int(fz)
 	var u: float = fx - i
 	var v: float = fz - j
-	var w: int = N + 1
-	var ha: float = heights[j * w + i]
-	var hb: float = heights[j * w + i + 1]
-	var hc: float = heights[(j + 1) * w + i]
-	var hd: float = heights[(j + 1) * w + i + 1]
+	var w: int = nx + 1
+	var ha: float = hs[j * w + i]
+	var hb: float = hs[j * w + i + 1]
+	var hc: float = hs[(j + 1) * w + i]
+	var hd: float = hs[(j + 1) * w + i + 1]
 	if u + v <= 1.0:
 		return ha + (hb - ha) * u + (hc - ha) * v
 	return hd + (hc - hd) * (1.0 - u) + (hb - hd) * (1.0 - v)
@@ -303,28 +354,34 @@ func vertex_color(x: float, z: float, h: float, slope_v: float) -> Color:
 	return tmp
 
 func build_mesh() -> ArrayMesh:
-	var w: int = N + 1
+	return _grid_mesh(-HALF, -HALF, N, N, heights)
+
+func build_castle_mesh() -> ArrayMesh:
+	return _grid_mesh(ext_x0, ext_z0, EXT_NX, EXT_NZ, ext_heights)
+
+func _grid_mesh(x0: float, z0: float, nx: int, nz: int, hs: PackedFloat32Array) -> ArrayMesh:
+	var w: int = nx + 1
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
 	var sand := PackedVector2Array() # x = how much the shader paints pure sand
-	verts.resize(w * w)
-	cols.resize(w * w)
-	sand.resize(w * w)
-	for j in w:
+	verts.resize(w * (nz + 1))
+	cols.resize(w * (nz + 1))
+	sand.resize(w * (nz + 1))
+	for j in nz + 1:
 		for i in w:
 			var k: int = j * w + i
-			var x: float = -HALF + i * cell
-			var z: float = -HALF + j * cell
-			var h: float = heights[k]
-			var hx: float = heights[j * w + mini(i + 1, N)] - heights[j * w + maxi(i - 1, 0)]
-			var hz: float = heights[mini(j + 1, N) * w + i] - heights[maxi(j - 1, 0) * w + i]
+			var x: float = x0 + i * cell
+			var z: float = z0 + j * cell
+			var h: float = hs[k]
+			var hx: float = hs[j * w + mini(i + 1, nx)] - hs[j * w + maxi(i - 1, 0)]
+			var hz: float = hs[mini(j + 1, nz) * w + i] - hs[maxi(j - 1, 0) * w + i]
 			var sl: float = sqrt(hx * hx + hz * hz) / (2.0 * cell)
 			verts[k] = Vector3(x, h, z)
 			cols[k] = vertex_color(x, z, h, sl)
 			sand[k] = Vector2(biome_weights(x, z).y * smoothstep(5.5, 9.0, road_dist(x, z)) * smoothstep(WATER - 0.5, WATER + 0.3, h) * (1.0 - smoothstep(48.0, 62.0, h)), 0.0)
 	var idx := PackedInt32Array()
-	for j in N:
-		for i in N:
+	for j in nz:
+		for i in nx:
 			var a: int = j * w + i
 			var b: int = a + 1
 			var c: int = a + w
@@ -353,7 +410,7 @@ func build_road_meshes() -> Array:
 		var k := 0
 		var run := 0.0
 		var last := Vector2.ZERO
-		var t := -HALF
+		var t := -HALF if axis == "A" else CASTLE_Z + 48.0
 		while t <= HALF:
 			var x: float
 			var z: float
@@ -366,9 +423,9 @@ func build_road_meshes() -> Array:
 				tz = dfa(t)
 			else:
 				z = t
-				x = fb(t)
+				x = fb(maxf(t, -HALF))
 				tz = 1.0
-				tx = dfb(t)
+				tx = dfb(t) if t > -HALF else 0.0
 			var l: float = sqrt(tx * tx + tz * tz)
 			tx /= l
 			tz /= l

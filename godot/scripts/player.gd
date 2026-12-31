@@ -729,10 +729,18 @@ func fire_once() -> void:
 			var sx: float = randf_range(-spread, spread)
 			var sy: float = randf_range(-spread, spread)
 			ray_dir = (cam_fwd + cam_basis.x * sx + cam_basis.y * sy).normalized()
-		var ray_end: Vector3 = cam_origin + ray_dir * max_range
-		var q := PhysicsRayQueryParameters3D.create(cam_origin, ray_end, 1 | 4 | 8 | 16)
+		var from: Vector3 = cam_origin
+		var chest: Vector3 = global_position + Vector3.UP * 1.45
+		if is_melee:
+			from += ray_dir * maxf(0.0, (chest - cam_origin).dot(ray_dir))
+		var ray_end: Vector3 = from + ray_dir * max_range
+		var q := PhysicsRayQueryParameters3D.create(from, ray_end, 1 | 4 | 8 | 16)
 		q.exclude = [get_rid()]
 		var hit: Dictionary = space.intersect_ray(q)
+		if is_melee and hit.is_empty():
+			q.from = chest
+			q.to = chest + ray_dir * max_range
+			hit = space.intersect_ray(q)
 		var hit_pos: Vector3 = ray_end
 
 		if not hit.is_empty():
@@ -1021,9 +1029,9 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 
 	# Keep inside massive 1000x1000m playable perimeter
-	if absf(global_position.x) > WorldBuilder.PLAYABLE_LIMIT or absf(global_position.z) > WorldBuilder.PLAYABLE_LIMIT:
-		global_position.x = clampf(global_position.x, -WorldBuilder.PLAYABLE_LIMIT, WorldBuilder.PLAYABLE_LIMIT)
-		global_position.z = clampf(global_position.z, -WorldBuilder.PLAYABLE_LIMIT, WorldBuilder.PLAYABLE_LIMIT)
+	var inside := WorldTerrain.clamp_playable(global_position)
+	if inside != global_position:
+		global_position = inside
 
 	# Track real exploration distance for achievements (خفيف الحركة!)
 	var cur_flat := Vector2(global_position.x, global_position.z)

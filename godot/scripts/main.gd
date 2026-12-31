@@ -105,6 +105,7 @@ var kills: int = 0
 var deaths: int = 0 # times the zombies got me, per world
 var voice: VoiceChat = null
 var squad: SquadPlay = null
+var santa: SantaEvent = null
 var wave: int = 1
 var day_num: int = 1
 var physics_engine_name: String = "Jolt Physics"
@@ -174,6 +175,9 @@ func _ready() -> void:
 	squad = SquadPlay.new()
 	add_child(squad)
 	squad.setup(self)
+	santa = SantaEvent.new()
+	add_child(santa)
+	santa.setup(self)
 
 	lobby = LobbyManager.new()
 	add_child(lobby)
@@ -296,7 +300,8 @@ func clock_hour() -> float:
 	return fposmod(18.0 + 12.0 * fposmod(_time_of_day - _DAY_END, 1.0) / _NIGHT_SPAN, 24.0)
 
 func _update_sky_and_lights(t: float) -> void:
-	var bm: bool = world_events != null and world_events.blood_moon_active
+	var blue: bool = santa != null and santa.blue_moon and not in_lobby
+	var bm: bool = world_events != null and world_events.blood_moon_active and not blue
 
 	# The sun and moon share one path: the moon comes up where the sun rose, just
 	# as the sun goes down on the far side. Both keep sinking past the horizon.
@@ -320,6 +325,9 @@ func _update_sky_and_lights(t: float) -> void:
 
 	_moon.light_energy = (_MOON_ENERGY_BLOOD if bm else _MOON_ENERGY) * (1.0 - day_mix)
 	_moon.light_color = _MOON_COLOR_BLOOD if bm else _MOON_COLOR
+	if blue:
+		_moon.light_energy = 1.05 * (1.0 - day_mix)
+		_moon.light_color = Color(0.40, 0.58, 1.0)
 	# Strictly night only: the moon stays hidden for as long as the sun dominates.
 	_moon.visible = day_mix < 0.5
 
@@ -334,7 +342,7 @@ func _update_sky_and_lights(t: float) -> void:
 			_world_sky.set_shader_parameter("moon_dir", _sky_dir(moon_el, moon_az))
 
 	# Repainting the sky rebuilds its ambient radiance, so only do it on change.
-	var key: float = snappedf(day_mix, 0.02) + (10.0 if bm else 0.0) + _quality_ambient_mult * 100.0 + roundf(clampf(day_u, 0.0, 1.0) * 60.0) * 1000.0
+	var key: float = snappedf(day_mix, 0.02) + (10.0 if bm else 0.0) + _quality_ambient_mult * 100.0 + roundf(clampf(day_u, 0.0, 1.0) * 60.0) * 1000.0 + (5000000.0 if blue else 0.0)
 	if key == _sky_key:
 		return
 	_sky_key = key
@@ -343,13 +351,19 @@ func _update_sky_and_lights(t: float) -> void:
 	_sky_mat.ground_bottom_color = (_GROUND_BOTTOM_BLOOD if bm else _GROUND_BOTTOM_NIGHT).lerp(_GROUND_BOTTOM_DAY, day_mix)
 	_sky_mat.ground_horizon_color = (_GROUND_HORIZON_BLOOD if bm else _GROUND_HORIZON_NIGHT).lerp(look["gnd"], day_mix)
 
+	if blue:
+		_sky_mat.sky_top_color = Color(0.015, 0.045, 0.17)
+		_sky_mat.sky_horizon_color = Color(0.07, 0.17, 0.42)
+		_sky_mat.ground_horizon_color = Color(0.05, 0.11, 0.27)
+		_sky_mat.ground_bottom_color = Color(0.02, 0.03, 0.08)
 	var top: Color = _sky_mat.sky_top_color
 	_world_sky.set_shader_parameter("top_color", top)
 	_world_sky.set_shader_parameter("horizon_color", _sky_mat.sky_horizon_color)
 	_world_sky.set_shader_parameter("ground_horizon", _sky_mat.ground_horizon_color)
 	_world_sky.set_shader_parameter("ground_bottom", _sky_mat.ground_bottom_color)
 	_world_sky.set_shader_parameter("sun_color", _SUN_DISC_DUSK.lerp(_SUN_DISC_DAY, day_mix))
-	_world_sky.set_shader_parameter("moon_color", _MOON_DISC_BLOOD if bm else _MOON_DISC)
+	_world_sky.set_shader_parameter("moon_color", Color(0.42, 0.66, 1.0) if blue else (_MOON_DISC_BLOOD if bm else _MOON_DISC))
+	_world_sky.set_shader_parameter("moon_scale", 2.8 if blue else 1.0)
 	_world_sky.set_shader_parameter("night", 1.0 - day_mix)
 
 	var env: Environment = _env.environment
@@ -358,6 +372,10 @@ func _update_sky_and_lights(t: float) -> void:
 	env.ambient_light_color = (_AMBIENT_COLOR_BLOOD if bm else _AMBIENT_COLOR_NIGHT).lerp(look["amb"], day_mix)
 	env.ambient_light_sky_contribution = day_mix if in_lobby else 0.0
 	env.fog_light_color = (_FOG_BLOOD if bm else _FOG_NIGHT).lerp(look["fog"], day_mix)
+	if blue:
+		env.ambient_light_energy = 0.85 * _quality_ambient_mult
+		env.ambient_light_color = Color(0.36, 0.47, 0.80)
+		env.fog_light_color = Color(0.09, 0.17, 0.36)
 	# Godot's ACES curve brightens midtones about 1.8x, so daylight needs a
 	# much lower exposure than night or snow and grass wash out to white.
 	if not in_lobby:
@@ -582,7 +600,8 @@ func enter_world(world_id: String) -> void:
 	_place_fleet(use_spawn)
 
 	_animals = WildAnimal.spawn_pack(self, world, use_spawn, 12)
-	_spawn_wave_batch(2 if is_night() else 1)
+	santa.on_world_entered()
+	_spawn_wave_batch(2 if is_night() and not santa.blue_moon else 1)
 
 	if hud != null:
 		hud.show_toast("مرحباً في %s — استكشف الجبال والصحراء والثلوج ومحطة الوقود!" % str(active_world.get("name", "عالم البقاء")), 3.2)
@@ -1166,6 +1185,10 @@ func on_explosion(center: Vector3, radius: float, force: float, max_dmg: float) 
 
 	for rd in _ragdolls:
 		if is_instance_valid(rd): rd.apply_blast(center, radius, force * 0.85)
+	if santa != null and is_instance_valid(santa.boss):
+		var bd: float = (santa.boss.global_position + Vector3(0.0, 1.6, 0.0)).distance_to(center)
+		if bd < radius:
+			santa.boss.take_damage(max_dmg * (0.45 + (1.0 - bd / radius) * 0.85), false, Vector3.ZERO, santa.boss.global_position + Vector3(0.0, 1.8, 0.0), "explosion")
 	for car in vehicles:
 		var vd: Vector3 = car.global_position - center
 		var dist_v: float = vd.length()
@@ -1185,6 +1208,8 @@ func _spawn_wave_batch(count: int) -> void:
 	var bm: bool = world_events != null and world_events.blood_moon_active
 	var cap: int = _zombie_pop_cap()
 	var anchor: Vector3 = get_target_position()
+	if santa != null and santa.is_castle_ground(anchor):
+		return
 	for _i in range(int(ceil(count * 1.6)) if bm else count):
 		if _zombies.size() >= cap:
 			break
@@ -1261,7 +1286,7 @@ func _process(delta: float) -> void:
 			_trim_ragdolls(2)
 
 	var bm: bool = world_events != null and world_events.blood_moon_active
-	var night: bool = is_night()
+	var night: bool = is_night() and not santa.blue_moon
 	_age_noise_events(delta)
 	_spawn_timer -= delta
 	if _spawn_timer <= 0.0:
@@ -1491,7 +1516,7 @@ func _run_selftest() -> void:
 	if not _assert_test(world.sites.size() >= 10 and world.cave_sites.size() >= 3, "Open world landmarks missing"):
 		return
 	var map_tex: ImageTexture = world.get_world_map_texture()
-	if not _assert_test(map_tex != null and map_tex.get_width() == 256, "World map texture bake failed"):
+	if not _assert_test(map_tex != null and map_tex.get_width() == 320, "World map texture bake failed"):
 		return
 
 	for i in range(player.weapons.size()):

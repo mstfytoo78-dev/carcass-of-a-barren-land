@@ -610,9 +610,9 @@ func _physics_process(delta: float) -> void:
 
 	_update_effects(spd)
 
-	if absf(global_position.x) > WorldBuilder.PLAYABLE_LIMIT or absf(global_position.z) > WorldBuilder.PLAYABLE_LIMIT:
-		global_position.x = clampf(global_position.x, -WorldBuilder.PLAYABLE_LIMIT, WorldBuilder.PLAYABLE_LIMIT)
-		global_position.z = clampf(global_position.z, -WorldBuilder.PLAYABLE_LIMIT, WorldBuilder.PLAYABLE_LIMIT)
+	var inside := WorldTerrain.clamp_playable(global_position)
+	if inside != global_position:
+		global_position = inside
 
 	var braking_now: bool = occupied and (input_brake > 0.5 or input_throttle < -0.1)
 	for bm in _brake_mats:
