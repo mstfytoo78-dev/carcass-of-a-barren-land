@@ -106,6 +106,7 @@ func _build_all_sounds() -> void:
 	_streams["headshot"] = _gen_tone(0.11, 1420.0, 980.0, 0.65)
 	_streams["ui_click"] = _gen_tone(0.045, 760.0, 1080.0, 0.28)
 	_streams["reload"] = _gen_reload(0.22)
+	_streams["fuel"] = _gen_glug(0.6)
 	_streams["zombie"] = _gen_growl(0.45)
 	_streams["scream"] = _gen_scream(0.85)
 	_streams["spit"] = _gen_step(0.10, 0.52, 0.58)
@@ -129,6 +130,21 @@ func _build_all_sounds() -> void:
 	_streams["door"] = _gen_tone(0.18, 160.0, 115.0, 0.48)
 	_streams["achievement"] = _gen_fanfare(0.45)
 	_engine_player.stream = _gen_engine_loop(0.55)
+
+# Petrol pouring into a tank: a run of rising bubbles over a soft hiss.
+func _gen_glug(dur: float) -> AudioStreamWAV:
+	var n: int = int(dur * MIX_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var ph: float = 0.0
+	var lp: float = 0.0
+	for i in n:
+		var t: float = float(i) / MIX_RATE
+		var g: float = fmod(t, 0.2) / 0.2
+		ph += TAU * lerpf(140.0, 330.0, g) / MIX_RATE
+		lp = lerpf(lp, _rng.randf_range(-1.0, 1.0), 0.14)
+		buf[i] = sin(ph) * sin(PI * g) * 0.32 + lp * 0.2
+	return _make_wav(buf)
 
 func _gen_fanfare(dur: float) -> AudioStreamWAV:
 	var n: int = int(dur * MIX_RATE)

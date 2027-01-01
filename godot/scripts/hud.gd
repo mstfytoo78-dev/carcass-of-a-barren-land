@@ -1273,7 +1273,11 @@ func _process(delta: float) -> void:
 		# Context Interact button (Vehicle OR nearest Loot Crate / Door / Gas Pump / Ore / Trader!)
 		var car: TacticalVehicle = game.nearest_vehicle()
 		var near_it: Dictionary = game.world.find_nearest_interactable(game.player.global_position, 4.2) if game.world != null else {}
-		if car != null:
+		var hose_text: String = game.hose.prompt() if game.hose != null else ""
+		if hose_text != "":
+			(_btn_interact["node"] as Control).visible = true
+			if _btn_interact["label"] != null: (_btn_interact["label"] as Label).text = hose_text
+		elif car != null:
 			(_btn_interact["node"] as Control).visible = true
 			if _btn_interact["label"] != null: (_btn_interact["label"] as Label).text = "ركوب %s (%d)" % [str(car.spec["name"]), car.seat_count]
 		elif not near_it.is_empty():

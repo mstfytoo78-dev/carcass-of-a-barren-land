@@ -178,7 +178,7 @@ func _place(s: Dictionary, lay: Dictionary) -> void:
 			doors.append(d)
 		di += 1
 	for fp in lay.get("fuelPumps", []):
-		fuel_pumps.append({"pos": root.transform * Vector3(fp.x, fp.y, fp.z), "t": 0.0})
+		fuel_pumps.append({"pos": root.transform * Vector3(fp.x, fp.y, fp.z), "anchor": root.transform * Vector3(fp.x + fp.sideX, 1.3, fp.z), "t": 0.0})
 		var pb := StaticBody3D.new()
 		pb.collision_layer = 1
 		_box_shape(pb, fp.x, fp.z, 0.4, 0.3, 0.0, 1.9)

@@ -119,10 +119,10 @@ jobs:
           sed -i "s|^keystore/release_user=.*|keystore/release_user=\"${KS_ALIAS}\"|" godot/export_presets.cfg
           sed -i "s|^keystore/release_password=.*|keystore/release_password=\"${KS_PASS}\"|" godot/export_presets.cfg
 
-      - name: Import Godot project assets, verify all 26 scripts & run headless self-test
+      - name: Import Godot project assets, verify all 27 scripts & run headless self-test
         run: |
           /tmp/godot-cache/godot --headless --path godot --import
-          echo "=== Verifying script compilation (26 GDScript modules) ==="
+          echo "=== Verifying script compilation (27 GDScript modules) ==="
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/game_data.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/icon_gen.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/settings_data.gd
@@ -149,6 +149,7 @@ jobs:
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/santa/santa_boss.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/santa/santa_sleigh.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/santa/santa_event.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/fuel_hose.gd
 
           echo "=== Running automated headless runtime self-test ==="
           set -o pipefail

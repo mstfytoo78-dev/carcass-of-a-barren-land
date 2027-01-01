@@ -106,6 +106,7 @@ var deaths: int = 0 # times the zombies got me, per world
 var voice: VoiceChat = null
 var squad: SquadPlay = null
 var santa: SantaEvent = null
+var hose: FuelHose = null
 var wave: int = 1
 var day_num: int = 1
 var physics_engine_name: String = "Jolt Physics"
@@ -178,6 +179,9 @@ func _ready() -> void:
 	santa = SantaEvent.new()
 	add_child(santa)
 	santa.setup(self)
+	hose = FuelHose.new()
+	add_child(hose)
+	hose.setup(self)
 
 	lobby = LobbyManager.new()
 	add_child(lobby)
@@ -516,6 +520,8 @@ func clean_memory_now() -> void:
 		hud.show_toast("تم تنظيف الذاكرة المؤقتة وتحسين السلاسة!", 2.2)
 
 func _clear_entities() -> void:
+	if hose != null:
+		hose.release()
 	for z in _zombies:
 		if is_instance_valid(z): z.queue_free()
 	_zombies.clear()
@@ -1090,6 +1096,9 @@ func _grant_loot(loot: Dictionary, title: String) -> void:
 func action_interact() -> void:
 	if player == null or world == null:
 		return
+	# The nozzle goes first: cars are parked right next to the pumps.
+	if hose != null and hose.interact():
+		return
 	if in_vehicle or nearest_vehicle() != null:
 		toggle_vehicle()
 		return
@@ -1125,9 +1134,6 @@ func action_interact() -> void:
 			return
 		pump["t"] = WorldBuildings.CRATE_RESPAWN
 		inventory.add("fuel", 2)
-		for car in vehicles:
-			if car.global_position.distance_to(player.global_position) < 18.0:
-				car.refuel(100.0)
 		if sfx != null:
 			sfx.play("pickup", -3.0)
 		hud.show_toast("تمت تعبئة الوقود +2 جالون بنزين!", 2.2)
