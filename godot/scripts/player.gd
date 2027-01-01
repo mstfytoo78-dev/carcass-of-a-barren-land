@@ -20,6 +20,10 @@ var game = null
 # Movement & 4 Survival Vitals (HP, Hunger, Thirst, Stamina)
 var max_hp: float = 100.0
 var hp: float = 100.0
+# Knocked down in a squad: can only look and crawl until a friend helps.
+const DOWN_TIME := 45.0
+var downed: bool = false
+var down_t: float = 0.0
 var hunger: float = 100.0
 var thirst: float = 100.0
 var stamina: float = 100.0
@@ -171,7 +175,38 @@ func toggle_flashlight() -> void:
 	if game != null and game.hud != null:
 		game.hud.show_toast("المصباح اليدوي: تشغيل" if flashlight_on else "المصباح اليدوي: إيقاف", 1.4)
 
+func go_down() -> void:
+	downed = true
+	down_t = DOWN_TIME
+	hp = 1.0
+	fire_held = false
+	auto_run = false
+	sprint_pressed = false
+	_reload_t = 0.0
+	_swing_t = 0.0
+	_sniper_aim_t = 0.0
+	stop_emote()
+	if scoped:
+		toggle_scope(false)
+	_exit_build_mode()
+	prone = true
+	crouching = false
+	_apply_stance()
+	if _tp_rig != null:
+		_tp_rig.equip_weapon("hands")
+	_sync_camera_mode()
+
+func get_up(new_hp: float) -> void:
+	downed = false
+	down_t = 0.0
+	hp = clampf(new_hp, 1.0, max_hp)
+	prone = false
+	_apply_stance()
+	_show_current_weapon()
+
 func toggle_auto_run() -> void:
+	if downed:
+		return
 	auto_run = not auto_run
 	if game != null and game.hud != null:
 		game.hud.show_toast("الجري التلقائي: تشغيل" if auto_run else "الجري التلقائي: إيقاف", 1.4)
@@ -276,6 +311,8 @@ func select_weapon(idx: int, toggle: bool = true) -> void:
 	var target: int = clampi(idx, -1, weapons.size() - 1)
 	if toggle and target == cur_wep_idx:
 		target = -1
+	if downed:
+		return
 	if game == null or not game.is_playing:
 		_equip(target)
 		return
@@ -335,7 +372,7 @@ func is_emoting() -> bool:
 	return _tp_rig != null and _tp_rig.is_emoting()
 
 func play_emote(emote_id: String) -> void:
-	if in_vehicle or hp <= 0.0 or is_rolling() or _tp_rig == null:
+	if in_vehicle or hp <= 0.0 or downed or is_rolling() or _tp_rig == null:
 		return
 	fire_held = false
 	scoped = false
@@ -362,7 +399,7 @@ func toggle_view() -> void:
 	_sync_camera_mode()
 
 func toggle_scope(force_val: Variant = null) -> void:
-	if swimming:
+	if swimming or (downed and force_val != false):
 		return
 	var want: bool = (not scoped) if force_val == null else bool(force_val)
 	var wid: String = str(current_weapon()["id"])
@@ -375,6 +412,8 @@ func toggle_scope(force_val: Variant = null) -> void:
 	_sync_camera_mode()
 
 func toggle_crouch() -> void:
+	if downed:
+		return
 	stop_emote()
 	reset_idle()
 	prone = false
@@ -384,7 +423,7 @@ func toggle_crouch() -> void:
 func toggle_prone() -> void:
 	if swimming:
 		return
-	if in_vehicle or hp <= 0.0 or is_rolling():
+	if in_vehicle or hp <= 0.0 or downed or is_rolling():
 		return
 	stop_emote()
 	reset_idle()
@@ -429,7 +468,7 @@ func _refresh_build_mode() -> void:
 func _sync_camera_mode() -> void:
 	if _spring_arm == null or camera == null:
 		return
-	var show_tp_now: bool = third_person or _emote_forced_tp
+	var show_tp_now: bool = third_person or _emote_forced_tp or downed
 	var is_fp_now: bool = (not show_tp_now) or scoped
 	_spring_arm.spring_length = 0.0 if is_fp_now else 3.45
 	_spring_arm.position = Vector3.ZERO if is_fp_now else Vector3(0.52, 0.14, 0.0)
@@ -547,7 +586,7 @@ func _update_breath(delta: float) -> void:
 			game.damage_player(9.0)
 
 func jump() -> void:
-	if in_vehicle or hp <= 0.0 or is_rolling() or swimming:
+	if in_vehicle or hp <= 0.0 or downed or is_rolling() or swimming:
 		return
 	stop_emote()
 	reset_idle()
@@ -564,7 +603,7 @@ func jump() -> void:
 
 func start_reload() -> void:
 	var w: Dictionary = current_weapon()
-	if GameData.is_melee_weapon(str(w["id"])) or _reload_t > 0.0:
+	if downed or GameData.is_melee_weapon(str(w["id"])) or _reload_t > 0.0:
 		return
 	if int(w["cur"]) >= int(w["mag"]) or int(w["res"]) <= 0:
 		return
@@ -580,7 +619,7 @@ func start_reload() -> void:
 func throw_grenade() -> void:
 	if swimming:
 		return
-	if in_vehicle or hp <= 0.0 or _grenades <= 0 or game == null:
+	if in_vehicle or hp <= 0.0 or downed or _grenades <= 0 or game == null:
 		return
 	stop_emote()
 	reset_idle()
@@ -669,7 +708,7 @@ func trigger_roll() -> void:
 func fire_once() -> void:
 	if swimming:
 		return
-	if in_vehicle or hp <= 0.0 or is_rolling():
+	if in_vehicle or hp <= 0.0 or downed or is_rolling():
 		return
 	stop_emote()
 	reset_idle()
@@ -1005,7 +1044,7 @@ func _physics_process(delta: float) -> void:
 		if swimming:
 			spd = 4.6 if want_sprint else 3.0
 		if prone:
-			spd = 1.3
+			spd = 0.75 if downed else 1.3
 		var fwd_vec := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
 		var right_vec := Vector3(cos(_yaw), 0.0, -sin(_yaw))
 		var wish: Vector3 = right_vec * eff_move.x + fwd_vec * (-eff_move.y)
@@ -1125,13 +1164,16 @@ func _physics_process(delta: float) -> void:
 			rig.move_local = move_local
 			rig.guard = _guard_t > 0.0
 			rig.reload_shells = _reload_shells
-			rig.pose_prone = prone
+			rig.pose_prone = prone and not downed
 
 	if _tp_rig != null:
 		# Prone or swimming: lay the whole body face-down, centred over the capsule.
 		var lay: float = minf(1.0, delta * 8.0)
 		var flat: float = -PI * 0.5 if prone else 0.0
 		var off: Vector3 = Vector3(0.0, 0.22, 0.85) if prone else Vector3.ZERO
+		if downed: # flat on his back
+			flat = PI * 0.5
+			off = Vector3(0.0, 0.22, -0.90)
 		if swimming:
 			# Upright treading when still; stretched out along the stroke when
 			# moving, tipping up or down with the dive.

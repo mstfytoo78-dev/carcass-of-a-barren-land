@@ -123,7 +123,7 @@ func prompt() -> String:
 				return "خذ خرطوم البنزين"
 		HELD:
 			if _car_at_port(at) != null:
-				return "دخّل الخرطوم بالفتحة"
+				return "دخّل الخرطوم"
 			if not _pump_near(at).is_empty():
 				return "رجّع الخرطوم"
 		FILLING:
@@ -189,7 +189,7 @@ func _process(delta: float) -> void:
 			_gauge.visible = false
 	if state == IDLE:
 		return
-	if game.in_lobby or game.in_vehicle or game.in_cave or game.player == null or game.player.hp <= 0.0:
+	if game.in_lobby or game.in_vehicle or game.in_cave or game.player == null or (game.player.hp <= 0.0 or game.player.downed):
 		release()
 		return
 	var tail: Vector3

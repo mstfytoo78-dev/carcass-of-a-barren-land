@@ -11,10 +11,17 @@ class_name SquadPlay
 
 const SEND_STEP := 0.1
 const STALE := 3.0
+const REVIVE_TIME := 4.0
+const REVIVE_REACH := 2.4
 
 var game = null
 var _send_t: float = 0.0
-var _mates: Dictionary = {} # id -> {"node", "rig", "pkt", "age", "weapon", "car"}
+var _mates: Dictionary = {} # id -> {"node", "rig", "pkt", "age", "weapon", "car", "tag"}
+var reviving: String = "" # id of the friend I am patching up
+var revive_t: float = 0.0
+var _revive_from: Vector3
+var _revive_hp: float = 0.0
+var _was_crouching: bool = false
 
 func setup(g) -> void:
 	game = g
@@ -61,6 +68,11 @@ func _state() -> Dictionary:
 			var q: Quaternion = v.global_transform.basis.get_rotation_quaternion()
 			s["cq"] = [snappedf(q.x, 0.001), snappedf(q.y, 0.001), snappedf(q.z, 0.001), snappedf(q.w, 0.001)]
 	s["p"] = [snappedf(at.x, 0.01), snappedf(at.y, 0.01), snappedf(at.z, 0.01)]
+	if p.downed:
+		s["dn"] = 1
+		s["dt"] = ceili(p.down_t)
+	if reviving != "":
+		s["rv"] = reviving
 	return s
 
 func _on_packet(pkt: Dictionary) -> void:
@@ -72,6 +84,12 @@ func _on_packet(pkt: Dictionary) -> void:
 		"ch":
 			if game.hud != null:
 				game.hud.show_chat(str(pkt.get("n", "")).left(24), str(pkt.get("msg", "")).left(80))
+		"rv":
+			var me: PlayerController = game.player
+			if str(pkt.get("to", "")) == game.cloud.my_id() and me != null and me.downed:
+				me.get_up(clampf(float(pkt.get("hp", 25)), 10.0, 60.0))
+				if game.sfx != null:
+					game.sfx.play("pickup", -3.0)
 		"vc":
 			if game.voice != null:
 				game.voice.receive(id, str(pkt.get("d", "")))
@@ -88,7 +106,18 @@ func _apply_state(id: String, pkt: Dictionary) -> void:
 		node.add_child(rig)
 		rig.setup_full_body(str(pkt.get("o", "ranger")), false)
 		node.global_position = Vector3(at[0], at[1], at[2])
-		_mates[id] = {"node": node, "rig": rig, "pkt": pkt, "age": 0.0, "weapon": "", "car": null}
+		var tag := Label3D.new()
+		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		tag.no_depth_test = true
+		tag.fixed_size = true
+		tag.pixel_size = 0.0016
+		tag.font_size = 30
+		tag.outline_size = 10
+		tag.modulate = Color(1.0, 0.36, 0.30)
+		tag.position.y = 1.4
+		tag.visible = false
+		node.add_child(tag)
+		_mates[id] = {"node": node, "rig": rig, "pkt": pkt, "age": 0.0, "weapon": "", "car": null, "tag": tag}
 	_mates[id]["pkt"] = pkt
 	_mates[id]["age"] = 0.0
 	# The lowest id in the room keeps the clock.
@@ -105,11 +134,98 @@ func _remove(id: String) -> void:
 	_mates.erase(id)
 
 func clear() -> void:
+	_stop_revive()
 	for id in _mates.keys():
 		_remove(id)
 
 func mate_count() -> int:
 	return _mates.size()
+
+static func _is_down(m: Dictionary) -> bool:
+	return int((m["pkt"] as Dictionary).get("dn", 0)) == 1
+
+# Is there a friend in this world still on their feet?
+func can_rescue_me() -> bool:
+	for m in _mates.values():
+		if not _is_down(m):
+			return true
+	return false
+
+func being_revived() -> bool:
+	for m in _mates.values():
+		if str((m["pkt"] as Dictionary).get("rv", "")) == game.cloud.my_id():
+			return true
+	return false
+
+func call_for_help() -> void:
+	game.cloud.send_room({"t": "ch", "id": game.cloud.my_id(), "n": game.cloud.my_name(), "msg": "أنا مصاب! تعال أسعفني"})
+
+func downed_near(at: Vector3) -> String:
+	for id in _mates:
+		var m: Dictionary = _mates[id]
+		if _is_down(m) and (m["node"] as Node3D).global_position.distance_to(at) < REVIVE_REACH:
+			return id
+	return ""
+
+func _medicine() -> String:
+	if game.inventory.has("medkit"):
+		return "medkit"
+	return "bandage" if game.inventory.has("bandage") else ""
+
+# Label for the context button; empty when there is nobody to help.
+func prompt() -> String:
+	var p: PlayerController = game.player
+	if p == null or p.downed or game.in_vehicle:
+		return ""
+	if reviving != "":
+		return "جاري الإسعاف %d%%" % int(revive_t / REVIVE_TIME * 100.0)
+	if downed_near(p.global_position) == "":
+		return ""
+	match _medicine():
+		"medkit", "bandage": return "أسعف صديقك"
+	return "ما عندك أدوية"
+
+func interact() -> bool:
+	var p: PlayerController = game.player
+	if reviving != "":
+		return true
+	if game.in_vehicle or downed_near(p.global_position) == "":
+		return false
+	var med: String = _medicine()
+	if med != "":
+		reviving = downed_near(p.global_position)
+		revive_t = 0.0
+		_revive_from = p.global_position
+		_revive_hp = p.hp
+		_was_crouching = p.crouching
+		if not p.crouching:
+			p.toggle_crouch()
+	return true
+
+func _stop_revive() -> void:
+	if reviving == "":
+		return
+	reviving = ""
+	var p: PlayerController = game.player
+	if p != null and p.crouching and not _was_crouching:
+		p.toggle_crouch()
+
+func _tick_revive(delta: float) -> void:
+	var p: PlayerController = game.player
+	var m: Variant = _mates.get(reviving)
+	# Walking off, getting hit or losing the friend breaks it off.
+	if m == null or not _is_down(m) or p.downed or p.hp < _revive_hp - 0.5 or p.global_position.distance_to(_revive_from) > 0.9:
+		_stop_revive()
+		return
+	revive_t += delta
+	if revive_t < REVIVE_TIME:
+		return
+	var med: String = _medicine()
+	if med != "" and game.inventory.remove(med, 1):
+		game.cloud.send_room({"t": "rv", "id": game.cloud.my_id(), "to": reviving, "hp": 50 if med == "medkit" else 25})
+		if game.sfx != null:
+			game.sfx.play("pickup", -3.0)
+	_stop_revive()
 
 func _process(delta: float) -> void:
 	if game == null or not game.cloud.squad_connected or not in_world():
@@ -127,6 +243,8 @@ func _process(delta: float) -> void:
 			_remove(id)
 		else:
 			_move(id, m, delta)
+	if reviving != "":
+		_tick_revive(delta)
 
 func _car(variant: String) -> TacticalVehicle:
 	for v in game.vehicles:
@@ -165,7 +283,12 @@ func _move(id: String, m: Dictionary, delta: float) -> void:
 	node.global_position = target if node.global_position.distance_to(target) > 12.0 else node.global_position.lerp(target, ease)
 	node.rotation.y = lerp_angle(node.rotation.y, float(s.get("yw", 0.0)), ease)
 	var rig: CharacterRig = m["rig"]
-	var weapon: String = str(s.get("wp", ""))
+	var down: bool = int(s.get("dn", 0)) == 1
+	var tag: Label3D = m["tag"]
+	tag.visible = down
+	if down:
+		tag.text = "مصاب! %d" % int(s.get("dt", 0))
+	var weapon: String = "hands" if down else str(s.get("wp", ""))
 	if weapon != m["weapon"]:
 		m["weapon"] = weapon
 		rig.equip_weapon(weapon)
@@ -176,7 +299,12 @@ func _move(id: String, m: Dictionary, delta: float) -> void:
 	rig.sprinting = speed > 5.5
 	var tilt: float = 0.0
 	var offset := Vector3.ZERO
-	if swimming:
+	if down:
+		rig.pose_prone = false
+		tilt = PI * 0.5
+		offset = Vector3(0.0, 0.22, -0.90)
+		rig.update_full_body(delta, speed * 0.6, true, false, 0.0, 0.0, 0.0, false, 0.0, 0.0, 0, 0.0)
+	elif swimming:
 		var stroke: float = clampf(speed / 1.6, 0.0, 1.0)
 		tilt = -PI * 0.47 * stroke
 		offset = Vector3(0.0, lerpf(1.05, 1.36, stroke), 0.0) - Basis(Vector3.RIGHT, tilt) * Vector3(0.0, 1.05, 0.0)

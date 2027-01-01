@@ -118,6 +118,8 @@ var _ragdolls: Array[ZombieRagdoll] = []
 var _spawn_timer: float = 2.0
 var _noise_events: Array = [] # {"pos": Vector3, "r": radius, "t": age}
 var _regen_delay: float = 0.0
+var _down_killer: ZombieAI = null
+var _alone_t: float = 0.0 # downed with nobody left to help
 var _autosave_t: float = 0.0
 var _time_of_day: float = 0.20 # Starts bright morning ~08:48!
 
@@ -520,6 +522,8 @@ func clean_memory_now() -> void:
 		hud.show_toast("تم تنظيف الذاكرة المؤقتة وتحسين السلاسة!", 2.2)
 
 func _clear_entities() -> void:
+	if player != null and player.downed:
+		player.get_up(player.hp)
 	if hose != null:
 		hose.release()
 	for z in _zombies:
@@ -804,6 +808,8 @@ func craft_item(recipe: Dictionary) -> bool:
 
 func consume_item(item_id: String) -> bool:
 	var defs: Dictionary = SurvivalInventory.get_item_defs()
+	if player != null and player.downed:
+		return false
 	if not defs.has(item_id) or not inventory.has(item_id):
 		return false
 	var d: Dictionary = defs[item_id]
@@ -1096,6 +1102,11 @@ func _grant_loot(loot: Dictionary, title: String) -> void:
 func action_interact() -> void:
 	if player == null or world == null:
 		return
+	if player.downed:
+		return
+	# A friend on the ground comes before everything else.
+	if squad != null and squad.interact():
+		return
 	# The nozzle goes first: cars are parked right next to the pumps.
 	if hose != null and hose.interact():
 		return
@@ -1185,7 +1196,7 @@ func get_target_position() -> Vector3:
 	return player.global_position
 
 func damage_player(amt: float, by: ZombieAI = null) -> void:
-	if not is_playing or in_vehicle or player.hp <= 0.0 or _dmg_invuln_t > 0.0:
+	if not is_playing or in_vehicle or player.hp <= 0.0 or player.downed or _dmg_invuln_t > 0.0:
 		return
 	_dmg_invuln_t = 0.38
 	player.hp = maxf(0.0, player.hp - amt)
@@ -1193,13 +1204,37 @@ func damage_player(amt: float, by: ZombieAI = null) -> void:
 	player.add_shake(0.35)
 	if sfx != null: sfx.play("hurt", -4.0)
 	if player.hp <= 0.0:
-		is_playing = false
-		deaths += 1
-		save_current_world()
-		if is_instance_valid(by):
-			_play_death_scene(by)
+		# With a friend around you go down first; in water you just drown.
+		if squad != null and squad.can_rescue_me() and not player.swimming:
+			_down_killer = by
+			player.go_down()
+			squad.call_for_help()
 		else:
-			hud.show_death(true)
+			_die(by)
+
+func _die(by: ZombieAI) -> void:
+	player.downed = false
+	player.hp = 0.0
+	is_playing = false
+	deaths += 1
+	save_current_world()
+	if is_instance_valid(by):
+		_play_death_scene(by)
+	else:
+		hud.show_death(true)
+
+# Bleeding out, or choosing not to wait any longer.
+func give_up() -> void:
+	if player == null or not player.downed:
+		return
+	_die(_down_killer if is_instance_valid(_down_killer) else null)
+
+func _tick_downed(delta: float) -> void:
+	_alone_t = 0.0 if squad.can_rescue_me() else _alone_t + delta
+	if not squad.being_revived():
+		player.down_t -= delta
+	if player.down_t <= 0.0 or _alone_t > 4.0:
+		give_up()
 
 func respawn_player() -> void:
 	_end_death_scene()
@@ -1394,9 +1429,11 @@ func _process(delta: float) -> void:
 		_autosave_t = 0.0
 		save_current_world()
 
+	if is_playing and player.downed:
+		_tick_downed(delta)
 	if _regen_delay > 0.0:
 		_regen_delay -= delta
-	elif player.hp > 0.0 and player.hp < player.max_hp and player.hunger > 45.0 and player.thirst > 45.0:
+	elif player.hp > 0.0 and not player.downed and player.hp < player.max_hp and player.hunger > 45.0 and player.thirst > 45.0:
 		player.hp = minf(player.max_hp, player.hp + delta * 2.2)
 
 	if settings.ram_relief:
