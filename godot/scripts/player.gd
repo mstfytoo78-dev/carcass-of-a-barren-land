@@ -47,6 +47,8 @@ var _pitch: float = -0.10
 var _fire_cd: float = 0.0
 var _reload_t: float = 0.0
 var _reload_total: float = 1.8
+var _reload_shells: int = 6
+var _reload_events: Array = [] # [moment, sound]
 var _recoil_kick: float = 0.0
 var _shake_t: float = 0.0
 var _swing_t: float = 0.0
@@ -570,10 +572,10 @@ func start_reload() -> void:
 	reset_idle()
 	_reload_total = maxf(0.4, float(w["reload"]))
 	_reload_t = _reload_total
+	_reload_shells = mini(int(w["mag"]) - int(w["cur"]), int(w["res"]))
+	_reload_events = ReloadAnim.events(str(w["id"]), _reload_shells)
 	if str(w["id"]) == "sniper":
 		_sniper_aim_t = maxf(_sniper_aim_t, _reload_total)
-	if game != null and game.sfx != null:
-		game.sfx.play("reload", -3.0)
 
 func throw_grenade() -> void:
 	if swimming:
@@ -908,7 +910,12 @@ func _physics_process(delta: float) -> void:
 		if _swing_t >= _swing_dur:
 			_swing_t = 0.0
 	if _reload_t > 0.0:
+		var was: float = 1.0 - _reload_t / _reload_total
 		_reload_t -= delta
+		var now: float = 1.0 - _reload_t / _reload_total
+		for ev in _reload_events:
+			if was < float(ev[0]) and now >= float(ev[0]) and game != null and game.sfx != null:
+				game.sfx.play(str(ev[1]), -3.0, 0.04)
 		if _reload_t <= 0.0:
 			var w: Dictionary = current_weapon()
 			var need: int = int(w["mag"]) - int(w["cur"])
@@ -1117,6 +1124,7 @@ func _physics_process(delta: float) -> void:
 			rig.ext_phase = _bob_phase
 			rig.move_local = move_local
 			rig.guard = _guard_t > 0.0
+			rig.reload_shells = _reload_shells
 			rig.pose_prone = prone
 
 	if _tp_rig != null:

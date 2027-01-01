@@ -13,6 +13,11 @@ const ARM_L1: float = 0.30
 const ARM_L2: float = 0.29
 const FP_ARM_L1: float = 0.36
 const FP_ARM_L2: float = 0.36
+# Where fresh magazines and arrows come from, in arm space.
+const POUCH_3P := Vector3(-0.24, 0.02, -0.08)
+const POUCH_FP := Vector3(-0.30, -0.52, -0.34)
+const QUIVER_3P := Vector3(0.20, 0.70, 0.16)
+const QUIVER_FP := Vector3(0.36, -0.18, 0.05)
 
 var fp_mode: bool = false
 var lobby_mode: bool = false
@@ -67,6 +72,7 @@ var sprinting: bool = false
 var guard: bool = false
 var move_local: Vector2 = Vector2(0.0, 1.0) # x right, y forward
 var ext_phase: float = -1.0
+var reload_shells: int = 6 # rounds being fed, for the shotgun
 var _run_b: float = 0.0
 var _prone_b: float = 0.0
 
@@ -349,6 +355,11 @@ func equip_weapon(wep_id: String) -> void:
 	if _weapon_pivot != null:
 		_weapon_visual = WeaponFactory.create_weapon_visual(current_weapon_id, not fp_mode)
 		_weapon_pivot.add_child(_weapon_visual)
+
+func _weapon_parts() -> Dictionary:
+	if _weapon_visual != null and _weapon_visual.has_meta("parts"):
+		return _weapon_visual.get_meta("parts")
+	return {}
 
 func get_muzzle_world_pos() -> Vector3:
 	var local_m: Vector3 = _sockets.get("muzzle", Vector3(0.0, 0.0, -0.5)) as Vector3
@@ -706,14 +717,13 @@ func _apply_weapon_pose_3p(
 			wrot = Vector3(0.0, 0.16, 0.0)
 		use_left_ik = true
 
-	# Reload tilt animation (in-game)
-	if reload_u > 0.0 and not lobby_mode:
-		var r_env: float = sin(reload_u * PI)
-		wpos.y -= 0.06 * r_env
-		wrot.x += 0.28 * r_env
-		wrot.z -= 0.32 * r_env
-		if use_left_ik:
-			mag_tap_blend = r_env
+	# Reload: this gun's own choreography.
+	var rl: Dictionary = ReloadAnim.sample(current_weapon_id, reload_u, reload_shells) if not lobby_mode else {}
+	if not rl.is_empty():
+		wpos += rl["pos"]
+		wrot += rl["rot"]
+		use_left_ik = true
+		use_carry_grip = false
 
 	# 10-Second Idle Inspection Fidgets (Lobby & In-Game!)
 	if inspect_u > 0.0:
@@ -822,6 +832,11 @@ func _apply_weapon_pose_3p(
 	var target_r: Vector3 = wep_xform * grip_r_local
 	var palm_r: Vector3 = (wep_basis * palm_r_local).normalized()
 	var pole_r := Vector3(0.75, -0.65, 0.55) if not use_carry_grip else Vector3(0.85, -0.65, -0.15)
+	var hand_l := Vector3.ZERO
+	if not rl.is_empty():
+		target_r = ReloadAnim.hand(current_weapon_id, "r", rl, _sockets, wep_xform, POUCH_3P, QUIVER_3P)
+		hand_l = ReloadAnim.hand(current_weapon_id, "l", rl, _sockets, wep_xform, POUCH_3P, QUIVER_3P)
+	ReloadAnim.pose_parts(_weapon_parts(), current_weapon_id, rl, wep_xform, hand_l)
 	_solve_arm_ik(_shoulder_r, _forearm_r, target_r, pole_r, palm_r, ARM_L1, ARM_L2)
 
 	# Left Hand IK (2-handed weapons) OR natural relaxed left arm (1-handed Pistol, Shoulder Sniper, Melee)
@@ -830,7 +845,7 @@ func _apply_weapon_pose_3p(
 		if mag_tap_blend > 0.01:
 			grip_l_local = grip_l_local.lerp(_sockets["mag"] as Vector3, mag_tap_blend)
 		var palm_l_local: Vector3 = _sockets["palm_l"] as Vector3
-		var target_l: Vector3 = wep_xform * grip_l_local
+		var target_l: Vector3 = wep_xform * grip_l_local if rl.is_empty() else hand_l
 		var palm_l: Vector3 = (wep_basis * palm_l_local).normalized()
 		_solve_arm_ik(_shoulder_l, _forearm_l, target_l, Vector3(-0.78, -0.65, 0.45), palm_l, ARM_L1, ARM_L2)
 	else:
@@ -918,12 +933,13 @@ func update_fp_arms(
 		wpos = Vector3(0.22, -0.25, -0.34)
 		wrot = Vector3(0.0, 0.03, 0.0)
 
-	# Reload animation
-	if reload_u > 0.0:
-		var r_env: float = sin(reload_u * PI)
-		wpos.y -= 0.10 * r_env
-		wrot.x += 0.32 * r_env
-		wrot.z -= 0.36 * r_env
+	# Reload: brought up into view while the hands work.
+	var rl: Dictionary = ReloadAnim.sample(current_weapon_id, reload_u, reload_shells)
+	if not rl.is_empty():
+		var lift := clampf((rl["rot"] as Vector3).length() * 3.0, 0.0, 1.0)
+		wpos += Vector3(-0.11, 0.11, -0.09) * lift
+		wrot += (rl["rot"] as Vector3) * Vector3(0.9, 1.0, 1.5) + Vector3(0.0, 0.14, 0.0) * lift
+		show_left = true
 
 	# 10s Idle Inspection in First-Person!
 	if inspect_u > 0.0:
@@ -961,11 +977,16 @@ func update_fp_arms(
 	_shoulder_r.visible = true
 	var t_r: Vector3 = wep_xform * (_sockets["grip_r"] as Vector3)
 	var p_r: Vector3 = (wep_basis * (_sockets["palm_r"] as Vector3)).normalized()
+	var hand_l := Vector3.ZERO
+	if not rl.is_empty():
+		t_r = ReloadAnim.hand(current_weapon_id, "r", rl, _sockets, wep_xform, POUCH_FP, QUIVER_FP)
+		hand_l = ReloadAnim.hand(current_weapon_id, "l", rl, _sockets, wep_xform, POUCH_FP, QUIVER_FP)
+	ReloadAnim.pose_parts(_weapon_parts(), current_weapon_id, rl, wep_xform, hand_l)
 	_solve_arm_ik(_shoulder_r, _forearm_r, t_r, Vector3(0.75, -0.75, 0.35), p_r, FP_ARM_L1, FP_ARM_L2)
 
 	_shoulder_l.visible = show_left
 	if show_left:
-		var t_l: Vector3 = wep_xform * (_sockets["grip_l"] as Vector3)
+		var t_l: Vector3 = wep_xform * (_sockets["grip_l"] as Vector3) if rl.is_empty() else hand_l
 		var p_l: Vector3 = (wep_basis * (_sockets["palm_l"] as Vector3)).normalized()
 		_solve_arm_ik(_shoulder_l, _forearm_l, t_l, Vector3(-0.75, -0.75, 0.35), p_l, FP_ARM_L1, FP_ARM_L2)
 

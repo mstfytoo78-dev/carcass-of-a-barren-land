@@ -187,12 +187,101 @@ static func create_weapon_visual(wep_id: String, cast_shadows: bool = true) -> N
 		var built: Node3D = _build_glb_weapon(wep_id, cfgs[wep_id], cast_shadows)
 		if built != null:
 			root.add_child(built)
+			_split_parts(root, wep_id, built)
+			_add_props(root, wep_id, cast_shadows)
 			return root
 
 	var proc: Node3D = _build_procedural_weapon(wep_id, cast_shadows)
 	MeshMerge.merge(proc)
 	root.add_child(proc)
+	for pname in ["Pump", "Break", "Arrow"]:
+		var n: Node = proc.get_node_or_null(pname)
+		if n != null:
+			_parts(root)[pname] = n
+	_add_props(root, wep_id, cast_shadows)
 	return root
+
+# The pieces a reload moves, keyed by name.
+static func _parts(root: Node3D) -> Dictionary:
+	if not root.has_meta("parts"):
+		root.set_meta("parts", {})
+	return root.get_meta("parts")
+
+# Lifts the magazine, bolt and feed cover out of a model so they can move alone.
+static func _split_parts(root: Node3D, wep_id: String, align: Node3D) -> void:
+	if wep_id != "m4" and wep_id != "rifle" and wep_id != "m60":
+		return
+	var meshes: Array = align.find_children("*", "MeshInstance3D", true, false)
+	var picked := {}
+	for i in meshes.size():
+		var mi: MeshInstance3D = meshes[i]
+		var xf: Transform3D = mi.transform
+		var up: Node = mi.get_parent()
+		while up != root:
+			xf = (up as Node3D).transform * xf
+			up = up.get_parent()
+		var box: AABB = xf * mi.mesh.get_aabb()
+		var mid: Vector3 = box.get_center()
+		var part := ""
+		match wep_id:
+			"m4":
+				if i == 2:
+					part = "Mag"
+			"rifle":
+				if i == 2 or i == 5:
+					part = "Mag"
+				elif i == 7:
+					part = "Bolt"
+			"m60":
+				# Box and belt share one slab under the feed tray.
+				if box.position.z > -0.19 and box.end.z < -0.09:
+					part = "Mag"
+				elif box.position.y >= 0.075 and box.position.z >= -0.215 and absf(mid.x) < 0.02:
+					part = "Cover"
+				elif mid.x > 0.03 and mid.y > 0.05 and mid.y < 0.08 and mid.z > -0.09 and mid.z < -0.05:
+					part = "Bolt"
+		if part != "":
+			picked[mi] = [part, xf]
+	for mi in picked:
+		var pname: String = picked[mi][0]
+		var holder: Node3D = _parts(root).get(pname)
+		if holder == null:
+			holder = Node3D.new()
+			holder.name = pname
+			root.add_child(holder)
+			_parts(root)[pname] = holder
+		mi.get_parent().remove_child(mi)
+		mi.owner = null
+		holder.add_child(mi)
+		mi.transform = picked[mi][1]
+
+# Things only seen while reloading: a fresh magazine or round in the hand.
+static func _add_props(root: Node3D, wep_id: String, sh: bool) -> void:
+	if wep_id != "pistol" and wep_id != "sniper" and wep_id != "shotgun" and wep_id != "flare_gun":
+		return
+	var holder := Node3D.new()
+	holder.name = "Mag"
+	holder.set_meta("prop", true)
+	holder.visible = false
+	root.add_child(holder)
+	var dark := _mk_mat("dark_metal", Color(0.14, 0.15, 0.17), 0.42, 0.62)
+	var brass := _mk_mat("shell_brass", Color(0.86, 0.66, 0.22), 0.32, 0.8)
+	var at: Vector3 = ReloadAnim.hold_point(wep_id)
+	match wep_id:
+		"pistol":
+			_add_box(holder, Vector3(0.024, 0.11, 0.038), at + Vector3(0.0, 0.03, -0.01), dark, Vector3(16, 0, 0), sh)
+			_add_box(holder, Vector3(0.028, 0.014, 0.048), at + Vector3(0.0, -0.025, 0.006), dark, Vector3(16, 0, 0), sh)
+		"sniper":
+			_add_box(holder, Vector3(0.032, 0.085, 0.085), at, dark, Vector3.ZERO, sh)
+		"shotgun":
+			var red := _mk_mat("shell_red", Color(0.75, 0.07, 0.05), 0.5, 0.1)
+			_add_cyl(holder, 0.013, 0.013, 0.055, at, red, Vector3(90, 0, 0), sh)
+			_add_cyl(holder, 0.014, 0.014, 0.014, at + Vector3(0.0, 0.0, 0.033), brass, Vector3(90, 0, 0), sh)
+		"flare_gun":
+			var orange := _mk_mat("flare_orange", Color(0.95, 0.34, 0.06), 0.42, 0.15)
+			_add_cyl(holder, 0.019, 0.019, 0.055, at, orange, Vector3(90, 0, 0), sh)
+			_add_cyl(holder, 0.021, 0.021, 0.014, at + Vector3(0.0, 0.0, 0.033), brass, Vector3(90, 0, 0), sh)
+	_parts(root)["Mag"] = holder
 
 static func _enhance_material(mat: Material) -> Material:
 	if mat == null or not (mat is StandardMaterial3D):
@@ -361,6 +450,12 @@ static func _add_cyl(parent: Node3D, r_top: float, r_bot: float, h: float, pos: 
 	parent.add_child(mi)
 	return mi
 
+static func _sub_part(parent: Node3D, pname: String) -> Node3D:
+	var n := Node3D.new()
+	n.name = pname
+	parent.add_child(n)
+	return n
+
 static func _build_procedural_weapon(wep_id: String, sh: bool) -> Node3D:
 	var g := Node3D.new()
 	var steel := _mk_mat("steel", Color(0.22, 0.24, 0.27), 0.36, 0.72)
@@ -378,14 +473,15 @@ static func _build_procedural_weapon(wep_id: String, sh: bool) -> Node3D:
 			_add_box(g, Vector3(0.056, 0.072, 0.24), Vector3(0.0, 0.025, -0.06), dark_metal, Vector3.ZERO, sh) # receiver
 			_add_cyl(g, 0.017, 0.017, 0.56, Vector3(0.0, 0.046, -0.39), steel, Vector3(90, 0, 0), sh) # barrel
 			_add_cyl(g, 0.015, 0.015, 0.46, Vector3(0.0, 0.016, -0.34), dark_metal, Vector3(90, 0, 0), sh) # tube mag
-			_add_cyl(g, 0.024, 0.024, 0.18, Vector3(0.0, 0.012, -0.30), wood, Vector3(90, 0, 0), sh) # pump forend
+			_add_cyl(_sub_part(g, "Pump"), 0.024, 0.024, 0.18, Vector3(0.0, 0.012, -0.30), wood, Vector3(90, 0, 0), sh) # pump forend
 			_add_box(g, Vector3(0.046, 0.095, 0.25), Vector3(0.0, -0.015, 0.18), wood, Vector3(-12, 0, 0), sh) # buttstock
 			_add_box(g, Vector3(0.048, 0.105, 0.028), Vector3(0.0, -0.032, 0.30), grip_blk, Vector3(-12, 0, 0), sh) # buttpad
 			_add_box(g, Vector3(0.038, 0.085, 0.044), Vector3(0.0, -0.045, 0.04), wood, Vector3(20, 0, 0), sh) # grip neck
 			_add_box(g, Vector3(0.012, 0.018, 0.016), Vector3(0.0, 0.068, -0.64), blade_silver, Vector3.ZERO, sh) # front bead
 		"flare_gun":
-			_add_box(g, Vector3(0.042, 0.054, 0.16), Vector3(0.0, 0.055, -0.07), orange, Vector3.ZERO, sh)
-			_add_cyl(g, 0.024, 0.024, 0.18, Vector3(0.0, 0.068, -0.15), orange, Vector3(90, 0, 0), sh)
+			var barrel := _sub_part(g, "Break")
+			_add_box(barrel, Vector3(0.042, 0.054, 0.16), Vector3(0.0, 0.055, -0.07), orange, Vector3.ZERO, sh)
+			_add_cyl(barrel, 0.024, 0.024, 0.18, Vector3(0.0, 0.068, -0.15), orange, Vector3(90, 0, 0), sh)
 			_add_box(g, Vector3(0.038, 0.115, 0.046), Vector3(0.0, -0.025, 0.015), grip_blk, Vector3(16, 0, 0), sh)
 			_add_box(g, Vector3(0.018, 0.026, 0.026), Vector3(0.0, 0.072, 0.015), dark_metal, Vector3(-25, 0, 0), sh)
 		"bat":
@@ -417,9 +513,10 @@ static func _build_procedural_weapon(wep_id: String, sh: bool) -> Node3D:
 			_add_box(g, Vector3(0.020, 0.14, 0.016), Vector3(0.0, -0.54, 0.20), dark_metal, Vector3(-38, 0, 0), sh) # lower tip
 			_add_cyl(g, 0.003, 0.003, 1.14, Vector3(0.0, 0.0, 0.23), string_m, Vector3.ZERO, sh) # string
 			# Nocked arrow pointing straight forward (-Z)
-			_add_cyl(g, 0.005, 0.005, 0.68, Vector3(0.018, 0.012, -0.10), wood_light, Vector3(90, 0, 0), sh)
-			_add_box(g, Vector3(0.006, 0.028, 0.065), Vector3(0.018, 0.012, -0.45), blade_silver, Vector3.ZERO, sh) # arrowhead
-			_add_box(g, Vector3(0.004, 0.036, 0.075), Vector3(0.018, 0.012, 0.19), orange, Vector3.ZERO, sh) # fletching
+			var arrow := _sub_part(g, "Arrow")
+			_add_cyl(arrow, 0.005, 0.005, 0.68, Vector3(0.018, 0.012, -0.10), wood_light, Vector3(90, 0, 0), sh)
+			_add_box(arrow, Vector3(0.006, 0.028, 0.065), Vector3(0.018, 0.012, -0.45), blade_silver, Vector3.ZERO, sh) # arrowhead
+			_add_box(arrow, Vector3(0.004, 0.036, 0.075), Vector3(0.018, 0.012, 0.19), orange, Vector3.ZERO, sh) # fletching
 		_:
 			# Fallback firearm block (in case a GLB is ever absent)
 			_add_box(g, Vector3(0.06, 0.10, 0.62), Vector3(0.0, 0.02, -0.22), steel, Vector3.ZERO, sh)
