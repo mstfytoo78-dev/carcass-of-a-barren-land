@@ -108,6 +108,8 @@ func _build_all_sounds() -> void:
 	_streams["reload"] = _gen_reload(0.22)
 	_streams["fuel"] = _gen_glug(0.6)
 	# Reload handling: [start, pitch Hz, loudness, decay] knocks plus a metal scrape.
+	_streams["heart"] = _gen_thumps(0.5, [[0.0, 62.0, 0.95], [0.19, 50.0, 0.65]])
+	_streams["thud"] = _gen_mech(0.4, [[0.0, 75.0, 0.95, 16.0], [0.03, 140.0, 0.45, 34.0]])
 	_streams["mag_out"] = _gen_mech(0.20, [[0.0, 2100.0, 0.55, 140.0], [0.07, 420.0, 0.40, 60.0]], Vector2(0.01, 0.12))
 	_streams["mag_in"] = _gen_mech(0.22, [[0.0, 520.0, 0.50, 70.0], [0.08, 1500.0, 0.75, 110.0]], Vector2(0.0, 0.07))
 	_streams["rack"] = _gen_mech(0.34, [[0.0, 1300.0, 0.55, 90.0], [0.17, 900.0, 0.85, 75.0], [0.19, 2600.0, 0.4, 130.0]], Vector2(0.02, 0.15))
@@ -153,6 +155,21 @@ func _gen_mech(dur: float, knocks: Array, scrape: Vector2 = Vector2.ZERO) -> Aud
 		if t > scrape.x and t < scrape.y:
 			lp = lerpf(lp, noise, 0.35)
 			v += lp * 0.22
+		buf[i] = clampf(v, -1.0, 1.0)
+	return _make_wav(buf)
+
+# Low soft knocks, as [start, pitch Hz, loudness].
+func _gen_thumps(dur: float, beats: Array) -> AudioStreamWAV:
+	var n: int = int(dur * MIX_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	for i in n:
+		var t: float = float(i) / MIX_RATE
+		var v: float = 0.0
+		for b in beats:
+			var since: float = t - float(b[0])
+			if since >= 0.0:
+				v += sin(TAU * float(b[1]) * since) * float(b[2]) * exp(-since * 20.0) * minf(1.0, since * 200.0)
 		buf[i] = clampf(v, -1.0, 1.0)
 	return _make_wav(buf)
 

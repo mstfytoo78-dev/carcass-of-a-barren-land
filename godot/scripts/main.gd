@@ -119,6 +119,7 @@ var _spawn_timer: float = 2.0
 var _noise_events: Array = [] # {"pos": Vector3, "r": radius, "t": age}
 var _regen_delay: float = 0.0
 var body := BodyState.new()
+var _last_hurt: String = ""
 var _down_killer: ZombieAI = null
 var _alone_t: float = 0.0 # downed with nobody left to help
 var _autosave_t: float = 0.0
@@ -1258,6 +1259,7 @@ func damage_player(amt: float, by: ZombieAI = null, kind: String = "") -> void:
 		return
 	_dmg_invuln_t = 0.38
 	amt = body.hit(amt, inventory, kind)
+	_last_hurt = kind
 	player.hp = maxf(0.0, player.hp - amt)
 	_regen_delay = 5.0
 	player.add_shake(0.35)
@@ -1272,15 +1274,13 @@ func damage_player(amt: float, by: ZombieAI = null, kind: String = "") -> void:
 			_die(by)
 
 func _die(by: ZombieAI) -> void:
+	var was_down: bool = player.downed
 	player.downed = false
 	player.hp = 0.0
 	is_playing = false
 	deaths += 1
 	save_current_world()
-	if is_instance_valid(by):
-		_play_death_scene(by)
-	else:
-		hud.show_death(true)
+	_play_death_scene(by if is_instance_valid(by) else null, was_down)
 
 # Bleeding out, or choosing not to wait any longer.
 func give_up() -> void:
@@ -1658,12 +1658,12 @@ func _drop_cave() -> void:
 		cave.queue_free()
 	cave = null
 
-func _play_death_scene(killer: ZombieAI) -> void:
+func _play_death_scene(killer: ZombieAI, was_down: bool = false) -> void:
 	_end_death_scene()
 	death_scene = DeathScene.new()
 	add_child(death_scene)
 	hud.hide_for_cinematic()
-	death_scene.begin(self, killer)
+	death_scene.begin(self, killer, _last_hurt, was_down)
 
 func _end_death_scene() -> void:
 	if is_instance_valid(death_scene):

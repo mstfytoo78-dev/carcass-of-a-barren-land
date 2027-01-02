@@ -401,6 +401,32 @@ func _overlay(n: Node, mat: Material, skip: Array) -> void:
 		if not skip.has(c):
 			_overlay(c, mat, skip)
 
+func joints() -> Array:
+	return [_roll_pivot, _body, _torso, _head, _shoulder_l, _forearm_l, _shoulder_r, _forearm_r, _leg_l, _shin_l, _leg_r, _shin_r]
+
+# Going down: the knees give first (buckle), then the body sprawls (flat), both
+# 0..1. side picks which way the head rolls and which arm ends up flung out.
+func collapse_pose(buckle: float, flat: float, side: float) -> void:
+	_roll_pivot.position = Vector3(0.0, 0.90, 0.0)
+	_roll_pivot.rotation = Vector3.ZERO
+	var k := buckle * (1.0 - flat)
+	var air := sin(flat * PI)
+	_body.position = Vector3(0.0, -0.90 - 0.30 * k, 0.0)
+	_body.rotation = Vector3.ZERO
+	_leg_l.rotation = Vector3(0.95 * k + 0.05 * flat, 0.0, -0.17 * flat)
+	_shin_l.rotation = Vector3(-1.75 * k - 0.05 * flat, 0.0, 0.0)
+	_leg_r.rotation = Vector3(0.65 * k + 0.55 * flat, 0.0, 0.20 * flat)
+	_shin_r.rotation = Vector3(-1.40 * k - 1.10 * flat, 0.0, 0.0)
+	_torso.position = Vector3(0.0, 0.88, 0.0)
+	_torso.rotation = Vector3(0.30 * k, side * 0.20 * k, side * 0.14 * k)
+	_head.rotation = Vector3(0.45 * k + 0.12 * flat, side * 0.65 * flat, side * 0.15 * flat)
+	var wide := 1.45 if side > 0.0 else 0.55
+	var near := 0.55 if side > 0.0 else 1.45
+	_shoulder_l.rotation = Vector3(1.1 * k + 1.3 * air, 0.0, -(0.35 * k + wide * flat))
+	_shoulder_r.rotation = Vector3(0.7 * k + 1.1 * air, 0.0, 0.35 * k + near * flat)
+	_forearm_l.rotation = Vector3(0.7 * k + 0.25 * flat, 0.0, 0.0)
+	_forearm_r.rotation = Vector3(0.5 * k + 0.45 * flat, 0.0, 0.0)
+
 func apply_outfit(outfit_id: String) -> void:
 	var o: Dictionary = GameData.get_outfit(outfit_id)
 	current_outfit_id = str(o["id"])
