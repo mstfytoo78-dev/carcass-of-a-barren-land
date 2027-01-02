@@ -327,6 +327,80 @@ func _build_fp_arms() -> void:
 	_weapon_pivot.rotation_order = EULER_ORDER_YXZ
 	add_child(_weapon_pivot)
 
+var _armor_nodes: Array[Node3D] = []
+var _armor := Vector2i.ZERO
+
+# Worn helmet and vest sit over the outfit; tier 0 means none.
+func set_armor(head_tier: int, body_tier: int) -> void:
+	if fp_mode or _head == null or _armor == Vector2i(head_tier, body_tier):
+		return
+	_armor = Vector2i(head_tier, body_tier)
+	for n in _armor_nodes:
+		if is_instance_valid(n):
+			n.get_parent().remove_child(n)
+			n.queue_free()
+	_armor_nodes.clear()
+	if head_tier > 0:
+		var h := _armor_root(_head)
+		var m := _mk_mat(Color(0.31, 0.36, 0.17) if head_tier == 1 else Color(0.13, 0.15, 0.19), 0.55, 0.15)
+		_add_box(h, Vector3(0.345, 0.170, 0.355), Vector3(0.0, 0.270, 0.006), m)
+		_add_box(h, Vector3(0.290, 0.065, 0.300), Vector3(0.0, 0.378, 0.006), m)
+		_add_box(h, Vector3(0.370, 0.044, 0.384), Vector3(0.0, 0.198, 0.006), _mat_gear)
+		if head_tier >= 2:
+			for side in [-1.0, 1.0]:
+				_add_box(h, Vector3(0.040, 0.170, 0.210), Vector3(side * 0.182, 0.120, 0.040), m)
+			_add_box(h, Vector3(0.330, 0.170, 0.050), Vector3(0.0, 0.110, 0.168), m)
+			var glass := _mk_mat(Color(0.35, 0.62, 0.78), 0.15, 0.3)
+			glass.albedo_color.a = 0.45
+			glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			_add_box(h, Vector3(0.300, 0.150, 0.014), Vector3(0.0, 0.112, -0.188), glass, Vector3.ZERO, false)
+	if body_tier > 0:
+		var b := _armor_root(_torso)
+		var m := _mk_mat(Color(0.35, 0.33, 0.18) if body_tier == 1 else Color(0.14, 0.16, 0.20), 0.65, 0.12)
+		var trim := _mk_mat(Color(0.47, 0.44, 0.27) if body_tier == 1 else Color(0.27, 0.30, 0.36), 0.6, 0.2)
+		_add_box(b, Vector3(0.390, 0.210, 0.060), Vector3(0.0, 0.420, -0.196), m)
+		_add_box(b, Vector3(0.300, 0.034, 0.066), Vector3(0.0, 0.462, -0.198), trim)
+		for side in [-1.0, 1.0]:
+			_add_box(b, Vector3(0.105, 0.075, 0.310), Vector3(side * 0.150, 0.592, 0.0), m)
+			_add_box(b, Vector3(0.048, 0.270, 0.270), Vector3(side * 0.262, 0.230, 0.0), m)
+		if body_tier >= 2:
+			_add_box(b, Vector3(0.430, 0.250, 0.075), Vector3(0.0, 0.200, -0.212), m)
+			_add_box(b, Vector3(0.340, 0.040, 0.082), Vector3(0.0, 0.205, -0.214), trim)
+			_add_cyl(b, 0.135, 0.165, 0.080, Vector3(0.0, 0.615, 0.0), m)
+			for sh in [[_shoulder_l, -1.0], [_shoulder_r, 1.0]]:
+				var pad := _armor_root(sh[0])
+				_add_box(pad, Vector3(0.225, 0.120, 0.235), Vector3(float(sh[1]) * 0.028, -0.015, 0.0), m)
+				_add_box(pad, Vector3(0.235, 0.030, 0.245), Vector3(float(sh[1]) * 0.028, -0.080, 0.0), trim)
+
+func _armor_root(parent: Node3D) -> Node3D:
+	var n := Node3D.new()
+	parent.add_child(n)
+	_armor_nodes.append(n)
+	return n
+
+# Reddens the hurt parts, for the body view in the bag.
+func tint_wounds(wounds: Dictionary) -> void:
+	var roots := {"head": [_head], "torso": [_torso], "arm_l": [_shoulder_l], "arm_r": [_shoulder_r], "leg_l": [_leg_l], "leg_r": [_leg_r]}
+	var others: Array = [_head, _shoulder_l, _shoulder_r, _weapon_pivot]
+	for part in roots:
+		var s := clampf(float(wounds.get(part, 0.0)) / 100.0, 0.0, 1.0)
+		var mat: StandardMaterial3D = null
+		if s > 0.0:
+			mat = StandardMaterial3D.new()
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			var c := Color(1.0, 0.72, 0.05).lerp(Color(1.0, 0.05, 0.03), clampf(s * 1.6, 0.0, 1.0))
+			c.a = 0.20 + 0.32 * s
+			mat.albedo_color = c
+		_overlay(roots[part][0], mat, others if part == "torso" else [])
+
+func _overlay(n: Node, mat: Material, skip: Array) -> void:
+	if n is MeshInstance3D:
+		(n as MeshInstance3D).material_overlay = mat
+	for c in n.get_children():
+		if not skip.has(c):
+			_overlay(c, mat, skip)
+
 func apply_outfit(outfit_id: String) -> void:
 	var o: Dictionary = GameData.get_outfit(outfit_id)
 	current_outfit_id = str(o["id"])

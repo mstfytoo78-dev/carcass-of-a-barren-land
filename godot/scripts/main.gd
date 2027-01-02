@@ -118,6 +118,7 @@ var _ragdolls: Array[ZombieRagdoll] = []
 var _spawn_timer: float = 2.0
 var _noise_events: Array = [] # {"pos": Vector3, "r": radius, "t": age}
 var _regen_delay: float = 0.0
+var body := BodyState.new()
 var _down_killer: ZombieAI = null
 var _alone_t: float = 0.0 # downed with nobody left to help
 var _autosave_t: float = 0.0
@@ -132,6 +133,8 @@ func _ready() -> void:
 	world_saves = WorldSaveManager.new()
 	inventory = SurvivalInventory.new()
 	inventory.changed.connect(_queue_loadout_sync)
+	inventory.changed.connect(func(): body.check(inventory))
+	body.changed.connect(_show_armor)
 	inv = Inventory.new(inventory)
 
 	cloud = CloudServices.new()
@@ -576,6 +579,7 @@ func enter_world(world_id: String) -> void:
 			if not inventory.has(id):
 				inventory.add(id, 1)
 		active_world["loadout_v"] = 2
+	body.load_dict(active_world.get("body", null), inventory)
 	if world_map != null:
 		world_map.has_waypoint = false
 		world_map.load_saved_places(active_world.get("saved_places", []))
@@ -649,6 +653,7 @@ func save_current_world() -> void:
 	active_world["day"] = day_num
 	active_world["time_of_day"] = _time_of_day
 	active_world["inventory"] = inventory.to_dict()
+	active_world["body"] = body.to_dict()
 	if world_map != null:
 		active_world["saved_places"] = world_map.get_saved_places_data()
 	if player != null:
@@ -820,11 +825,64 @@ func consume_item(item_id: String) -> bool:
 		player.thirst = clampf(player.thirst + float(d.get("water", 0.0)), 0.0, 100.0)
 		player.hp = clampf(player.hp + float(d.get("heal", 0.0)), 0.0, player.max_hp)
 		player.stamina = clampf(player.stamina + float(d.get("stamina", 0.0)), 0.0, 100.0)
+	if str(d.get("type", "")) == "med" or d.has("heal"):
+		body.heal(item_id)
 	if sfx != null:
 		sfx.play("drink" if float(d.get("water", 0.0)) > 20.0 else "eat", -4.0)
 	if hud != null:
 		hud.show_toast("استعملت: %s" % str(d["name"]), 1.8)
 	return true
+
+# One action per item from the bag. Returns what to tell the player, "" for nothing.
+func use_item(item_id: String) -> String:
+	if player == null or player.downed or not inventory.has(item_id):
+		return ""
+	var d: Dictionary = SurvivalInventory.get_item_defs().get(item_id, {})
+	match str(d.get("type", "")):
+		"food", "med":
+			consume_item(item_id)
+			return "استعملت: %s" % str(d["name"])
+		"armor":
+			if str(body.worn[d["slot"]]) == item_id:
+				body.take_off(str(d["slot"]))
+				return "نزعت: %s" % str(d["name"])
+			body.wear(item_id, inventory)
+			if sfx != null: sfx.play("latch", -2.0)
+			return "لبست: %s" % str(d["name"])
+		"gun", "tool":
+			equip_survival_weapon(item_id)
+		"place":
+			if world == null or world.structures == null or player.weapon_index("hammer") < 0:
+				return "تحتاج مطرقة البناء حتى تضعه"
+			world.structures.sel_place = item_id
+			player.toggle_build_mode()
+		_:
+			if item_id == "fuel" or item_id == "repair_kit":
+				return _use_on_car(item_id)
+	return ""
+
+func _use_on_car(item_id: String) -> String:
+	var car: TacticalVehicle = null
+	for v in vehicles:
+		if v.visible and v.global_position.distance_to(player.global_position) < 6.0:
+			if car == null or v.global_position.distance_to(player.global_position) < car.global_position.distance_to(player.global_position):
+				car = v
+	if car == null:
+		return "وقّف يم السيارة أول"
+	var fuel := item_id == "fuel"
+	if (car.fuel >= 99.0) if fuel else (car.hp >= car.max_hp - 1.0):
+		return "التانكي مليان" if fuel else "السيارة سليمة"
+	inventory.remove(item_id, 1)
+	if fuel:
+		car.refuel(35.0)
+	else:
+		car.repair()
+	if sfx != null: sfx.play("fuel" if fuel else "latch", -2.0)
+	return "البنزين: %d%%" % int(car.fuel) if fuel else "صلّحت السيارة: %d%%" % int(car.hp * 100.0 / car.max_hp)
+
+func _show_armor() -> void:
+	if player != null:
+		player.set_armor(body.tier("head"), body.tier("body"))
 
 func equip_survival_weapon(wep_id: String) -> void:
 	if player == null:
@@ -1195,10 +1253,11 @@ func get_target_position() -> Vector3:
 		return vehicle.global_position
 	return player.global_position
 
-func damage_player(amt: float, by: ZombieAI = null) -> void:
+func damage_player(amt: float, by: ZombieAI = null, kind: String = "") -> void:
 	if not is_playing or in_vehicle or player.hp <= 0.0 or player.downed or _dmg_invuln_t > 0.0:
 		return
 	_dmg_invuln_t = 0.38
+	amt = body.hit(amt, inventory, kind)
 	player.hp = maxf(0.0, player.hp - amt)
 	_regen_delay = 5.0
 	player.add_shake(0.35)
@@ -1242,6 +1301,7 @@ func respawn_player() -> void:
 	if in_cave:
 		_leave_cave(true)
 	player.hp = player.max_hp
+	body.wounds.clear()
 	player.hunger = 90.0
 	player.thirst = 90.0
 	player.stamina = 100.0
@@ -1431,6 +1491,8 @@ func _process(delta: float) -> void:
 
 	if is_playing and player.downed:
 		_tick_downed(delta)
+	if _regen_delay <= 0.0:
+		body.tick(delta)
 	if _regen_delay > 0.0:
 		_regen_delay -= delta
 	elif player.hp > 0.0 and not player.downed and player.hp < player.max_hp and player.hunger > 45.0 and player.thirst > 45.0:

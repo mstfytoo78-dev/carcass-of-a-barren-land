@@ -136,7 +136,7 @@ func _physics_process(delta: float) -> void:
 			_atk_cd -= delta
 		elif dist < 2.2:
 			_atk_cd = 1.15
-			game.damage_player(12.0)
+			game.damage_player(12.0, null, "bite")
 	elif _flee_t > 0.0 or (not hostile and dist < 10.0):
 		_flee_t = maxf(0.0, _flee_t - delta)
 		if dist > 0.1:

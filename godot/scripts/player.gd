@@ -211,11 +211,19 @@ func toggle_auto_run() -> void:
 	if game != null and game.hud != null:
 		game.hud.show_toast("الجري التلقائي: تشغيل" if auto_run else "الجري التلقائي: إيقاف", 1.4)
 
+var _armor := Vector2i.ZERO
+
+func set_armor(head_tier: int, body_tier: int) -> void:
+	_armor = Vector2i(head_tier, body_tier)
+	if _tp_rig != null:
+		_tp_rig.set_armor(head_tier, body_tier)
+
 func _build_tp_rig() -> void:
 	_tp_rig = CharacterRig.new()
 	_tp_rig.name = "TPBodyRig"
 	add_child(_tp_rig)
 	_tp_rig.setup_full_body(current_outfit_id, false)
+	_tp_rig.set_armor(_armor.x, _armor.y)
 	_sync_camera_mode()
 
 func _make_loadout_entry(def: Dictionary) -> Dictionary:
@@ -453,6 +461,7 @@ func _exit_build_mode() -> void:
 	build_mode = false
 	if game != null and game.world != null and game.world.structures != null:
 		game.world.structures.set_active(false)
+		game.world.structures.sel_place = ""
 
 func _refresh_build_mode() -> void:
 	var want: bool = str(current_weapon()["id"]) == "hammer" and not in_vehicle and not swimming and not is_emoting() and _swap_t <= 0.0
@@ -583,7 +592,7 @@ func _update_breath(delta: float) -> void:
 		_drown_t -= delta
 		if _drown_t <= 0.0:
 			_drown_t = 1.0
-			game.damage_player(9.0)
+			game.damage_player(9.0, null, "drown")
 
 func jump() -> void:
 	if in_vehicle or hp <= 0.0 or downed or is_rolling() or swimming:
@@ -687,7 +696,7 @@ func evaluate_landing(takeoff_y: float, landing_y: float) -> Dictionary:
 		return {"roll": true, "damage": 0.0, "drop": drop}
 	var fall_dmg: float = clampf(8.0 + (drop - HURT_DROP) * 12.0, 8.0, 90.0)
 	if game != null:
-		game.damage_player(fall_dmg)
+		game.damage_player(fall_dmg, null, "fall")
 	return {"roll": true, "damage": fall_dmg, "drop": drop}
 
 func _on_hill() -> bool:
@@ -845,7 +854,7 @@ func fire_once() -> void:
 					parts.append("+%d %s" % [int(got[gk]), str((defs.get(str(gk), {"name": str(gk)}) as Dictionary)["name"])])
 				var dur_res: Dictionary = game.inventory.damage_tool(wid, 1)
 				if bool(dur_res.get("broken", false)) and game.hud != null:
-					game.hud.show_toast("انكسرت الأداة! اصنع واحدة جديدة من قائمة صناعة", 2.4)
+					game.hud.show_toast("انكسرت الأداة! اصنع واحدة جديدة من الشنطة ← الصناعة", 2.4)
 				elif game.hud != null:
 					game.hud.show_toast("  ".join(parts), 1.5)
 			if game.sfx != null:

@@ -68,6 +68,7 @@ func _state() -> Dictionary:
 			var q: Quaternion = v.global_transform.basis.get_rotation_quaternion()
 			s["cq"] = [snappedf(q.x, 0.001), snappedf(q.y, 0.001), snappedf(q.z, 0.001), snappedf(q.w, 0.001)]
 	s["p"] = [snappedf(at.x, 0.01), snappedf(at.y, 0.01), snappedf(at.z, 0.01)]
+	s["ar"] = [game.body.tier("head"), game.body.tier("body")]
 	if p.downed:
 		s["dn"] = 1
 		s["dt"] = ceili(p.down_t)
@@ -88,6 +89,7 @@ func _on_packet(pkt: Dictionary) -> void:
 			var me: PlayerController = game.player
 			if str(pkt.get("to", "")) == game.cloud.my_id() and me != null and me.downed:
 				me.get_up(clampf(float(pkt.get("hp", 25)), 10.0, 60.0))
+				game.body.halve()
 				if game.sfx != null:
 					game.sfx.play("pickup", -3.0)
 		"vc":
@@ -283,6 +285,9 @@ func _move(id: String, m: Dictionary, delta: float) -> void:
 	node.global_position = target if node.global_position.distance_to(target) > 12.0 else node.global_position.lerp(target, ease)
 	node.rotation.y = lerp_angle(node.rotation.y, float(s.get("yw", 0.0)), ease)
 	var rig: CharacterRig = m["rig"]
+	var ar: Variant = s.get("ar")
+	if ar is Array and (ar as Array).size() == 2:
+		rig.set_armor(clampi(int(ar[0]), 0, 2), clampi(int(ar[1]), 0, 2))
 	var down: bool = int(s.get("dn", 0)) == 1
 	var tag: Label3D = m["tag"]
 	tag.visible = down

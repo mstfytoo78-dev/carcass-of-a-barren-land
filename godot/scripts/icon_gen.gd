@@ -586,6 +586,27 @@ static func _draw_icon(img: Image, n: String) -> void:
 		"moon":
 			_circle(img, 32, 32, 18, Color(0.88, 0.92, 1.0))
 			_circle(img, 40, 26, 15, Color(0, 0, 0, 0))
+		"helmet", "helmet2":
+			var shell := Color(0.50, 0.55, 0.34) if n == "helmet" else Color(0.34, 0.38, 0.45)
+			_circle(img, 32, 30, 21, shell)
+			_rect(img, 8, 32, 48, 10, shell.darkened(0.35), 4.0)
+			_rect(img, 10, 42, 44, 16, Color(0, 0, 0, 0))
+			if n == "helmet2":
+				_rect(img, 16, 42, 32, 13, Color(0.55, 0.82, 0.95, 0.85), 5.0)
+		"vest", "vest2":
+			var cloth := Color(0.50, 0.46, 0.30) if n == "vest" else Color(0.34, 0.38, 0.45)
+			_rect(img, 16, 18, 32, 38, cloth, 5.0)
+			_rect(img, 16, 8, 9, 16, cloth.darkened(0.3), 2.0)
+			_rect(img, 39, 8, 9, 16, cloth.darkened(0.3), 2.0)
+			_rect(img, 21, 30, 22, 14, cloth.lightened(0.22), 3.0)
+			if n == "vest2":
+				_rect(img, 7, 14, 12, 14, cloth.lightened(0.1), 4.0)
+				_rect(img, 45, 14, 12, 14, cloth.lightened(0.1), 4.0)
+		"fish":
+			_circle(img, 28, 32, 13, Color(0.45, 0.68, 0.86))
+			_circle(img, 36, 32, 11, Color(0.45, 0.68, 0.86))
+			_tri(img, Vector2(44, 32), Vector2(57, 20), Vector2(57, 44), Color(0.34, 0.55, 0.74))
+			_circle(img, 22, 29, 3, Color(0.08, 0.1, 0.14))
 		"medkit":
 			_rect(img, 10, 18, 44, 34, white, 6.0)
 			_rect(img, 24, 11, 16, 8, red, 3.0)
@@ -641,6 +662,11 @@ static func weapon_icon_name(wep_id: String) -> String:
 		"spear": return "spear"
 		"bow": return "bow"
 		"hands": return "hands"
+		"helmet1": return "helmet"
+		"helmet2": return "helmet2"
+		"vest1": return "vest"
+		"vest2": return "vest2"
+		"repair_kit": return "vault"
 		"medkit": return "medkit"
 		"bandage": return "bandage"
 		"berries": return "berries"

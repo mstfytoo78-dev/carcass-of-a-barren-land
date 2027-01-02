@@ -502,8 +502,8 @@ func _build_gameplay_hud() -> void:
 		Color(0.45, 0.18, 0.08, 0.78), Color(1.0, 0.62, 0.25, 0.75), 14, func(): game.player.throw_grenade(), Callable(), 28)
 	_reg_foot("grenade", b_gren, 56.0, 56.0)
 
-	var b_craft := _add_touch_btn(_foot_group, "craft", "صناعة", "backpack", [0.85, 0.24, 0.85, 0.24], [-54, -22, 54, 22],
-		Color(0.10, 0.14, 0.22, 0.86), Color(0.95, 0.54, 0.22, 0.72), 15, func(): game.open_crafting("craft"), Callable(), 14)
+	var b_craft := _add_touch_btn(_foot_group, "craft", "الشنطة", "backpack", [0.85, 0.24, 0.85, 0.24], [-54, -22, 54, 22],
+		Color(0.10, 0.14, 0.22, 0.86), Color(0.95, 0.54, 0.22, 0.72), 15, func(): game.open_crafting("bag"), Callable(), 14)
 	_reg_foot("craft", b_craft, 108.0, 44.0, true)
 
 	_btn_rotate_ref = _add_touch_btn(_foot_group, "build_rotate", "⟲", "", [0.74, 0.16, 0.74, 0.16], [-24, -24, 24, 24],
@@ -1148,7 +1148,7 @@ func _input(event: InputEvent) -> void:
 		elif ke.keycode == int(kb.get("grenade", KEY_G)): game.player.throw_grenade()
 		elif ke.keycode == int(kb.get("view", KEY_V)): game.player.toggle_view()
 		elif ke.keycode == int(kb.get("interact", KEY_E)): game.action_interact()
-		elif ke.keycode == int(kb.get("craft", KEY_TAB)): game.open_crafting("craft")
+		elif ke.keycode == int(kb.get("craft", KEY_TAB)): game.open_crafting("bag")
 		elif ke.keycode == int(kb.get("map", KEY_M)): game.open_world_map()
 		elif ke.keycode == int(kb.get("flashlight", KEY_F)): game.player.toggle_flashlight()
 		elif ke.keycode == int(kb.get("build", KEY_B)): game.action_toggle_build()

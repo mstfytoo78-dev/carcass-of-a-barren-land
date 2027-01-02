@@ -21,6 +21,12 @@ const ITEMS := {
 	"cooked_meat": {"name": "لحم مشوي", "icon": "🍖", "type": "food", "food": 82, "water": 0, "heal": 20, "stamina": 22},
 	"wool": {"name": "صوف", "icon": "🧶", "type": "res"},
 	"leather": {"name": "جلد", "icon": "🟫", "type": "res"},
+	"helmet1": {"name": "خوذة", "icon": "⛑️", "type": "armor"},
+	"helmet2": {"name": "خوذة قتالية", "icon": "🪖", "type": "armor"},
+	"vest1": {"name": "درع خفيف", "icon": "🦺", "type": "armor"},
+	"vest2": {"name": "درع ثقيل", "icon": "🛡️", "type": "armor"},
+	"turret": {"name": "برج رشاش آلي", "icon": "🔫", "type": "place"},
+	"landmine": {"name": "لغم أرضي", "icon": "💣", "type": "place"},
 	"cooked_fish": {"name": "سمك مشوي", "icon": "🍣", "type": "food", "food": 66, "water": 14, "heal": 18, "stamina": 25},
 	"canned": {"name": "طعام معلّب", "icon": "🥫", "type": "food", "food": 42, "water": 6},
 	"water_bottle": {"name": "زجاجة ماء", "icon": "🧴", "type": "food", "water": 48},
@@ -113,8 +119,8 @@ const RECIPES := [
 ]
 
 const LOOT := {
-	"green": [["canned", 1, 2, 3], ["water_bottle", 1, 2, 3], ["soda", 1, 2, 2], ["bandage", 1, 2, 2.5], ["cloth", 1, 3, 2.5], ["scrap", 2, 5, 2.5], ["ammo_9mm", 8, 16, 2.4], ["ammo_shell", 4, 8, 1.8], ["ammo_556", 10, 20, 1.5], ["fuel", 1, 1, 1.2], ["repair_kit", 1, 1, 0.8], ["pistol", 1, 1, 0.8], ["shotgun", 1, 1, 0.7], ["bat", 1, 1, 0.6], ["medkit", 1, 1, 0.7], ["fishing_rod", 1, 1, 0.6]],
-	"red": [["sniper", 1, 1, 2.4], ["m4", 1, 1, 2.5], ["m60", 1, 1, 2.2], ["rifle", 1, 1, 1.5], ["ammo_sniper", 8, 16, 3.2], ["ammo_556", 30, 60, 3.5], ["ammo_762", 45, 90, 3.5], ["medkit", 1, 3, 3.0], ["repair_kit", 1, 2, 1.8], ["fuel", 1, 2, 1.5], ["scrap", 6, 12, 1.5], ["gold", 1, 3, 1.2], ["flare_gun", 1, 1, 0.22], ["flare_ammo", 1, 2, 0.35]],
+	"green": [["canned", 1, 2, 3], ["water_bottle", 1, 2, 3], ["soda", 1, 2, 2], ["bandage", 1, 2, 2.5], ["cloth", 1, 3, 2.5], ["scrap", 2, 5, 2.5], ["ammo_9mm", 8, 16, 2.4], ["ammo_shell", 4, 8, 1.8], ["ammo_556", 10, 20, 1.5], ["fuel", 1, 1, 1.2], ["repair_kit", 1, 1, 0.8], ["pistol", 1, 1, 0.8], ["shotgun", 1, 1, 0.7], ["bat", 1, 1, 0.6], ["medkit", 1, 1, 0.7], ["fishing_rod", 1, 1, 0.6], ["helmet1", 1, 1, 0.5], ["vest1", 1, 1, 0.4]],
+	"red": [["sniper", 1, 1, 2.4], ["m4", 1, 1, 2.5], ["m60", 1, 1, 2.2], ["rifle", 1, 1, 1.5], ["ammo_sniper", 8, 16, 3.2], ["ammo_556", 30, 60, 3.5], ["ammo_762", 45, 90, 3.5], ["medkit", 1, 3, 3.0], ["repair_kit", 1, 2, 1.8], ["fuel", 1, 2, 1.5], ["scrap", 6, 12, 1.5], ["gold", 1, 3, 1.2], ["flare_gun", 1, 1, 0.22], ["flare_ammo", 1, 2, 0.35], ["helmet2", 1, 1, 1.2], ["vest2", 1, 1, 1.2]],
 	"car": [["scrap", 2, 5, 5], ["fuel", 1, 1, 1.5], ["cloth", 1, 2, 2], ["water_bottle", 1, 1, 1.5], ["soda", 1, 1, 1.5], ["ammo_9mm", 6, 12, 1.4], ["ammo_556", 8, 16, 1.0], ["ammo_shell", 3, 6, 0.9], ["repair_kit", 1, 1, 0.7], ["canned", 1, 1, 1], ["machete", 1, 1, 0.4]],
 	"station": [["fuel", 1, 2, 5], ["soda", 1, 3, 3], ["canned", 1, 2, 2], ["scrap", 2, 4, 2], ["repair_kit", 1, 1, 1.5], ["shotgun", 1, 1, 0.7], ["m4", 1, 1, 0.5]],
 	"zombie": [["cloth", 1, 2, 4], ["scrap", 1, 2, 3], ["ammo_9mm", 4, 10, 2], ["ammo_556", 6, 12, 1.5], ["bandage", 1, 1, 1.5], ["canned", 1, 1, 1], ["ammo_shell", 2, 4, 1], ["ammo_762", 6, 14, 0.8], ["ammo_sniper", 2, 4, 0.5]],
@@ -136,6 +142,8 @@ const TRADER_DEALS := [
 	{"id": "buy_556_am", "cat": "ammo", "preview": "ammo_556", "label": "رصاص M4 (5.56) ×40", "cost": {"gold": 2}, "give": {"ammo_556": 40}, "max": 5, "sell": false},
 	{"id": "buy_762_am", "cat": "ammo", "preview": "ammo_762", "label": "رصاص AKM/PKM (7.62) ×40", "cost": {"gold": 2}, "give": {"ammo_762": 40}, "max": 5, "sell": false},
 	{"id": "buy_sniper_am", "cat": "ammo", "preview": "ammo_sniper", "label": "رصاص قناص .308 ×12", "cost": {"gold": 2}, "give": {"ammo_sniper": 12}, "max": 4, "sell": false},
+	{"id": "buy_armor1", "cat": "defense", "preview": "helmet1", "label": "خوذة + درع خفيف", "cost": {"gold": 3}, "give": {"helmet1": 1, "vest1": 1}, "max": 2, "sell": false},
+	{"id": "buy_armor2", "cat": "defense", "preview": "vest2", "label": "خوذة قتالية + درع ثقيل", "cost": {"gold": 6}, "give": {"helmet2": 1, "vest2": 1}, "max": 1, "sell": false},
 	{"id": "buy_medkit", "cat": "supplies", "preview": "medkit", "label": "حقيبة إسعاف ×2", "cost": {"gold": 2}, "give": {"medkit": 2}, "max": 4, "sell": false},
 	{"id": "buy_foodpack", "cat": "supplies", "preview": "canned", "label": "طعام معلّب ×3 + ماء ×3", "cost": {"gold": 1}, "give": {"canned": 3, "water_bottle": 3}, "max": 6, "sell": false},
 	{"id": "buy_waterpack", "cat": "supplies", "preview": "water_bottle", "label": "زجاجات ماء ×4 + مشروب ×2", "cost": {"gold": 1}, "give": {"water_bottle": 4, "soda": 2}, "max": 6, "sell": false},

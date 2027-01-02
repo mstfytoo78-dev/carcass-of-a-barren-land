@@ -868,7 +868,7 @@ func _build_controls_editor(is_vehicle: bool) -> void:
 			{"k": "reload",       "icon": "reload",     "bw": 64.0,  "bh": 64.0, "pill": false, "col": Color(0.12, 0.18, 0.28, 0.84), "name": "تلقيم"},
 			{"k": "grenade",      "icon": "grenade",    "bw": 56.0,  "bh": 56.0, "pill": false, "col": Color(0.45, 0.18, 0.08, 0.84), "name": "قنبلة"},
 			{"k": "build",        "icon": "build",      "bw": 86.0,  "bh": 46.0, "pill": true,  "col": Color(0.32, 0.22, 0.10, 0.84), "name": "بناء"},
-			{"k": "craft",        "icon": "backpack",   "bw": 102.0, "bh": 44.0, "pill": true,  "col": Color(0.12, 0.16, 0.24, 0.86), "name": "صناعة"},
+			{"k": "craft",        "icon": "backpack",   "bw": 102.0, "bh": 44.0, "pill": true,  "col": Color(0.12, 0.16, 0.24, 0.86), "name": "الشنطة"},
 			{"k": "flashlight",   "icon": "flashlight", "bw": 48.0,  "bh": 48.0, "pill": true,  "col": Color(0.12, 0.18, 0.28, 0.84), "name": "مصباح"},
 			{"k": "sprint",       "icon": "sprint",     "bw": 56.0,  "bh": 56.0, "pill": false, "col": Color(0.12, 0.18, 0.28, 0.84), "name": "جري تلقائي"},
 			{"k": "interact",     "icon": "hand",       "bw": 134.0, "bh": 48.0, "pill": true,  "col": Color(0.12, 0.56, 0.28, 0.88), "name": "تفاعل"},

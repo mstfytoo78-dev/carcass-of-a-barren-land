@@ -25,7 +25,14 @@ static func get_item_defs() -> Dictionary:
 		"repair_kit":  {"name": "عدة إصلاح",    "icon": "vault",    "type": "res"},
 		"wool":        {"name": "صوف",          "icon": "snow",     "type": "res"},
 		"leather":     {"name": "جلد",          "icon": "wood",     "type": "res"},
+		# Armor
+		"helmet1":     {"name": "خوذة",          "icon": "helmet",  "type": "armor", "slot": "head", "tier": 1, "protect": 0.30, "max_dur": 60},
+		"helmet2":     {"name": "خوذة قتالية",   "icon": "helmet2", "type": "armor", "slot": "head", "tier": 2, "protect": 0.45, "max_dur": 110},
+		"vest1":       {"name": "درع خفيف",      "icon": "vest",    "type": "armor", "slot": "body", "tier": 1, "protect": 0.25, "max_dur": 90},
+		"vest2":       {"name": "درع ثقيل",      "icon": "vest2",   "type": "armor", "slot": "body", "tier": 2, "protect": 0.40, "max_dur": 160},
 		# Consumables
+		"raw_fish":    {"name": "سمك طازج",     "icon": "fish",     "type": "food", "food": 22.0, "water": 7.0},
+		"cooked_fish": {"name": "سمك مشوي",     "icon": "fish",     "type": "food", "food": 66.0, "water": 14.0, "heal": 18.0, "stamina": 25.0},
 		"berries":     {"name": "توت بري",      "icon": "berries",  "type": "food", "food": 16.0, "water": 6.0},
 		"raw_meat":    {"name": "لحم نيء",      "icon": "meat",     "type": "food", "food": 24.0, "water": 0.0},
 		"cooked_meat": {"name": "لحم مشوي",     "icon": "meat",     "type": "food", "food": 78.0, "water": 0.0, "heal": 20.0, "stamina": 25.0},
@@ -41,6 +48,7 @@ static func get_item_defs() -> Dictionary:
 		"ammo_762":    {"name": "رصاص 7.62",    "icon": "rifle",    "type": "ammo"},
 		"ammo_sniper": {"name": "رصاص قناص",    "icon": "sniper",   "type": "ammo"},
 		"arrow":       {"name": "سهام",         "icon": "bow",      "type": "ammo"},
+		"flare_ammo":  {"name": "طلقة فلير",    "icon": "flare_gun","type": "ammo"},
 		# Tools & Weapons (with durability for melee tools!)
 		"hands":       {"name": "اليدين",       "icon": "hands",    "type": "tool"},
 		"axe":         {"name": "فأس",          "icon": "axe",      "type": "tool", "max_dur": 45},
@@ -61,7 +69,73 @@ static func get_item_defs() -> Dictionary:
 		"workbench":   {"name": "طاولة التصنيع","icon": "crate",    "type": "place"},
 		"campfire":    {"name": "نار مخيم",     "icon": "fire",     "type": "place"},
 		"bed":         {"name": "سرير",         "icon": "bed",      "type": "place"},
+		"wall":        {"name": "حاجز خشبي",    "icon": "crate",    "type": "place"},
+		"spikes":      {"name": "فخ أشواك",     "icon": "spear",    "type": "place"},
+		"torch_post":  {"name": "عمود إنارة",   "icon": "fire",     "type": "place"},
+		"turret":      {"name": "برج رشاش آلي", "icon": "m60",      "type": "place"},
+		"landmine":    {"name": "لغم أرضي",     "icon": "grenade",  "type": "place"},
+		"fishing_rod": {"name": "سنارة صيد",    "icon": "spear",    "type": "res"},
 	}
+
+# One plain line per item so nothing in the bag is a mystery.
+const DESCRIPTIONS := {
+	"wood": "من قطع الأشجار. للبناء وصناعة الأدوات.",
+	"stone": "من تكسير الصخور. للأدوات والبناء.",
+	"fiber": "من الأعشاب. للضمادات والقوس.",
+	"scrap": "من السيارات والصناديق. لصناعة السلاح والرصاص.",
+	"iron": "من الكهف والصخور. لصناعة المعادن والسلاح.",
+	"gold": "تدفعه للتاجر، ويدخل بالصناعات القوية.",
+	"coal": "يدخل بصناعة الرصاص والألغام.",
+	"cloth": "من الزومبي والصناديق. للضمادات وحقيبة الإسعاف.",
+	"fuel": "بنزين بجلكان: استعمله يم سيارتك.",
+	"repair_kit": "تصلّح بيها سيارتك المتضررة.",
+	"wool": "من الخرفان. تحتاجه للسرير.",
+	"leather": "جلد من صيد الحيوانات.",
+	"helmet1": "تحمي راسك من ثلث الضربة.",
+	"helmet2": "خوذة قوية بواقي وجه، تحمي أكثر وتدوم أطول.",
+	"vest1": "يحمي صدرك من ربع الضربة.",
+	"vest2": "صفائح ثقيلة للصدر والكتف، تحمي أكثر.",
+	"raw_fish": "اشويه يشبع أكثر.",
+	"cooked_fish": "يشبع ويرجّع صحة وطاقة.",
+	"berries": "أكل خفيف يشبع ويروي شوية.",
+	"raw_meat": "من الصيد. اشويه يصير أحسن بكثير.",
+	"cooked_meat": "يشبع كثير ويرجّع صحة وطاقة.",
+	"canned": "أكل معلّب يشبع.",
+	"water_bottle": "تروي العطش.",
+	"soda": "تروي وترجّع طاقة الركض.",
+	"bandage": "ترجّع 28 صحة وتعالج أسوأ إصابة.",
+	"medkit": "ترجّع 78 صحة وتعالج كل الإصابات، وبيها تنقذ صديقك.",
+	"ammo_9mm": "رصاص المسدس.",
+	"ammo_shell": "رصاص بندقية الخرطوش.",
+	"ammo_556": "رصاص بندقية M4.",
+	"ammo_762": "رصاص AKM والبيكيسي.",
+	"ammo_sniper": "رصاص القناص.",
+	"arrow": "سهام القوس.",
+	"flare_ammo": "طلقة مسدس الفلير.",
+	"axe": "تقطع بيها الخشب وتضرب.",
+	"pickaxe": "تكسر بيه الصخر والمعادن.",
+	"hammer": "للبناء ووضع الأغراض بالأرض.",
+	"spear": "سلاح يد طويل.",
+	"bat": "سلاح يد للضرب.",
+	"machete": "سلاح يد حاد.",
+	"bow": "سلاح هادئ ما يجلب الزومبي، يحتاج سهام.",
+	"pistol": "مسدس خفيف.",
+	"shotgun": "قوي من القريب.",
+	"rifle": "رشاش قوي.",
+	"m4": "بندقية دقيقة وسريعة.",
+	"m60": "رشاش ثقيل بشريط طويل.",
+	"sniper": "قنص من بعيد بمنظار.",
+	"flare_gun": "إشارة ضوئية تطلب بيها إمدادات.",
+	"workbench": "ضعها حتى تصنع الأشياء المتقدمة.",
+	"campfire": "ضعها للطبخ والدفا.",
+	"bed": "ضعه حتى تنام.",
+	"wall": "حاجز يوقف الزومبي.",
+	"spikes": "فخ يأذي الزومبي اللي يدوس عليه.",
+	"torch_post": "يضوّي مكانك بالليل.",
+	"turret": "يرمي الزومبي القريبين وحده.",
+	"landmine": "ينفجر على الزومبي.",
+	"fishing_rod": "الصيد بالسنارة بعده ما مفعّل بهاللعبة.",
+}
 
 static func get_recipes() -> Array[Dictionary]:
 	return [
@@ -72,6 +146,10 @@ static func get_recipes() -> Array[Dictionary]:
 		{"id": "campfire",    "out": 1,  "cat": "بقاء",    "need": {"wood": 5, "stone": 3}},
 		{"id": "bed",         "out": 1,  "cat": "بقاء",    "need": {"wool": 4, "wood": 4}},
 		{"id": "cooked_meat", "out": 1,  "cat": "طعام",    "need": {"raw_meat": 1, "wood": 1}},
+		{"id": "helmet1",     "out": 1,  "cat": "دروع",    "need": {"scrap": 6, "cloth": 2}},
+		{"id": "helmet2",     "out": 1,  "cat": "دروع",    "need": {"scrap": 8, "iron": 4, "cloth": 2}},
+		{"id": "vest1",       "out": 1,  "cat": "دروع",    "need": {"cloth": 5, "scrap": 4}},
+		{"id": "vest2",       "out": 1,  "cat": "دروع",    "need": {"cloth": 6, "scrap": 8, "iron": 5}},
 		{"id": "bandage",     "out": 2,  "cat": "علاج",    "need": {"fiber": 3}},
 		{"id": "medkit",      "out": 1,  "cat": "علاج",    "need": {"bandage": 2, "cloth": 2, "scrap": 1}},
 		{"id": "scrap",       "out": 4,  "cat": "معادن",   "need": {"iron": 2, "coal": 1}},
@@ -95,6 +173,10 @@ static func get_recipes() -> Array[Dictionary]:
 static func get_trader_offers() -> Array[Dictionary]:
 	return [
 		{"mode": "buy",  "id": "medkit",       "qty": 1,  "price": 18},
+		{"mode": "buy",  "id": "helmet1",      "qty": 1,  "price": 30},
+		{"mode": "buy",  "id": "vest1",        "qty": 1,  "price": 40},
+		{"mode": "buy",  "id": "helmet2",      "qty": 1,  "price": 70},
+		{"mode": "buy",  "id": "vest2",        "qty": 1,  "price": 90},
 		{"mode": "buy",  "id": "canned",       "qty": 2,  "price": 10},
 		{"mode": "buy",  "id": "water_bottle", "qty": 2,  "price": 8},
 		{"mode": "buy",  "id": "fuel",         "qty": 1,  "price": 14},
@@ -210,6 +292,7 @@ static func roll_crate_loot(tier: String, rng: RandomNumberGenerator) -> Diction
 			var g: String = guns[rng.randi_range(0, guns.size() - 1)]
 			out[g] = 1
 			out["medkit"] = rng.randi_range(1, 2)
+			out["helmet2" if rng.randf() < 0.5 else "vest2"] = 1
 			out["scrap"] = rng.randi_range(5, 10)
 			out["gold"] = rng.randi_range(1, 3)
 			out["fuel"] = 1
@@ -231,6 +314,8 @@ static func roll_crate_loot(tier: String, rng: RandomNumberGenerator) -> Diction
 			out["bandage"] = rng.randi_range(1, 2)
 			out["scrap"] = rng.randi_range(2, 5)
 			out["cloth"] = rng.randi_range(1, 3)
+			if rng.randf() < 0.22:
+				out["helmet1" if rng.randf() < 0.55 else "vest1"] = 1
 			if rng.randf() < 0.45:
 				out["pistol"] = 1
 			elif rng.randf() < 0.35:

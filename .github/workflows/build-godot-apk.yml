@@ -129,6 +129,8 @@ jobs:
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/profile.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/world_save.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/survival_data.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/body_state.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/bag_view.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/cloud_services.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/sfx_gen.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/weapon_factory.gd
