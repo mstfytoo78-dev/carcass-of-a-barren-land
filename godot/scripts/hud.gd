@@ -70,6 +70,8 @@ var _customizable_foot: Dictionary = {}
 var _customizable_veh: Dictionary = {}
 var _finger_to_btn: Dictionary = {}
 var _btn_interact: Dictionary = {}
+var _btn_give_up: Dictionary = {}
+var _lbl_down: Label
 var _btn_piece_ref: Dictionary = {}
 var _btn_rotate_ref: Dictionary = {}
 var _btn_mat_ref: Dictionary = {}
@@ -500,8 +502,8 @@ func _build_gameplay_hud() -> void:
 		Color(0.45, 0.18, 0.08, 0.78), Color(1.0, 0.62, 0.25, 0.75), 14, func(): game.player.throw_grenade(), Callable(), 28)
 	_reg_foot("grenade", b_gren, 56.0, 56.0)
 
-	var b_craft := _add_touch_btn(_foot_group, "craft", "صناعة", "backpack", [0.85, 0.24, 0.85, 0.24], [-54, -22, 54, 22],
-		Color(0.10, 0.14, 0.22, 0.86), Color(0.95, 0.54, 0.22, 0.72), 15, func(): game.open_crafting("craft"), Callable(), 14)
+	var b_craft := _add_touch_btn(_foot_group, "craft", "الشنطة", "backpack", [0.85, 0.24, 0.85, 0.24], [-54, -22, 54, 22],
+		Color(0.10, 0.14, 0.22, 0.86), Color(0.95, 0.54, 0.22, 0.72), 15, func(): game.open_crafting("bag"), Callable(), 14)
 	_reg_foot("craft", b_craft, 108.0, 44.0, true)
 
 	_btn_rotate_ref = _add_touch_btn(_foot_group, "build_rotate", "⟲", "", [0.74, 0.16, 0.74, 0.16], [-24, -24, 24, 24],
@@ -530,6 +532,22 @@ func _build_gameplay_hud() -> void:
 		Color(0.12, 0.58, 0.28, 0.92), Color(0.50, 1.0, 0.66, 0.95), 15, func(): game.action_interact(), Callable(), 22)
 	(_btn_interact["node"] as Control).visible = false
 	_reg_foot("interact", _btn_interact, 156.0, 52.0, true)
+
+	_lbl_down = Label.new()
+	_lbl_down.anchor_left = 0.2; _lbl_down.anchor_right = 0.8
+	_lbl_down.anchor_top = 0.2; _lbl_down.anchor_bottom = 0.2
+	_lbl_down.offset_bottom = 40
+	_lbl_down.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lbl_down.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_lbl_down.add_theme_font_size_override("font_size", 26)
+	_lbl_down.add_theme_constant_override("outline_size", 8)
+	_lbl_down.add_theme_color_override("font_outline_color", Color.BLACK)
+	_lbl_down.add_theme_color_override("font_color", Color(1.0, 0.42, 0.34))
+	_lbl_down.visible = false
+	_hud_group.add_child(_lbl_down)
+	_btn_give_up = _add_touch_btn(_hud_group, "give_up", "استسلم", "", [0.5, 0.3, 0.5, 0.3], [-70, -22, 70, 22],
+		Color(0.42, 0.08, 0.08, 0.90), Color(1.0, 0.45, 0.40, 0.9), 17, func(): game.give_up())
+	(_btn_give_up["node"] as Control).visible = false
 
 	# Mic, Speaker & Chat buttons (customizable!)
 	var b_mic := _add_touch_btn(_hud_group, "mic", "", "mic", [0.52, 0.08, 0.52, 0.08], [-22, -22, 22, 22],
@@ -1130,7 +1148,7 @@ func _input(event: InputEvent) -> void:
 		elif ke.keycode == int(kb.get("grenade", KEY_G)): game.player.throw_grenade()
 		elif ke.keycode == int(kb.get("view", KEY_V)): game.player.toggle_view()
 		elif ke.keycode == int(kb.get("interact", KEY_E)): game.action_interact()
-		elif ke.keycode == int(kb.get("craft", KEY_TAB)): game.open_crafting("craft")
+		elif ke.keycode == int(kb.get("craft", KEY_TAB)): game.open_crafting("bag")
 		elif ke.keycode == int(kb.get("map", KEY_M)): game.open_world_map()
 		elif ke.keycode == int(kb.get("flashlight", KEY_F)): game.player.toggle_flashlight()
 		elif ke.keycode == int(kb.get("build", KEY_B)): game.action_toggle_build()
@@ -1266,6 +1284,12 @@ func _process(delta: float) -> void:
 			else:
 				_lbl_dur.text = "%d / %d" % [int(w["cur"]), int(w["res"])]
 
+		var downed: bool = game.player.downed
+		_lbl_down.visible = downed
+		(_btn_give_up["node"] as Control).visible = downed
+		if downed:
+			_lbl_down.text = "صديقك يسعفك..." if game.squad.being_revived() else "أنت مصاب! ازحف وانتظر صديقك — %d" % ceili(game.player.down_t)
+
 		var show_scope: bool = game.player.scoped and wid == "sniper"
 		_scope_overlay.visible = show_scope
 		_crosshair.visible = not show_scope
@@ -1273,7 +1297,15 @@ func _process(delta: float) -> void:
 		# Context Interact button (Vehicle OR nearest Loot Crate / Door / Gas Pump / Ore / Trader!)
 		var car: TacticalVehicle = game.nearest_vehicle()
 		var near_it: Dictionary = game.world.find_nearest_interactable(game.player.global_position, 4.2) if game.world != null else {}
-		if car != null:
+		var hose_text: String = game.hose.prompt() if game.hose != null else ""
+		var help_text: String = game.squad.prompt() if game.squad != null else ""
+		if help_text != "":
+			(_btn_interact["node"] as Control).visible = true
+			if _btn_interact["label"] != null: (_btn_interact["label"] as Label).text = help_text
+		elif hose_text != "":
+			(_btn_interact["node"] as Control).visible = true
+			if _btn_interact["label"] != null: (_btn_interact["label"] as Label).text = hose_text
+		elif car != null:
 			(_btn_interact["node"] as Control).visible = true
 			if _btn_interact["label"] != null: (_btn_interact["label"] as Label).text = "ركوب %s (%d)" % [str(car.spec["name"]), car.seat_count]
 		elif not near_it.is_empty():

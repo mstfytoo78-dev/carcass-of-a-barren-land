@@ -138,7 +138,7 @@ static func station() -> Dictionary:
 	var g := WorldGeo.new()
 	var walls: Array = []
 	var windows: Array = []
-	g.box(21, 3.4, 15, 0x6c6864, {x = -0.5, y = -1.7, z = -1})
+	g.box(21, 3.4, 15, 0x6c6864, {x = -0.5, y = -1.64, z = -1})
 	g.box(8.2, 0.18, 6.2, 0x777270, {x = -6, y = 0.09, z = -4})
 	var winBot := 1.05
 	var winH := 1.0

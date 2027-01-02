@@ -20,6 +20,10 @@ var game = null
 # Movement & 4 Survival Vitals (HP, Hunger, Thirst, Stamina)
 var max_hp: float = 100.0
 var hp: float = 100.0
+# Knocked down in a squad: can only look and crawl until a friend helps.
+const DOWN_TIME := 45.0
+var downed: bool = false
+var down_t: float = 0.0
 var hunger: float = 100.0
 var thirst: float = 100.0
 var stamina: float = 100.0
@@ -47,6 +51,8 @@ var _pitch: float = -0.10
 var _fire_cd: float = 0.0
 var _reload_t: float = 0.0
 var _reload_total: float = 1.8
+var _reload_shells: int = 6
+var _reload_events: Array = [] # [moment, sound]
 var _recoil_kick: float = 0.0
 var _shake_t: float = 0.0
 var _swing_t: float = 0.0
@@ -169,16 +175,55 @@ func toggle_flashlight() -> void:
 	if game != null and game.hud != null:
 		game.hud.show_toast("المصباح اليدوي: تشغيل" if flashlight_on else "المصباح اليدوي: إيقاف", 1.4)
 
+func go_down() -> void:
+	downed = true
+	down_t = DOWN_TIME
+	hp = 1.0
+	fire_held = false
+	auto_run = false
+	sprint_pressed = false
+	_reload_t = 0.0
+	_swing_t = 0.0
+	_sniper_aim_t = 0.0
+	stop_emote()
+	if scoped:
+		toggle_scope(false)
+	_exit_build_mode()
+	prone = true
+	crouching = false
+	_apply_stance()
+	if _tp_rig != null:
+		_tp_rig.equip_weapon("hands")
+	_sync_camera_mode()
+
+func get_up(new_hp: float) -> void:
+	downed = false
+	down_t = 0.0
+	hp = clampf(new_hp, 1.0, max_hp)
+	prone = false
+	_apply_stance()
+	_show_current_weapon()
+
 func toggle_auto_run() -> void:
+	if downed:
+		return
 	auto_run = not auto_run
 	if game != null and game.hud != null:
 		game.hud.show_toast("الجري التلقائي: تشغيل" if auto_run else "الجري التلقائي: إيقاف", 1.4)
+
+var _armor := Vector2i.ZERO
+
+func set_armor(head_tier: int, body_tier: int) -> void:
+	_armor = Vector2i(head_tier, body_tier)
+	if _tp_rig != null:
+		_tp_rig.set_armor(head_tier, body_tier)
 
 func _build_tp_rig() -> void:
 	_tp_rig = CharacterRig.new()
 	_tp_rig.name = "TPBodyRig"
 	add_child(_tp_rig)
 	_tp_rig.setup_full_body(current_outfit_id, false)
+	_tp_rig.set_armor(_armor.x, _armor.y)
 	_sync_camera_mode()
 
 func _make_loadout_entry(def: Dictionary) -> Dictionary:
@@ -274,6 +319,8 @@ func select_weapon(idx: int, toggle: bool = true) -> void:
 	var target: int = clampi(idx, -1, weapons.size() - 1)
 	if toggle and target == cur_wep_idx:
 		target = -1
+	if downed:
+		return
 	if game == null or not game.is_playing:
 		_equip(target)
 		return
@@ -333,7 +380,7 @@ func is_emoting() -> bool:
 	return _tp_rig != null and _tp_rig.is_emoting()
 
 func play_emote(emote_id: String) -> void:
-	if in_vehicle or hp <= 0.0 or is_rolling() or _tp_rig == null:
+	if in_vehicle or hp <= 0.0 or downed or is_rolling() or _tp_rig == null:
 		return
 	fire_held = false
 	scoped = false
@@ -360,7 +407,7 @@ func toggle_view() -> void:
 	_sync_camera_mode()
 
 func toggle_scope(force_val: Variant = null) -> void:
-	if swimming:
+	if swimming or (downed and force_val != false):
 		return
 	var want: bool = (not scoped) if force_val == null else bool(force_val)
 	var wid: String = str(current_weapon()["id"])
@@ -373,6 +420,8 @@ func toggle_scope(force_val: Variant = null) -> void:
 	_sync_camera_mode()
 
 func toggle_crouch() -> void:
+	if downed:
+		return
 	stop_emote()
 	reset_idle()
 	prone = false
@@ -382,7 +431,7 @@ func toggle_crouch() -> void:
 func toggle_prone() -> void:
 	if swimming:
 		return
-	if in_vehicle or hp <= 0.0 or is_rolling():
+	if in_vehicle or hp <= 0.0 or downed or is_rolling():
 		return
 	stop_emote()
 	reset_idle()
@@ -412,6 +461,7 @@ func _exit_build_mode() -> void:
 	build_mode = false
 	if game != null and game.world != null and game.world.structures != null:
 		game.world.structures.set_active(false)
+		game.world.structures.sel_place = ""
 
 func _refresh_build_mode() -> void:
 	var want: bool = str(current_weapon()["id"]) == "hammer" and not in_vehicle and not swimming and not is_emoting() and _swap_t <= 0.0
@@ -427,7 +477,7 @@ func _refresh_build_mode() -> void:
 func _sync_camera_mode() -> void:
 	if _spring_arm == null or camera == null:
 		return
-	var show_tp_now: bool = third_person or _emote_forced_tp
+	var show_tp_now: bool = third_person or _emote_forced_tp or downed
 	var is_fp_now: bool = (not show_tp_now) or scoped
 	_spring_arm.spring_length = 0.0 if is_fp_now else 3.45
 	_spring_arm.position = Vector3.ZERO if is_fp_now else Vector3(0.52, 0.14, 0.0)
@@ -542,10 +592,10 @@ func _update_breath(delta: float) -> void:
 		_drown_t -= delta
 		if _drown_t <= 0.0:
 			_drown_t = 1.0
-			game.damage_player(9.0)
+			game.damage_player(9.0, null, "drown")
 
 func jump() -> void:
-	if in_vehicle or hp <= 0.0 or is_rolling() or swimming:
+	if in_vehicle or hp <= 0.0 or downed or is_rolling() or swimming:
 		return
 	stop_emote()
 	reset_idle()
@@ -562,7 +612,7 @@ func jump() -> void:
 
 func start_reload() -> void:
 	var w: Dictionary = current_weapon()
-	if GameData.is_melee_weapon(str(w["id"])) or _reload_t > 0.0:
+	if downed or GameData.is_melee_weapon(str(w["id"])) or _reload_t > 0.0:
 		return
 	if int(w["cur"]) >= int(w["mag"]) or int(w["res"]) <= 0:
 		return
@@ -570,15 +620,15 @@ func start_reload() -> void:
 	reset_idle()
 	_reload_total = maxf(0.4, float(w["reload"]))
 	_reload_t = _reload_total
+	_reload_shells = mini(int(w["mag"]) - int(w["cur"]), int(w["res"]))
+	_reload_events = ReloadAnim.events(str(w["id"]), _reload_shells)
 	if str(w["id"]) == "sniper":
 		_sniper_aim_t = maxf(_sniper_aim_t, _reload_total)
-	if game != null and game.sfx != null:
-		game.sfx.play("reload", -3.0)
 
 func throw_grenade() -> void:
 	if swimming:
 		return
-	if in_vehicle or hp <= 0.0 or _grenades <= 0 or game == null:
+	if in_vehicle or hp <= 0.0 or downed or _grenades <= 0 or game == null:
 		return
 	stop_emote()
 	reset_idle()
@@ -629,27 +679,28 @@ func throw_grenade() -> void:
 func add_shake(amount: float) -> void:
 	_shake_t = maxf(_shake_t, amount)
 
-# Deterministic Fall-Damage & Landing Roll evaluator (exact Phase 1 rule!)
-# - Net drop < 2.0m (same-level jumps, uphill jumps, gentle slopes): 0 damage, no roll
-# - Net drop 2.0..3.5m: smooth forward landing roll (شقلبة), 0 damage
-# - Net drop > 3.5m: landing roll + scaled fall damage
+# Landing rules:
+# - drop under 2.2m (level or uphill jumps, gentle slopes): nothing
+# - drop 2.2..8m: a harmless roll
+# - over 8m, a really high place: roll and damage
+const ROLL_DROP := 2.2
+const HURT_DROP := 8.0
+const TRIP_CHANCE := 0.001 # per jump landing, and per second of running, on a hill
+
 func evaluate_landing(takeoff_y: float, landing_y: float) -> Dictionary:
 	var drop: float = takeoff_y - landing_y
-	if drop < 2.0:
+	if drop < ROLL_DROP:
 		return {"roll": false, "damage": 0.0, "drop": drop}
-	elif drop <= 3.5:
-		trigger_roll()
-		if game != null and game.hud != null:
-			game.hud.show_toast("🤸 شقلبة هبوط!", 1.4)
+	trigger_roll()
+	if drop <= HURT_DROP:
 		return {"roll": true, "damage": 0.0, "drop": drop}
-	else:
-		var fall_dmg: float = clampf((drop - 3.5) * 14.0, 6.0, 85.0)
-		trigger_roll()
-		if game != null:
-			game.damage_player(fall_dmg)
-			if game.hud != null:
-				game.hud.show_toast("🤸 شقلبة هبوط قوية (-%d HP)" % int(round(fall_dmg)), 1.8)
-		return {"roll": true, "damage": fall_dmg, "drop": drop}
+	var fall_dmg: float = clampf(8.0 + (drop - HURT_DROP) * 12.0, 8.0, 90.0)
+	if game != null:
+		game.damage_player(fall_dmg, null, "fall")
+	return {"roll": true, "damage": fall_dmg, "drop": drop}
+
+func _on_hill() -> bool:
+	return is_on_floor() and get_floor_normal().y < 0.94
 
 func trigger_roll() -> void:
 	if _roll_t > 0.0:
@@ -666,7 +717,7 @@ func trigger_roll() -> void:
 func fire_once() -> void:
 	if swimming:
 		return
-	if in_vehicle or hp <= 0.0 or is_rolling():
+	if in_vehicle or hp <= 0.0 or downed or is_rolling():
 		return
 	stop_emote()
 	reset_idle()
@@ -803,7 +854,7 @@ func fire_once() -> void:
 					parts.append("+%d %s" % [int(got[gk]), str((defs.get(str(gk), {"name": str(gk)}) as Dictionary)["name"])])
 				var dur_res: Dictionary = game.inventory.damage_tool(wid, 1)
 				if bool(dur_res.get("broken", false)) and game.hud != null:
-					game.hud.show_toast("انكسرت الأداة! اصنع واحدة جديدة من قائمة صناعة", 2.4)
+					game.hud.show_toast("انكسرت الأداة! اصنع واحدة جديدة من الشنطة ← الصناعة", 2.4)
 				elif game.hud != null:
 					game.hud.show_toast("  ".join(parts), 1.5)
 			if game.sfx != null:
@@ -907,7 +958,12 @@ func _physics_process(delta: float) -> void:
 		if _swing_t >= _swing_dur:
 			_swing_t = 0.0
 	if _reload_t > 0.0:
+		var was: float = 1.0 - _reload_t / _reload_total
 		_reload_t -= delta
+		var now: float = 1.0 - _reload_t / _reload_total
+		for ev in _reload_events:
+			if was < float(ev[0]) and now >= float(ev[0]) and game != null and game.sfx != null:
+				game.sfx.play(str(ev[1]), -3.0, 0.04)
 		if _reload_t <= 0.0:
 			var w: Dictionary = current_weapon()
 			var need: int = int(w["mag"]) - int(w["cur"])
@@ -997,7 +1053,7 @@ func _physics_process(delta: float) -> void:
 		if swimming:
 			spd = 4.6 if want_sprint else 3.0
 		if prone:
-			spd = 1.3
+			spd = 0.75 if downed else 1.3
 		var fwd_vec := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
 		var right_vec := Vector3(cos(_yaw), 0.0, -sin(_yaw))
 		var wish: Vector3 = right_vec * eff_move.x + fwd_vec * (-eff_move.y)
@@ -1013,7 +1069,9 @@ func _physics_process(delta: float) -> void:
 	elif is_on_floor():
 		if _was_airborne:
 			_land_dip = clampf((_air_peak_y - global_position.y) * 0.09, 0.03, 0.30)
-			evaluate_landing(_air_start_y, global_position.y)
+			var landed: Dictionary = evaluate_landing(_air_start_y, global_position.y)
+			if not landed.roll and _air_peak_y - _air_start_y > 0.5 and _on_hill() and randf() < TRIP_CHANCE:
+				trigger_roll()
 			_was_airborne = false
 		_air_start_y = global_position.y
 		_air_peak_y = global_position.y
@@ -1055,6 +1113,8 @@ func _physics_process(delta: float) -> void:
 	# 10-Second Idle Weapon Inspection Timer In-Game + Biome Surface Footsteps!
 	var h_spd: float = Vector2(velocity.x, velocity.z).length()
 	_noise_cd -= delta
+	if want_sprint and h_spd > 6.0 and _on_hill() and randf() < TRIP_CHANCE * delta:
+		trigger_roll() # caught a foot on the slope
 	if want_sprint and h_spd > 6.0 and is_on_floor() and _noise_cd <= 0.0:
 		_noise_cd = 0.4
 		game.emit_noise(global_position, 16.0)
@@ -1112,13 +1172,17 @@ func _physics_process(delta: float) -> void:
 			rig.ext_phase = _bob_phase
 			rig.move_local = move_local
 			rig.guard = _guard_t > 0.0
-			rig.pose_prone = prone
+			rig.reload_shells = _reload_shells
+			rig.pose_prone = prone and not downed
 
 	if _tp_rig != null:
 		# Prone or swimming: lay the whole body face-down, centred over the capsule.
 		var lay: float = minf(1.0, delta * 8.0)
 		var flat: float = -PI * 0.5 if prone else 0.0
 		var off: Vector3 = Vector3(0.0, 0.22, 0.85) if prone else Vector3.ZERO
+		if downed: # flat on his back
+			flat = PI * 0.5
+			off = Vector3(0.0, 0.22, -0.90)
 		if swimming:
 			# Upright treading when still; stretched out along the stroke when
 			# moving, tipping up or down with the dive.

@@ -125,8 +125,11 @@ func height(x: float, z: float) -> float:
 		var dx: float = x - s.x
 		var dz: float = z - s.z
 		var d: float = sqrt(dx * dx + dz * dz)
-		if d < s.r + 10.0:
-			h = lerpf(s.h, h, smoothstep(s.r, s.r + 10.0, d))
+		# A forecourt is wider than its clearing, so it levels further out.
+		var flat: float = s.get("flat", s.r)
+		var blend: float = s.get("blend", 10.0)
+		if d < flat + blend:
+			h = lerpf(s.h, h, smoothstep(flat, flat + blend, d))
 	if pad:
 		var pd: float = Vector2(x, z).distance_to(PAD_AT)
 		if pd < 46.0:
@@ -165,6 +168,8 @@ func _try_add(px: float, pz: float, rot: float, type: String, r: float) -> bool:
 	if h < WATER + 2.2 or h > 42.0:
 		return false
 	sites.append({"x": px, "z": pz, "rot": rot, "type": type, "r": r, "h": h + 0.15})
+	if type == "station":
+		sites[-1].merge({"flat": 16.0, "blend": 8.0})
 	clear_zones.append({"x": px, "z": pz, "r": r + 2.5})
 	return true
 

@@ -20,6 +20,14 @@ var _ptr_finger: int = -1
 var _ptr_mode: String = ""
 var _ptr_last: Vector2 = Vector2.ZERO
 var _pressed_btn: Dictionary = {}
+var _ptr_start: Vector2 = Vector2.ZERO
+
+# Bag screen state, kept across rebuilds.
+var bag_sel: String = ""
+var bag_note: String = ""
+var bag_yaw: float = 0.35
+var spin_area: Control = null
+var _bag: BagView = null
 
 func setup(g) -> void:
 	game = g
@@ -43,6 +51,7 @@ func open_tab(tab_id: String = "craft") -> void:
 	if _root == null or not is_instance_valid(_root):
 		return
 	active_tab = tab_id
+	bag_note = ""
 	is_open_flag = true
 	visible = true
 	_ptr_finger = -1
@@ -63,6 +72,20 @@ func close_ui() -> void:
 	_btns.clear()
 	_scroll_clip = null
 	_scroll_content = null
+	spin_area = null
+	_bag = null
+
+func refresh_bag() -> void:
+	var y := _scroll_y
+	_rebuild()
+	_scroll_to(y)
+
+func _scroll_to(y: float) -> void:
+	if _scroll_content == null or _scroll_clip == null:
+		return
+	_scroll_max = maxf(0.0, _scroll_content.custom_minimum_size.y - _scroll_clip.size.y)
+	_scroll_y = clampf(y, 0.0, _scroll_max)
+	_scroll_content.position.y = -_scroll_y
 
 func _mk_style(bg: Color, border_col: Color, radius: int = 12, bw: int = 2) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -116,6 +139,10 @@ func _rebuild() -> void:
 		ch.queue_free()
 	_btns.clear()
 	_scroll_y = 0.0
+	_scroll_clip = null
+	_scroll_content = null
+	spin_area = null
+	_bag = null
 
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -135,7 +162,7 @@ func _rebuild() -> void:
 
 	var tabs: Array[Array] = [
 		["craft", "الصناعة", "hammer"],
-		["bag", "الحقيبة والعلاج", "backpack"],
+		["bag", "الشنطة", "backpack"],
 		["trader", "التاجر", "coin"],
 	]
 	var tx: float = -16.0
@@ -149,6 +176,13 @@ func _rebuild() -> void:
 		tx -= 190.0
 
 	var inv: SurvivalInventory = game.inventory if game != null else null
+	if active_tab == "bag" and inv != null:
+		_bag = BagView.new()
+		card.add_child(_bag)
+		_bag.position = Vector2(12.0, 72.0)
+		var view: Vector2 = get_viewport().get_visible_rect().size
+		_bag.setup(self, game, view - Vector2(52.0 + 24.0, 36.0 + 84.0))
+		return
 	var coins_lbl := Label.new()
 	coins_lbl.text = "الذهب: %d  •  خشب: %d  •  حجر: %d  •  خردة: %d  •  حديد: %d" % [
 		inv.coins if inv != null else 0,
@@ -231,56 +265,6 @@ func _rebuild() -> void:
 						_rebuild(), 10)
 			y += 74.0
 
-	elif active_tab == "bag":
-		for iid in inv.items.keys():
-			var cnt: int = inv.count(str(iid))
-			if cnt <= 0:
-				continue
-			var def: Dictionary = defs.get(str(iid), {"name": str(iid), "icon": "crate", "type": "res"})
-			var itype: String = str(def.get("type", "res"))
-			var row := Panel.new()
-			row.anchor_left = 0.0; row.anchor_right = 1.0; row.offset_left = 4; row.offset_right = -4; row.offset_top = y; row.offset_bottom = y + 60
-			row.add_theme_stylebox_override("panel", _mk_style(Color(0.09, 0.13, 0.20, 0.94), Color(0.32, 0.44, 0.58, 0.55), 12, 2))
-			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			_scroll_content.add_child(row)
-
-			var ic := TextureRect.new()
-			var ic_tex := IconGen.get_icon(str(def.get("icon", "crate")))
-			if ic_tex != null: ic.texture = ic_tex
-			ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			ic.anchor_left = 1.0; ic.anchor_right = 1.0; ic.offset_left = -54; ic.offset_right = -14; ic.offset_top = 10; ic.offset_bottom = 50
-			ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			row.add_child(ic)
-
-			var dur_txt: String = ""
-			var cur_d: int = inv.get_durability(str(iid))
-			var max_d: int = inv.get_max_durability(str(iid))
-			if max_d > 0:
-				dur_txt = "  •  المتانة: %d/%d" % [cur_d, max_d]
-
-			var lbl := Label.new()
-			lbl.text = "%s  ×%d%s" % [str(def["name"]), cnt, dur_txt]
-			lbl.anchor_left = 0.0; lbl.anchor_right = 1.0; lbl.offset_left = 160; lbl.offset_right = -64; lbl.offset_top = 12; lbl.offset_bottom = 48
-			lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			lbl.add_theme_font_size_override("font_size", 17)
-			row.add_child(lbl)
-
-			var item_key: String = str(iid)
-			if itype == "food" or itype == "med":
-				_add_btn(row, "use_" + item_key, "استعمال", "heart" if itype == "med" else "food", [0.0, 0.5, 0.0, 0.5], [12, -20, 146, 20],
-					Color(0.16, 0.60, 0.34, 0.96), Color(0.50, 1.0, 0.66, 0.92), 15,
-					func():
-						if game != null and game.consume_item(item_key):
-							_rebuild(), 10)
-			elif itype == "gun" or itype == "tool":
-				_add_btn(row, "eq_" + item_key, "تجهيز", "", [0.0, 0.5, 0.0, 0.5], [12, -20, 146, 20],
-					Color(0.86, 0.44, 0.10, 0.96), Color(1.0, 0.84, 0.35, 0.92), 15,
-					func():
-						if game != null:
-							game.equip_survival_weapon(item_key)
-							close_ui(), 10)
-			y += 66.0
-
 	elif active_tab == "trader":
 		for off in SurvivalInventory.get_trader_offers():
 			var mode: String = str(off["mode"])
@@ -326,11 +310,14 @@ func _hit_btn(pos: Vector2) -> Dictionary:
 	for i in range(_btns.size() - 1, -1, -1):
 		var b: Dictionary = _btns[i]
 		var nd: Control = b["node"]
+		if is_instance_valid(nd) and _scroll_content != null and _scroll_content.is_ancestor_of(nd) and not _scroll_clip.get_global_rect().has_point(pos):
+			continue
 		if is_instance_valid(nd) and nd.is_visible_in_tree() and nd.get_global_rect().has_point(pos):
 			return b
 	return {}
 
 func _begin(idx: int, pos: Vector2) -> void:
+	_ptr_start = pos
 	var b: Dictionary = _hit_btn(pos)
 	if not b.is_empty():
 		_ptr_finger = idx; _ptr_mode = "btn"; _pressed_btn = b
@@ -338,9 +325,23 @@ func _begin(idx: int, pos: Vector2) -> void:
 		return
 	if _scroll_clip != null and _scroll_clip.get_global_rect().has_point(pos):
 		_ptr_finger = idx; _ptr_mode = "scroll"; _ptr_last = pos
+	elif spin_area != null and spin_area.get_global_rect().has_point(pos):
+		_ptr_finger = idx; _ptr_mode = "spin"; _ptr_last = pos
 
 func _move(idx: int, pos: Vector2) -> void:
-	if idx != _ptr_finger or _ptr_mode != "scroll" or _scroll_content == null:
+	if idx != _ptr_finger:
+		return
+	if _ptr_mode == "spin" and _bag != null:
+		_bag.spin(pos.x - _ptr_last.x)
+		_ptr_last = pos
+		return
+	# A drag that starts on a button inside a list scrolls it instead.
+	if _ptr_mode == "btn" and _scroll_clip != null and _scroll_clip.get_global_rect().has_point(_ptr_start) and absf(pos.y - _ptr_start.y) > 14.0:
+		(_pressed_btn["node"] as Panel).add_theme_stylebox_override("panel", _pressed_btn["sb_idle"])
+		_pressed_btn = {}
+		_ptr_mode = "scroll"
+		_ptr_last = _ptr_start
+	if _ptr_mode != "scroll" or _scroll_content == null:
 		return
 	var rel: float = pos.y - _ptr_last.y
 	_ptr_last = pos

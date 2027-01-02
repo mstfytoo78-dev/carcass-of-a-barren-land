@@ -1,7 +1,7 @@
 extends Node3D
 class_name ZombieGame
 
-# Zombie Dayjur v1.8.2.H — Main Coordinator (Godot 4.4 + Native Jolt Physics)
+# Zombie Dayjur v1.8.2.I — Main Coordinator (Godot 4.4 + Native Jolt Physics)
 # Orchestrates:
 # - Huge 1000x1000m Multi-Biome Open World (Mountains, Hills, Forest, Snow, Desert, Lakes, Highways,
 #   Gas Station, Trader, Enterable Houses, Mega Towers, Military Camp, 5 Underground Caves, Wildlife)
@@ -106,6 +106,7 @@ var deaths: int = 0 # times the zombies got me, per world
 var voice: VoiceChat = null
 var squad: SquadPlay = null
 var santa: SantaEvent = null
+var hose: FuelHose = null
 var wave: int = 1
 var day_num: int = 1
 var physics_engine_name: String = "Jolt Physics"
@@ -117,6 +118,10 @@ var _ragdolls: Array[ZombieRagdoll] = []
 var _spawn_timer: float = 2.0
 var _noise_events: Array = [] # {"pos": Vector3, "r": radius, "t": age}
 var _regen_delay: float = 0.0
+var body := BodyState.new()
+var _last_hurt: String = ""
+var _down_killer: ZombieAI = null
+var _alone_t: float = 0.0 # downed with nobody left to help
 var _autosave_t: float = 0.0
 var _time_of_day: float = 0.20 # Starts bright morning ~08:48!
 
@@ -129,6 +134,8 @@ func _ready() -> void:
 	world_saves = WorldSaveManager.new()
 	inventory = SurvivalInventory.new()
 	inventory.changed.connect(_queue_loadout_sync)
+	inventory.changed.connect(func(): body.check(inventory))
+	body.changed.connect(_show_armor)
 	inv = Inventory.new(inventory)
 
 	cloud = CloudServices.new()
@@ -178,6 +185,9 @@ func _ready() -> void:
 	santa = SantaEvent.new()
 	add_child(santa)
 	santa.setup(self)
+	hose = FuelHose.new()
+	add_child(hose)
+	hose.setup(self)
 
 	lobby = LobbyManager.new()
 	add_child(lobby)
@@ -516,6 +526,10 @@ func clean_memory_now() -> void:
 		hud.show_toast("تم تنظيف الذاكرة المؤقتة وتحسين السلاسة!", 2.2)
 
 func _clear_entities() -> void:
+	if player != null and player.downed:
+		player.get_up(player.hp)
+	if hose != null:
+		hose.release()
 	for z in _zombies:
 		if is_instance_valid(z): z.queue_free()
 	_zombies.clear()
@@ -566,6 +580,7 @@ func enter_world(world_id: String) -> void:
 			if not inventory.has(id):
 				inventory.add(id, 1)
 		active_world["loadout_v"] = 2
+	body.load_dict(active_world.get("body", null), inventory)
 	if world_map != null:
 		world_map.has_waypoint = false
 		world_map.load_saved_places(active_world.get("saved_places", []))
@@ -639,6 +654,7 @@ func save_current_world() -> void:
 	active_world["day"] = day_num
 	active_world["time_of_day"] = _time_of_day
 	active_world["inventory"] = inventory.to_dict()
+	active_world["body"] = body.to_dict()
 	if world_map != null:
 		active_world["saved_places"] = world_map.get_saved_places_data()
 	if player != null:
@@ -798,6 +814,8 @@ func craft_item(recipe: Dictionary) -> bool:
 
 func consume_item(item_id: String) -> bool:
 	var defs: Dictionary = SurvivalInventory.get_item_defs()
+	if player != null and player.downed:
+		return false
 	if not defs.has(item_id) or not inventory.has(item_id):
 		return false
 	var d: Dictionary = defs[item_id]
@@ -808,11 +826,64 @@ func consume_item(item_id: String) -> bool:
 		player.thirst = clampf(player.thirst + float(d.get("water", 0.0)), 0.0, 100.0)
 		player.hp = clampf(player.hp + float(d.get("heal", 0.0)), 0.0, player.max_hp)
 		player.stamina = clampf(player.stamina + float(d.get("stamina", 0.0)), 0.0, 100.0)
+	if str(d.get("type", "")) == "med" or d.has("heal"):
+		body.heal(item_id)
 	if sfx != null:
 		sfx.play("drink" if float(d.get("water", 0.0)) > 20.0 else "eat", -4.0)
 	if hud != null:
 		hud.show_toast("استعملت: %s" % str(d["name"]), 1.8)
 	return true
+
+# One action per item from the bag. Returns what to tell the player, "" for nothing.
+func use_item(item_id: String) -> String:
+	if player == null or player.downed or not inventory.has(item_id):
+		return ""
+	var d: Dictionary = SurvivalInventory.get_item_defs().get(item_id, {})
+	match str(d.get("type", "")):
+		"food", "med":
+			consume_item(item_id)
+			return "استعملت: %s" % str(d["name"])
+		"armor":
+			if str(body.worn[d["slot"]]) == item_id:
+				body.take_off(str(d["slot"]))
+				return "نزعت: %s" % str(d["name"])
+			body.wear(item_id, inventory)
+			if sfx != null: sfx.play("latch", -2.0)
+			return "لبست: %s" % str(d["name"])
+		"gun", "tool":
+			equip_survival_weapon(item_id)
+		"place":
+			if world == null or world.structures == null or player.weapon_index("hammer") < 0:
+				return "تحتاج مطرقة البناء حتى تضعه"
+			world.structures.sel_place = item_id
+			player.toggle_build_mode()
+		_:
+			if item_id == "fuel" or item_id == "repair_kit":
+				return _use_on_car(item_id)
+	return ""
+
+func _use_on_car(item_id: String) -> String:
+	var car: TacticalVehicle = null
+	for v in vehicles:
+		if v.visible and v.global_position.distance_to(player.global_position) < 6.0:
+			if car == null or v.global_position.distance_to(player.global_position) < car.global_position.distance_to(player.global_position):
+				car = v
+	if car == null:
+		return "وقّف يم السيارة أول"
+	var fuel := item_id == "fuel"
+	if (car.fuel >= 99.0) if fuel else (car.hp >= car.max_hp - 1.0):
+		return "التانكي مليان" if fuel else "السيارة سليمة"
+	inventory.remove(item_id, 1)
+	if fuel:
+		car.refuel(35.0)
+	else:
+		car.repair()
+	if sfx != null: sfx.play("fuel" if fuel else "latch", -2.0)
+	return "البنزين: %d%%" % int(car.fuel) if fuel else "صلّحت السيارة: %d%%" % int(car.hp * 100.0 / car.max_hp)
+
+func _show_armor() -> void:
+	if player != null:
+		player.set_armor(body.tier("head"), body.tier("body"))
 
 func equip_survival_weapon(wep_id: String) -> void:
 	if player == null:
@@ -895,6 +966,12 @@ func return_to_lobby() -> void:
 func _place_fleet(near: Vector3) -> void:
 	var saved: Variant = active_world.get("fleet", {})
 	var lot: Array[float] = [-9.0, -5.0, 4.5, 8.5, 12.5]
+	# Cars sit at random places along the roads. Seeded by the world, so every
+	# phone in a squad room finds them in the same spots.
+	var scatter: bool = not bool(active_world.get("fleet_scattered", false))
+	var road_rng := RandomNumberGenerator.new()
+	road_rng.seed = int(active_world.get("seed", 0)) + 4271
+	var taken: Array = []
 	for i in vehicles.size():
 		var car: TacticalVehicle = vehicles[i]
 		var pos := Vector3(world.spawn_pos.x + lot[i], 0.0, world.spawn_pos.z + 7.0)
@@ -904,14 +981,73 @@ func _place_fleet(near: Vector3) -> void:
 		pos = _level_spot(pos, i)
 		car.fuel = float(active_world.get("vehicle_fuel", 100.0)) if car.variant == "jeep" else 100.0
 		car.hp = car.max_hp
+		var spot: Variant = random_road_spot(road_rng, taken, 90.0) if scatter else null
+		if spot != null:
+			pos = spot.pos
+			yaw = spot.yaw
 		if saved is Dictionary and (saved as Dictionary).has(car.variant):
 			var d: Dictionary = saved[car.variant]
-			pos = Vector3(float(d["x"]), float(d["y"]) + 0.15, float(d["z"]))
-			yaw = float(d.get("yaw", 0.0))
+			if not scatter:
+				pos = Vector3(float(d["x"]), float(d["y"]) + 0.15, float(d["z"]))
+				yaw = float(d.get("yaw", 0.0))
 			car.fuel = float(d.get("fuel", 100.0))
 			car.hp = float(d.get("hp", car.max_hp))
+		taken.append(Vector2(pos.x, pos.z))
 		car.park(Transform3D(Basis(Vector3.UP, yaw), pos))
 		car.visible = true
+	active_world["fleet_scattered"] = true
+
+# A dry, gentle spot on one of the roads, at least min_sep from each point in
+# taken. Returns {"pos", "yaw"} or null.
+func random_road_spot(rng: RandomNumberGenerator, taken: Array, min_sep: float) -> Variant:
+	var pts: Array = world.terrain.road_points
+	if pts.is_empty():
+		return null
+	for attempt in 80:
+		var rp: Dictionary = pts[rng.randi() % pts.size()]
+		var side: float = 2.3 if rng.randf() < 0.5 else -2.3
+		var x: float = float(rp.x) + float(rp.nx) * side
+		var z: float = float(rp.z) + float(rp.nz) * side
+		var h: float = world.get_terrain_height(x, z)
+		if h < WorldBuilder.WATER_Y + 0.8 or world.terrain.slope(x, z) > 0.22:
+			continue
+		var free := true
+		for t in taken:
+			if Vector2(x, z).distance_to(t) < min_sep:
+				free = false
+				break
+		if free:
+			return {"pos": Vector3(x, h + 0.7, z), "yaw": float(rp.yaw) + (PI if side > 0.0 else 0.0)}
+	return null
+
+# Somewhere new to wake up: beside a road, dry, level and with nothing hungry
+# close by. Dying at the castle during the event puts you back at its gate.
+func _respawn_spot(died_at: Vector3) -> Vector3:
+	if santa != null and santa.blue_moon and santa.is_castle_ground(died_at):
+		var gate: Vector3 = SantaCastle.world_origin() + Vector3(0.0, 0.0, SantaCastle.GATE_Z + 14.0)
+		gate.y = world.get_terrain_height(gate.x, gate.z) + 0.5
+		return gate
+	var pts: Array = world.terrain.road_points
+	for attempt in 80:
+		if pts.is_empty():
+			break
+		var rp: Dictionary = pts[randi() % pts.size()]
+		var side: float = (1.0 if randf() < 0.5 else -1.0) * randf_range(8.0, 16.0)
+		var x: float = float(rp.x) + float(rp.nx) * side
+		var z: float = float(rp.z) + float(rp.nz) * side
+		var h: float = world.get_terrain_height(x, z)
+		if h < WorldBuilder.WATER_Y + 0.8 or world.terrain.slope(x, z) > 0.25:
+			continue
+		if Vector2(x - died_at.x, z - died_at.z).length() < 80.0:
+			continue
+		var blocked := false
+		for site in world.sites:
+			if Vector2(x - float(site.x), z - float(site.z)).length() < 15.0:
+				blocked = true
+				break
+		if not blocked:
+			return Vector3(x, h + 0.5, z)
+	return world.spawn_pos
 
 # Nearest dry, level patch to where a car wants to park, clear of the others.
 func _level_spot(want: Vector3, placed: int) -> Vector3:
@@ -1025,6 +1161,14 @@ func _grant_loot(loot: Dictionary, title: String) -> void:
 func action_interact() -> void:
 	if player == null or world == null:
 		return
+	if player.downed:
+		return
+	# A friend on the ground comes before everything else.
+	if squad != null and squad.interact():
+		return
+	# The nozzle goes first: cars are parked right next to the pumps.
+	if hose != null and hose.interact():
+		return
 	if in_vehicle or nearest_vehicle() != null:
 		toggle_vehicle()
 		return
@@ -1060,9 +1204,6 @@ func action_interact() -> void:
 			return
 		pump["t"] = WorldBuildings.CRATE_RESPAWN
 		inventory.add("fuel", 2)
-		for car in vehicles:
-			if car.global_position.distance_to(player.global_position) < 18.0:
-				car.refuel(100.0)
 		if sfx != null:
 			sfx.play("pickup", -3.0)
 		hud.show_toast("تمت تعبئة الوقود +2 جالون بنزين!", 2.2)
@@ -1113,28 +1254,58 @@ func get_target_position() -> Vector3:
 		return vehicle.global_position
 	return player.global_position
 
-func damage_player(amt: float, by: ZombieAI = null) -> void:
-	if not is_playing or in_vehicle or player.hp <= 0.0 or _dmg_invuln_t > 0.0:
+func damage_player(amt: float, by: ZombieAI = null, kind: String = "") -> void:
+	if not is_playing or in_vehicle or player.hp <= 0.0 or player.downed or _dmg_invuln_t > 0.0:
 		return
 	_dmg_invuln_t = 0.38
+	amt = body.hit(amt, inventory, kind)
+	_last_hurt = kind
 	player.hp = maxf(0.0, player.hp - amt)
 	_regen_delay = 5.0
 	player.add_shake(0.35)
 	if sfx != null: sfx.play("hurt", -4.0)
 	if player.hp <= 0.0:
-		is_playing = false
-		deaths += 1
-		save_current_world()
-		if is_instance_valid(by):
-			_play_death_scene(by)
+		# With a friend around you go down first; in water you just drown.
+		if squad != null and squad.can_rescue_me() and not player.swimming:
+			_down_killer = by
+			if crafting_ui != null and crafting_ui.is_open_flag:
+				crafting_ui.close_ui()
+			player.go_down()
+			squad.call_for_help()
 		else:
-			hud.show_death(true)
+			_die(by)
+
+func _die(by: ZombieAI) -> void:
+	var was_down: bool = player.downed
+	player.downed = false
+	player.hp = 0.0
+	is_playing = false
+	deaths += 1
+	save_current_world()
+	if crafting_ui != null and crafting_ui.is_open_flag:
+		crafting_ui.close_ui()
+	_play_death_scene(by if is_instance_valid(by) else null, was_down)
+
+# Bleeding out, or choosing not to wait any longer.
+func give_up() -> void:
+	if player == null or not player.downed:
+		return
+	_die(_down_killer if is_instance_valid(_down_killer) else null)
+
+func _tick_downed(delta: float) -> void:
+	_alone_t = 0.0 if squad.can_rescue_me() else _alone_t + delta
+	if not squad.being_revived():
+		player.down_t -= delta
+	if player.down_t <= 0.0 or _alone_t > 4.0:
+		give_up()
 
 func respawn_player() -> void:
 	_end_death_scene()
+	var died_at: Vector3 = map_position()
 	if in_cave:
 		_leave_cave(true)
 	player.hp = player.max_hp
+	body.wounds.clear()
 	player.hunger = 90.0
 	player.thirst = 90.0
 	player.stamina = 100.0
@@ -1146,7 +1317,13 @@ func respawn_player() -> void:
 	in_vehicle = false
 	vehicle.set_occupied(false)
 	player.set_in_vehicle(false)
-	player.teleport_to(world.spawn_pos)
+	var wake: Vector3 = _respawn_spot(died_at)
+	player.teleport_to(wake)
+	for i in range(_zombies.size() - 1, -1, -1):
+		var z: ZombieAI = _zombies[i]
+		if is_instance_valid(z) and z.global_position.distance_to(wake) < 40.0:
+			_zombies.remove_at(i)
+			z.queue_free()
 	player.camera.current = true
 	is_playing = true
 	hud.show_death(false)
@@ -1316,9 +1493,13 @@ func _process(delta: float) -> void:
 		_autosave_t = 0.0
 		save_current_world()
 
+	if is_playing and player.downed:
+		_tick_downed(delta)
+	if _regen_delay <= 0.0:
+		body.tick(delta)
 	if _regen_delay > 0.0:
 		_regen_delay -= delta
-	elif player.hp > 0.0 and player.hp < player.max_hp and player.hunger > 45.0 and player.thirst > 45.0:
+	elif player.hp > 0.0 and not player.downed and player.hp < player.max_hp and player.hunger > 45.0 and player.thirst > 45.0:
 		player.hp = minf(player.max_hp, player.hp + delta * 2.2)
 
 	if settings.ram_relief:
@@ -1481,12 +1662,12 @@ func _drop_cave() -> void:
 		cave.queue_free()
 	cave = null
 
-func _play_death_scene(killer: ZombieAI) -> void:
+func _play_death_scene(killer: ZombieAI, was_down: bool = false) -> void:
 	_end_death_scene()
 	death_scene = DeathScene.new()
 	add_child(death_scene)
 	hud.hide_for_cinematic()
-	death_scene.begin(self, killer)
+	death_scene.begin(self, killer, _last_hurt, was_down)
 
 func _end_death_scene() -> void:
 	if is_instance_valid(death_scene):
@@ -1503,7 +1684,7 @@ func _assert_test(cond: bool, msg: String) -> bool:
 	return true
 
 func _run_selftest() -> void:
-	print("=== SELFTEST START (v1.8.2.H Stage B — 1000m Multi-Biome Open World, World Map, Survival, 6-Tab Settings & Jolt HeightMap) ===")
+	print("=== SELFTEST START (v1.8.2.I Stage B — 1000m Multi-Biome Open World, World Map, Survival, 6-Tab Settings & Jolt HeightMap) ===")
 	await get_tree().process_frame
 	await get_tree().process_frame
 

@@ -119,16 +119,18 @@ jobs:
           sed -i "s|^keystore/release_user=.*|keystore/release_user=\"${KS_ALIAS}\"|" godot/export_presets.cfg
           sed -i "s|^keystore/release_password=.*|keystore/release_password=\"${KS_PASS}\"|" godot/export_presets.cfg
 
-      - name: Import Godot project assets, verify all 26 scripts & run headless self-test
+      - name: Import Godot project assets, verify all 28 scripts & run headless self-test
         run: |
           /tmp/godot-cache/godot --headless --path godot --import
-          echo "=== Verifying script compilation (26 GDScript modules) ==="
+          echo "=== Verifying script compilation (28 GDScript modules) ==="
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/game_data.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/icon_gen.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/settings_data.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/profile.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/world_save.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/survival_data.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/body_state.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/bag_view.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/cloud_services.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/sfx_gen.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/weapon_factory.gd
@@ -149,6 +151,8 @@ jobs:
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/santa/santa_boss.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/santa/santa_sleigh.gd
           /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/santa/santa_event.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/fuel_hose.gd
+          /tmp/godot-cache/godot --headless --path godot --check-only --script res://scripts/reload_anim.gd
 
           echo "=== Running automated headless runtime self-test ==="
           set -o pipefail
@@ -161,7 +165,7 @@ jobs:
 
       - name: Export signed Release Android APK (ARM64 + Jolt Physics)
         run: |
-          TAG_CLEAN="${GITHUB_REF_NAME:-v1.8.2.H}"
+          TAG_CLEAN="${GITHUB_REF_NAME:-v1.8.2.I}"
           APK_OUT="ZombieDayjur-${TAG_CLEAN}.apk"
           /tmp/godot-cache/godot --headless --path godot --export-release "Android" "${GITHUB_WORKSPACE}/${APK_OUT}"
           ls -lh "${APK_OUT}"
@@ -192,8 +196,11 @@ jobs:
             نسخة أندرويد أصلية (Native ARM64 APK) بمحرك **Godot 4.4 + Jolt Physics**.
 
             ### الجديد
-            - حدث رأس السنة (يوم 1/1 فقط): القمر الأزرق، وسانتا كلوز يوصل على زلاجته لقلعته شمال الخارطة، وقتال بالسيف وهدية.
-            - توسيع الخارطة: ممر جبلي وقلعة عملاقة.
-            - مقاعد السيارة: المحجوز يبين غامق، واختيار مقعد الراكب صار يشتغل، وانحذف زر الهجوم الزايد.
-            - إصلاح الفأس والأسلحة اليدوية بالمنظور الثالث.
-            - الزومبي: يطلعون من تحت الأرض وبعيد، قليلين بالنهار، ويفتشون عنك ويصعدون الدرج.
+            - الشنطة صارت مثل ألعاب الباتل رويال: جسمك وإصاباته باليسار، وأغراضك باليمين وكل غرض إله شرح.
+            - خوذة ودرع (مستويين) تلبسهم، يقللون الضرر ويظهرون على جسمك، وتلگاهم بالصناديق والتاجر والصناعة.
+            - كل سلاح إله حركة تعبئة خاصة: يطلع المخزن ويبدّله ويسحب، مع الأصوات.
+            - صديقك يسقط وما يموت فوراً: اسعفه بحقيبة إسعاف أو ضمادة.
+            - مشهد موت أحسن: هجمة، انهيار الجسم، السلاح يطير، وكاميرا سينمائية.
+            - خرطوم البنزين بمحطات الوقود: دخّله بفتحة وقود السيارة.
+            - السيارات بأماكن عشوائية على الشوارع، وترسبن بمكان عشوائي بعد الموت.
+            - ضرر السقوط من المكان العالي جداً فقط، وتعثّر نادر جداً.

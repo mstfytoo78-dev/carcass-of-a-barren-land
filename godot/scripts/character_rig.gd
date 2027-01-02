@@ -13,6 +13,11 @@ const ARM_L1: float = 0.30
 const ARM_L2: float = 0.29
 const FP_ARM_L1: float = 0.36
 const FP_ARM_L2: float = 0.36
+# Where fresh magazines and arrows come from, in arm space.
+const POUCH_3P := Vector3(-0.24, 0.02, -0.08)
+const POUCH_FP := Vector3(-0.30, -0.52, -0.34)
+const QUIVER_3P := Vector3(0.20, 0.70, 0.16)
+const QUIVER_FP := Vector3(0.36, -0.18, 0.05)
 
 var fp_mode: bool = false
 var lobby_mode: bool = false
@@ -67,6 +72,7 @@ var sprinting: bool = false
 var guard: bool = false
 var move_local: Vector2 = Vector2(0.0, 1.0) # x right, y forward
 var ext_phase: float = -1.0
+var reload_shells: int = 6 # rounds being fed, for the shotgun
 var _run_b: float = 0.0
 var _prone_b: float = 0.0
 
@@ -321,6 +327,106 @@ func _build_fp_arms() -> void:
 	_weapon_pivot.rotation_order = EULER_ORDER_YXZ
 	add_child(_weapon_pivot)
 
+var _armor_nodes: Array[Node3D] = []
+var _armor := Vector2i.ZERO
+
+# Worn helmet and vest sit over the outfit; tier 0 means none.
+func set_armor(head_tier: int, body_tier: int) -> void:
+	if fp_mode or _head == null or _armor == Vector2i(head_tier, body_tier):
+		return
+	_armor = Vector2i(head_tier, body_tier)
+	for n in _armor_nodes:
+		if is_instance_valid(n):
+			n.get_parent().remove_child(n)
+			n.queue_free()
+	_armor_nodes.clear()
+	if head_tier > 0:
+		var h := _armor_root(_head)
+		var m := _mk_mat(Color(0.31, 0.36, 0.17) if head_tier == 1 else Color(0.13, 0.15, 0.19), 0.55, 0.15)
+		_add_box(h, Vector3(0.345, 0.170, 0.355), Vector3(0.0, 0.270, 0.006), m)
+		_add_box(h, Vector3(0.290, 0.065, 0.300), Vector3(0.0, 0.378, 0.006), m)
+		_add_box(h, Vector3(0.370, 0.044, 0.384), Vector3(0.0, 0.198, 0.006), _mat_gear)
+		if head_tier >= 2:
+			for side in [-1.0, 1.0]:
+				_add_box(h, Vector3(0.040, 0.170, 0.210), Vector3(side * 0.182, 0.120, 0.040), m)
+			_add_box(h, Vector3(0.330, 0.170, 0.050), Vector3(0.0, 0.110, 0.168), m)
+			var glass := _mk_mat(Color(0.35, 0.62, 0.78), 0.15, 0.3)
+			glass.albedo_color.a = 0.45
+			glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			_add_box(h, Vector3(0.300, 0.150, 0.014), Vector3(0.0, 0.112, -0.188), glass, Vector3.ZERO, false)
+	if body_tier > 0:
+		var b := _armor_root(_torso)
+		var m := _mk_mat(Color(0.35, 0.33, 0.18) if body_tier == 1 else Color(0.14, 0.16, 0.20), 0.65, 0.12)
+		var trim := _mk_mat(Color(0.47, 0.44, 0.27) if body_tier == 1 else Color(0.27, 0.30, 0.36), 0.6, 0.2)
+		_add_box(b, Vector3(0.390, 0.210, 0.060), Vector3(0.0, 0.420, -0.196), m)
+		_add_box(b, Vector3(0.300, 0.034, 0.066), Vector3(0.0, 0.462, -0.198), trim)
+		for side in [-1.0, 1.0]:
+			_add_box(b, Vector3(0.105, 0.075, 0.310), Vector3(side * 0.150, 0.592, 0.0), m)
+			_add_box(b, Vector3(0.048, 0.270, 0.270), Vector3(side * 0.262, 0.230, 0.0), m)
+		if body_tier >= 2:
+			_add_box(b, Vector3(0.430, 0.250, 0.075), Vector3(0.0, 0.200, -0.212), m)
+			_add_box(b, Vector3(0.340, 0.040, 0.082), Vector3(0.0, 0.205, -0.214), trim)
+			_add_cyl(b, 0.135, 0.165, 0.080, Vector3(0.0, 0.615, 0.0), m)
+			for sh in [[_shoulder_l, -1.0], [_shoulder_r, 1.0]]:
+				var pad := _armor_root(sh[0])
+				_add_box(pad, Vector3(0.225, 0.120, 0.235), Vector3(float(sh[1]) * 0.028, -0.015, 0.0), m)
+				_add_box(pad, Vector3(0.235, 0.030, 0.245), Vector3(float(sh[1]) * 0.028, -0.080, 0.0), trim)
+
+func _armor_root(parent: Node3D) -> Node3D:
+	var n := Node3D.new()
+	parent.add_child(n)
+	_armor_nodes.append(n)
+	return n
+
+# Reddens the hurt parts, for the body view in the bag.
+func tint_wounds(wounds: Dictionary) -> void:
+	var roots := {"head": [_head], "torso": [_torso], "arm_l": [_shoulder_l], "arm_r": [_shoulder_r], "leg_l": [_leg_l], "leg_r": [_leg_r]}
+	var others: Array = [_head, _shoulder_l, _shoulder_r, _weapon_pivot]
+	for part in roots:
+		var s := clampf(float(wounds.get(part, 0.0)) / 100.0, 0.0, 1.0)
+		var mat: StandardMaterial3D = null
+		if s > 0.0:
+			mat = StandardMaterial3D.new()
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			var c := Color(1.0, 0.72, 0.05).lerp(Color(1.0, 0.05, 0.03), clampf(s * 1.6, 0.0, 1.0))
+			c.a = 0.20 + 0.32 * s
+			mat.albedo_color = c
+		_overlay(roots[part][0], mat, others if part == "torso" else [])
+
+func _overlay(n: Node, mat: Material, skip: Array) -> void:
+	if n is MeshInstance3D:
+		(n as MeshInstance3D).material_overlay = mat
+	for c in n.get_children():
+		if not skip.has(c):
+			_overlay(c, mat, skip)
+
+func joints() -> Array:
+	return [_roll_pivot, _body, _torso, _head, _shoulder_l, _forearm_l, _shoulder_r, _forearm_r, _leg_l, _shin_l, _leg_r, _shin_r]
+
+# Going down: the knees give first (buckle), then the body sprawls (flat), both
+# 0..1. side picks which way the head rolls and which arm ends up flung out.
+func collapse_pose(buckle: float, flat: float, side: float) -> void:
+	_roll_pivot.position = Vector3(0.0, 0.90, 0.0)
+	_roll_pivot.rotation = Vector3.ZERO
+	var k := buckle * (1.0 - flat)
+	var air := sin(flat * PI)
+	_body.position = Vector3(0.0, -0.90 - 0.30 * k, 0.0)
+	_body.rotation = Vector3.ZERO
+	_leg_l.rotation = Vector3(0.95 * k + 0.05 * flat, 0.0, -0.17 * flat)
+	_shin_l.rotation = Vector3(-1.75 * k - 0.05 * flat, 0.0, 0.0)
+	_leg_r.rotation = Vector3(0.65 * k + 0.55 * flat, 0.0, 0.20 * flat)
+	_shin_r.rotation = Vector3(-1.40 * k - 1.10 * flat, 0.0, 0.0)
+	_torso.position = Vector3(0.0, 0.88, 0.0)
+	_torso.rotation = Vector3(0.30 * k, side * 0.20 * k, side * 0.14 * k)
+	_head.rotation = Vector3(0.45 * k + 0.12 * flat, side * 0.65 * flat, side * 0.15 * flat)
+	var wide := 1.45 if side > 0.0 else 0.55
+	var near := 0.55 if side > 0.0 else 1.45
+	_shoulder_l.rotation = Vector3(1.1 * k + 1.3 * air, 0.0, -(0.35 * k + wide * flat))
+	_shoulder_r.rotation = Vector3(0.7 * k + 1.1 * air, 0.0, 0.35 * k + near * flat)
+	_forearm_l.rotation = Vector3(0.7 * k + 0.25 * flat, 0.0, 0.0)
+	_forearm_r.rotation = Vector3(0.5 * k + 0.45 * flat, 0.0, 0.0)
+
 func apply_outfit(outfit_id: String) -> void:
 	var o: Dictionary = GameData.get_outfit(outfit_id)
 	current_outfit_id = str(o["id"])
@@ -349,6 +455,11 @@ func equip_weapon(wep_id: String) -> void:
 	if _weapon_pivot != null:
 		_weapon_visual = WeaponFactory.create_weapon_visual(current_weapon_id, not fp_mode)
 		_weapon_pivot.add_child(_weapon_visual)
+
+func _weapon_parts() -> Dictionary:
+	if _weapon_visual != null and _weapon_visual.has_meta("parts"):
+		return _weapon_visual.get_meta("parts")
+	return {}
 
 func get_muzzle_world_pos() -> Vector3:
 	var local_m: Vector3 = _sockets.get("muzzle", Vector3(0.0, 0.0, -0.5)) as Vector3
@@ -706,14 +817,13 @@ func _apply_weapon_pose_3p(
 			wrot = Vector3(0.0, 0.16, 0.0)
 		use_left_ik = true
 
-	# Reload tilt animation (in-game)
-	if reload_u > 0.0 and not lobby_mode:
-		var r_env: float = sin(reload_u * PI)
-		wpos.y -= 0.06 * r_env
-		wrot.x += 0.28 * r_env
-		wrot.z -= 0.32 * r_env
-		if use_left_ik:
-			mag_tap_blend = r_env
+	# Reload: this gun's own choreography.
+	var rl: Dictionary = ReloadAnim.sample(current_weapon_id, reload_u, reload_shells) if not lobby_mode else {}
+	if not rl.is_empty():
+		wpos += rl["pos"]
+		wrot += rl["rot"]
+		use_left_ik = true
+		use_carry_grip = false
 
 	# 10-Second Idle Inspection Fidgets (Lobby & In-Game!)
 	if inspect_u > 0.0:
@@ -822,6 +932,11 @@ func _apply_weapon_pose_3p(
 	var target_r: Vector3 = wep_xform * grip_r_local
 	var palm_r: Vector3 = (wep_basis * palm_r_local).normalized()
 	var pole_r := Vector3(0.75, -0.65, 0.55) if not use_carry_grip else Vector3(0.85, -0.65, -0.15)
+	var hand_l := Vector3.ZERO
+	if not rl.is_empty():
+		target_r = ReloadAnim.hand(current_weapon_id, "r", rl, _sockets, wep_xform, POUCH_3P, QUIVER_3P)
+		hand_l = ReloadAnim.hand(current_weapon_id, "l", rl, _sockets, wep_xform, POUCH_3P, QUIVER_3P)
+	ReloadAnim.pose_parts(_weapon_parts(), current_weapon_id, rl, wep_xform, hand_l)
 	_solve_arm_ik(_shoulder_r, _forearm_r, target_r, pole_r, palm_r, ARM_L1, ARM_L2)
 
 	# Left Hand IK (2-handed weapons) OR natural relaxed left arm (1-handed Pistol, Shoulder Sniper, Melee)
@@ -830,7 +945,7 @@ func _apply_weapon_pose_3p(
 		if mag_tap_blend > 0.01:
 			grip_l_local = grip_l_local.lerp(_sockets["mag"] as Vector3, mag_tap_blend)
 		var palm_l_local: Vector3 = _sockets["palm_l"] as Vector3
-		var target_l: Vector3 = wep_xform * grip_l_local
+		var target_l: Vector3 = wep_xform * grip_l_local if rl.is_empty() else hand_l
 		var palm_l: Vector3 = (wep_basis * palm_l_local).normalized()
 		_solve_arm_ik(_shoulder_l, _forearm_l, target_l, Vector3(-0.78, -0.65, 0.45), palm_l, ARM_L1, ARM_L2)
 	else:
@@ -918,12 +1033,13 @@ func update_fp_arms(
 		wpos = Vector3(0.22, -0.25, -0.34)
 		wrot = Vector3(0.0, 0.03, 0.0)
 
-	# Reload animation
-	if reload_u > 0.0:
-		var r_env: float = sin(reload_u * PI)
-		wpos.y -= 0.10 * r_env
-		wrot.x += 0.32 * r_env
-		wrot.z -= 0.36 * r_env
+	# Reload: brought up into view while the hands work.
+	var rl: Dictionary = ReloadAnim.sample(current_weapon_id, reload_u, reload_shells)
+	if not rl.is_empty():
+		var lift := clampf((rl["rot"] as Vector3).length() * 3.0, 0.0, 1.0)
+		wpos += Vector3(-0.11, 0.11, -0.09) * lift
+		wrot += (rl["rot"] as Vector3) * Vector3(0.9, 1.0, 1.5) + Vector3(0.0, 0.14, 0.0) * lift
+		show_left = true
 
 	# 10s Idle Inspection in First-Person!
 	if inspect_u > 0.0:
@@ -961,11 +1077,16 @@ func update_fp_arms(
 	_shoulder_r.visible = true
 	var t_r: Vector3 = wep_xform * (_sockets["grip_r"] as Vector3)
 	var p_r: Vector3 = (wep_basis * (_sockets["palm_r"] as Vector3)).normalized()
+	var hand_l := Vector3.ZERO
+	if not rl.is_empty():
+		t_r = ReloadAnim.hand(current_weapon_id, "r", rl, _sockets, wep_xform, POUCH_FP, QUIVER_FP)
+		hand_l = ReloadAnim.hand(current_weapon_id, "l", rl, _sockets, wep_xform, POUCH_FP, QUIVER_FP)
+	ReloadAnim.pose_parts(_weapon_parts(), current_weapon_id, rl, wep_xform, hand_l)
 	_solve_arm_ik(_shoulder_r, _forearm_r, t_r, Vector3(0.75, -0.75, 0.35), p_r, FP_ARM_L1, FP_ARM_L2)
 
 	_shoulder_l.visible = show_left
 	if show_left:
-		var t_l: Vector3 = wep_xform * (_sockets["grip_l"] as Vector3)
+		var t_l: Vector3 = wep_xform * (_sockets["grip_l"] as Vector3) if rl.is_empty() else hand_l
 		var p_l: Vector3 = (wep_basis * (_sockets["palm_l"] as Vector3)).normalized()
 		_solve_arm_ik(_shoulder_l, _forearm_l, t_l, Vector3(-0.75, -0.75, 0.35), p_l, FP_ARM_L1, FP_ARM_L2)
 

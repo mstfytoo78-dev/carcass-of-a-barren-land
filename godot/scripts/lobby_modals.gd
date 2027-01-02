@@ -771,7 +771,7 @@ func _build_settings_modal() -> void:
 			var pairs: Array[Array] = [
 				["اسم اللعبة:", "Zombie Dayjur"],
 				["المطور:", "مصطفى"],
-				["الإصدار:", "1.8.2.H (Godot 4 + Jolt Physics)"],
+				["الإصدار:", "1.8.2.I (Godot 4 + Jolt Physics)"],
 			]
 			var py: float = 12.0
 			for pr in pairs:
@@ -801,7 +801,7 @@ func _build_settings_modal() -> void:
 			y += 204.0
 
 			var log_l := Label.new()
-			log_l.text = "أبرز التحديثات في إصدار v1.8.2.H:\n• زعيم رأس السنة: سانتا كلوز وقلعته شمال الخارطة، يوم 1/1 فقط.\n• الخارطة صارت أكبر من جهة الشمال.\n• مقاعد السيارة: المحجوز يبين غامق، وتكدر تختار مقعد الراكب.\n• الفأس يوصل للزومبي بالمنظور الثالث.\n• الزومبي يطلعون من تحت الأرض وبعيد، قليلين بالنهار، ويفتشون عنك ويصعدون الدرج."
+			log_l.text = "أبرز التحديثات في إصدار v1.8.2.I:\n• الشنطة صارت مثل ألعاب الباتل رويال: جسمك وإصاباته باليسار، وأغراضك باليمين وكل غرض إله شرح.\n• خوذة ودرع (مستويين) تلبسهم، يقللون الضرر ويظهرون على جسمك، وتلگاهم بالصناديق والتاجر والصناعة.\n• كل سلاح إله حركة تعبئة خاصة: يطلع المخزن ويبدّله ويسحب، مع الأصوات.\n• صديقك يسقط وما يموت فوراً: اسعفه بحقيبة إسعاف أو ضمادة.\n• مشهد موت أحسن: هجمة، انهيار الجسم، السلاح يطير، وكاميرا سينمائية."
 			log_l.anchor_left = 0.0; log_l.anchor_right = 1.0; log_l.offset_left = 10; log_l.offset_right = -10; log_l.offset_top = y; log_l.offset_bottom = y + 220
 			log_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; log_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			log_l.add_theme_font_size_override("font_size", 15)
@@ -868,7 +868,7 @@ func _build_controls_editor(is_vehicle: bool) -> void:
 			{"k": "reload",       "icon": "reload",     "bw": 64.0,  "bh": 64.0, "pill": false, "col": Color(0.12, 0.18, 0.28, 0.84), "name": "تلقيم"},
 			{"k": "grenade",      "icon": "grenade",    "bw": 56.0,  "bh": 56.0, "pill": false, "col": Color(0.45, 0.18, 0.08, 0.84), "name": "قنبلة"},
 			{"k": "build",        "icon": "build",      "bw": 86.0,  "bh": 46.0, "pill": true,  "col": Color(0.32, 0.22, 0.10, 0.84), "name": "بناء"},
-			{"k": "craft",        "icon": "backpack",   "bw": 102.0, "bh": 44.0, "pill": true,  "col": Color(0.12, 0.16, 0.24, 0.86), "name": "صناعة"},
+			{"k": "craft",        "icon": "backpack",   "bw": 102.0, "bh": 44.0, "pill": true,  "col": Color(0.12, 0.16, 0.24, 0.86), "name": "الشنطة"},
 			{"k": "flashlight",   "icon": "flashlight", "bw": 48.0,  "bh": 48.0, "pill": true,  "col": Color(0.12, 0.18, 0.28, 0.84), "name": "مصباح"},
 			{"k": "sprint",       "icon": "sprint",     "bw": 56.0,  "bh": 56.0, "pill": false, "col": Color(0.12, 0.18, 0.28, 0.84), "name": "جري تلقائي"},
 			{"k": "interact",     "icon": "hand",       "bw": 134.0, "bh": 48.0, "pill": true,  "col": Color(0.12, 0.56, 0.28, 0.88), "name": "تفاعل"},
@@ -1403,7 +1403,7 @@ func _build_update_info_modal() -> void:
 
 	var sc: Control = _make_scroll_area(box, 150.0)
 	var notes := Label.new()
-	notes.text = "الإصدار 1.8.2.H:\n\n• حدث رأس السنة (يوم 1/1 فقط): القمر الأزرق يطلع وسانتا كلوز يوصل على زلاجته لقلعته شمال الخارطة. روحله وواجهه وخذ الهدية.\n• الخارطة توسعت: ممر جبلي وقلعة عملاقة، وعلامتها على الخارطة.\n• مقاعد السيارة: المكان المحجوز يبين غامق، واختيار مقعد الراكب صار يشتغل.\n• انحذف زر الهجوم اللي ما يسوي شي داخل السيارة.\n• صلحنا: الفأس والأسلحة اليدوية ما كانت توصل بالمنظور الثالث.\n• الزومبي يطلعون من تحت الأرض وبعيد عنك: قليلين بالنهار، أكثر بالليل، وهجوم كبير بالقمر الأحمر.\n• بالنهار ما يشوفونك إلا من قريب، وإذا سمعوا إطلاق يجون يفتشون، ويصعدون الدرج، وإذا ما لگوك يرجعون."
+	notes.text = "الإصدار 1.8.2.I:\n\n• الشنطة صارت مثل ألعاب الباتل رويال: جسمك وإصاباته باليسار، وأغراضك باليمين وكل غرض إله شرح.\n• خوذة ودرع (مستويين) تلبسهم، يقللون الضرر ويظهرون على جسمك، وتلگاهم بالصناديق والتاجر والصناعة.\n• كل سلاح إله حركة تعبئة خاصة: يطلع المخزن ويبدّله ويسحب، مع الأصوات.\n• صديقك يسقط وما يموت فوراً: اسعفه بحقيبة إسعاف أو ضمادة.\n• مشهد موت أحسن: هجمة، انهيار الجسم، السلاح يطير، وكاميرا سينمائية.\n• خرطوم البنزين بمحطات الوقود: دخّله بفتحة وقود السيارة.\n• السيارات بأماكن عشوائية على الشوارع، وترسبن بمكان عشوائي بعد الموت.\n• ضرر السقوط من المكان العالي جداً فقط، وتعثّر نادر جداً."
 	notes.anchor_left = 0.0; notes.anchor_right = 1.0; notes.offset_left = 16; notes.offset_right = -16; notes.offset_top = 10; notes.offset_bottom = 440
 	notes.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; notes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	notes.add_theme_font_size_override("font_size", 17)

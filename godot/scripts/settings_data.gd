@@ -82,7 +82,7 @@ static func keybind_labels() -> Dictionary:
 		"sprint":     "الجري السريع",
 		"reload":     "تلقيم السلاح",
 		"interact":   "التفاعل / المركبة",
-		"craft":      "الصناعة والحقيبة",
+		"craft":      "الشنطة والصناعة",
 		"map":        "خريطة العالم",
 		"flashlight": "المصباح اليدوي",
 		"view":       "تبديل المنظور",

@@ -24,6 +24,7 @@ const MAX_BRAKE_FORCE: float = 110.0
 const MAX_STEER: float = 0.50
 const FLOOR_Y := 0.46
 const SEAT_Y := 0.80
+const FUEL_CAP_Z := 1.36 # metres ahead of the tail
 
 var game = null
 var spec: Dictionary = {}
@@ -230,6 +231,11 @@ func _build_body() -> void:
 		_box(Vector3(w, 0.68, 0.13), Vector3(p.x, p.y + 0.24, p.z - 0.30), seat_m, Vector3(-0.12, 0.0, 0.0))
 		_box(Vector3(w * 0.5, 0.20, 0.10), Vector3(p.x, p.y + 0.68, p.z - 0.35), seat_m)
 		_box(Vector3(0.10, p.y - 0.18 - FLOOR_Y, 0.30), Vector3(p.x, (p.y - 0.18 + FLOOR_Y) * 0.5, p.z), trim)
+
+	# Filler cap on the left flank, ahead of the rear wheel.
+	var cap_z: float = -front + FUEL_CAP_Z
+	_box(Vector3(0.03, 0.22, 0.22), Vector3(wid * 0.5 - 0.005, 0.74, cap_z), _mat(Color(0.85, 0.70, 0.10), 0.35, 0.6))
+	_box(Vector3(0.05, 0.12, 0.12), Vector3(wid * 0.5, 0.74, cap_z), _mat(Color(0.05, 0.05, 0.06), 0.5, 0.2))
 
 	if variant == "pickup":
 		_box(Vector3(wid - 0.2, 0.34, 0.5), Vector3(0.0, FLOOR_Y + 0.22, -front + 0.45), _mat(Color(0.40, 0.30, 0.18), 0.95, 0.0))
@@ -451,6 +457,9 @@ func net_unseat(id: String) -> void:
 		_mates.erase(id)
 	if remote_driver == id:
 		remote_driver = ""
+
+func fuel_port() -> Vector3:
+	return global_transform * Vector3(float(spec["wid"]) * 0.5 + 0.03, 0.74, -float(spec["len"]) * 0.5 + FUEL_CAP_Z)
 
 func refuel(amount: float = 50.0) -> void:
 	fuel = clampf(fuel + amount, 0.0, 100.0)

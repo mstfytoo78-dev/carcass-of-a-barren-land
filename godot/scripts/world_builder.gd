@@ -352,7 +352,7 @@ func find_nearest_interactable(pos: Vector3, radius: float) -> Dictionary:
 			if is_instance_valid(nd) and not bool(c.get("looted", true)) and pos.distance_to(nd.global_position) < radius:
 				return {"label": "فتح الصندوق"}
 		if not buildings.near_pump(pos, 3.0).is_empty():
-			return {"label": "تعبئة وقود"}
+			return {"label": "عبّي جلكان"}
 	if near_door(pos, 2.6) != null:
 		return {"label": "الباب"}
 	return {}
